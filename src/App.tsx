@@ -126,9 +126,9 @@ function App() {
   })
 
   const [expandedAspect, setExpandedAspect] = useState<string | null>(null)
-  const [editingDetailId, setEditingDetailId] = useState<{ aspectId: string; index: number } | null>(null)
+  const [editingDetailId, setEditingDetailId] = useState<{ aspectId: string; index: number; parentAspectId?: string } | null>(null)
   const [editingDetailValue, setEditingDetailValue] = useState('')
-  const [editingSectionId, setEditingSectionId] = useState<{ aspectId: string; detailIndex: number; sectionId: string } | null>(null)
+  const [editingSectionId, setEditingSectionId] = useState<{ aspectId: string; detailIndex: number; sectionId: string; parentAspectId?: string } | null>(null)
   const [editingSectionValue, setEditingSectionValue] = useState('')
   const [editingSectionTitle, setEditingSectionTitle] = useState('')
   const [isExporting, setIsExporting] = useState(false)
@@ -162,13 +162,13 @@ function App() {
     return () => clearTimeout(timer)
   }, [plan])
 
-  const handleDetailClick = (aspectId: string, detailIndex: number, detail: Detail) => {
-    setEditingDetailId({ aspectId, index: detailIndex })
+  const handleDetailClick = (aspectId: string, detailIndex: number, detail: Detail, parentAspectId?: string) => {
+    setEditingDetailId({ aspectId, index: detailIndex, parentAspectId })
     setEditingDetailValue(detail.content)
   }
 
-  const handleSectionClick = (aspectId: string, detailIndex: number, section: any) => {
-    setEditingSectionId({ aspectId, detailIndex, sectionId: section.id })
+  const handleSectionClick = (aspectId: string, detailIndex: number, section: any, parentAspectId?: string) => {
+    setEditingSectionId({ aspectId, detailIndex, sectionId: section.id, parentAspectId })
     setEditingSectionValue(section.content)
     setEditingSectionTitle(section.title)
   }
@@ -176,11 +176,24 @@ function App() {
   const handleSectionSave = () => {
     if (!editingSectionId) return
     const newPlan = { ...plan }
-    const aspect = newPlan.aspects.find(a => a.id === editingSectionId.aspectId)
+    
+    let aspect: LifeAspect | undefined
+    const detailObj = editingSectionId
+    
+    if (detailObj.parentAspectId) {
+      // This is a sub-aspect
+      const parentAspect = newPlan.aspects.find(a => a.id === detailObj.parentAspectId)
+      if (!parentAspect || !parentAspect.subAspects) return
+      aspect = parentAspect.subAspects.find(sa => sa.id === detailObj.aspectId)
+    } else {
+      // This is a main aspect
+      aspect = newPlan.aspects.find(a => a.id === detailObj.aspectId)
+    }
+    
     if (!aspect) return
-    const detail = aspect.details[editingSectionId.detailIndex]
+    const detail = aspect.details[detailObj.detailIndex]
     if (!detail || !detail.sections) return
-    const section = detail.sections.find(s => s.id === editingSectionId.sectionId)
+    const section = detail.sections.find(s => s.id === detailObj.sectionId)
     if (!section) return
     section.content = editingSectionValue
     section.title = editingSectionTitle
@@ -354,7 +367,18 @@ function App() {
               <div>
                 <Text fontWeight="bold" mb={1}>Sectie bewerken</Text>
                 <Text fontSize="sm" color="gray.600" mb={3}>
-                  Detail: {plan.aspects.find(a => a.id === editingSectionId.aspectId)?.details[editingSectionId.detailIndex]?.content.replace(/<[^>]*>/g, '').substring(0, 40)}...
+                  {(() => {
+                    let aspect: LifeAspect | undefined
+                    if (editingSectionId.parentAspectId) {
+                      const parentAspect = plan.aspects.find(a => a.id === editingSectionId.parentAspectId)
+                      if (parentAspect && parentAspect.subAspects) {
+                        aspect = parentAspect.subAspects.find(sa => sa.id === editingSectionId.aspectId)
+                      }
+                    } else {
+                      aspect = plan.aspects.find(a => a.id === editingSectionId.aspectId)
+                    }
+                    return aspect?.details[editingSectionId.detailIndex]?.content.replace(/<[^>]*>/g, '').substring(0, 40) + '...' || 'Detail'
+                  })()}
                 </Text>
                 {editingSectionId && (
                   <VStack gap={3} align="stretch">

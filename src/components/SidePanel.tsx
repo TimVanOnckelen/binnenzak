@@ -18,8 +18,8 @@ interface SidePanelProps {
   onAspectClick?: (aspectId: string) => void;
   expandedAspect: string | null;
   onExpandedAspectChange: (aspectId: string | null) => void;
-  onDetailClick?: (aspectId: string, detailIndex: number, detail: Detail) => void;
-  onSectionClick?: (aspectId: string, detailIndex: number, section: any) => void;
+  onDetailClick?: (aspectId: string, detailIndex: number, detail: Detail, parentAspectId?: string) => void;
+  onSectionClick?: (aspectId: string, detailIndex: number, section: any, parentAspectId?: string) => void;
 }
 
 export const SidePanel: React.FC<SidePanelProps> = ({ 
@@ -467,7 +467,10 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                             gap="1"
                             fontSize="xs"
                             color="gray.700"
-                            onClick={() => handleSelectAspect(subAspect)}
+                            onClick={() => {
+                              onExpandedAspectChange(subAspect.id);
+                              toggleAspectExpand(subAspect.id);
+                            }}
                           >
                             <Box
                               width="2"
@@ -479,7 +482,119 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                             <Text flex="1" fontWeight="500">
                               {subAspect.title}
                             </Text>
+                            <Text fontSize="10px" color="gray.500">
+                              {expandedAspectIds.has(subAspect.id) ? '▼' : '▶'}
+                            </Text>
                           </HStack>
+
+                          {/* Sub-Aspect Details */}
+                          {expandedAspectIds.has(subAspect.id) && (
+                            <VStack gap="0" align="stretch" bg="orange.50" py="1">
+                              {subAspect.details.map((detail: Detail, index: number) => (
+                                <Box key={`${subAspect.id}-detail-${index}`}>
+                                  <HStack
+                                    p="1.5"
+                                    bg="white"
+                                    borderRadius="sm"
+                                    cursor="pointer"
+                                    _hover={{ bg: 'gray.50' }}
+                                    gap="1"
+                                    fontSize="xs"
+                                    color="gray.700"
+                                    mx="1"
+                                    onClick={() => {
+                                      onExpandedAspectChange(subAspect.id);
+                                      onDetailClick?.(subAspect.id, index, detail, aspect.id);
+                                    }}
+                                  >
+                                    <Box width="4" height="4" flexShrink={0}>
+                                      📄
+                                    </Box>
+                                    <Text
+                                      flex="1"
+                                      whiteSpace="nowrap"
+                                      overflow="hidden"
+                                      textOverflow="ellipsis"
+                                      maxWidth="150px"
+                                    >
+                                      {detail.content.replace(/<[^>]*>/g, '').substring(0, 30)}
+                                    </Text>
+                                  </HStack>
+
+                                  {/* Sub-Aspect Sections */}
+                                  {detail.sections && detail.sections.length > 0 && (
+                                    <HStack
+                                      pl="2"
+                                      py="1"
+                                      gap="1"
+                                      overflowX="auto"
+                                      fontSize="xs"
+                                    >
+                                      {detail.sections.map((section) => (
+                                        <Box
+                                          key={section.id}
+                                          bg="blue.50"
+                                          border="1px solid"
+                                          borderColor="blue.200"
+                                          borderRadius="sm"
+                                          px="2"
+                                          py="1"
+                                          flexShrink={0}
+                                          cursor="pointer"
+                                          _hover={{ bg: 'blue.100' }}
+                                          title={section.content.replace(/<[^>]*>/g, '')}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            if (onSectionClick) {
+                                              onSectionClick(subAspect.id, index, section, aspect.id);
+                                            }
+                                          }}
+                                        >
+                                          <Text fontWeight="500" color="blue.700" whiteSpace="nowrap">
+                                            {section.title}
+                                          </Text>
+                                        </Box>
+                                      ))}
+                                      <Button
+                                        size="xs"
+                                        variant="ghost"
+                                        colorScheme="blue"
+                                        height="auto"
+                                        minHeight="22px"
+                                        padding="0 4px"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleAddSection(subAspect.id, index, aspect.id);
+                                        }}
+                                        title="Sectie toevoegen"
+                                      >
+                                        +
+                                      </Button>
+                                    </HStack>
+                                  )}
+
+                                  {/* Button to add first section if none exist */}
+                                  {(!detail.sections || detail.sections.length === 0) && (
+                                    <HStack pl="2" py="1" gap="1">
+                                      <Button
+                                        size="xs"
+                                        variant="ghost"
+                                        colorScheme="blue"
+                                        fontSize="xs"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleAddSection(subAspect.id, index, aspect.id);
+                                        }}
+                                        title="Eerste sectie toevoegen"
+                                      >
+                                        + Sectie
+                                      </Button>
+                                    </HStack>
+                                  )}
+                                </Box>
+                              ))}
+                            </VStack>
+                          )}
                         </Box>
                       ))}
                     </VStack>

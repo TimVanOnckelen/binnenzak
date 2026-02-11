@@ -16,8 +16,8 @@ interface MindmapVisualizationProps {
   onUpdate: (plan: FamilyPlan) => void;
   expandedAspect: string | null;
   onExpandedAspectChange: (aspectId: string | null) => void;
-  editingDetailId: { aspectId: string; index: number } | null;
-  onEditingDetailIdChange: (id: { aspectId: string; index: number } | null) => void;
+  editingDetailId: { aspectId: string; index: number; parentAspectId?: string } | null;
+  onEditingDetailIdChange: (id: { aspectId: string; index: number; parentAspectId?: string } | null) => void;
   editingDetailValue: string;
   onEditingDetailValueChange: (value: string) => void;
 }
@@ -206,7 +206,19 @@ export const MindmapVisualization = forwardRef<
   const handleSaveDetailEdit = () => {
     if (!editingDetailId) return;
     const updatedPlan = { ...plan };
-    const aspect = updatedPlan.aspects.find((a: LifeAspect) => a.id === editingDetailId.aspectId);
+    
+    let aspect: LifeAspect | undefined;
+    if (editingDetailId.parentAspectId) {
+      // This is a sub-aspect
+      const parentAspect = updatedPlan.aspects.find((a: LifeAspect) => a.id === editingDetailId.parentAspectId);
+      if (parentAspect && parentAspect.subAspects) {
+        aspect = parentAspect.subAspects.find((sa: LifeAspect) => sa.id === editingDetailId.aspectId);
+      }
+    } else {
+      // This is a main aspect
+      aspect = updatedPlan.aspects.find((a: LifeAspect) => a.id === editingDetailId.aspectId);
+    }
+    
     if (aspect) {
       const detail = aspect.details[editingDetailId.index];
       if (detail) {
@@ -335,10 +347,44 @@ export const MindmapVisualization = forwardRef<
       maxX = Math.max(maxX, endX);
       minY = Math.min(minY, startY);
       maxY = Math.max(maxY, endY);
+
+      // Also check sub-aspects
+      if (aspect.subAspects && aspect.subAspects.length > 0) {
+        const subAspectCount = aspect.subAspects.length;
+        const subAngleStep = (2 * Math.PI) / subAspectCount;
+        const subRadius = 220;
+
+        aspect.subAspects.forEach((subAspect, subIndex) => {
+          const angle = subIndex * subAngleStep - Math.PI / 2;
+          const subPos = {
+            x: pos.x + Math.cos(angle) * subRadius,
+            y: pos.y + Math.sin(angle) * subRadius
+          };
+
+          const subTitleLength = subAspect.title.length;
+          const subTitleWidth = Math.min(120, Math.max(70, subTitleLength * 7 + 15));
+          const subTitleHeight = subTitleLength > 12 ? 60 : 45;
+
+          const subDetailDimensions = subAspect.details.length > 0 ? calculateBubbleDimensions(subAspect.details) : { width: 80, height: 0 };
+          const subBubbleWidth = Math.max(subDetailDimensions.width, subTitleWidth);
+          const subDetailsHeight = subDetailDimensions.height;
+          const subTotalHeight = subTitleHeight + 8 + subDetailsHeight;
+
+          const subStartY = subPos.y - subTotalHeight / 2;
+          const subEndY = subPos.y + subTotalHeight / 2;
+          const subStartX = subPos.x - subBubbleWidth / 2;
+          const subEndX = subPos.x + subBubbleWidth / 2;
+
+          minX = Math.min(minX, subStartX);
+          maxX = Math.max(maxX, subEndX);
+          minY = Math.min(minY, subStartY);
+          maxY = Math.max(maxY, subEndY);
+        });
+      }
     });
 
-    // Add padding
-    const padding = 20;
+    // Add padding to ensure all content is visible (increased for stroke width and margins)
+    const padding = 60;
     return {
       x: Math.max(0, minX - padding),
       y: Math.max(0, minY - padding),
@@ -391,41 +437,38 @@ export const MindmapVisualization = forwardRef<
       setTimeout(() => {
         // Clone the SVG to avoid modifying the original
         const svgClone = svgRef.current?.cloneNode(true) as SVGSVGElement;
+        if (!svgClone) {
+          setZoom(savedZoom);
+          setPanX(savedPanX);
+          setPanY(savedPanY);
+          resolve();
+          return;
+        }
       
-      // Calculate actual content bounds
-      const bounds = calculateContentBounds();
-      svgClone.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
-      svgClone.setAttribute('width', Math.round(bounds.width).toString());
-      svgClone.setAttribute('height', Math.round(bounds.height).toString());
+        // Calculate bounds using the working calculateContentBounds function
+        const bounds = calculateContentBounds();
       
-      // Translate all content to be positioned relative to the bounds origin
-      const mainGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      mainGroup.setAttribute('transform', `translate(${-bounds.x}, ${-bounds.y})`);
-      
-      // Move all child elements into the translation group
-      while (svgClone.firstChild) {
-        mainGroup.appendChild(svgClone.firstChild);
-      }
-      svgClone.appendChild(mainGroup);
-      
-      // Fix image sizes in foreignObjects before export
-      const foreignObjects = svgClone.querySelectorAll('foreignObject');
-      foreignObjects.forEach((fo) => {
-        const foElement = fo as SVGForeignObjectElement;
-        const width = parseFloat(foElement.getAttribute('width') || '0');
+        svgClone.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
+        svgClone.setAttribute('width', Math.round(bounds.width).toString());
+        svgClone.setAttribute('height', Math.round(bounds.height).toString());
         
-        // Find images within this foreignObject
-        const images = foElement.querySelectorAll('img');
-        images.forEach((img) => {
-          // Set explicit dimensions based on container, accounting for padding
-          const availableWidth = width - 30; // 15px padding on each side
-          img.setAttribute('style', `max-width: ${availableWidth}px; height: auto;`);
-          img.setAttribute('width', Math.min(availableWidth, 300).toString());
-        });
-      });
+        // Translate content to match viewBox
+        const mainGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        mainGroup.setAttribute('transform', `translate(${-bounds.x}, ${-bounds.y})`);
+        while (svgClone.firstChild) {
+          mainGroup.appendChild(svgClone.firstChild);
+        }
+        svgClone.appendChild(mainGroup);
       
-      // Add CSS styles to the SVG
-      const styleElement = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+        // Add white background
+        const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        bgRect.setAttribute('width', '100%');
+        bgRect.setAttribute('height', '100%');
+        bgRect.setAttribute('fill', 'white');
+        svgClone.insertBefore(bgRect, svgClone.firstChild);
+      
+        // Add CSS styles to the SVG
+        const styleElement = document.createElementNS('http://www.w3.org/2000/svg', 'style');
       styleElement.textContent = `
         @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;600;700&display=swap');
         svg { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
@@ -443,19 +486,6 @@ export const MindmapVisualization = forwardRef<
         .detail-content p { margin: 2px 0; }
       `;
       svgClone.insertBefore(styleElement, svgClone.firstChild);
-      
-      // Remove all transform groups (zoom/pan containers) to export at normal view
-      const allGroups = svgClone.querySelectorAll('g');
-      allGroups.forEach((group) => {
-        // Only remove groups that have a transform attribute (zoom/pan groups)
-        if (group.hasAttribute('transform')) {
-          // Move children up to parent
-          while (group.firstChild) {
-            group.parentNode?.insertBefore(group.firstChild, group);
-          }
-          group.remove();
-        }
-      });
       
       // Remove all add-detail buttons
       const addDetailButtons = svgClone.querySelectorAll('.add-detail-button');
@@ -504,110 +534,86 @@ export const MindmapVisualization = forwardRef<
       
       // Use setTimeout to ensure the DOM updates before cloning
       setTimeout(() => {
-        // Use a canvas to convert SVG to PNG
+        // Clone the SVG to avoid modifying the original
         const svgClone = svgRef.current?.cloneNode(true) as SVGSVGElement;
-      
-      // Calculate actual content bounds
-      const bounds = calculateContentBounds();
-      svgClone.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
-      svgClone.setAttribute('width', Math.round(bounds.width).toString());
-      svgClone.setAttribute('height', Math.round(bounds.height).toString());
-      
-      // Translate all content to be positioned relative to the bounds origin
-      const pngMainGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-      pngMainGroup.setAttribute('transform', `translate(${-bounds.x}, ${-bounds.y})`);
-      
-      // Move all child elements into the translation group
-      while (svgClone.firstChild) {
-        pngMainGroup.appendChild(svgClone.firstChild);
-      }
-      svgClone.appendChild(pngMainGroup);
-      
-      // Fix image sizes in foreignObjects before export
-      const foreignObjects = svgClone.querySelectorAll('foreignObject');
-      foreignObjects.forEach((fo) => {
-        const foElement = fo as SVGForeignObjectElement;
-        const width = parseFloat(foElement.getAttribute('width') || '0');
-        
-        // Find images within this foreignObject
-        const images = foElement.querySelectorAll('img');
-        images.forEach((img) => {
-          // Set explicit dimensions based on container, accounting for padding
-          const availableWidth = width - 30; // 15px padding on each side
-          img.setAttribute('style', `max-width: ${availableWidth}px; height: auto; display: block;`);
-          img.setAttribute('width', Math.min(availableWidth, 300).toString());
-        });
-      });
-      
-      // Add CSS styles to the SVG for proper rendering
-      const styleElement = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-      styleElement.textContent = `
-        @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;600;700&display=swap');
-        svg { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
-        .detail-content { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 11px; }
-        .detail-content strong { font-weight: 600; }
-        .detail-content em { font-style: italic; }
-        .detail-content s { text-decoration: line-through; }
-        .detail-content table { border-collapse: collapse; font-size: 10px; margin: 4px 0; }
-        .detail-content table td,
-        .detail-content table th { border: 1px solid #999; padding: 2px 4px; }
-        .detail-content table th { background-color: #f0f0f0; font-weight: 600; }
-        .detail-content img { max-width: 100%; height: auto; margin: 4px 0; border-radius: 2px; display: block; }
-        .detail-content ul, .detail-content ol { padding-left: 12px; margin: 2px 0; }
-        .detail-content li { margin-bottom: 1px; }
-        .detail-content p { margin: 2px 0; }
-      `;
-      svgClone.insertBefore(styleElement, svgClone.firstChild);
-      
-      // Remove all transform groups (zoom/pan containers) to export at normal view
-      const allGroups = svgClone.querySelectorAll('g');
-      allGroups.forEach((group) => {
-        // Only remove groups that have a transform attribute (zoom/pan groups)
-        if (group.hasAttribute('transform')) {
-          // Move children up to parent
-          while (group.firstChild) {
-            group.parentNode?.insertBefore(group.firstChild, group);
-          }
-          group.remove();
+        if (!svgClone) {
+          setZoom(savedZoom);
+          setPanX(savedPanX);
+          setPanY(savedPanY);
+          resolve();
+          return;
         }
-      });
       
-      // Remove all add-detail buttons
-      const addDetailButtons = svgClone.querySelectorAll('.add-detail-button');
-      addDetailButtons.forEach(btn => btn.remove());
+        // Calculate bounds using the working calculateContentBounds function
+        const bounds = calculateContentBounds();
       
-      // Set proper dimensions based on bounds (already calculated above)
-      const canvasWidth = Math.round(bounds.width);
-      const canvasHeight = Math.round(bounds.height);
-      svgClone.setAttribute('width', canvasWidth.toString());
-      svgClone.setAttribute('height', canvasHeight.toString());
+        svgClone.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
+        svgClone.setAttribute('width', Math.round(bounds.width).toString());
+        svgClone.setAttribute('height', Math.round(bounds.height).toString());
+        
+        // Translate content to match viewBox
+        const mainGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        mainGroup.setAttribute('transform', `translate(${-bounds.x}, ${-bounds.y})`);
+        while (svgClone.firstChild) {
+          mainGroup.appendChild(svgClone.firstChild);
+        }
+        svgClone.appendChild(mainGroup);
       
-      const serializer = new XMLSerializer();
-      const svgString = serializer.serializeToString(svgClone);
+        // Add white background
+        const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        bgRect.setAttribute('width', '100%');
+        bgRect.setAttribute('height', '100%');
+        bgRect.setAttribute('fill', 'white');
+        svgClone.insertBefore(bgRect, svgClone.firstChild);
       
-      // Create canvas and draw SVG using base64 data URL
-      const canvas = document.createElement('canvas');
-      canvas.width = canvasWidth;
-      canvas.height = canvasHeight;
-      const ctx = canvas.getContext('2d');
+        // Add CSS styles to the SVG
+        const styleElement = document.createElementNS('http://www.w3.org/2000/svg', 'style');
+        styleElement.textContent = `
+          @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;600;700&display=swap');
+          svg { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+          .detail-content { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+          .detail-content strong { font-weight: bold; }
+          .detail-content em { font-style: italic; }
+          .detail-content s { text-decoration: line-through; }
+          .detail-content table { border-collapse: collapse; font-size: 10px; }
+          .detail-content table td,
+          .detail-content table th { border: 1px solid #999; padding: 2px 4px; }
+          .detail-content table th { background-color: #f0f0f0; font-weight: bold; }
+          .detail-content img { max-width: 100%; height: auto; margin: 4px 0; border-radius: 2px; display: block; }
+          .detail-content ul, .detail-content ol { padding-left: 12px; margin: 2px 0; }
+          .detail-content li { margin-bottom: 1px; }
+          .detail-content p { margin: 2px 0; }
+        `;
+        svgClone.insertBefore(styleElement, svgClone.firstChild);
+        
+        // Remove all add-detail buttons
+        const addDetailButtons = svgClone.querySelectorAll('.add-detail-button');
+        addDetailButtons.forEach(btn => btn.remove());
       
-      if (!ctx) {
-        setZoom(savedZoom);
-        setPanX(savedPanX);
-        setPanY(savedPanY);
-        resolve();
-        return;
-      }
-      
-      // Use base64 encoded data URL to avoid CORS taint
-      const base64String = btoa(unescape(encodeURIComponent(svgString)));
-      const dataUrl = `data:image/svg+xml;base64,${base64String}`;
-      
-      const img = new Image();
-      img.onload = () => {
-        ctx.fillStyle = '#f9fafb'; // gray.50
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0);
+        const serializer = new XMLSerializer();
+        const svgString = serializer.serializeToString(svgClone);
+        
+        // Create canvas and draw SVG using base64 data URL
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(bounds.width);
+        canvas.height = Math.round(bounds.height);
+        const ctx = canvas.getContext('2d');
+        
+        if (!ctx) {
+          setZoom(savedZoom);
+          setPanX(savedPanX);
+          setPanY(savedPanY);
+          resolve();
+          return;
+        }
+        
+        // Use base64 encoded data URL to avoid CORS taint
+        const base64String = btoa(unescape(encodeURIComponent(svgString)));
+        const dataUrl = `data:image/svg+xml;base64,${base64String}`;
+        
+        const img = new Image();
+        img.onload = () => {
+          ctx.drawImage(img, 0, 0);
         
         // Download PNG
         canvas.toBlob((blob) => {
@@ -635,12 +641,12 @@ export const MindmapVisualization = forwardRef<
         });
       };
       img.onerror = () => {
-        console.error('Failed to load SVG for PNG export');
         setZoom(savedZoom);
         setPanX(savedPanX);
         setPanY(savedPanY);
         resolve();
       };
+      
       img.src = dataUrl;
         }, 50);
     });
@@ -1270,7 +1276,16 @@ export const MindmapVisualization = forwardRef<
               }}>✕</Button>
             </HStack>
             {(() => {
-              const detail = plan.aspects.find(a => a.id === editingDetailId.aspectId)?.details[editingDetailId.index];
+              let aspect: LifeAspect | undefined;
+              if (editingDetailId.parentAspectId) {
+                const parentAspect = plan.aspects.find(a => a.id === editingDetailId.parentAspectId);
+                if (parentAspect && parentAspect.subAspects) {
+                  aspect = parentAspect.subAspects.find(sa => sa.id === editingDetailId.aspectId);
+                }
+              } else {
+                aspect = plan.aspects.find(a => a.id === editingDetailId.aspectId);
+              }
+              const detail = aspect?.details[editingDetailId.index];
               return detail?.sections && detail.sections.length > 0 ? (
                 <HStack gap={1} flexWrap="wrap" w="100%">
                   {detail.sections.map((section) => (
