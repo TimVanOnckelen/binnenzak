@@ -19,6 +19,7 @@ interface SidePanelProps {
   expandedAspect: string | null;
   onExpandedAspectChange: (aspectId: string | null) => void;
   onDetailClick?: (aspectId: string, detailIndex: number, detail: Detail) => void;
+  onSectionClick?: (aspectId: string, detailIndex: number, section: any) => void;
 }
 
 export const SidePanel: React.FC<SidePanelProps> = ({ 
@@ -27,7 +28,8 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   onAspectClick,
   expandedAspect,
   onExpandedAspectChange,
-  onDetailClick 
+  onDetailClick,
+  onSectionClick
 }) => {
   const [editingMemberName, setEditingMemberName] = useState(false);
   const [memberName, setMemberName] = useState(plan.familyMember.name);
@@ -85,6 +87,63 @@ export const SidePanel: React.FC<SidePanelProps> = ({
     onUpdate(updatedPlan);
   };
 
+  const handleAddSubAspect = (parentAspectId: string) => {
+    const colors = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#FFA07A', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E2'];
+    const newSubAspect: LifeAspect = {
+      id: Date.now().toString(),
+      title: 'Nieuw sub-facet',
+      color: colors[Math.floor(Math.random() * colors.length)],
+      details: [
+        { id: 'detail-1', content: 'Detail 1' },
+        { id: 'detail-2', content: 'Detail 2' }
+      ],
+    };
+    const updatedPlan = { ...plan };
+    const parentAspect = updatedPlan.aspects.find(a => a.id === parentAspectId);
+    if (parentAspect) {
+      if (!parentAspect.subAspects) {
+        parentAspect.subAspects = [];
+      }
+      parentAspect.subAspects.push(newSubAspect);
+      updatedPlan.updatedAt = new Date();
+      onUpdate(updatedPlan);
+    }
+  };
+
+  const handleAddSection = (aspectId: string, detailIndex: number, parentAspectId?: string) => {
+    const updatedPlan = { ...plan };
+    let aspect: LifeAspect | undefined;
+    
+    if (parentAspectId) {
+      // This is a sub-aspect
+      const parentAspect = updatedPlan.aspects.find(a => a.id === parentAspectId);
+      if (!parentAspect || !parentAspect.subAspects) return;
+      aspect = parentAspect.subAspects.find(sa => sa.id === aspectId);
+    } else {
+      // This is a main aspect
+      aspect = updatedPlan.aspects.find(a => a.id === aspectId);
+    }
+    
+    if (!aspect) return;
+    
+    const detail = aspect.details[detailIndex];
+    if (!detail) return;
+    
+    if (!detail.sections) {
+      detail.sections = [];
+    }
+    
+    const newSection = {
+      id: `section-${Date.now()}`,
+      title: 'Nieuwe sectie',
+      content: 'Inhoud',
+    };
+    
+    detail.sections.push(newSection);
+    updatedPlan.updatedAt = new Date();
+    onUpdate(updatedPlan);
+  };
+
   const handleSelectAspect = (aspect: LifeAspect) => {
     onExpandedAspectChange(aspect.id);
     onAspectClick?.(aspect.id);
@@ -129,10 +188,10 @@ export const SidePanel: React.FC<SidePanelProps> = ({
       borderRight="1px solid"
       borderColor="gray.300"
       padding="3"
-      overflowY="auto"
       flexShrink={0}
       display="flex"
       flexDirection="column"
+      overflow="hidden"
     >
       {/* Member Header */}
       <VStack gap="2" align="stretch" mb="4">
@@ -194,10 +253,20 @@ export const SidePanel: React.FC<SidePanelProps> = ({
       </VStack>
 
       {/* Tree Structure */}
-      <Box flex="1" overflowY="auto" mb="3">
-        <Heading size="sm" color="gray.700" mb="2">
-          Levensfacetten
-        </Heading>
+      <Box flex="1" overflowY="auto" mb="2" pr="2">
+        <HStack justify="space-between" align="center" mb="2">
+          <Heading size="sm" color="gray.700">
+            Levensfacetten
+          </Heading>
+          <Button
+            onClick={handleAddAspect}
+            size="xs"
+            colorScheme="blue"
+            variant="solid"
+          >
+            +
+          </Button>
+        </HStack>
         <VStack gap="0" align="stretch">
           {plan.aspects.map((aspect) => (
             <Box key={aspect.id}>
@@ -331,34 +400,113 @@ export const SidePanel: React.FC<SidePanelProps> = ({
                               cursor="pointer"
                               _hover={{ bg: 'blue.100' }}
                               title={section.content.replace(/<[^>]*>/g, '')}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (onSectionClick) {
+                                  onSectionClick(aspect.id, index, section);
+                                }
+                              }}
                             >
                               <Text fontWeight="500" color="blue.700" whiteSpace="nowrap">
                                 {section.title}
                               </Text>
                             </Box>
                           ))}
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            colorScheme="blue"
+                            height="auto"
+                            minHeight="22px"
+                            padding="0 4px"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleAddSection(aspect.id, index);
+                            }}
+                            title="Sectie toevoegen"
+                          >
+                            +
+                          </Button>
+                        </HStack>
+                      )}
+                      
+                      {/* Button to add first section if none exist */}
+                      {(!detail.sections || detail.sections.length === 0) && (
+                        <HStack pl="2" py="1" gap="1">
+                          <Button
+                            size="xs"
+                            variant="ghost"
+                            colorScheme="blue"
+                            fontSize="xs"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleAddSection(aspect.id, index);
+                            }}
+                            title="Eerste sectie toevoegen"
+                          >
+                            + Sectie
+                          </Button>
                         </HStack>
                       )}
                     </Box>
                   ))}
                   </VStack>
+
+                  {/* Sub-Aspects Section */}
+                  {aspect.subAspects && aspect.subAspects.length > 0 && (
+                    <VStack gap="1" align="stretch" pl="2" py="2" borderTop="1px solid" borderColor="gray.200">
+                      <Text fontSize="xs" fontWeight="bold" color="gray.600" px="2">
+                        Sub-facetten
+                      </Text>
+                      {aspect.subAspects.map((subAspect) => (
+                        <Box key={subAspect.id} bg="orange.50" borderRadius="sm" overflow="hidden">
+                          <HStack
+                            p="1.5"
+                            cursor="pointer"
+                            _hover={{ bg: 'orange.100' }}
+                            gap="1"
+                            fontSize="xs"
+                            color="gray.700"
+                            onClick={() => handleSelectAspect(subAspect)}
+                          >
+                            <Box
+                              width="2"
+                              height="2"
+                              borderRadius="full"
+                              bg={subAspect.color}
+                              flexShrink={0}
+                            />
+                            <Text flex="1" fontWeight="500">
+                              {subAspect.title}
+                            </Text>
+                          </HStack>
+                        </Box>
+                      ))}
+                    </VStack>
+                  )}
+                  
+                  {/* Add Sub-Aspect Button */}
+                  <Box p="1">
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      colorScheme="orange"
+                      fontSize="xs"
+                      width="100%"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleAddSubAspect(aspect.id);
+                      }}
+                    >
+                      + Sub-facet
+                    </Button>
+                  </Box>
                 </Box>
               )}
             </Box>
           ))}
         </VStack>
       </Box>
-
-      {/* Add Aspect Button */}
-      <Button
-        onClick={handleAddAspect}
-        width="100%"
-        size="sm"
-        colorScheme="blue"
-        variant="solid"
-      >
-        + Facet toevoegen
-      </Button>
     </Box>
   );
 };

@@ -21,6 +21,7 @@ export interface LifeAspect {
   title: string;
   color: string;
   details: Detail[];
+  subAspects?: LifeAspect[]; // Support for nested aspects
   x?: number;
   y?: number;
 }

@@ -13,6 +13,10 @@ export interface DSLParseError {
  * - Studeert **informatica** en *programmeren*
  * - ![Code](https://example.com/code.jpg)
  *
+ * ### Vakken (#FF8C8C)
+ * - Wiskunde: zeer goed
+ * - Frans: moet verbeteren
+ *
  * ## Gezin (#4ECDC4)
  * - Woont thuis met ouders
  * - Heeft een zus
@@ -67,6 +71,25 @@ export function planToDSL(plan: FamilyPlan): string {
         });
       }
     });
+
+    // Add sub-aspects
+    if (aspect.subAspects && aspect.subAspects.length > 0) {
+      aspect.subAspects.forEach((subAspect: LifeAspect) => {
+        dsl += `\n### ${subAspect.title} (${subAspect.color})\n`;
+        subAspect.details.forEach((detail: Detail) => {
+          const plainText = detail.content.replace(/<[^>]*>/g, "").trim();
+          dsl += `- ${plainText}\n`;
+          if (detail.sections && detail.sections.length > 0) {
+            detail.sections.forEach((section: DetailSection) => {
+              const sectionText = section.content
+                .replace(/<[^>]*>/g, "")
+                .trim();
+              dsl += `  * ${section.title}: ${sectionText}\n`;
+            });
+          }
+        });
+      });
+    }
     dsl += "\n";
   });
 
@@ -83,6 +106,7 @@ export function dslToPlan(dsl: string): {
   let memberName = "Jongere";
   const aspects: LifeAspect[] = [];
   let currentAspect: LifeAspect | null = null;
+  let currentSubAspect: LifeAspect | null = null;
   let currentDetail: Detail | null = null;
 
   let lineNumber = 0;
@@ -106,8 +130,57 @@ export function dslToPlan(dsl: string): {
       continue;
     }
 
-    // Parse aspect title and color
+    // Parse sub-aspect title and color (###)
+    if (trimmed.startsWith("### ")) {
+      if (currentSubAspect && currentAspect) {
+        if (!currentAspect.subAspects) {
+          currentAspect.subAspects = [];
+        }
+        currentAspect.subAspects.push(currentSubAspect);
+      }
+
+      if (!currentAspect) {
+        errors.push({
+          line: lineNumber,
+          message: "Sub-facet moet onder een facet staan",
+        });
+        continue;
+      }
+
+      const content = trimmed.slice(4);
+      const colorMatch = content.match(/\((#[0-9A-Fa-f]{6})\)/);
+      const color = colorMatch
+        ? colorMatch[1]
+        : COLOR_PALETTE[(aspects.length + 1) % COLOR_PALETTE.length];
+      const title = content.replace(/\s*\(#[0-9A-Fa-f]{6}\)\s*$/g, "").trim();
+
+      if (!title) {
+        errors.push({
+          line: lineNumber,
+          message: "Sub-facet naam mag niet leeg zijn",
+        });
+        continue;
+      }
+
+      currentSubAspect = {
+        id: Date.now().toString() + Math.random(),
+        title,
+        color,
+        details: [],
+      };
+      currentDetail = null;
+      continue;
+    }
+
+    // Parse aspect title and color (##)
     if (trimmed.startsWith("## ")) {
+      if (currentSubAspect && currentAspect) {
+        if (!currentAspect.subAspects) {
+          currentAspect.subAspects = [];
+        }
+        currentAspect.subAspects.push(currentSubAspect);
+      }
+
       if (currentAspect) {
         aspects.push(currentAspect);
       }
@@ -133,16 +206,18 @@ export function dslToPlan(dsl: string): {
         color,
         details: [],
       };
+      currentSubAspect = null;
       currentDetail = null;
       continue;
     }
 
     // Parse details (top-level)
     if (trimmed.startsWith("- ") && indent < 2) {
-      if (!currentAspect) {
+      const targetAspect = currentSubAspect || currentAspect;
+      if (!targetAspect) {
         errors.push({
           line: lineNumber,
-          message: "Detail moet onder een facet staan",
+          message: "Detail moet onder een facet of sub-facet staan",
         });
         continue;
       }
@@ -155,7 +230,7 @@ export function dslToPlan(dsl: string): {
           content: htmlDetail,
           sections: [],
         };
-        currentAspect.details.push(currentDetail);
+        targetAspect.details.push(currentDetail);
       }
       continue;
     }
@@ -204,6 +279,13 @@ export function dslToPlan(dsl: string): {
         message: `Onbekende syntax: "${trimmed.slice(0, 30)}..."`,
       });
     }
+  }
+
+  if (currentSubAspect && currentAspect) {
+    if (!currentAspect.subAspects) {
+      currentAspect.subAspects = [];
+    }
+    currentAspect.subAspects.push(currentSubAspect);
   }
 
   if (currentAspect) {

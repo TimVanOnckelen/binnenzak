@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect } from 'react';
 import {
   Box,
   Button,
@@ -17,15 +17,70 @@ interface CodeEditorProps {
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onClose }) => {
   const [code, setCode] = useState(planToDSL(plan));
+  const [history, setHistory] = useState<string[]>([planToDSL(plan)]);
+  const [historyIndex, setHistoryIndex] = useState(0);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [error, setError] = useState<string>('');
-  const [expandedImageIndex, setExpandedImageIndex] = useState<number | null>(null);
+  const [isInfoOpen, setIsInfoOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Sync code state when plan changes from outside
+  useEffect(() => {
+    const newCode = planToDSL(plan);
+    setCode(newCode);
+    setHistory([newCode]);
+    setHistoryIndex(0);
+  }, [plan]);
+
+  // Handle keyboard shortcuts for undo/redo
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndo();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+        e.preventDefault();
+        handleRedo();
+      }
+    };
+
+    const textarea = textareaRef.current;
+    if (textarea) {
+      textarea.addEventListener('keydown', handleKeyDown);
+      return () => textarea.removeEventListener('keydown', handleKeyDown);
+    }
+  }, [history, historyIndex]);
+
+  const handleUndo = () => {
+    if (historyIndex > 0) {
+      const newIndex = historyIndex - 1;
+      setHistoryIndex(newIndex);
+      setCode(history[newIndex]);
+      updateSuggestions(history[newIndex], 0);
+    }
+  };
+
+  const handleRedo = () => {
+    if (historyIndex < history.length - 1) {
+      const newIndex = historyIndex + 1;
+      setHistoryIndex(newIndex);
+      setCode(history[newIndex]);
+      updateSuggestions(history[newIndex], 0);
+    }
+  };
+
+  const addToHistory = (newCode: string) => {
+    const newHistory = history.slice(0, historyIndex + 1);
+    newHistory.push(newCode);
+    setHistory(newHistory);
+    setHistoryIndex(newHistory.length - 1);
+  };
 
   // Handle code change with real-time error detection
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newCode = e.target.value;
     setCode(newCode);
+    addToHistory(newCode);
     updateSuggestions(newCode, e.target.selectionStart);
     
     // Real-time error detection
@@ -123,82 +178,27 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
     reader.readAsDataURL(file);
   };
 
-  // Handle image deletion
-  const handleDeleteImage = (startPos: number, length: number) => {
-    const newCode = code.substring(0, startPos) + code.substring(startPos + length);
-    setCode(newCode);
-    updateSuggestions(newCode, startPos);
-  };
-
-  // Parse code to find image tags
-  const parseCodeWithImages = () => {
-    const imageRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
-    const parts: Array<{ type: 'text' | 'image'; content: string; alt: string; index: number }> = [];
-    let lastIndex = 0;
-    let imageCount = 0;
-    let match;
-
-    while ((match = imageRegex.exec(code)) !== null) {
-      // Add text before image
-      if (match.index > lastIndex) {
-        parts.push({
-          type: 'text',
-          content: code.substring(lastIndex, match.index),
-          alt: '',
-          index: parts.length,
-        });
-      }
-      // Add image tag
-      parts.push({
-        type: 'image',
-        content: match[2], // base64 or url
-        alt: match[1], // filename
-        index: imageCount,
-      });
-      imageCount++;
-      lastIndex = imageRegex.lastIndex;
-    }
-
-    // Add remaining text
-    if (lastIndex < code.length) {
-      parts.push({
-        type: 'text',
-        content: code.substring(lastIndex),
-        alt: '',
-        index: parts.length,
-      });
-    }
-
-    return parts;
-  };
-
-  // Calculate pixel positions of image markdown for overlay badges
-  const getImageOverlayPositions = () => {
-    const imageRegex = /!\[([^\]]*)\]\(([^)]+)\)/g;
-    const positions: Array<{ startPos: number; length: number; alt: string; src: string }> = [];
-    let match;
-
-    while ((match = imageRegex.exec(code)) !== null) {
-      positions.push({
-        startPos: match.index,
-        length: match[0].length,
-        alt: match[1],
-        src: match[2],
-      });
-    }
-
-    return positions;
-  };
-
   return (
     <VStack h="100vh" bg="gray.900" color="white" p={4} gap={3} align="stretch">
       <HStack justify="space-between" pb={2} borderBottom="1px solid" borderColor="gray.700">
         <Text fontSize="lg" fontWeight="bold">
           📝 Gezinsplan Code Editor
         </Text>
-        <Button colorScheme="gray" variant="ghost" size="sm" onClick={onClose}>
-          ✕ Sluiten
-        </Button>
+        <HStack>
+          <Button 
+            colorScheme="blue" 
+            variant="ghost" 
+            size="sm" 
+            onClick={() => setIsInfoOpen(true)} 
+            color="white"
+            title="Info about code editor"
+          >
+            ℹ️ Info
+          </Button>
+          <Button colorScheme="gray" variant="ghost" size="sm" onClick={onClose} color="white">
+            ✕ Sluiten
+          </Button>
+        </HStack>
       </HStack>
 
       <HStack gap={2} flex={1} align="stretch" minH={0}>
@@ -211,124 +211,42 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
             borderRadius="md"
             border="1px solid"
             borderColor="gray.700"
-            p={3}
-            overflowY="auto"
             fontFamily="Monaco, Courier New, monospace"
             fontSize="13px"
             color="#e2e8f0"
             lineHeight="1.5"
             position="relative"
+            overflowY="auto"
+            overflowX="auto"
           >
-            {/* Transparent textarea for editing (hides the actual code) */}
             <textarea
               ref={textareaRef}
               value={code}
               onChange={handleChange}
               style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
+                position: 'relative',
                 width: '100%',
-                height: '100%',
+                minHeight: '100%',
                 fontFamily: 'Monaco, Courier New, monospace',
                 fontSize: '13px',
                 padding: '12px',
                 backgroundColor: 'transparent',
-                color: 'transparent',
+                color: '#e2e8f0',
                 border: 'none',
                 outline: 'none',
                 resize: 'none',
                 lineHeight: '1.5',
                 zIndex: 5,
-                caretColor: '#e2e8f0', // Make cursor visible
+                caretColor: '#e2e8f0',
+                display: 'block',
+                boxSizing: 'border-box',
               }}
               spellCheck="false"
             />
             
-            {/* Display Layer: Show only text parts (no image markdown) */}
-            <VStack
-              align="stretch"
-              gap={0}
-              pointerEvents="none"
-              whiteSpace="pre-wrap"
-              wordBreak="break-word"
-              color="#e2e8f0"
-            >
-              {parseCodeWithImages().map((part, idx) => (
-                <Box key={idx}>
-                  {part.type === 'text' ? (
-                    <Box>{part.content}</Box>
-                  ) : null}
-                </Box>
-              ))}
-            </VStack>
+            {/* Display Layer: Hidden - textarea now shows text directly */}
             
-            {/* Image Badge Overlays (on top of textarea, hiding image markdown) */}
-            {getImageOverlayPositions().map((img, imageIdx) => {
-              // Calculate which image this is (count images up to this point)
-              const codeBeforeImage = code.substring(0, img.startPos);
-              const imageCountBefore = (codeBeforeImage.match(/!\[/g) || []).length;
-              
-              // Calculate line and column for positioning
-              const linesBeforeImage = codeBeforeImage.split('\n');
-              const lineIndex = linesBeforeImage.length - 1;
-              const colIndex = linesBeforeImage[linesBeforeImage.length - 1].length;
-
-              // Calculate pixel position (monospace font metrics)
-              const charWidth = 7.8; // Monaco 13px monospace char width
-              const lineHeight = 19.5; // 13px * 1.5 line height
-              const x = colIndex * charWidth;
-              const y = lineIndex * lineHeight; // Position at line start
-
-              return (
-                <HStack
-                  key={imageIdx}
-                  position="absolute"
-                  top={`${y}px`}
-                  left={`${x}px`}
-                  gap={0}
-                  zIndex={10}
-                  pointerEvents="auto"
-                  height="19px"
-                  alignItems="center"
-                >
-                  <Button
-                    size="xs"
-                    bg="blue.600"
-                    color="white"
-                    _hover={{ bg: 'blue.700' }}
-                    onClick={() => setExpandedImageIndex(imageCountBefore)}
-                    borderRightRadius={0}
-                    height="19px"
-                    minHeight="19px"
-                    padding="0 4px"
-                    fontSize="10px"
-                    lineHeight="1"
-                  >
-                    🖼️ {img.alt || 'Image'} ({(img.src.length / 1000).toFixed(1)}KB)
-                  </Button>
-                  <Button
-                    size="xs"
-                    bg="red.600"
-                    color="white"
-                    _hover={{ bg: 'red.700' }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteImage(img.startPos, img.length);
-                    }}
-                    borderLeftRadius={0}
-                    height="19px"
-                    minHeight="19px"
-                    padding="0 3px"
-                    fontSize="10px"
-                    lineHeight="1"
-                    title="Afbeelding verwijderen"
-                  >
-                    ✕
-                  </Button>
-                </HStack>
-              );
-            })}
+            {/* Image Badge Overlays: Removed - using native textarea rendering instead */}
           </Box>
 
           {/* Error Display */}
@@ -384,10 +302,33 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
           {/* Action Buttons */}
           <HStack gap={2} w="100%">
             <Button
+              colorScheme="gray"
+              variant="outline"
+              onClick={handleUndo}
+              disabled={historyIndex === 0}
+              size="sm"
+              color="white"
+              title="Ongedaan maken (Ctrl+Z)"
+            >
+              ↶ Ongedaan
+            </Button>
+            <Button
+              colorScheme="gray"
+              variant="outline"
+              onClick={handleRedo}
+              disabled={historyIndex === history.length - 1}
+              size="sm"
+              color="white"
+              title="Opnieuw (Ctrl+Y)"
+            >
+              ↷ Opnieuw
+            </Button>
+            <Button
               colorScheme="green"
               onClick={handleApplyCode}
               flex={1}
               size="sm"
+              color="white"
             >
               ✓ Toepassen
             </Button>
@@ -397,6 +338,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
               onClick={handleReset}
               flex={1}
               size="sm"
+              color="white"
             >
               ↻ Herstellen
             </Button>
@@ -405,6 +347,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
               size="sm"
               onClick={() => document.getElementById('image-upload')?.click()}
               title="Afbeelding invoegen op cursorpositie"
+              color="white"
             >
               🖼️ Afbeelding
             </Button>
@@ -438,7 +381,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
                 Jongere
               </Text>
               <Text fontFamily="mono" fontSize="11px" color="gray.400">
-                # Jongere: Voornaam
+                # Jongere: Joske
               </Text>
             </Box>
 
@@ -493,8 +436,7 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
         </Box>
       </HStack>
 
-      {/* Image Preview Modal */}
-      {expandedImageIndex !== null && (
+      {isInfoOpen && (
         <Box
           position="fixed"
           top={0}
@@ -506,66 +448,82 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
           alignItems="center"
           justifyContent="center"
           zIndex={1000}
-          onClick={() => setExpandedImageIndex(null)}
+          onClick={() => setIsInfoOpen(false)}
         >
           <Box
             bg="gray.800"
             color="white"
             borderRadius="lg"
-            p={4}
-            maxW="600px"
-            maxH="90vh"
+            p={8}
+            maxW="500px"
+            maxH="80vh"
             overflowY="auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <HStack justify="space-between" mb={3}>
-              <Text fontWeight="bold">Afbeelding weergeven</Text>
-              <Button size="sm" colorScheme="gray" variant="ghost" onClick={() => setExpandedImageIndex(null)}>
+            <HStack justify="space-between" mb={6}>
+              <Text fontSize="lg" fontWeight="bold">
+                ℹ️ Over de Code Editor
+              </Text>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setIsInfoOpen(false)}
+                color="white"
+                _hover={{ bg: 'gray.700' }}
+              >
                 ✕
               </Button>
             </HStack>
 
-            {(() => {
-              const positions = getImageOverlayPositions();
-              const image = positions[expandedImageIndex];
-              return image ? (
-                <VStack gap={3} align="stretch">
-                  <img
-                    src={image.src}
-                    alt={image.alt}
-                    style={{
-                      maxWidth: '100%',
-                      maxHeight: '400px',
-                      borderRadius: '8px',
-                      objectFit: 'contain',
-                    }}
-                  />
-                  <Box
-                    bg="gray.900"
-                    p={2}
-                    borderRadius="md"
-                    border="1px solid"
-                    borderColor="gray.700"
-                    maxH="150px"
-                    overflowY="auto"
-                  >
-                    <Text fontSize="xs" color="gray.300" fontFamily="mono" whiteSpace="pre-wrap" wordBreak="break-all">
-                      {`![${image.alt}](${image.src})`}
-                    </Text>
-                  </Box>
-                  <Button
-                    size="sm"
-                    colorScheme="blue"
-                    onClick={() => {
-                      navigator.clipboard.writeText(`![${image.alt}](${image.src})`);
-                      alert('Code gekopieerd naar klembord!');
-                    }}
-                  >
-                    📋 Code kopiëren
-                  </Button>
+            <VStack align="start" gap={4}>
+              <Box>
+                <Text fontWeight="bold" mb={2}>
+                  Geavanceerde Modus
+                </Text>
+                <Text fontSize="sm" color="gray.300">
+                  De code editor is een geavanceerde manier om je gezinsplan te beheren via een tekstgebaseerde DSL (Domain Specific Language). Dit is niet voor iedereen, maar voor wie het beheerst, biedt het aanzienlijke voordelen.
+                </Text>
+              </Box>
+
+              <Box>
+                <Text fontWeight="bold" mb={2}>
+                  Snelheidsvoordeel
+                </Text>
+                <Text fontSize="sm" color="gray.300">
+                  Zodra je vertrouwd bent met de syntaxis, kun je veel sneller grote wijzigingen aanbrengen. In plaats van door veel velden te klikken, schrijf je gewoon de code en pas je deze toe.
+                </Text>
+              </Box>
+
+              <Box>
+                <Text fontWeight="bold" mb={2}>
+                  Bulkbewerkingen
+                </Text>
+                <Text fontSize="sm" color="gray.300">
+                  Je kunt makkelijk meerdere facetten, details en secties tegelijk aanpassen met find/replace en andere tekstbewerkingstechnieken.
+                </Text>
+              </Box>
+
+              <Box>
+                <Text fontWeight="bold" mb={2}>
+                  Tips
+                </Text>
+                <VStack align="start" fontSize="sm" color="gray.300" gap={1}>
+                  <Text>• Volg de syntaxis nauwkeurig (beginnen met # voor jongere, ## voor facetten, - voor details)</Text>
+                  <Text>• Kleurwaarden gebruiken voor facetten (bijv. #FF6B6B)</Text>
+                  <Text>• Foto's toevoegen via de ![alt text](url) markdown syntax</Text>
+                  <Text>• Real-time suggesties helpen je met de juiste structuur</Text>
                 </VStack>
-              ) : null;
-            })()}
+              </Box>
+
+              <Button
+                w="100%"
+                colorScheme="blue"
+                onClick={() => setIsInfoOpen(false)}
+                mt={4}
+              >
+                Sluiten
+              </Button>
+            </VStack>
           </Box>
         </Box>
       )}

@@ -1,11 +1,13 @@
 import { useState, useRef, useEffect } from 'react'
-import { Box, HStack } from '@chakra-ui/react'
+import { Box, HStack, VStack, Text, Button } from '@chakra-ui/react'
 import './App.css'
 import type { FamilyPlan, LifeAspect, Detail } from './types'
 import { MindmapVisualization } from './components/MindmapVisualization'
 import { SidePanel } from './components/SidePanel'
 import { ActionBar } from './components/ActionBar'
 import { CodeEditor } from './components/CodeEditor'
+import { WysiwygEditor } from './components/WysiwygEditor'
+import { Disclaimer } from './components/Disclaimer'
 import { COLORS } from './constants'
 
 const LOCALSTORAGE_KEY = 'gezinsplan_autosave'
@@ -16,70 +18,58 @@ const DEFAULT_ASPECTS: LifeAspect[] = [
     title: 'School/Werk', 
     color: COLORS[0], 
     details: [
-      { id: '1-1', content: '<strong>Huide situatie:</strong> Volgt VMBO/HAVO onderwijs op school XYZ' },
-      { id: '1-2', content: '<strong>Sterke punten:</strong> Goed in wiskunde, creative en motorische vaardigheden' },
-      { id: '1-3', content: '<strong>Uitdagingen:</strong> Concentratie in drukke omgeving, lezen van lange teksten' },
-      { id: '1-4', content: '<strong>Doelstellingen:</strong> Diploma behalen, stage in bouwvak volgen' },
-      { id: '1-5', content: '<strong>Ondersteuning:</strong> Extra begeleiding Nederlands, mogelijkheid rustige studie ruimte' }
-    ] 
+      { id: '1-1', content: '<strong>Situatie:</strong> 2de jaar ASO, secundair onderwijs Gent' },
+      { id: '1-2', content: '<strong>Sterke punten:</strong> Wiskunde, techniek, creatief' },
+      { id: '1-3', content: '<strong>Uitdagingen:</strong> Concentratie, lange teksten' }
+    ],
+    subAspects: [
+      {
+        id: '1-sub-1',
+        title: 'Vakken',
+        color: '#FF8C8C',
+        details: [
+          { id: '1-sub-1-1', content: '<strong>Sterke vakken:</strong> Wiskunde, Informatica, Tekenen' },
+          { id: '1-sub-1-2', content: '<strong>Moeilijke vakken:</strong> Frans, Nederlands' }
+        ]
+      }
+    ]
   },
   { 
     id: '2', 
-    title: 'Gezin', 
+    title: 'Gezin & Vrienden', 
     color: COLORS[1], 
     details: [
-      { id: '2-1', content: '<strong>Gezinssamenstelling:</strong> Woont samen met beide ouders en jongere broer' },
-      { id: '2-2', content: '<strong>Familiedynamiek:</strong> Warme relatie met ouders, goed contact met broer' },
-      { id: '2-3', content: '<strong>Huishoudtaken:</strong> Helpt met afwas en schoonmaken kamers' },
-      { id: '2-4', content: '<strong>Gezinsactiviteiten:</strong> Weekenduit naar sport, maandelijks familiediner' },
-      { id: '2-5', content: '<strong>Communicatie:</strong> Open gesprekken, wekelijkse familiemeeting' }
+      { id: '2-1', content: '<strong>Gezin:</strong> Woont met beide ouders en zus in Antwerpen' },
+      { id: '2-2', content: '<strong>Vrienden:</strong> Vaste groep van 4-5 vrienden uit school' },
+      { id: '2-3', content: '<strong>Contacten:</strong> Warm gezin, goed sociaal contact' }
     ] 
   },
   { 
     id: '3', 
-    title: 'Vrienden', 
+    title: 'Gezondheid & Welzijn', 
     color: COLORS[2], 
     details: [
-      { id: '3-1', content: '<strong>Vriendschapsgroep:</strong> Vaste groep van 4-5 vrienden sinds vorige school' },
-      { id: '3-2', content: '<strong>Sociale interesses:</strong> Voetbal, gaming, films kijken samen' },
-      { id: '3-3', content: '<strong>Sociale vaardigheden:</strong> Goed in contacten maken, soms impulsief' },
-      { id: '3-4', content: '<strong>Ontmoetingsplekken:</strong> School, voetbalclub, elkaars huizen in weekend' },
-      { id: '3-5', content: '<strong>Mogelijke risico\'s:</strong> Groepsdruk bij bepaalde activiteiten' }
+      { id: '3-1', content: '<strong>Gezondheid:</strong> Gezond, regelmatig sporten (voetbal, skateboarden)' },
+      { id: '3-2', content: '<strong>Slaap & Voeding:</strong> 8 uur slaap, gezonde voeding thuis' },
+      { id: '3-3', content: '<strong>Welzijn:</strong> Over het algemeen content, soms onzekerheid',
+        sections: [
+          {
+            id: 'caw-1',
+            title: 'CAW Ondersteuning',
+            content: '<p><strong>Centrum voor Algemeen Welzijn (CAW)</strong></p><p>Professionele ondersteuning beschikbaar voor mentaal welzijn en persoonlijke begeleiding.</p>'
+          }
+        ]
+      }
     ] 
   },
   { 
     id: '4', 
-    title: 'Gezondheid', 
-    color: COLORS[3], 
+    title: 'Hobby\'s & Toekomst', 
+    color: COLORS[3],
     details: [
-      { id: '4-1', content: '<strong>Lichamelijke gezondheid:</strong> Gezond, regelmatig sporten (voetbal 2x per week)' },
-      { id: '4-2', content: '<strong>Medische informatie:</strong> Geen medicatie, allergie voor pinda\'s' },
-      { id: '4-3', content: '<strong>Slaap:</strong> Ongeveer 8 uur per nacht, soms moeite met slapen door telefoon' },
-      { id: '4-4', content: '<strong>Voeding:</strong> Gezonde voeding thuis, veel snacks op school' },
-      { id: '4-5', content: '<strong>Mentaal welzijn:</strong> Over het algemeen content, soms wat onzekerheid' }
-    ] 
-  },
-  { 
-    id: '5', 
-    title: 'Hobby\'s & Interesses', 
-    color: COLORS[4], 
-    details: [
-      { id: '5-1', content: '<strong>Voetbal:</strong> Speelt in jeugdelftaal, wat training en match per week' },
-      { id: '5-2', content: '<strong>Gaming:</strong> Speelt graag FIFA en Minecraft met vrienden' },
-      { id: '5-3', content: '<strong>Techniek:</strong> Interesse in computers, wil later IT studeren' },
-      { id: '5-4', content: '<strong>Muziek:</strong> Luistert naar hiphop en pop, geen instrument' },
-      { id: '5-5', content: '<strong>Potentieel:</strong> Zou graag programmeren leren' }
-    ] 
-  },
-  { 
-    id: '6', 
-    title: 'Toekomst & Doelen', 
-    color: COLORS[5],
-    details: [
-      { id: '6-1', content: '<strong>Korte termijn (1 jaar):</strong> Diploma halen, stage vinden' },
-      { id: '6-2', content: '<strong>Middellange termijn (3 jaar):</strong> MBO opleiding IT/Software Development' },
-      { id: '6-3', content: '<strong>Lange termijn:</strong> Werken als IT specialist, eigen bedrijf starten' },
-      { id: '6-4', content: '<strong>Ondersteuning nodig:</strong> Studiebegeleiding, netwerken in IT sector' }
+      { id: '4-1', content: '<strong>Hobby\'s:</strong> Voetbal, gaming (FIFA, Minecraft), skateboarden' },
+      { id: '4-2', content: '<strong>Interesses:</strong> Computers, technologie, IT' },
+      { id: '4-3', content: '<strong>Doelen:</strong> HBO-IT opleiding, werken als IT specialist' }
     ]
   }
 ]
@@ -106,7 +96,7 @@ function migrateDetailsToNewFormat(plan: FamilyPlan): FamilyPlan {
 }
 
 function App() {
-  // Initialize plan from localStorage or use defaults
+  // Initialize plan from localStorage or with empty plan
   const [plan, setPlan] = useState<FamilyPlan>(() => {
     try {
       const saved = localStorage.getItem(LOCALSTORAGE_KEY)
@@ -116,20 +106,20 @@ function App() {
         parsed.updatedAt = new Date(parsed.updatedAt)
         // Migrate old format to new format
         return migrateDetailsToNewFormat(parsed)
-        return parsed
       }
     } catch (error) {
       console.error('Failed to load from localStorage:', error)
     }
     
+    // Return empty plan as default
     return {
       id: '1',
       familyMember: {
         id: 'member-1',
-        name: 'Voornaam',
+        name: 'Gezin',
         photo: undefined,
       },
-      aspects: DEFAULT_ASPECTS,
+      aspects: [],
       createdAt: new Date(),
       updatedAt: new Date(),
     }
@@ -138,10 +128,25 @@ function App() {
   const [expandedAspect, setExpandedAspect] = useState<string | null>(null)
   const [editingDetailId, setEditingDetailId] = useState<{ aspectId: string; index: number } | null>(null)
   const [editingDetailValue, setEditingDetailValue] = useState('')
+  const [editingSectionId, setEditingSectionId] = useState<{ aspectId: string; detailIndex: number; sectionId: string } | null>(null)
+  const [editingSectionValue, setEditingSectionValue] = useState('')
+  const [editingSectionTitle, setEditingSectionTitle] = useState('')
   const [isExporting, setIsExporting] = useState(false)
   const [lastSavedTime, setLastSavedTime] = useState<Date | null>(null)
   const [isCodeEditorOpen, setIsCodeEditorOpen] = useState(false)
+  const [isDisclaimerOpen, setIsDisclaimerOpen] = useState(false)
   const mindmapRef = useRef<any>(null)
+
+  // Add template to the current plan
+  const handleAddTemplate = () => {
+    setPlan({
+      id: plan.id,
+      familyMember: plan.familyMember,
+      aspects: DEFAULT_ASPECTS,
+      createdAt: plan.createdAt,
+      updatedAt: new Date(),
+    })
+  }
 
   // Autosave to localStorage whenever plan changes
   useEffect(() => {
@@ -160,6 +165,29 @@ function App() {
   const handleDetailClick = (aspectId: string, detailIndex: number, detail: Detail) => {
     setEditingDetailId({ aspectId, index: detailIndex })
     setEditingDetailValue(detail.content)
+  }
+
+  const handleSectionClick = (aspectId: string, detailIndex: number, section: any) => {
+    setEditingSectionId({ aspectId, detailIndex, sectionId: section.id })
+    setEditingSectionValue(section.content)
+    setEditingSectionTitle(section.title)
+  }
+
+  const handleSectionSave = () => {
+    if (!editingSectionId) return
+    const newPlan = { ...plan }
+    const aspect = newPlan.aspects.find(a => a.id === editingSectionId.aspectId)
+    if (!aspect) return
+    const detail = aspect.details[editingSectionId.detailIndex]
+    if (!detail || !detail.sections) return
+    const section = detail.sections.find(s => s.id === editingSectionId.sectionId)
+    if (!section) return
+    section.content = editingSectionValue
+    section.title = editingSectionTitle
+    setPlan(newPlan)
+    setEditingSectionId(null)
+    setEditingSectionValue('')
+    setEditingSectionTitle('')
   }
 
   const handleAspectClick = (aspectId: string) => {
@@ -276,6 +304,8 @@ function App() {
         onSave={handleSave} 
         onLoad={handleLoad}
         onToggleCodeEditor={() => setIsCodeEditorOpen(true)}
+        onShowDisclaimer={() => setIsDisclaimerOpen(true)}
+        onAddTemplate={handleAddTemplate}
         isExporting={isExporting}
         lastSavedTime={lastSavedTime}
       />
@@ -290,6 +320,7 @@ function App() {
             expandedAspect={expandedAspect}
             onExpandedAspectChange={setExpandedAspect}
             onDetailClick={handleDetailClick}
+            onSectionClick={handleSectionClick}
           />
           
           {/* Main canvas */}
@@ -306,7 +337,62 @@ function App() {
               onEditingDetailValueChange={setEditingDetailValue}
             />
           </Box>
+
+          {/* Section Editor Panel */}
+          {editingSectionId && (
+            <Box 
+              w="400px" 
+              bg="gray.50" 
+              borderLeft="1px solid" 
+              borderColor="gray.200"
+              p={4}
+              overflowY="auto"
+              display="flex"
+              flexDir="column"
+              gap={4}
+            >
+              <div>
+                <Text fontWeight="bold" mb={1}>Sectie bewerken</Text>
+                <Text fontSize="sm" color="gray.600" mb={3}>
+                  Detail: {plan.aspects.find(a => a.id === editingSectionId.aspectId)?.details[editingSectionId.detailIndex]?.content.replace(/<[^>]*>/g, '').substring(0, 40)}...
+                </Text>
+                {editingSectionId && (
+                  <VStack gap={3} align="stretch">
+                    <div>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '4px' }}>Sectie naam</label>
+                      <input
+                        type="text"
+                        value={editingSectionTitle}
+                        onChange={(e) => setEditingSectionTitle(e.target.value)}
+                        style={{
+                          width: '100%',
+                          padding: '8px',
+                          border: '1px solid #cbd5e0',
+                          borderRadius: '4px',
+                          fontFamily: 'inherit',
+                          fontSize: '14px',
+                          boxSizing: 'border-box'
+                        }}
+                        placeholder="Voer sectie naam in..."
+                      />
+                    </div>
+                    <WysiwygEditor
+                      value={editingSectionValue}
+                      onChange={setEditingSectionValue}
+                      onSave={handleSectionSave}
+                      onCancel={() => {
+                        setEditingSectionId(null)
+                        setEditingSectionValue('')
+                        setEditingSectionTitle('')
+                      }}
+                    />
+                  </VStack>
+                )}
+              </div>
+            </Box>
+          )}
         </HStack>
+        <Disclaimer isOpen={isDisclaimerOpen} onClose={() => setIsDisclaimerOpen(false)} />
     </Box>
   )
 }

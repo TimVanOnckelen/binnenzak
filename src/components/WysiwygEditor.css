@@ -56,4 +56,20 @@
   max-width: 100%;
   height: auto;
   margin: 0.5rem 0;
+  cursor: pointer;
+}
+
+/* Resizable image styles */
+.tiptap-editor-wrapper .ProseMirror img.resizable-image {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+}
+
+.tiptap-editor-wrapper .ProseMirror img.resizable-image.is-selected {
+  outline: 2px solid #3182ce;
+  outline-offset: 2px;
+  resize: both;
+  overflow: auto;
 }

@@ -55,15 +55,16 @@ export const MindmapVisualization = forwardRef<
   const CENTER_X = 600;
   const CENTER_Y = 400;
   const CENTER_RADIUS = 70;
-  const ASPECT_RADIUS = 280;
+  const ASPECT_RADIUS = 350; // Increased from 280 to spread bubbles further apart
 
   const aspectCount = plan.aspects.length;
   const angleStep = (2 * Math.PI) / aspectCount;
 
-  // Expose export functions through ref
+  // Expose export and fit functions through ref
   useImperativeHandle(ref, () => ({
     exportToPNG,
     exportToSVG,
+    fitToView: handleFitToView,
   }));
 
   const calculateBubbleDimensions = (details: Detail[]): { width: number; height: number } => {
@@ -79,6 +80,14 @@ export const MindmapVisualization = forwardRef<
       const contentStr = typeof detail === 'string' ? detail : (detail?.content || '');
       const text = contentStr.replace(/<[^>]*>/g, '');
       maxDetailLength = Math.max(maxDetailLength, text.length);
+      
+      // Also check section content
+      if (detail?.sections) {
+        detail.sections.forEach(section => {
+          const sectionText = section.content.replace(/<[^>]*>/g, '');
+          maxDetailLength = Math.max(maxDetailLength, sectionText.length);
+        });
+      }
     });
     
     // Calculate width based on longest detail, prefer wider but more reasonable
@@ -96,7 +105,7 @@ export const MindmapVisualization = forwardRef<
       const hasImage = /<img/.test(contentStr);
       const hasTable = /<table/.test(contentStr);
       
-      if (!text && !hasImage && !hasTable) return; // Skip completely empty details
+      if (!text && !hasImage && !hasTable && (!detail?.sections || detail.sections.length === 0)) return; // Skip completely empty details
       
       let detailHeight = 0;
       
@@ -117,6 +126,27 @@ export const MindmapVisualization = forwardRef<
       if (hasTable) {
         // Tables typically need 60-80px base + content
         detailHeight += 80;
+      }
+      
+      // Sections height
+      if (detail?.sections && detail.sections.length > 0) {
+        // Each section takes space: title (20px) + content (variable) + padding (8px)
+        detail.sections.forEach(section => {
+          let sectionHeight = 20; // Title
+          const sectionText = section.content.replace(/<[^>]*>/g, '').trim();
+          const hasImageInSection = /<img/.test(section.content);
+          
+          if (sectionText) {
+            const sectionLines = Math.max(1, Math.ceil(sectionText.length / (charPerLineAtWidth / detail.sections!.length)));
+            sectionHeight += sectionLines * 14; // 14px per line for section content
+          }
+          
+          if (hasImageInSection) {
+            sectionHeight += (contentWidth / detail.sections!.length) * 0.75; // Scaled image height
+          }
+          
+          detailHeight += sectionHeight + 8;
+        });
       }
       
       totalHeight += detailHeight + 10; // 10px margin between details
@@ -277,6 +307,69 @@ export const MindmapVisualization = forwardRef<
     else if (e.key === 'Escape') setSelected(null);
   };
 
+  const calculateContentBounds = () => {
+    // Calculate bounding box for all content
+    let minX = CENTER_X - CENTER_RADIUS;
+    let maxX = CENTER_X + CENTER_RADIUS;
+    let minY = CENTER_Y - CENTER_RADIUS;
+    let maxY = CENTER_Y + CENTER_RADIUS;
+
+    // Check each aspect
+    plan.aspects.forEach((aspect, index) => {
+      const pos = getAspectPosition(aspect, index);
+      const titleLength = aspect.title.length;
+      const titleWidth = Math.min(150, Math.max(90, titleLength * 7.5 + 20));
+      const titleHeight = titleLength > 12 ? 70 : 50;
+
+      const detailDimensions = aspect.details.length > 0 ? calculateBubbleDimensions(aspect.details) : { width: 100, height: 0 };
+      const bubbleWidth = Math.max(detailDimensions.width, titleWidth);
+      const detailsHeight = detailDimensions.height;
+      const totalHeight = titleHeight + 10 + detailsHeight;
+      
+      const startY = pos.y - totalHeight / 2;
+      const endY = pos.y + totalHeight / 2;
+      const startX = pos.x - bubbleWidth / 2;
+      const endX = pos.x + bubbleWidth / 2;
+
+      minX = Math.min(minX, startX);
+      maxX = Math.max(maxX, endX);
+      minY = Math.min(minY, startY);
+      maxY = Math.max(maxY, endY);
+    });
+
+    // Add padding
+    const padding = 20;
+    return {
+      x: Math.max(0, minX - padding),
+      y: Math.max(0, minY - padding),
+      width: maxX - minX + padding * 2,
+      height: maxY - minY + padding * 2,
+    };
+  };
+
+  const handleFitToView = () => {
+    if (!svgRef.current) return;
+    
+    const bounds = calculateContentBounds();
+    const svg = svgRef.current;
+    const rect = svg.getBoundingClientRect();
+    const viewportWidth = rect.width;
+    const viewportHeight = rect.height;
+    
+    // Calculate zoom to fit content
+    const zoomX = viewportWidth / bounds.width;
+    const zoomY = viewportHeight / bounds.height;
+    const newZoom = Math.min(zoomX, zoomY) * 0.95; // 0.95 for some padding
+    
+    // Calculate pan to center content
+    const newPanX = (viewportWidth / 2 / newZoom) - (bounds.x + bounds.width / 2);
+    const newPanY = (viewportHeight / 2 / newZoom) - (bounds.y + bounds.height / 2);
+    
+    setZoom(newZoom);
+    setPanX(newPanX);
+    setPanY(newPanY);
+  };
+
   const exportToSVG = async () => {
     return new Promise<void>((resolve) => {
       if (!svgRef.current) {
@@ -284,13 +377,36 @@ export const MindmapVisualization = forwardRef<
         return;
       }
       
-      // Clone the SVG to avoid modifying the original
-      const svgClone = svgRef.current.cloneNode(true) as SVGSVGElement;
+      // Save current zoom/pan state
+      const savedZoom = zoom;
+      const savedPanX = panX;
+      const savedPanY = panY;
       
-      // Ensure we export the full viewBox, not just visible area
-      svgClone.setAttribute('viewBox', '0 0 1200 800');
-      svgClone.setAttribute('width', '1200');
-      svgClone.setAttribute('height', '800');
+      // Temporarily reset zoom and pan for clean export
+      setZoom(1);
+      setPanX(0);
+      setPanY(0);
+      
+      // Use setTimeout to ensure the DOM updates before cloning
+      setTimeout(() => {
+        // Clone the SVG to avoid modifying the original
+        const svgClone = svgRef.current?.cloneNode(true) as SVGSVGElement;
+      
+      // Calculate actual content bounds
+      const bounds = calculateContentBounds();
+      svgClone.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
+      svgClone.setAttribute('width', Math.round(bounds.width).toString());
+      svgClone.setAttribute('height', Math.round(bounds.height).toString());
+      
+      // Translate all content to be positioned relative to the bounds origin
+      const mainGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      mainGroup.setAttribute('transform', `translate(${-bounds.x}, ${-bounds.y})`);
+      
+      // Move all child elements into the translation group
+      while (svgClone.firstChild) {
+        mainGroup.appendChild(svgClone.firstChild);
+      }
+      svgClone.appendChild(mainGroup);
       
       // Fix image sizes in foreignObjects before export
       const foreignObjects = svgClone.querySelectorAll('foreignObject');
@@ -359,7 +475,13 @@ export const MindmapVisualization = forwardRef<
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
+      
+      // Restore zoom/pan state
+      setZoom(savedZoom);
+      setPanX(savedPanX);
+      setPanY(savedPanY);
       resolve();
+        }, 50);
     });
   };
 
@@ -370,13 +492,36 @@ export const MindmapVisualization = forwardRef<
         return;
       }
       
-      // Use a canvas to convert SVG to PNG
-      const svgClone = svgRef.current.cloneNode(true) as SVGSVGElement;
+      // Save current zoom/pan state
+      const savedZoom = zoom;
+      const savedPanX = panX;
+      const savedPanY = panY;
       
-      // Ensure we export the full viewBox, not just visible area
-      svgClone.setAttribute('viewBox', '0 0 1200 800');
-      svgClone.setAttribute('width', '1200');
-      svgClone.setAttribute('height', '800');
+      // Temporarily reset zoom and pan for clean export
+      setZoom(1);
+      setPanX(0);
+      setPanY(0);
+      
+      // Use setTimeout to ensure the DOM updates before cloning
+      setTimeout(() => {
+        // Use a canvas to convert SVG to PNG
+        const svgClone = svgRef.current?.cloneNode(true) as SVGSVGElement;
+      
+      // Calculate actual content bounds
+      const bounds = calculateContentBounds();
+      svgClone.setAttribute('viewBox', `0 0 ${bounds.width} ${bounds.height}`);
+      svgClone.setAttribute('width', Math.round(bounds.width).toString());
+      svgClone.setAttribute('height', Math.round(bounds.height).toString());
+      
+      // Translate all content to be positioned relative to the bounds origin
+      const pngMainGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      pngMainGroup.setAttribute('transform', `translate(${-bounds.x}, ${-bounds.y})`);
+      
+      // Move all child elements into the translation group
+      while (svgClone.firstChild) {
+        pngMainGroup.appendChild(svgClone.firstChild);
+      }
+      svgClone.appendChild(pngMainGroup);
       
       // Fix image sizes in foreignObjects before export
       const foreignObjects = svgClone.querySelectorAll('foreignObject');
@@ -431,20 +576,25 @@ export const MindmapVisualization = forwardRef<
       const addDetailButtons = svgClone.querySelectorAll('.add-detail-button');
       addDetailButtons.forEach(btn => btn.remove());
       
-      // Set proper dimensions
-      svgClone.setAttribute('width', '1200');
-      svgClone.setAttribute('height', '800');
+      // Set proper dimensions based on bounds (already calculated above)
+      const canvasWidth = Math.round(bounds.width);
+      const canvasHeight = Math.round(bounds.height);
+      svgClone.setAttribute('width', canvasWidth.toString());
+      svgClone.setAttribute('height', canvasHeight.toString());
       
       const serializer = new XMLSerializer();
       const svgString = serializer.serializeToString(svgClone);
       
       // Create canvas and draw SVG using base64 data URL
       const canvas = document.createElement('canvas');
-      canvas.width = 1200;
-      canvas.height = 800;
+      canvas.width = canvasWidth;
+      canvas.height = canvasHeight;
       const ctx = canvas.getContext('2d');
       
       if (!ctx) {
+        setZoom(savedZoom);
+        setPanX(savedPanX);
+        setPanY(savedPanY);
         resolve();
         return;
       }
@@ -462,6 +612,9 @@ export const MindmapVisualization = forwardRef<
         // Download PNG
         canvas.toBlob((blob) => {
           if (!blob) {
+            setZoom(savedZoom);
+            setPanX(savedPanX);
+            setPanY(savedPanY);
             resolve();
             return;
           }
@@ -473,14 +626,23 @@ export const MindmapVisualization = forwardRef<
           link.click();
           document.body.removeChild(link);
           URL.revokeObjectURL(pngUrl);
+          
+          // Restore zoom/pan state
+          setZoom(savedZoom);
+          setPanX(savedPanX);
+          setPanY(savedPanY);
           resolve();
         });
       };
       img.onerror = () => {
         console.error('Failed to load SVG for PNG export');
+        setZoom(savedZoom);
+        setPanX(savedPanX);
+        setPanY(savedPanY);
         resolve();
       };
       img.src = dataUrl;
+        }, 50);
     });
   };
 
@@ -518,7 +680,20 @@ export const MindmapVisualization = forwardRef<
       const newX = e.clientX / zoom - dragOffset.x - panX / zoom;
       const newY = e.clientY / zoom - dragOffset.y - panY / zoom;
       const updatedPlan = { ...plan };
-      const aspect = updatedPlan.aspects.find(a => a.id === draggedAspectId);
+      
+      // First, try to find in main aspects
+      let aspect = updatedPlan.aspects.find(a => a.id === draggedAspectId);
+      
+      // If not found in main aspects, search in sub-aspects
+      if (!aspect) {
+        for (const mainAspect of updatedPlan.aspects) {
+          if (mainAspect.subAspects) {
+            aspect = mainAspect.subAspects.find(sa => sa.id === draggedAspectId);
+            if (aspect) break;
+          }
+        }
+      }
+      
       if (aspect) {
         aspect.x = newX;
         aspect.y = newY;
@@ -556,6 +731,41 @@ export const MindmapVisualization = forwardRef<
         onWheel={handleWheel}
         cursor={isPanning ? 'grabbing' : draggedAspectId ? 'grabbing' : 'grab'}
       >
+        {/* Zoom and Fit Controls */}
+        <VStack
+          position="absolute"
+          bottom={4}
+          right={4}
+          gap={1}
+          zIndex={1000}
+          bg="white"
+          p={2}
+          borderRadius="md"
+          shadow="md"
+        >
+          <Button
+            size="sm"
+            onClick={() => setZoom(Math.min(3, zoom + 0.2))}
+            title="Zoom in"
+          >
+            +
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => setZoom(Math.max(0.5, zoom - 0.2))}
+            title="Zoom out"
+          >
+            −
+          </Button>
+          <Button
+            size="sm"
+            onClick={handleFitToView}
+            title="Fit all items on screen"
+          >
+            ⊞
+          </Button>
+        </VStack>
+
         <svg 
           ref={svgRef}
           className="mindmap-svg" 
@@ -591,6 +801,38 @@ export const MindmapVisualization = forwardRef<
             );
           })}
 
+          {/* Draw sub-aspect connecting lines (before bubbles so they appear behind) */}
+          {plan.aspects.map((aspect: LifeAspect, index: number) => {
+            if (!aspect.subAspects || aspect.subAspects.length === 0) return null;
+            
+            const parentPos = getAspectPosition(aspect, index);
+            const subAspectCount = aspect.subAspects.length;
+            const subAngleStep = (2 * Math.PI) / subAspectCount;
+            const subRadius = 220;
+            
+            return aspect.subAspects.map((subAspect: LifeAspect, subIndex: number) => {
+              const angle = subIndex * subAngleStep - Math.PI / 2;
+              const subPos = {
+                x: parentPos.x + Math.cos(angle) * subRadius,
+                y: parentPos.y + Math.sin(angle) * subRadius
+              };
+              
+              return (
+                <line
+                  key={`sub-line-${subAspect.id}`}
+                  x1={parentPos.x}
+                  y1={parentPos.y}
+                  x2={subPos.x}
+                  y2={subPos.y}
+                  stroke="#999"
+                  strokeWidth="2"
+                  opacity="0.6"
+                  style={{ pointerEvents: 'none' }}
+                />
+              );
+            });
+          })}
+
           {/* Draw all bubbles and details */}
           {plan.aspects.map((aspect: LifeAspect, index: number) => {
             const pos = getAspectPosition(aspect, index);
@@ -607,7 +849,7 @@ export const MindmapVisualization = forwardRef<
             const detailsHeight = detailDimensions.height;
             const totalHeight = titleHeight + 10 + detailsHeight;
             const startY = pos.y - totalHeight / 2;
-            const titleY = startY + titleHeight / 2;
+            const titleY = startY + (titleLength > 15 ? titleHeight / 2 + 4 : titleHeight / 2);
             const detailsY = startY + titleHeight - 10;
 
             return (
@@ -642,7 +884,7 @@ export const MindmapVisualization = forwardRef<
                   {aspect.title.length > 15 ? (
                     <>
                       <tspan x={pos.x} dy="0">{aspect.title.substring(0, Math.ceil(aspect.title.length / 2))}</tspan>
-                      <tspan x={pos.x} dy="1.2em">{aspect.title.substring(Math.ceil(aspect.title.length / 2))}</tspan>
+                      <tspan x={pos.x} dy="14">{aspect.title.substring(Math.ceil(aspect.title.length / 2))}</tspan>
                     </>
                   ) : (
                     aspect.title
@@ -672,9 +914,9 @@ export const MindmapVisualization = forwardRef<
                       width={bubbleWidth - detailPadding * 2}
                       height={detailsHeight - detailPadding * 2}
                       onClick={() => handleAspectClick(aspect)}
-                      style={{ pointerEvents: 'none', overflow: 'visible' }}
+                      style={{ pointerEvents: 'none', overflow: 'hidden' }}
                     >
-                      <div style={{ fontSize: '11px', color: '#333', lineHeight: '1.4', padding: '0 2px' }}>
+                      <div style={{ fontSize: '11px', color: '#333', lineHeight: '1.4', padding: '0 2px', overflow: 'hidden', width: '100%', height: '100%' }}>
                         {aspect.details.map((detail: Detail, detailIndex: number) => (
                           <div
                             key={`detail-preview-${detailIndex}`}
@@ -731,10 +973,9 @@ export const MindmapVisualization = forwardRef<
                                       fontSize: '8px',
                                       whiteSpace: 'normal',
                                       wordBreak: 'break-word',
-                                      maxHeight: '30px',
                                       overflow: 'hidden',
-                                    }}>
-                                      {section.content.replace(/<[^>]*>/g, '')}
+                                    }} className="section-content">
+                                      <div style={{ fontSize: '8px' }} dangerouslySetInnerHTML={{ __html: section.content }} />
                                     </div>
                                   </div>
                                 ))}
@@ -789,6 +1030,173 @@ export const MindmapVisualization = forwardRef<
             );
           })}
 
+          {/* Draw sub-aspects for each aspect */}
+          {plan.aspects.map((aspect: LifeAspect, index: number) => {
+            if (!aspect.subAspects || aspect.subAspects.length === 0) return null;
+            
+            const parentPos = getAspectPosition(aspect, index);
+            const subAspectCount = aspect.subAspects.length;
+            const subAngleStep = (2 * Math.PI) / subAspectCount;
+            const subRadius = 220; // Distance from parent aspect - increased to avoid overlap
+            
+            return aspect.subAspects.map((subAspect: LifeAspect, subIndex: number) => {
+              const angle = subIndex * subAngleStep - Math.PI / 2; // Start from top
+              const subPos = {
+                x: parentPos.x + Math.cos(angle) * subRadius,
+                y: parentPos.y + Math.sin(angle) * subRadius
+              };
+              
+              const textColor = getTextColor(subAspect.color);
+              const titleLength = subAspect.title.length;
+              const titleWidth = Math.min(120, Math.max(70, titleLength * 7 + 15));
+              const titleHeight = titleLength > 12 ? 60 : 45;
+              
+              // Calculate sub-aspect detail bubble dimensions
+              const subDetailDimensions = subAspect.details.length > 0 ? calculateBubbleDimensions(subAspect.details) : { width: 80, height: 0 };
+              const subBubbleWidth = Math.max(subDetailDimensions.width, titleWidth);
+              const subDetailsHeight = subDetailDimensions.height;
+              const subTotalHeight = titleHeight + 8 + subDetailsHeight;
+              const subStartY = subPos.y - subTotalHeight / 2;
+              const subDetailsY = subStartY + titleHeight - 8;
+              
+              return (
+                <g key={`sub-aspect-${subAspect.id}`}>
+                  {/* Sub-aspect Title Bubble */}
+                  <rect 
+                    x={subPos.x - titleWidth / 2} 
+                    y={subStartY}
+                    width={titleWidth}
+                    height={titleHeight}
+                    rx="8" 
+                    ry="8"
+                    fill={subAspect.color} 
+                    stroke="#333" 
+                    strokeWidth="1.5" 
+                    opacity="0.9"
+                    onClick={() => handleAspectClick(subAspect)}
+                    onMouseDown={(e) => handleAspectMouseDown(e as any, subAspect.id, subPos)}
+                    style={{ cursor: draggedAspectId === subAspect.id ? 'grabbing' : 'grab' }}
+                  />
+                  <text 
+                    x={subPos.x} 
+                    y={subStartY + titleHeight / 2} 
+                    textAnchor="middle" 
+                    dominantBaseline="middle" 
+                    fontSize="10" 
+                    fontWeight="bold" 
+                    fill={textColor}
+                    onMouseDown={(e) => handleAspectMouseDown(e as any, subAspect.id, subPos)}
+                    style={{ cursor: draggedAspectId === subAspect.id ? 'grabbing' : 'grab', pointerEvents: 'auto' }}
+                  >
+                    {subAspect.title.length > 12 ? (
+                      <>
+                        <tspan x={subPos.x} dy="0">{subAspect.title.substring(0, Math.ceil(subAspect.title.length / 2))}</tspan>
+                        <tspan x={subPos.x} dy="12">{subAspect.title.substring(Math.ceil(subAspect.title.length / 2))}</tspan>
+                      </>
+                    ) : (
+                      subAspect.title
+                    )}
+                  </text>
+                  
+                  {/* Sub-aspect Details Bubble */}
+                  {subAspect.details.length > 0 && (
+                    <g>
+                      <rect 
+                        x={subPos.x - subBubbleWidth / 2} 
+                        y={subDetailsY} 
+                        width={subBubbleWidth} 
+                        height={subDetailsHeight} 
+                        rx="8" 
+                        fill="white" 
+                        stroke="#333" 
+                        strokeWidth="1.5"
+                        opacity="0.95"
+                        onClick={() => handleAspectClick(subAspect)}
+                        onMouseDown={(e) => handleAspectMouseDown(e as any, subAspect.id, subPos)}
+                        style={{ cursor: draggedAspectId === subAspect.id ? 'grabbing' : 'grab' }}
+                      />
+                      {/* Use foreignObject to render HTML content */}
+                      <foreignObject
+                        x={subPos.x - subBubbleWidth / 2 + 8}
+                        y={subDetailsY + 8}
+                        width={subBubbleWidth - 16}
+                        height={subDetailsHeight - 16}
+                        onClick={() => handleAspectClick(subAspect)}
+                        style={{ pointerEvents: 'none', overflow: 'hidden' }}
+                      >
+                        <div style={{ fontSize: '9px', color: '#333', lineHeight: '1.3', overflow: 'hidden', width: '100%', height: '100%' }}>
+                          {subAspect.details.map((detail: Detail, detailIndex: number) => (
+                            <div
+                              key={`sub-detail-preview-${detailIndex}`}
+                              style={{
+                                marginBottom: '4px',
+                                cursor: 'pointer',
+                                wordBreak: 'break-word',
+                                whiteSpace: 'normal',
+                                borderBottom: '1px solid #e0e0e0',
+                                paddingBottom: '2px',
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDetailClick(subAspect.id, detailIndex, detail);
+                              }}
+                            >
+                              <span dangerouslySetInnerHTML={{
+                                __html: detail.content,
+                              }} />
+                            </div>
+                          ))}
+                        </div>
+                      </foreignObject>
+                      {/* Add new detail button for sub-aspect */}
+                      <g 
+                        className="add-detail-button"
+                        onClick={() => {
+                          const updatedPlan = { ...plan };
+                          const parentAsp = updatedPlan.aspects.find(a => a.id === aspect.id);
+                          if (parentAsp && parentAsp.subAspects) {
+                            const subAsp = parentAsp.subAspects.find(sa => sa.id === subAspect.id);
+                            if (subAsp) {
+                              const newDetail: Detail = {
+                                id: Date.now().toString(),
+                                content: 'New detail'
+                              };
+                              subAsp.details.push(newDetail);
+                              updatedPlan.updatedAt = new Date();
+                              onUpdate(updatedPlan);
+                            }
+                          }
+                        }} 
+                        style={{ cursor: 'pointer' }}
+                      >
+                        <circle
+                          cx={subPos.x + subBubbleWidth / 2 - 8}
+                          cy={subDetailsY - 6}
+                          r="8"
+                          fill="#4299e1"
+                          stroke="#2c5282"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x={subPos.x + subBubbleWidth / 2 - 8}
+                          y={subDetailsY - 6}
+                          textAnchor="middle"
+                          dominantBaseline="middle"
+                          fontSize="12"
+                          fontWeight="bold"
+                          fill="white"
+                          style={{ pointerEvents: 'none' }}
+                        >
+                          +
+                        </text>
+                      </g>
+                    </g>
+                  )}
+                </g>
+              );
+            });
+          })}
+
           {/* Draw center bubble on top */}
           <g onClick={handleMemberClick} style={{ cursor: 'pointer' }}>
             {plan.familyMember.photo ? (
@@ -814,33 +1222,28 @@ export const MindmapVisualization = forwardRef<
                   fontWeight="bold" 
                   fill="#1a202c"
                 >
-                  {plan.familyMember.name}
+                  {plan.familyMember.name.length > 15 
+                    ? plan.familyMember.name.substring(0, 12) + '...'
+                    : plan.familyMember.name}
                 </text>
               </>
             ) : (
               <>
                 {/* Empty state - white rounded rect */}
                 <rect x={CENTER_X - CENTER_RADIUS} y={CENTER_Y - CENTER_RADIUS} width={CENTER_RADIUS * 2} height={CENTER_RADIUS * 2} rx="15" fill="#f0f0f0" stroke="#333" strokeWidth="3" />
-                {/* Placeholder text */}
+                {/* Just the name */}
                 <text 
                   x={CENTER_X} 
-                  y={CENTER_Y - 10} 
+                  y={CENTER_Y} 
                   textAnchor="middle" 
                   dominantBaseline="middle" 
-                  fontSize="30"
-                  fill="#ccc"
-                >
-                  📷
-                </text>
-                <text 
-                  x={CENTER_X} 
-                  y={CENTER_Y + 15} 
-                  textAnchor="middle" 
-                  fontSize="12" 
+                  fontSize="14" 
                   fontWeight="bold" 
                   fill="#1a202c"
                 >
-                  {plan.familyMember.name}
+                  {plan.familyMember.name.length > 15 
+                    ? plan.familyMember.name.substring(0, 12) + '...'
+                    : plan.familyMember.name}
                 </text>
               </>
             )}
@@ -858,13 +1261,36 @@ export const MindmapVisualization = forwardRef<
 
       {editingDetailId ? (
         <Box w="300px" h="100%" bg="white" borderLeftWidth="1px" borderColor="gray.200" p={3} display="flex" flexDir="column" gap={3}>
-          <HStack justify="space-between" pb={2} borderBottom="1px solid" borderColor="gray.200">
-            <Text fontSize="sm" fontWeight="bold" color="gray.800">Detail bewerken</Text>
-            <Button colorScheme="gray" variant="ghost" size="xs" onClick={() => {
-              onEditingDetailIdChange(null);
-              onEditingDetailValueChange('');
-            }}>✕</Button>
-          </HStack>
+          <VStack align="stretch" pb={2} borderBottom="1px solid" borderColor="gray.200" gap={2}>
+            <HStack justify="space-between">
+              <Text fontSize="sm" fontWeight="bold" color="gray.800">Detail bewerken</Text>
+              <Button colorScheme="gray" variant="ghost" size="xs" onClick={() => {
+                onEditingDetailIdChange(null);
+                onEditingDetailValueChange('');
+              }}>✕</Button>
+            </HStack>
+            {(() => {
+              const detail = plan.aspects.find(a => a.id === editingDetailId.aspectId)?.details[editingDetailId.index];
+              return detail?.sections && detail.sections.length > 0 ? (
+                <HStack gap={1} flexWrap="wrap" w="100%">
+                  {detail.sections.map((section) => (
+                    <Box
+                      key={section.id}
+                      bg="blue.100"
+                      color="blue.700"
+                      fontSize="xs"
+                      px={2}
+                      py={1}
+                      borderRadius="sm"
+                      fontWeight="500"
+                    >
+                      {section.title}
+                    </Box>
+                  ))}
+                </HStack>
+              ) : null;
+            })()}
+          </VStack>
           <Box flex={1} overflowY="auto">
             <WysiwygEditor
               value={editingDetailValue}

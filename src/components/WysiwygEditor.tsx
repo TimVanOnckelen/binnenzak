@@ -22,6 +22,15 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
   onSave,
   onCancel,
 }) => {
+  const editorRef = React.useRef<HTMLDivElement>(null);
+  const [resizingImage, setResizingImage] = React.useState<{
+    element: HTMLImageElement;
+    startX: number;
+    startY: number;
+    startWidth: number;
+    startHeight: number;
+  } | null>(null);
+
   const editor = useEditor({
     extensions: [
       StarterKit,
@@ -31,8 +40,33 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       TableRow,
       TableHeader,
       TableCell,
-      Image.configure({
+      Image.extend({
+        addAttributes() {
+          return {
+            ...this.parent?.(),
+            width: {
+              default: null,
+              parseHTML: element => element.style.width?.replace('px', ''),
+              renderHTML: attributes => {
+                if (!attributes.width) return {};
+                return { style: `width: ${attributes.width}px; height: auto;` };
+              },
+            },
+            height: {
+              default: null,
+              parseHTML: element => element.style.height?.replace('px', ''),
+              renderHTML: attributes => {
+                if (!attributes.height) return {};
+                return { style: `height: ${attributes.height}px; width: auto;` };
+              },
+            },
+          };
+        },
+      }).configure({
         allowBase64: true,
+        HTMLAttributes: {
+          class: 'resizable-image',
+        },
       }),
     ],
     content: value,
@@ -40,6 +74,56 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
       onChange(editor.getHTML());
     },
   });
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    const target = e.target as HTMLElement;
+    if (target.tagName === 'IMG') {
+      const img = target as HTMLImageElement;
+      setResizingImage({
+        element: img,
+        startX: e.clientX,
+        startY: e.clientY,
+        startWidth: img.offsetWidth,
+        startHeight: img.offsetHeight,
+      });
+      e.preventDefault();
+    }
+  };
+
+  React.useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (!resizingImage) return;
+
+      const deltaX = e.clientX - resizingImage.startX;
+      const ratio = resizingImage.startWidth / resizingImage.startHeight;
+
+      // Use deltaX for width change, maintain aspect ratio
+      const newWidth = Math.max(50, resizingImage.startWidth + deltaX);
+      const newHeight = newWidth / ratio;
+
+      resizingImage.element.style.width = `${newWidth}px`;
+      resizingImage.element.style.height = `${newHeight}px`;
+    };
+
+    const handleMouseUp = () => {
+      if (resizingImage) {
+        // Update editor content after resize
+        if (editor) {
+          onChange(editor.getHTML());
+        }
+      }
+      setResizingImage(null);
+    };
+
+    if (resizingImage) {
+      document.addEventListener('mousemove', handleMouseMove);
+      document.addEventListener('mouseup', handleMouseUp);
+      return () => {
+        document.removeEventListener('mousemove', handleMouseMove);
+        document.removeEventListener('mouseup', handleMouseUp);
+      };
+    }
+  }, [resizingImage, editor, onChange]);
 
   if (!editor) {
     return null;
@@ -144,6 +228,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
 
       {/* Editor */}
       <Box
+        ref={editorRef}
         className="tiptap-editor-wrapper"
         flex={1}
         bg="white"
@@ -152,6 +237,7 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
         borderRadius="md"
         p={3}
         overflowY="auto"
+        onMouseDown={handleMouseDown}
       >
         <EditorContent editor={editor} />
       </Box>

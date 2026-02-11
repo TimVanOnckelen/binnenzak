@@ -17,6 +17,8 @@ interface ActionBarProps {
   onExportPNG?: () => void;
   onExportSVG?: () => void;
   onToggleCodeEditor?: () => void;
+  onShowDisclaimer?: () => void;
+  onAddTemplate?: () => void;
   isExporting?: boolean;
   lastSavedTime?: Date | null;
 }
@@ -28,6 +30,8 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   onExportPNG,
   onExportSVG,
   onToggleCodeEditor,
+  onShowDisclaimer,
+  onAddTemplate,
   isExporting = false,
   lastSavedTime = null,
 }) => {
@@ -95,6 +99,18 @@ export const ActionBar: React.FC<ActionBarProps> = ({
           >
             {'<>'} Code
           </Button>
+
+          <Button 
+            variant="ghost" 
+            size="sm" 
+            colorScheme="gray" 
+            color="white" 
+            fontSize="sm"
+            onClick={onShowDisclaimer}
+            title="Over Gezinsplan"
+          >
+            ? Help
+          </Button>
           {bestandOpen && (
             <VStack
               position="absolute"
@@ -124,6 +140,22 @@ export const ActionBar: React.FC<ActionBarProps> = ({
                 disabled={isExporting}
               >
                 <FiFileText /> Nieuw plan
+              </Button>
+              <Box h="1px" bg="gray.600" w="100%" />
+              <Button
+                variant="ghost"
+                size="sm"
+                w="100%"
+                justifyContent="flex-start"
+                borderRadius={0}
+                color="white"
+                onClick={() => {
+                  onAddTemplate?.();
+                  setBestandOpen(false);
+                }}
+                disabled={isExporting}
+              >
+                <FiFileText /> Laad template
               </Button>
               <Box h="1px" bg="gray.600" w="100%" />
               <Button
