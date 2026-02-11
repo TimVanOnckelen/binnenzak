@@ -1,0 +1,207 @@
+import React, { useState } from 'react';
+import {
+  Box,
+  HStack,
+  Button,
+  Text,
+  VStack,
+} from '@chakra-ui/react';
+import { FiSave, FiDownload, FiImage, FiFileText } from 'react-icons/fi';
+import { MdDriveFolderUpload } from 'react-icons/md';
+
+interface ActionBarProps {
+  onNew?: () => void;
+  onOpen?: () => void;
+  onLoad?: () => void;
+  onSave?: () => void;
+  onExportPNG?: () => void;
+  onExportSVG?: () => void;
+  onToggleCodeEditor?: () => void;
+  isExporting?: boolean;
+  lastSavedTime?: Date | null;
+}
+
+export const ActionBar: React.FC<ActionBarProps> = ({
+  onNew,
+  onLoad,
+  onSave,
+  onExportPNG,
+  onExportSVG,
+  onToggleCodeEditor,
+  isExporting = false,
+  lastSavedTime = null,
+}) => {
+  const [bestandOpen, setBestandOpen] = useState(false);
+
+  const getLastSavedText = () => {
+    if (!lastSavedTime) return '';
+    const now = new Date();
+    const diffSeconds = Math.floor((now.getTime() - lastSavedTime.getTime()) / 1000);
+    
+    if (diffSeconds < 60) {
+      return 'Zojuist opgeslagen';
+    } else if (diffSeconds < 3600) {
+      const minutes = Math.floor(diffSeconds / 60);
+      return `${minutes}m geleden opgeslagen`;
+    } else {
+      const hours = Math.floor(diffSeconds / 3600);
+      return `${hours}u geleden opgeslagen`;
+    }
+  };
+
+  return (
+    <Box
+      w="100%"
+      h="auto"
+      bg="gray.800"
+      borderBottomWidth="1px"
+      borderColor="gray.700"
+      px={4}
+      py={2}
+      display="flex"
+      alignItems="center"
+      gap={4}
+    >
+      {/* App Title */}
+      <Text fontSize="lg" fontWeight="bold" color="blue.400" minW="fit-content">
+        🎯 Gezinsplan
+      </Text>
+
+      {/* Divider */}
+      <Box w="1px" h="24px" bg="gray.600" />
+
+      {/* Menu Items */}
+      <HStack gap={1} position="relative">
+        <Box position="relative">
+          <Button 
+            variant="ghost" 
+            size="sm" 
+            colorScheme="gray" 
+            color="white" 
+            fontSize="sm"
+            onClick={() => setBestandOpen(!bestandOpen)}
+          >
+            Bestand ▼
+          </Button>
+
+          <Button 
+            variant="ghost" 
+            size="sm" 
+            colorScheme="blue" 
+            color="cyan.300" 
+            fontSize="sm"
+            onClick={onToggleCodeEditor}
+            title="Open code editor"
+          >
+            {'<>'} Code
+          </Button>
+          {bestandOpen && (
+            <VStack
+              position="absolute"
+              top="100%"
+              left={0}
+              bg="gray.700"
+              borderWidth="1px"
+              borderColor="gray.600"
+              borderRadius="md"
+              overflow="hidden"
+              minW="180px"
+              mt={1}
+              zIndex={10}
+              gap={0}
+            >
+              <Button
+                variant="ghost"
+                size="sm"
+                w="100%"
+                justifyContent="flex-start"
+                borderRadius={0}
+                color="white"
+                onClick={() => {
+                  onNew?.();
+                  setBestandOpen(false);
+                }}
+                disabled={isExporting}
+              >
+                <FiFileText /> Nieuw plan
+              </Button>
+              <Box h="1px" bg="gray.600" w="100%" />
+              <Button
+                variant="ghost"
+                size="sm"
+                w="100%"
+                justifyContent="flex-start"
+                borderRadius={0}
+                color="white"
+                onClick={() => {
+                  onSave?.();
+                  setBestandOpen(false);
+                }}
+                disabled={isExporting}
+              >
+                <FiSave /> Opslaan
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                w="100%"
+                justifyContent="flex-start"
+                borderRadius={0}
+                color="white"
+                onClick={() => {
+                  onLoad?.();
+                  setBestandOpen(false);
+                }}
+                disabled={isExporting}
+              >
+                <MdDriveFolderUpload /> Openen
+              </Button>
+              <Box h="1px" bg="gray.600" w="100%" />
+              <Button
+                variant="ghost"
+                size="sm"
+                w="100%"
+                justifyContent="flex-start"
+                borderRadius={0}
+                color="white"
+                onClick={() => {
+                  onExportPNG?.();
+                  setBestandOpen(false);
+                }}
+                disabled={isExporting}
+              >
+                <FiImage /> Exporteer als PNG
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                w="100%"
+                justifyContent="flex-start"
+                borderRadius={0}
+                color="white"
+                onClick={() => {
+                  onExportSVG?.();
+                  setBestandOpen(false);
+                }}
+                disabled={isExporting}
+              >
+                <FiDownload /> Exporteer als SVG
+              </Button>
+            </VStack>
+          )}
+        </Box>
+      </HStack>
+
+      {/* Divider */}
+      <Box flex={1} />
+
+      {/* Auto-save Status */}
+      {lastSavedTime && (
+        <HStack fontSize="xs" color="gray.400" minW="fit-content" gap={1}>
+          <FiSave size={14} />
+          <Text>{getLastSavedText()}</Text>
+        </HStack>
+      )}
+    </Box>
+  );
+};

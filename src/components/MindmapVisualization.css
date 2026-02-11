@@ -1,0 +1,105 @@
+/* Detail content styling */
+.detail-content {
+  display: block;
+}
+
+.detail-content p {
+  margin: 0.5rem 0;
+}
+
+.detail-content ul,
+.detail-content ol {
+  padding-left: 1.5rem;
+  margin: 0.5rem 0;
+}
+
+.detail-content li {
+  margin-bottom: 0.25rem;
+}
+
+.detail-content table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0.5rem 0;
+  font-size: 0.85rem;
+}
+
+.detail-content table td,
+.detail-content table th {
+  border: 1px solid #cbd5e0;
+  padding: 0.4rem;
+  text-align: left;
+}
+
+.detail-content table th {
+  background-color: #edf2f7;
+  font-weight: bold;
+}
+
+.detail-content img {
+  max-width: 100%;
+  height: auto;
+  margin: 0.5rem 0;
+  border-radius: 4px;
+}
+
+.detail-content strong {
+  font-weight: bold;
+}
+
+.detail-content em {
+  font-style: italic;
+}
+
+.detail-content s {
+  text-decoration: line-through;
+}
+
+/* Bubble content styling for SVG foreignObject */
+div[dangerouslySetInnerHTML] table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 10px;
+  margin: 4px 0;
+}
+
+div[dangerouslySetInnerHTML] table td,
+div[dangerouslySetInnerHTML] table th {
+  border: 1px solid #999;
+  padding: 2px 4px;
+  text-align: left;
+}
+
+div[dangerouslySetInnerHTML] table th {
+  background-color: #f0f0f0;
+  font-weight: bold;
+}
+
+div[dangerouslySetInnerHTML] img {
+  max-width: 100%;
+  height: auto;
+  margin: 4px 0;
+  border-radius: 2px;
+}
+
+div[dangerouslySetInnerHTML] strong {
+  font-weight: bold;
+}
+
+div[dangerouslySetInnerHTML] em {
+  font-style: italic;
+}
+
+div[dangerouslySetInnerHTML] p {
+  margin: 2px 0;
+}
+
+div[dangerouslySetInnerHTML] ul,
+div[dangerouslySetInnerHTML] ol {
+  padding-left: 12px;
+  margin: 2px 0;
+}
+
+div[dangerouslySetInnerHTML] li {
+  margin-bottom: 1px;
+}
