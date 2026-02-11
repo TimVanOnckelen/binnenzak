@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Box, HStack, VStack, Text, Button } from '@chakra-ui/react'
+import { Box, HStack, VStack, Text } from '@chakra-ui/react'
 import './App.css'
 import type { FamilyPlan, LifeAspect, Detail } from './types'
 import { MindmapVisualization } from './components/MindmapVisualization'
