@@ -7,6 +7,7 @@ import { TableHeader } from '@tiptap/extension-table-header';
 import { TableCell } from '@tiptap/extension-table-cell';
 import { Image } from '@tiptap/extension-image';
 import { Box, HStack, Button, VStack } from '@chakra-ui/react';
+import qrcode from 'qrcode-generator';
 import './WysiwygEditor.css';
 
 interface WysiwygEditorProps {
@@ -129,6 +130,18 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
     return null;
   }
 
+  const handleInsertQRCode = () => {
+    const text = window.prompt('Voer tekst of URL in voor de QR-code:');
+    if (!text || !text.trim()) return;
+
+    const qr = qrcode(0, 'M');
+    qr.addData(text.trim());
+    qr.make();
+    const src = qr.createDataURL(6, 4);
+
+    editor.chain().focus().setImage({ src, alt: `QR-code: ${text.trim()}` }).run();
+  };
+
   return (
     <VStack gap={3} align="stretch" h="100%">
       {/* Toolbar */}
@@ -213,6 +226,15 @@ export const WysiwygEditor: React.FC<WysiwygEditorProps> = ({
           title="Afbeelding invoegen"
         >
           🖼
+        </Button>
+        <Button
+          size="xs"
+          variant="outline"
+          onClick={handleInsertQRCode}
+          colorScheme="gray"
+          title="QR-code invoegen"
+        >
+          QR
         </Button>
         <Box borderLeft="1px solid" borderColor="gray.300" h="24px" />
         <Button

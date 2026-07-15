@@ -16,21 +16,50 @@ interface CodeEditorProps {
 }
 
 export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onClose }) => {
-  const [code, setCode] = useState(planToDSL(plan));
-  const [history, setHistory] = useState<string[]>([planToDSL(plan)]);
+  const initialCode = planToDSL(plan);
+  const [code, setCode] = useState(initialCode);
+  const [history, setHistory] = useState<string[]>([initialCode]);
   const [historyIndex, setHistoryIndex] = useState(0);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [error, setError] = useState<string>('');
   const [isInfoOpen, setIsInfoOpen] = useState(false);
+  const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Set right before we call onPlanChange ourselves, so the plan-sync effect
+  // below doesn't wipe the undo history in response to our own update.
+  const skipNextPlanSyncRef = useRef(false);
+  const lastAppliedCodeRef = useRef(initialCode);
 
   // Sync code state when plan changes from outside
   useEffect(() => {
+    if (skipNextPlanSyncRef.current) {
+      skipNextPlanSyncRef.current = false;
+      return;
+    }
     const newCode = planToDSL(plan);
     setCode(newCode);
     setHistory([newCode]);
     setHistoryIndex(0);
+    lastAppliedCodeRef.current = newCode;
   }, [plan]);
+
+  // Auto-save: apply the DSL as soon as it parses without errors
+  useEffect(() => {
+    if (code === lastAppliedCodeRef.current) return;
+
+    const timer = setTimeout(() => {
+      const { plan: newPlan, errors: parseErrors } = dslToPlan(code);
+      if (parseErrors.length > 0) return;
+
+      lastAppliedCodeRef.current = code;
+      skipNextPlanSyncRef.current = true;
+      onPlanChange(newPlan);
+      setError('');
+      setLastAutoSavedAt(new Date());
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [code, onPlanChange]);
 
   // Handle keyboard shortcuts for undo/redo
   useEffect(() => {
@@ -140,12 +169,17 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
     }
 
     setError('');
+    lastAppliedCodeRef.current = code;
+    skipNextPlanSyncRef.current = true;
     onPlanChange(newPlan);
+    setLastAutoSavedAt(new Date());
     alert(`✓ Plan bijgewerkt!\n${newPlan.aspects.length} facetten geladen`);
   };
 
   const handleReset = () => {
-    setCode(planToDSL(plan));
+    const resetCode = planToDSL(plan);
+    setCode(resetCode);
+    lastAppliedCodeRef.current = resetCode;
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -266,6 +300,13 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
                 {error}
               </Text>
             </Box>
+          )}
+
+          {/* Auto-save Status */}
+          {!error && lastAutoSavedAt && (
+            <Text fontSize="xs" color="green.400">
+              ✓ Automatisch opgeslagen om {lastAutoSavedAt.toLocaleTimeString('nl-BE')}
+            </Text>
           )}
 
           {/* Intellisense Suggestions */}
@@ -392,6 +433,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
               <Text fontFamily="mono" fontSize="11px" color="gray.400">
                 ## Facetnaam (#FF6B6B)
               </Text>
+              <Text fontSize="11px" color="gray.500" mt={1}>
+                Sub-facetten (###) hebben ook hun eigen instelbare kleur.
+              </Text>
             </Box>
 
             <Box>
@@ -408,12 +452,57 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
 
             <Box>
               <Text fontWeight="bold" color="cyan.300" mb={1}>
+                Details naast elkaar (horizontaal)
+              </Text>
+              <VStack gap={1} fontSize="11px" color="gray.400" align="flex-start" fontFamily="mono">
+                <Text>- Linkerkolom</Text>
+                <Text>-&gt; Rechterkolom</Text>
+              </VStack>
+              <Text fontSize="11px" color="gray.500" mt={1}>
+                &quot;-&gt; &quot; plaatst een detail naast het vorige. &quot;- &quot; start altijd een nieuwe rij.
+              </Text>
+            </Box>
+
+            <Box>
+              <Text fontWeight="bold" color="cyan.300" mb={1}>
                 Sections in Details
               </Text>
               <VStack gap={1} fontSize="11px" color="gray.400" align="flex-start" fontFamily="mono">
                 <Text>- Detail hoofd</Text>
                 <Text>  * Sectie 1: inhoud</Text>
                 <Text>  * Sectie 2: inhoud</Text>
+              </VStack>
+            </Box>
+
+            <Box>
+              <Text fontWeight="bold" color="cyan.300" mb={1}>
+                Afbeelding toevoegen
+              </Text>
+              <VStack gap={1} fontSize="11px" color="gray.400" align="flex-start" fontFamily="mono">
+                <Text>- Detail hoofd</Text>
+                <Text>  ![alt tekst](url)</Text>
+              </VStack>
+            </Box>
+
+            <Box>
+              <Text fontWeight="bold" color="cyan.300" mb={1}>
+                QR-code toevoegen
+              </Text>
+              <VStack gap={1} fontSize="11px" color="gray.400" align="flex-start" fontFamily="mono">
+                <Text>- Detail hoofd</Text>
+                <Text>  [qr: https://voorbeeld.com]</Text>
+              </VStack>
+            </Box>
+
+            <Box>
+              <Text fontWeight="bold" color="cyan.300" mb={1}>
+                Tabel toevoegen
+              </Text>
+              <VStack gap={1} fontSize="11px" color="gray.400" align="flex-start" fontFamily="mono">
+                <Text>- Detail hoofd</Text>
+                <Text>  | Kolom 1 | Kolom 2 |</Text>
+                <Text>  | --- | --- |</Text>
+                <Text>  | Cel A | Cel B |</Text>
               </VStack>
             </Box>
 

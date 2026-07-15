@@ -8,6 +8,7 @@ import {
 } from '@chakra-ui/react';
 import { FiSave, FiDownload, FiImage, FiFileText } from 'react-icons/fi';
 import { MdDriveFolderUpload } from 'react-icons/md';
+import type { PageSize, PageOrientation } from '../types';
 
 interface ActionBarProps {
   onNew?: () => void;
@@ -21,6 +22,10 @@ interface ActionBarProps {
   onAddTemplate?: () => void;
   isExporting?: boolean;
   lastSavedTime?: Date | null;
+  pageSize?: PageSize;
+  onPageSizeChange?: (size: PageSize) => void;
+  pageOrientation?: PageOrientation;
+  onPageOrientationChange?: (orientation: PageOrientation) => void;
 }
 
 export const ActionBar: React.FC<ActionBarProps> = ({
@@ -34,6 +39,10 @@ export const ActionBar: React.FC<ActionBarProps> = ({
   onAddTemplate,
   isExporting = false,
   lastSavedTime = null,
+  pageSize = 'A4',
+  onPageSizeChange,
+  pageOrientation = 'landscape',
+  onPageOrientationChange,
 }) => {
   const [bestandOpen, setBestandOpen] = useState(false);
 
@@ -222,6 +231,49 @@ export const ActionBar: React.FC<ActionBarProps> = ({
             </VStack>
           )}
         </Box>
+      </HStack>
+
+      {/* Divider */}
+      <Box w="1px" h="24px" bg="gray.600" />
+
+      {/* Page size preference */}
+      <HStack gap={1} minW="fit-content">
+        <Text fontSize="xs" color="gray.400">Pagina</Text>
+        <HStack gap={0} borderWidth="1px" borderColor="gray.600" borderRadius="md" overflow="hidden">
+          {(['A4', 'A3'] as PageSize[]).map((size) => (
+            <Button
+              key={size}
+              size="xs"
+              borderRadius={0}
+              variant={pageSize === size ? 'solid' : 'ghost'}
+              colorScheme={pageSize === size ? 'blue' : 'gray'}
+              color={pageSize === size ? 'white' : 'gray.300'}
+              onClick={() => onPageSizeChange?.(size)}
+              title={`Exporteer en pas op ${size}-formaat`}
+            >
+              {size}
+            </Button>
+          ))}
+        </HStack>
+        <HStack gap={0} borderWidth="1px" borderColor="gray.600" borderRadius="md" overflow="hidden">
+          {([
+            { value: 'landscape' as PageOrientation, label: 'Liggend' },
+            { value: 'portrait' as PageOrientation, label: 'Staand' },
+          ]).map(({ value, label }) => (
+            <Button
+              key={value}
+              size="xs"
+              borderRadius={0}
+              variant={pageOrientation === value ? 'solid' : 'ghost'}
+              colorScheme={pageOrientation === value ? 'blue' : 'gray'}
+              color={pageOrientation === value ? 'white' : 'gray.300'}
+              onClick={() => onPageOrientationChange?.(value)}
+              title={label}
+            >
+              {label}
+            </Button>
+          ))}
+        </HStack>
       </HStack>
 
       {/* Divider */}

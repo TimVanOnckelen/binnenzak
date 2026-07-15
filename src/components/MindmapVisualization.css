@@ -56,26 +56,26 @@
 }
 
 /* Bubble content styling for SVG foreignObject */
-div[dangerouslySetInnerHTML] table {
+.bubble-content table {
   border-collapse: collapse;
   width: 100%;
   font-size: 10px;
   margin: 4px 0;
 }
 
-div[dangerouslySetInnerHTML] table td,
-div[dangerouslySetInnerHTML] table th {
+.bubble-content table td,
+.bubble-content table th {
   border: 1px solid #999;
   padding: 2px 4px;
   text-align: left;
 }
 
-div[dangerouslySetInnerHTML] table th {
+.bubble-content table th {
   background-color: #f0f0f0;
   font-weight: bold;
 }
 
-div[dangerouslySetInnerHTML] img {
+.bubble-content img {
   max-width: 100%;
   width: 100%;
   height: auto;
@@ -84,26 +84,38 @@ div[dangerouslySetInnerHTML] img {
   display: block;
 }
 
-div[dangerouslySetInnerHTML] strong {
+.bubble-content strong {
   font-weight: bold;
 }
 
-div[dangerouslySetInnerHTML] em {
+.bubble-content em {
   font-style: italic;
 }
 
-div[dangerouslySetInnerHTML] p {
+.bubble-content p {
   margin: 2px 0;
 }
 
-div[dangerouslySetInnerHTML] ul,
-div[dangerouslySetInnerHTML] ol {
+.bubble-content ul,
+.bubble-content ol {
   padding-left: 12px;
   margin: 2px 0;
 }
 
-div[dangerouslySetInnerHTML] li {
+.bubble-content li {
   margin-bottom: 1px;
+}
+
+/* Row of details laid out horizontally within a card */
+.detail-row {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.detail-row > .bubble-detail {
+  flex: 1;
+  min-width: 0;
 }
 /* Section content in bubbles */
 .section-content {

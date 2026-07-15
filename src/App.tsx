@@ -1,7 +1,8 @@
 import { useState, useRef, useEffect } from 'react'
 import { Box, HStack, VStack, Text } from '@chakra-ui/react'
+import qrcode from 'qrcode-generator'
 import './App.css'
-import type { FamilyPlan, LifeAspect, Detail } from './types'
+import type { FamilyPlan, LifeAspect, Detail, PageSize, PageOrientation } from './types'
 import { MindmapVisualization } from './components/MindmapVisualization'
 import { SidePanel } from './components/SidePanel'
 import { ActionBar } from './components/ActionBar'
@@ -11,12 +12,24 @@ import { Disclaimer } from './components/Disclaimer'
 import { COLORS } from './constants'
 
 const LOCALSTORAGE_KEY = 'gezinsplan_autosave'
+const PAGE_SIZE_KEY = 'gezinsplan_page_size'
+const PAGE_ORIENTATION_KEY = 'gezinsplan_page_orientation'
+
+// Generates a QR-code as a data-URL <img>, matching the DSL's `[qr: ...]`
+// directive so the result round-trips correctly through planToDSL/dslToPlan.
+function qrImage(text: string): string {
+  const qr = qrcode(0, 'M')
+  qr.addData(text)
+  qr.make()
+  const src = qr.createDataURL(6, 4)
+  return `<img src="${src}" alt="QR-code: ${text}" style="max-width: 100%; height: auto; border-radius: 4px; margin: 8px 0;" />`
+}
 
 const DEFAULT_ASPECTS: LifeAspect[] = [
-  { 
-    id: '1', 
-    title: 'School/Werk', 
-    color: COLORS[0], 
+  {
+    id: '1',
+    title: 'School/Werk',
+    color: COLORS[0],
     details: [
       { id: '1-1', content: '<strong>Situatie:</strong> 2de jaar ASO, secundair onderwijs Gent' },
       { id: '1-2', content: '<strong>Sterke punten:</strong> Wiskunde, techniek, creatief' },
@@ -29,25 +42,37 @@ const DEFAULT_ASPECTS: LifeAspect[] = [
         color: '#FF8C8C',
         details: [
           { id: '1-sub-1-1', content: '<strong>Sterke vakken:</strong> Wiskunde, Informatica, Tekenen' },
-          { id: '1-sub-1-2', content: '<strong>Moeilijke vakken:</strong> Frans, Nederlands' }
+          { id: '1-sub-1-2', content: '<strong>Moeilijke vakken:</strong> Frans, Nederlands' },
+          {
+            id: '1-sub-1-3',
+            content: '<strong>Wekelijks rooster:</strong>' +
+              '<table><tr><th>Dag</th><th>Vak</th></tr>' +
+              '<tr><td>Maandag</td><td>Wiskunde</td></tr>' +
+              '<tr><td>Woensdag</td><td>Informatica</td></tr>' +
+              '<tr><td>Vrijdag</td><td>Tekenen</td></tr></table>'
+          }
         ]
       }
     ]
   },
-  { 
-    id: '2', 
-    title: 'Gezin & Vrienden', 
-    color: COLORS[1], 
+  {
+    id: '2',
+    title: 'Gezin & Vrienden',
+    color: COLORS[1],
     details: [
       { id: '2-1', content: '<strong>Gezin:</strong> Woont met beide ouders en zus in Antwerpen' },
       { id: '2-2', content: '<strong>Vrienden:</strong> Vaste groep van 4-5 vrienden uit school' },
-      { id: '2-3', content: '<strong>Contacten:</strong> Warm gezin, goed sociaal contact' }
-    ] 
+      { id: '2-3', content: '<strong>Contacten:</strong> Warm gezin, goed sociaal contact', startNewRow: false },
+      {
+        id: '2-4',
+        content: '<strong>Contactkaart ouders:</strong>' + qrImage('https://example.com/contact/ouders')
+      }
+    ]
   },
-  { 
-    id: '3', 
-    title: 'Gezondheid & Welzijn', 
-    color: COLORS[2], 
+  {
+    id: '3',
+    title: 'Gezondheid & Welzijn',
+    color: COLORS[2],
     details: [
       { id: '3-1', content: '<strong>Gezondheid:</strong> Gezond, regelmatig sporten (voetbal, skateboarden)' },
       { id: '3-2', content: '<strong>Slaap & Voeding:</strong> 8 uur slaap, gezonde voeding thuis' },
@@ -60,16 +85,37 @@ const DEFAULT_ASPECTS: LifeAspect[] = [
           }
         ]
       }
-    ] 
+    ]
   },
-  { 
-    id: '4', 
-    title: 'Hobby\'s & Toekomst', 
+  {
+    id: '4',
+    title: 'Hobby\'s & Toekomst',
     color: COLORS[3],
     details: [
       { id: '4-1', content: '<strong>Hobby\'s:</strong> Voetbal, gaming (FIFA, Minecraft), skateboarden' },
       { id: '4-2', content: '<strong>Interesses:</strong> Computers, technologie, IT' },
       { id: '4-3', content: '<strong>Doelen:</strong> HBO-IT opleiding, werken als IT specialist' }
+    ],
+    subAspects: [
+      {
+        id: '4-sub-1',
+        title: 'Toekomstplannen',
+        color: '#FFC08C',
+        details: [
+          { id: '4-sub-1-1', content: '<strong>Volgende stap:</strong> Stage lopen bij een IT-bedrijf' },
+          {
+            id: '4-sub-1-2',
+            content: '<strong>Begeleiding:</strong> Ondersteuning bij studiekeuze en stage',
+            sections: [
+              {
+                id: 'studie-1',
+                title: 'Studiebegeleiding',
+                content: '<p>Wekelijks contact met de studiecoach voor opvolging van het traject.</p>'
+              }
+            ]
+          }
+        ]
+      }
     ]
   }
 ]
@@ -135,7 +181,23 @@ function App() {
   const [lastSavedTime, setLastSavedTime] = useState<Date | null>(null)
   const [isCodeEditorOpen, setIsCodeEditorOpen] = useState(false)
   const [isDisclaimerOpen, setIsDisclaimerOpen] = useState(false)
+  const [pageSize, setPageSize] = useState<PageSize>(() => {
+    const saved = localStorage.getItem(PAGE_SIZE_KEY)
+    return saved === 'A3' ? 'A3' : 'A4'
+  })
+  const [pageOrientation, setPageOrientation] = useState<PageOrientation>(() => {
+    const saved = localStorage.getItem(PAGE_ORIENTATION_KEY)
+    return saved === 'portrait' ? 'portrait' : 'landscape'
+  })
   const mindmapRef = useRef<any>(null)
+
+  useEffect(() => {
+    localStorage.setItem(PAGE_SIZE_KEY, pageSize)
+  }, [pageSize])
+
+  useEffect(() => {
+    localStorage.setItem(PAGE_ORIENTATION_KEY, pageOrientation)
+  }, [pageOrientation])
 
   // Add template to the current plan
   const handleAddTemplate = () => {
@@ -218,7 +280,7 @@ function App() {
           name: 'Voornaam',
           photo: undefined,
         },
-        aspects: DEFAULT_ASPECTS,
+        aspects: [],
         createdAt: new Date(),
         updatedAt: new Date(),
       })
@@ -321,6 +383,10 @@ function App() {
         onAddTemplate={handleAddTemplate}
         isExporting={isExporting}
         lastSavedTime={lastSavedTime}
+        pageSize={pageSize}
+        onPageSizeChange={setPageSize}
+        pageOrientation={pageOrientation}
+        onPageOrientationChange={setPageOrientation}
       />
       
       {/* Main Content */}
@@ -348,6 +414,8 @@ function App() {
               onEditingDetailIdChange={setEditingDetailId}
               editingDetailValue={editingDetailValue}
               onEditingDetailValueChange={setEditingDetailValue}
+              pageSize={pageSize}
+              pageOrientation={pageOrientation}
             />
           </Box>
 
