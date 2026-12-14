@@ -4,6 +4,7 @@ import { createIndexedDbConnector, createMemoryConnector, type LocalStore } from
 import { fixture } from '../../../../packages/core/src/testkit'
 import { serializePlan, type OpenedPlan } from './gezinsplan'
 import {
+  errorName,
   CURRENT_KEY,
   DOCUMENT_KEY,
   LEGACY_KEY,
@@ -316,5 +317,13 @@ describe('start zonder bruikbare IndexedDB (privémodus)', () => {
     expect(state.kind === 'unavailable' && state.opened?.plan.familyMember.name).toBe('Sam')
     expect(storage.data.get(LEGACY_KEY)).toBe(LEGACY)
     expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+  })
+})
+
+describe('errorName (allowlist)', () => {
+  it('laat alleen letters door, nooit inhoud', () => {
+    expect(errorName(Object.assign(new Error('x'), { name: 'QuotaExceededError' }))).toBe('QuotaExceededError')
+    expect(errorName({ name: 'Sam Janssens heeft…' })).toBe('onbekende fout')
+    expect(errorName({ name: 'a'.repeat(65) })).toBe('onbekende fout')
   })
 })

@@ -73,7 +73,8 @@ export interface StartOptions extends ReadOptions {
 export const errorName = (error: unknown): string => {
   if (isFormatError(error)) return error.code
   const name = (error as { name?: unknown } | null)?.name
-  return typeof name === 'string' ? name : 'onbekende fout'
+  // Zelfde allowlist als toConnectorError: een eigen `name` kan in theorie inhoud bevatten (ADR-0001).
+  return typeof name === 'string' && /^[A-Za-z]{1,64}$/.test(name) ? name : 'onbekende fout'
 }
 
 /** Codes waarbij het bewaarde document niet overschreven mag worden. */

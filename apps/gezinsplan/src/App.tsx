@@ -487,7 +487,7 @@ function PlanApp() {
           <section className="editor-pane" aria-label="Plan bewerken" ref={editorPaneRef} tabIndex={-1}>
             {loading ? (
               // Geen bewerkbare editor vóór het laden: een leeg plan zou het bewaarde overschrijven.
-              <p className="loading" role="status" aria-busy="true">Plan laden…</p>
+              <p className="loading" role="status">Plan laden…</p>
             ) : readOnly ? (
               <ReadOnlyPanel onClose={closeReadOnly} ownPlanKept={!autosaveBlocked} />
             ) : mode === 'overview' ? (
