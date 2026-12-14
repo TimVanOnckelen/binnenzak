@@ -11,7 +11,9 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "guard": "node scripts/privacy-guard.mjs",
+    "guard:dist": "node scripts/privacy-guard.mjs --dist"
   },
   "dependencies": {
     "@chakra-ui/icons": "^2.2.4",
