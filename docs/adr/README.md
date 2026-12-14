@@ -27,6 +27,7 @@ binnenzak verkoopt vertrouwen. IT-diensten en DPO's willen niet alleen *wat* we 
 | [0005](0005-licenties-gescheiden-controlevlak-offline-jwt.md) | Licenties: een apart controlevlak, een JWT die offline werkt en zachte afdwinging | Aanvaard |
 | [0006](0006-samenwerken-asynchroon-via-organisatiecloud.md) | Samenwerken zonder real-time, via de cloud van de organisatie | Aanvaard |
 | [0007](0007-gedeelde-toestellen-door-organisatie-opgelegd.md) | Gedeelde toestellen: de organisatie legt de modus op | Aanvaard |
-| [0008](0008-hosting-bij-eu-provider.md) | Hosting bij een EU-provider | Aanvaard |
+| [0008](0008-hosting-bij-eu-provider.md) | Hosting bij een EU-provider | Vervangen door 0010 |
 | [0009](0009-source-available-onder-fsl.md) | Source-available onder de Functional Source License | Aanvaard |
-| 0010 | Monorepo, React/Vite en de UI-bibliotheek | Nog te schrijven bij [#9](https://github.com/TimVanOnckelen/gezinsplan/issues/9) en [#14](https://github.com/TimVanOnckelen/gezinsplan/issues/14) |
+| [0010](0010-europese-leveranciers.md) | Europese leveranciers, niet alleen gehost in Europa | Aanvaard |
+| 0011 | Monorepo, React/Vite en de UI-bibliotheek | Nog te schrijven bij [#9](https://github.com/TimVanOnckelen/gezinsplan/issues/9) en [#14](https://github.com/TimVanOnckelen/gezinsplan/issues/14) |
