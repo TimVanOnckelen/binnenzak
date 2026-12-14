@@ -31,6 +31,8 @@ Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert
 - [ ] Alles uit §0, plus de rest van de controlelijst in §3 (CNAME, scores van de scanners).
 - [ ] Vercel volledig uitgefaseerd volgens §8, uiterlijk op **2026-12-31**.
 
+**Geen voorwaarde voor #2** (besluit PO, 2026-12-14): het schriftelijke antwoord van Bunny op Q-03 vraag 4 (operationele logs, bewaartermijn, locatie). De app levert alleen code, en met de logging uit en een routingfilter op de EU blijft het risico klein. Het antwoord is wel een voorwaarde voor de DPIA ([#32](https://github.com/TimVanOnckelen/gezinsplan/issues/32)) en voor de licentie-API. De ⏳ in §6 blijven daarom staan tot het antwoord er is.
+
 ## 1. Opzet
 
 | Onderdeel | Instelling | Stand |
@@ -39,7 +41,7 @@ Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert
 | Upload-host | `storage.bunnycdn.com` (hoort bij Falkenstein) | ✅ |
 | Pull Zone | `binnenzak.b-cdn.net`, origin = Storage Zone `binnenzak` | ✅ ingesteld door de PO (2026-12-14) |
 | Routingfilter | Alleen EU/EER (zie §3) | ⏳ screenshot **vóór** de livegang (§0) |
-| Logging | **Uit** tot Bunny Q-03 vraag 4 beantwoordt (zie §6). Nu staat ze op *geanonimiseerd* (2026-12-14): eerst omzetten | ⏳ PO zet ze uit, screenshot **vóór** de eerste upload (§0, poort 1). Tot dan uploadt de deploy niets. |
+| Logging | **Uit**, definitief (besluit PO, 2026-12-14; zie §6). Nu staat ze op *geanonimiseerd* (2026-12-14): eerst omzetten | ⏳ PO zet ze uit, screenshot **vóór** de eerste upload (§0, poort 1). Tot dan uploadt de deploy niets. |
 | Domein | `app.binnenzak.be` → CNAME bij Vimexx naar `binnenzak.b-cdn.net` | ⏳ menselijke stap |
 | Certificaat | Gratis certificaat (Let's Encrypt) via Bunny voor `app.binnenzak.be`, **Force SSL** aan | ⏳ menselijke stap |
 
