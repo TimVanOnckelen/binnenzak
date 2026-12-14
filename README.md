@@ -35,9 +35,24 @@ npm test
 npm run guard        # privacy-guard op de broncode
 npm run build
 npm run guard:dist   # privacy-guard op de build
+npm run e2e          # Playwright: de app in Chrome met de echte CSP en security-headers
 ```
 
 CI (`.github/workflows/ci.yml`) draait dit allemaal bij elke PR, plus `npm audit` en een controle dat twee builds van dezelfde commit identiek zijn.
+
+### End-to-end-tests (CSP)
+
+`npm run e2e` bouwt de app, start `vite preview` met de headers uit `hosting/security-headers.json` en draait `e2e/csp.spec.ts` in Chrome. De tests controleren onder meer dat een request naar een niet-toegelaten domein geblokkeerd wordt en dat exporteren en afdrukken werken met de CSP aan.
+
+Playwright gebruikt de **Chrome die al op je toestel staat** (`channel: 'chrome'`). Installeer met `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci` en voer geen `npx playwright install` uit: dat downloadt browsers van een CDN van Microsoft, een leverancier die niet in het [register](docs/specs/leveranciers.md) staat (ADR-0010).
+
+De dev-server (`npm run dev`) stuurt de headers bewust niet: HMR heeft inline scripts nodig. Test iets met de CSP via `npm run build && npm run preview`.
+
+## Hosting
+
+De app draait op Bunny.net (EU). Elke push op `main` deployt via `.github/workflows/deploy.yml`. De headers (CSP, HSTS en co.) staan in `hosting/security-headers.json` en worden als Edge Rules ingesteld. Setup, Edge Rules, webserverlogs en rollback: [`docs/hosting/bunny.md`](docs/hosting/bunny.md). Een wijziging aan de headers vraagt ook een manuele aanpassing van de Edge Rules; de job `controle-live` meldt het als die afwijken.
+
+De app gebruikt geen inline `<style>` en geen `style`-attributen in HTML, want de CSP (`style-src 'self'`) blokkeert die. Stijlen horen in `src/app.css` of `src/index.css`; `style`-props van React mogen wel (die gaan via CSSOM).
 
 ## Privacy-guard
 

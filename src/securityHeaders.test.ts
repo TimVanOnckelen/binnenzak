@@ -1,0 +1,125 @@
+import { describe, expect, it } from 'vitest'
+import headersRaw from '../hosting/security-headers.json?raw'
+import allowlistRaw from '../scripts/privacy-allowlist.json?raw'
+import bunnyMd from '../docs/hosting/bunny.md?raw'
+import indexHtml from '../index.html?raw'
+import { metaCsp, parseCsp, valideerSecurityHeaders } from '../scripts/security-headers.mjs'
+
+// Bewaakt #2, ADR-0001 en architectuur §8.1: de CSP is de garantie in de browser dat er geen
+// inhoud naar een niet-toegelaten adres vertrekt, ook niet bij een bug of een gecompromitteerde
+// dependency. Een versoepeling moet een bewuste, zichtbare keuze zijn: deze test faalt dan.
+
+const { headers, cache } = valideerSecurityHeaders(JSON.parse(headersRaw))
+const policy = headers['Content-Security-Policy']
+const csp = parseCsp(policy)
+const allowlist = JSON.parse(allowlistRaw) as { domeinen: { domein: string; soort: 'verbinding' | 'tekst' }[] }
+
+const bronnen = (directive: string) => [...(csp.get(directive) ?? [])].sort()
+
+describe('Content-Security-Policy (hosting/security-headers.json)', () => {
+  it.each([
+    ['default-src', ["'self'"]],
+    ['script-src', ["'self'"]],
+    ['style-src', ["'self'"]],
+    ['font-src', ["'self'"]],
+    ['frame-ancestors', ["'none'"]],
+    ['object-src', ["'none'"]],
+    ['base-uri', ["'self'"]],
+    ['form-action', ["'none'"]],
+  ])('%s is exact %j', (directive, verwacht) => {
+    expect(bronnen(directive)).toEqual([...verwacht].sort())
+  })
+
+  it("img-src laat alleen 'self', data: en blob: toe (ingebedde afbeeldingen en export)", () => {
+    expect(bronnen('img-src')).toEqual(["'self'", 'blob:', 'data:'])
+  })
+
+  it.each(["'unsafe-inline'", "'unsafe-eval'", "'unsafe-hashes'", "'wasm-unsafe-eval'", "'strict-dynamic'", '*', 'http:', 'https:', 'ws:', 'wss:'])(
+    'bevat nergens %s',
+    (verboden) => {
+      for (const [directive, lijst] of csp) expect(lijst, directive).not.toContain(verboden)
+    },
+  )
+
+  it('heeft geen http://-bron en geen wildcard-host', () => {
+    expect(policy).not.toMatch(/http:\/\//)
+    expect(policy).not.toMatch(/\*\./)
+  })
+
+  it("connect-src bevat geen 'self': ook onze eigen host hoort geen inhoud te krijgen (ADR-0001)", () => {
+    expect(bronnen('connect-src')).not.toContain("'self'")
+  })
+
+  it('elke host in connect-src staat in de allowlist als verbinding', () => {
+    const verbindingen = allowlist.domeinen.filter((d) => d.soort === 'verbinding').map((d) => d.domein)
+    const hosts = bronnen('connect-src').map((b) => new URL(b).hostname)
+    expect(hosts.length).toBeGreaterThan(0)
+    for (const b of bronnen('connect-src')) expect(new URL(b).protocol).toBe('https:')
+    for (const h of hosts) expect(verbindingen, h).toContain(h)
+  })
+
+  it('geen enkel domein van soort tekst staat in de CSP', () => {
+    for (const d of allowlist.domeinen.filter((x) => x.soort === 'tekst')) expect(policy).not.toContain(d.domein)
+  })
+})
+
+describe('Overige security-headers', () => {
+  it('HSTS geldt minstens 180 dagen, zonder includeSubDomains of preload (omkeerbaar)', () => {
+    const hsts = headers['Strict-Transport-Security']
+    const maxAge = Number(/max-age=(\d+)/.exec(hsts)?.[1])
+    expect(maxAge).toBeGreaterThanOrEqual(15552000)
+    expect(hsts).not.toMatch(/includeSubDomains|preload/i)
+  })
+
+  it.each([
+    ['X-Content-Type-Options', 'nosniff'],
+    ['X-Frame-Options', 'DENY'],
+    ['Referrer-Policy', 'no-referrer'],
+    ['Cross-Origin-Opener-Policy', 'same-origin'],
+  ])('%s is %s', (naam, waarde) => {
+    expect(headers[naam]).toBe(waarde)
+  })
+
+  it('Permissions-Policy zet camera, microfoon en locatie uit', () => {
+    for (const f of ['camera=()', 'microphone=()', 'geolocation=()']) expect(headers['Permissions-Policy']).toContain(f)
+  })
+})
+
+describe('Meta-CSP in de build (tweede laag, vite.config.ts)', () => {
+  // Ontbreekt de Edge Rule met de CSP, dan is dit de enige policy. Ze moet dus even streng zijn
+  // als de header, op frame-ancestors na (werkt niet in een meta-tag; X-Frame-Options en de
+  // header dekken dat).
+  const meta = parseCsp(metaCsp(policy))
+
+  it('bevat elke directive van de header met dezelfde bronnen, behalve frame-ancestors', () => {
+    const verwacht = [...csp.keys()].filter((d) => d !== 'frame-ancestors')
+    expect([...meta.keys()]).toEqual(verwacht)
+    for (const d of verwacht) expect(meta.get(d), d).toEqual(csp.get(d))
+  })
+
+  it.each(['connect-src', 'script-src', 'style-src', 'object-src', 'base-uri', 'default-src'])('bevat %s', (d) => {
+    expect(meta.has(d)).toBe(true)
+  })
+})
+
+describe('Meta-CSP in index.html (vangnet)', () => {
+  it('img-src is gelijk aan die van de header', () => {
+    const doc = new DOMParser().parseFromString(indexHtml, 'text/html')
+    const meta = doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? ''
+    expect([...(parseCsp(meta).get('img-src') ?? [])].sort()).toEqual(bronnen('img-src'))
+  })
+})
+
+describe('Drift met docs/hosting/bunny.md', () => {
+  // De Edge Rules worden manueel overgetypt uit dat document. Wijkt het af van de JSON, dan
+  // stelt iemand de verkeerde waarde in. De smoke-check na de deploy vangt het live op; deze
+  // test al bij de PR.
+  it.each(Object.entries(headers))('bevat %s letterlijk', (naam, waarde) => {
+    expect(bunnyMd).toContain(naam)
+    expect(bunnyMd).toContain(waarde)
+  })
+
+  it.each(cache.map((r) => [r.patroon, r.cacheControl]))('bevat de cacheregel %s → %s', (_patroon, cacheControl) => {
+    expect(bunnyMd).toContain(cacheControl)
+  })
+})

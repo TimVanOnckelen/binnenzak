@@ -398,17 +398,24 @@ Gekozen (B-12): **Functional Source License (FSL)**, die na 2 jaar automatisch A
 
 Dit maakt het verschil tussen *"wij beloven het"* en *"je kan het zelf controleren"*.
 
-1. **Strikte Content Security Policy** in de hosting-headers:
+1. **Strikte Content Security Policy** in de hosting-headers. Stand (#2), als HTTP-header via de Edge Rules van Bunny; enige bron is `hosting/security-headers.json`, de handleiding staat in `docs/hosting/bunny.md`:
    ```
    default-src 'self';
-   connect-src 'self' https://api.binnenzak.be https://graph.microsoft.com https://login.microsoftonline.com
-               https://www.googleapis.com https://oauth2.googleapis.com;
+   script-src 'self';
+   style-src 'self';
    img-src 'self' data: blob:;
    font-src 'self';
-   script-src 'self' https://accounts.google.com;
-   frame-src https://login.microsoftonline.com https://accounts.google.com https://docs.google.com;
+   connect-src https://api.binnenzak.be https://graph.microsoft.com https://login.microsoftonline.com
+               https://www.googleapis.com https://oauth2.googleapis.com;
+   frame-ancestors 'none';
+   object-src 'none';
+   base-uri 'self';
+   form-action 'none'
    ```
-   De browser blokkeert zo elke poging om data naar een ander adres te sturen, ook bij een bug of een gecompromitteerde dependency. De licentie-API is wel bereikbaar, maar weigert alles wat niet in haar strikte schema past (§7.6).
+   Daarnaast: HSTS (een jaar, zonder `includeSubDomains`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, een `Permissions-Policy` die camera, microfoon en locatie uitzet, en `Cross-Origin-Opener-Policy: same-origin`.
+   De browser blokkeert zo elke poging om data naar een ander adres te sturen, ook bij een bug of een gecompromitteerde dependency. De licentie-API is wel bereikbaar, maar weigert alles wat niet in haar strikte schema past (§7.6). `connect-src` bevat bewust geen `'self'`: ook onze eigen host hoort geen inhoud te krijgen. Geen `'unsafe-inline'`: de app zet daarom geen `<style>`-tags en geen `style`-attributen (geen CSS-in-JS; kolombreedtes van tabellen als `width`-attribuut).
+   Komt later, samen met de connectors en SSO: `script-src https://accounts.google.com` en `frame-src https://login.microsoftonline.com https://accounts.google.com https://docs.google.com`. COOP `same-origin` wordt dan herbekeken voor de popup-login van MSAL.
+   Playwright controleert in CI dat de CSP een request naar een niet-toegelaten domein blokkeert en dat export en afdrukken met de CSP aan werken (`e2e/csp.spec.ts`). Na elke deploy vergelijkt CI de live headers met de repo. Omdat de header uit manuele Edge Rules komt, zet de build dezelfde policy (zonder `frame-ancestors`, dat in een meta-tag niet werkt) ook als `<meta http-equiv="Content-Security-Policy">` in `index.html`: ontbreekt een Edge Rule, dan blijft de garantie overeind.
 2. **Geen trackers, geen analytics met inhoud.** Hooguit tellen we anonieme paginabezoeken zonder cookies, of we laten het helemaal weg.
 3. **Source-available** (FSL, §7.7), zodat een DPO of IT-afdeling de code kan nakijken.
 4. **Reproduceerbare, ondertekende releases** met vastgezette dependencies (`npm ci`, lockfile) en automatische dependency-audits in CI.
@@ -426,7 +433,7 @@ Uit een korte review van de huidige code:
 | 1 | De SVG-export laadt het lettertype via `fonts.googleapis.com` (`MindmapVisualization.tsx`) | Wie de SVG opent, maakt contact met Google, en daarmee lekt het IP-adres | Lettertype zelf hosten en in de SVG inbedden. Stand issue #3: de app gebruikt een systeemlettertype en de export laadt niets extern; de laatste Google-Fonts-verwijzing (`docs/seats.html`) is weg en een test bewaakt dit |
 | 2 | De DSL staat afbeeldingen via externe URL toe (`![alt](https://...)`) | Het laden van die afbeelding verraadt aan een derde partij dat het plan geopend wordt | Afbeeldingen bij invoer omzetten naar een data-URL; externe URL's blokkeren via CSP |
 | 3 | Het plan staat onversleuteld in `localStorage` | Op een gedeelde pc (bureau, leefgroep) kan de volgende gebruiker het zien | Naar IndexedDB verhuizen, met een optie "versleuteld lokaal bewaren" en een "sessiemodus" die alles wist bij afsluiten |
-| 4 | Geen CSP of security-headers in de hostingconfig | Er is geen technische garantie dat data niet weglekt | headers uit §8 in de config van de EU-host (B-05) |
+| 4 | Geen CSP of security-headers in de hostingconfig | Er is geen technische garantie dat data niet weglekt | headers uit §8 in de config van de EU-host (B-05). Stand issue #2: deploy naar Bunny (EU) in plaats van Vercel; CSP en security-headers als Edge Rules (`docs/hosting/bunny.md`), met dezelfde CSP als meta-tag in de build als tweede laag, getest in Chrome met Playwright en na elke deploy live gecontroleerd. Nog open: de Edge Rules, de environment `production` en het domein instellen, de logging uitzetten (menselijke stappen), Vercel verwijderen (uiterlijk 2026-12-31), de score van de scanners, en de schriftelijke antwoorden van Bunny (E1–E5, logs) |
 | 5 | De QR-code bevat vrije tekst of een URL | Prima, maar gebruikers kunnen er persoonsgegevens in zetten | Korte hint in de UI |
 | 6 | CI draait op Node 18 (end-of-life) | Onderhoud en security | Naar Node 22 LTS. Stand issue #6: CI op Node 22 (`.nvmrc`), met privacy-guard op bron en build (§8.6), `npm audit` en een controle op reproduceerbare builds; releases krijgen gepubliceerde SHA-256-checksums (nog niet ondertekend) |
 

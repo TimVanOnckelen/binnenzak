@@ -207,3 +207,29 @@ describe('plakken boven de harde limiet van 10 MB (ADR-0003 punt 6)', () => {
     expect(e.view.dom.querySelectorAll('img').length).toBe(0)
   })
 })
+
+// #2: the CSP (style-src 'self') blocks style attributes. Tables must never put one in the
+// editor DOM or in the stored HTML; widths travel as width attributes instead.
+describe('rich text editor: tables without style attributes', () => {
+  const TABLE =
+    '<table><tbody><tr><th colwidth="120"><p>Dag</p></th><th><p>Vak</p></th></tr>' +
+    '<tr><td colwidth="120"><p>Ma</p></td><td><p>Wiskunde</p></td></tr></tbody></table>'
+
+  it('writes column widths as attributes, not as style', () => {
+    const e = makeEditor(TABLE)
+    expect(e.getHTML()).not.toMatch(/style=/)
+    expect(e.getHTML()).toContain('<colgroup><col width="120"><col></colgroup>')
+    expect(e.view.dom.querySelectorAll('[style]')).toHaveLength(0)
+  })
+
+  it('gives the table a total width only when every column has one', () => {
+    const e = makeEditor(TABLE.replace('<th><p>Vak', '<th colwidth="80"><p>Vak').replace('<td><p>Wiskunde', '<td colwidth="80"><p>Wiskunde'))
+    expect(e.getHTML()).toMatch(/^<table width="200"><colgroup><col width="120"><col width="80"><\/colgroup>/)
+  })
+
+  it('reads widths from older HTML with style and drops that style', () => {
+    const e = makeEditor('<table style="width: 300px"><colgroup><col style="width: 120px"></colgroup><tbody><tr><td colwidth="120"><p>a</p></td></tr></tbody></table>')
+    expect(e.getHTML()).toMatch(/^<table width="120"><colgroup><col width="120"><\/colgroup>/)
+    expect(e.getHTML()).not.toMatch(/style=/)
+  })
+})

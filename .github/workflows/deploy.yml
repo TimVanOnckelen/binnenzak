@@ -1,32 +1,68 @@
-name: Build and Deploy to Vercel
+name: Build and Deploy to Bunny
 
-# Tijdelijk: de app draait nog op Vercel (VS), dat in docs/specs/leveranciers.md bij de
-# afgewezen leveranciers staat. De verhuis naar een EU-host is #2 (ADR-0008, ADR-0010).
+# Deploy van de app naar Bunny.net (BunnyWay d.o.o., SI), de EU-host uit B-23 en ADR-0010 (#2).
+# Setup, Edge Rules en rollback: docs/hosting/bunny.md.
 #
-# Deze workflow deployt los van ci.yml en wacht er niet op. Daarom draait hij zelf dezelfde
-# blokkerende controles (audit, lint, tests, privacy-guard op bron en build) vóór elke deploy:
-# een nieuw extern domein of een kwetsbare dependency mag nooit in productie of in een
-# preview belanden voordat iemand de rode check in ci.yml ziet (ADR-0001, #6).
+# Deze workflow wacht niet op ci.yml. Daarom draait hij zelf dezelfde blokkerende controles
+# (audit, lint, tests, privacy-guard op bron en build, en de CSP-test in Chrome) vóór elke
+# upload: een nieuw extern domein of een kwetsbare dependency mag nooit in productie belanden
+# voordat iemand de rode check in ci.yml ziet (ADR-0001, #6).
+#
+# Geen preview-deploys per PR: Bunny heeft die niet, en ci.yml controleert de PR's.
+#
+# workflow_dispatch dient om main opnieuw te deployen (bv. na het aanmaken van de Edge Rules).
+# Een andere branch of tag wordt overgeslagen (zie de if van build-and-deploy). Rollback gaat
+# via een revert op main (docs/hosting/bunny.md §7).
 
 on:
   push:
     branches:
       - main
-  pull_request:
-    branches:
-      - main
+  workflow_dispatch:
 
-# Alleen lezen: de deploy gebruikt het Vercel-token, niet GITHUB_TOKEN.
+# Alleen lezen: de upload gebruikt het wachtwoord van de Storage Zone, niet GITHUB_TOKEN.
 permissions:
   contents: read
 
+# Nooit twee uploads tegelijk: anders kan een oudere index.html na een nieuwere landen.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 env:
   npm_config_engine_strict: "true"
+  # Playwright gebruikt de Chrome van de runner en downloadt niets (zie playwright.config.ts).
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+  APP_URL: https://app.binnenzak.be
 
 jobs:
   build-and-deploy:
+    # Alleen main gaat naar productie (#2), ook bij workflow_dispatch: anders kan iemand met
+    # schrijfrechten een branch die nog niet gereviewd is (een versoepelde privacy-guard, een
+    # ruimere connect-src, een dependency met telemetry) meteen live zetten (ADR-0001, ADR-0009).
+    # Opgelet: bij workflow_dispatch leest GitHub dit bestand van de gekozen branch, en een
+    # branch kan deze regel dus weghalen. De afdwingbare grens is de environment "production",
+    # beperkt tot main, met het secret als environment-secret (docs/hosting/bunny.md §4,
+    # verplicht vóór de eerste deploy). Deze regel vangt de vergissing op, niet de kwade wil.
+    #
+    # Poort voor de livegang: de upload zet de app meteen publiek op binnenzak.b-cdn.net, ook
+    # zonder CNAME. Zolang de logging van de Pull Zone niet aantoonbaar uit staat en de
+    # routingfilter niet bevestigd is, zou elke bezoeker (een tester, een begeleider die de link
+    # volgt) bij Bunny een log achterlaten met een onbekende bewaartermijn en locatie (ADR-0010,
+    # E3; bunny.md §6). Daarom uploadt deze job pas als de PO de repo-variabele
+    # BUNNY_LIVEGANG_KLAAR op exact 'ja' zet, nadat §0 van bunny.md volledig afgevinkt is.
+    # Een repo-variabele en geen environment-variabele: die van de environment bestaan nog niet
+    # wanneer GitHub deze if evalueert. Een exacte waarde en niet "ingevuld": een per vergissing
+    # aangemaakte lege of andere waarde opent de poort niet.
+    if: github.ref == 'refs/heads/main' && vars.BUNNY_LIVEGANG_KLAAR == 'ja'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    # Waarom een environment: zet het secret BUNNY_STORAGE_PASSWORD als environment-secret van
+    # "production", dan bestaat het alleen in deze job en niet in andere workflows of jobs.
+    environment: production
+    outputs:
+      index-sha256: ${{ steps.manifest.outputs.index-sha256 }}
+      asset: ${{ steps.manifest.outputs.asset }}
 
     steps:
       - name: Checkout code
@@ -59,30 +95,160 @@ jobs:
       - name: Privacy-guard (bron)
         run: npm run guard
 
+      - name: CSP-test in Chrome (Playwright)
+        # De app met de echte headers: blokkeert de CSP iets dat de app nodig heeft, of laat ze
+        # iets door dat ze moet tegenhouden, dan gaat er niets online.
+        run: |
+          google-chrome --version
+          npm run e2e
+
       - name: Build project
-        run: npm run build
+        run: |
+          rm -rf dist
+          npm run build
 
       - name: Privacy-guard (build)
         # De bundel bevat ook de code van dependencies; daar kan een nieuw domein in zitten dat
         # in onze eigen bron niet staat.
         run: npm run guard:dist
 
-      - name: Deploy to Vercel (Production)
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        uses: amondnet/vercel-action@2d78157ee070f28ff89dd4da74e0369fc26d3b34 # v20
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: "--prod"
+      - name: Meta-CSP in de build (tweede laag)
+        # Zonder deze meta-tag hangt connect-src volledig af van de manuele Edge Rules: een
+        # vergeten of verkeerd overgetypte regel liet dan elk domein toe, en controle-live ziet
+        # dat pas als de build al online staat (ADR-0001, architectuur §8.1).
+        run: npm run headers:build
 
-      - name: Deploy to Vercel (Preview)
-        # Geen preview voor Dependabot-PR's: die krijgen de Vercel-secrets niet (de stap zou
-        # falen) en een dependency-update hoort niet naar een niet-EU-host voordat een mens
-        # de PR bekeken heeft.
-        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
-        uses: amondnet/vercel-action@2d78157ee070f28ff89dd4da74e0369fc26d3b34 # v20
+      - name: Manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          echo "index-sha256=$(sha256sum dist/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "asset=/$(cd dist && find assets -type f | LC_ALL=C sort | head -n1)" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Gedeployde bestanden"
+            echo
+            echo '```'
+            (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload naar de Storage Zone
+        # Met curl in plaats van een action van een derde: één leverancier minder in de keten
+        # die het wachtwoord van de Storage Zone te zien krijgt (supply chain, ADR-0010).
+        # Geen cache-purge: dat vraagt een account-API-sleutel, en die mag niet in CI
+        # (docs/specs/leveranciers.md). index.html heeft daarom een korte cache (no-cache).
+        env:
+          BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_STORAGE_PASSWORD }}
+          BUNNY_STORAGE_ZONE: ${{ vars.BUNNY_STORAGE_ZONE }}
+          BUNNY_STORAGE_HOST: ${{ vars.BUNNY_STORAGE_HOST }}
+        run: |
+          set -euo pipefail
+
+          # De variabelen bepalen naar welke host het wachtwoord gaat. Een tikfout of een
+          # gewijzigde variabele mag het nooit naar een andere host sturen.
+          if [[ ! "${BUNNY_STORAGE_HOST:-}" =~ ^([a-z]{2,3}\.)?storage\.bunnycdn\.com$ ]]; then
+            echo "::error::BUNNY_STORAGE_HOST ontbreekt of is geen storage-host van Bunny."
+            exit 1
+          fi
+          if [[ ! "${BUNNY_STORAGE_ZONE:-}" =~ ^[a-z0-9-]{1,64}$ ]]; then
+            echo "::error::BUNNY_STORAGE_ZONE ontbreekt of is ongeldig."
+            exit 1
+          fi
+          if [[ -z "${BUNNY_STORAGE_PASSWORD:-}" || "$BUNNY_STORAGE_PASSWORD" == *$'\n'* || "$BUNNY_STORAGE_PASSWORD" == *$'\r'* ]]; then
+            echo "::error::Het secret BUNNY_STORAGE_PASSWORD ontbreekt of is ongeldig."
+            exit 1
+          fi
+          # Escapen voor de configsyntax van curl (tussen dubbele aanhalingstekens).
+          sleutel="${BUNNY_STORAGE_PASSWORD//\\/\\\\}"
+          sleutel="${sleutel//\"/\\\"}"
+
+          upload() {
+            local pad="$1"
+            # Alleen veilige tekens in een URL-pad; Vite maakt nooit andere bestandsnamen.
+            if [[ ! "$pad" =~ ^[A-Za-z0-9._/-]+$ || "$pad" == *..* ]]; then
+              echo "::error::Onverwachte bestandsnaam in dist/: upload gestopt."
+              exit 1
+            fi
+            local checksum
+            checksum="$(sha256sum "dist/$pad" | cut -d' ' -f1 | tr 'a-f' 'A-F')"
+            # Het wachtwoord via stdin (curl --config -), niet op de opdrachtregel: zo staat het
+            # niet in de proceslijst. Bunny controleert de Checksum en weigert een afwijkende upload.
+            printf 'header = "AccessKey: %s"\n' "$sleutel" | curl \
+              --config - \
+              --fail-with-body --silent --show-error \
+              --proto '=https' --tlsv1.2 \
+              --retry 3 --retry-delay 2 \
+              --request PUT \
+              --header "Content-Type: application/octet-stream" \
+              --header "Checksum: $checksum" \
+              --data-binary "@dist/$pad" \
+              --output /dev/null \
+              "https://${BUNNY_STORAGE_HOST}/${BUNNY_STORAGE_ZONE}/${pad}"
+            echo "geüpload: /$pad"
+          }
+
+          # Eerst alles behalve index.html, dan index.html als laatste: zo verwijst de live
+          # index nooit naar assets die er nog niet staan. Oude gehashte assets blijven staan
+          # voor wie nog een oudere index in de cache heeft.
+          while IFS= read -r -d '' f; do
+            upload "${f#dist/}"
+          done < <(find dist -type f ! -path dist/index.html -print0 | LC_ALL=C sort -z)
+          upload index.html
+
+  poort-livegang:
+    # Waarom een aparte job: een overgeslagen job is in de Actions-lijst nauwelijks zichtbaar.
+    # Zo ziet wie merget meteen dat er niets online ging en waarom. Deze job raakt geen
+    # secrets en geen Bunny.
+    if: github.ref == 'refs/heads/main' && vars.BUNNY_LIVEGANG_KLAAR != 'ja'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Geen upload, de poort voor de livegang is dicht
+        run: |
+          echo "::warning::Niets geüpload: BUNNY_LIVEGANG_KLAAR staat niet op 'ja'. Vink eerst docs/hosting/bunny.md §0 af (logging uit, routingfilter EU/EER, Edge Rules, environment) en zet dan de repo-variabele."
+          {
+            echo "## Geen deploy"
+            echo
+            echo "De poort voor de livegang is dicht (\`BUNNY_LIVEGANG_KLAAR\` is niet \`ja\`)."
+            echo "Zie docs/hosting/bunny.md §0."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  controle-live:
+    # Apart van de upload: de deploy is gelukt, maar deze job wordt rood als de live headers
+    # afwijken van hosting/security-headers.json (bv. een vergeten of verkeerde Edge Rule) of
+    # als de CDN nog een oude index.html geeft.
+    needs: build-and-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: De live index.html is de nieuwe
+        env:
+          VERWACHT: ${{ needs.build-and-deploy.outputs.index-sha256 }}
+        run: |
+          set -euo pipefail
+          for poging in 1 2 3 4 5 6; do
+            echo "poging $poging"
+            echt="$(curl --fail --silent --show-error --proto '=https' "$APP_URL/index.html" | sha256sum | cut -d' ' -f1 || true)"
+            if [[ "$echt" == "$VERWACHT" ]]; then
+              echo "De live index.html is gelijk aan de build."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::$APP_URL/index.html is niet gelijk aan de build. Staat het domein al op Bunny, en purget Bunny de cache na een upload? Zie docs/hosting/bunny.md."
+          exit 1
+
+      - name: Live security-headers gelijk aan de repo
+        env:
+          ASSET: ${{ needs.build-and-deploy.outputs.asset }}
+        run: node scripts/security-headers.mjs --controleer "$APP_URL" --pad "$ASSET" --pad /vite.svg

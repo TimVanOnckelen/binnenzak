@@ -27,9 +27,11 @@ function markdownToHtml(text: string): string {
   let html = text;
 
   // Images: ![alt](url)
+  // No inline style: the CSP (style-src 'self', #2) blocks style attributes, and the
+  // sanitizer drops them on <img> anyway. The layout lives in app.css (.pv-html img, .rt img).
   html = html.replace(
     /!\[([^\]]*)\]\(([^)]+)\)/g,
-    '<img src="$2" alt="$1" style="max-width: 100%; height: auto; border-radius: 4px; margin: 8px 0;" />',
+    '<img src="$2" alt="$1" />',
   );
 
   // Bold: **text** or __text__
@@ -250,7 +252,7 @@ export function dslToPlan(dsl: string): {
         qr.addData(qrText);
         qr.make();
         const src = qr.createDataURL(6, 4);
-        currentDetail.content += `<img src="${src}" alt="QR-code: ${qrText}" style="max-width: 100%; height: auto; border-radius: 4px; margin: 8px 0;" />`;
+        currentDetail.content += `<img src="${src}" alt="QR-code: ${qrText}" />`;
       }
       continue;
     }

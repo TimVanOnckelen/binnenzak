@@ -5,12 +5,14 @@ name: CI
 # - audit: bekende kwetsbaarheden in dependencies (architectuur §8.4). Praat alleen met het
 #   npm-register, dat als uitzondering in docs/specs/leveranciers.md staat (ADR-0010).
 # - reproduceerbaar: twee builds uit dezelfde commit geven dezelfde bestanden (ADR-0009, ADR-0010).
+# - e2e: de app in Chrome met de echte security-headers; de CSP blokkeert niet-toegelaten
+#   domeinen en breekt export en afdrukken niet (#2).
 #
 # Alle acties staan op een volledige commit-SHA: een tag kan verplaatst worden, een SHA niet.
 # Dependabot houdt de pins up-to-date (.github/dependabot.yml).
 #
-# Om dit afdwingbaar te maken, moet een mens in de repo-instellingen de jobs controle, audit en
-# reproduceerbaar verplicht maken voor main (branch protection).
+# Om dit afdwingbaar te maken, moet een mens in de repo-instellingen de jobs controle, audit,
+# reproduceerbaar en e2e verplicht maken voor main (branch protection).
 
 on:
   pull_request:
@@ -72,6 +74,9 @@ jobs:
         # De build bevat ook de code van dependencies; daar kan een nieuw domein in opduiken
         # dat in onze eigen bron niet staat.
         run: npm run guard:dist
+
+      - name: Meta-CSP in de build (tweede laag naast de Edge Rules, #2)
+        run: npm run headers:build
 
   audit:
     runs-on: ubuntu-latest
@@ -138,3 +143,30 @@ jobs:
             exit 1
           fi
           echo "Reproduceerbaar: $(wc -l < "$RUNNER_TEMP/build-1.sha256") bestanden identiek."
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # De Chrome van de runner, geen download van de browser-CDN van Microsoft: dat zou een
+      # extra leverancier in de dev-keten zijn die niet in het register staat (ADR-0010).
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Dependencies installeren
+        run: npm ci
+
+      - name: Chrome-versie
+        run: google-chrome --version
+
+      - name: CSP en security-headers (Playwright, tegen vite preview)
+        # Geen rapport of traces als artefact: die kunnen schermafdrukken van testplannen bevatten.
+        run: npm run e2e

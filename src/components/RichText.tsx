@@ -115,6 +115,9 @@ function ActiveEditor({
   const editor = useEditor({
     // The image node only accepts data-URLs (see richTextExtensions.ts).
     extensions: richTextExtensions,
+    // Tiptap would add its base CSS as a <style> tag, which the CSP blocks (#2). The same rules
+    // are in app.css.
+    injectCSS: false,
     // Sanitize before tiptap parses it: defence in depth on top of the schema.
     content: sanitizeHtml(value),
     autofocus: 'end',
