@@ -2,6 +2,7 @@ import type { EditorProps } from '@tiptap/pm/view'
 import type { Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Table } from '@tiptap/extension-table'
+import { mergeAttributes } from '@tiptap/react'
 import { TableRow } from '@tiptap/extension-table-row'
 import { TableHeader } from '@tiptap/extension-table-header'
 import { TableCell } from '@tiptap/extension-table-cell'
@@ -41,9 +42,41 @@ const SafeImage = Image.extend({
   },
 }).configure({ allowBase64: true })
 
+/*
+ * Table that writes column widths as `width` attributes instead of `style` (#2).
+ *
+ * Why: tiptap's own renderHTML puts `style="width: …px"` on <table> and <col>. The CSP
+ * (style-src 'self') blocks style attributes, so in the editor and the preview they never
+ * applied and only caused violations. A presentational width attribute is not CSS, the CSP
+ * leaves it alone, and the sanitizer keeps it (numeric, on table/col only). Tiptap reads the
+ * width back from the cell's `colwidth` attribute, so editing round-trips unchanged.
+ * Not resizable: column resizing (prosemirror-tables) is not used.
+ */
+const CspSafeTable = Table.extend({
+  renderHTML({ node, HTMLAttributes }) {
+    const cols: [string, Record<string, string>][] = []
+    let total = 0
+    let fixed = true
+    const row = node.firstChild
+    for (let i = 0; row && i < row.childCount; i++) {
+      const { colspan, colwidth } = row.child(i).attrs as { colspan: number; colwidth: number[] | null }
+      for (let j = 0; j < colspan; j++) {
+        const w = colwidth?.[j]
+        if (w) total += w
+        else fixed = false
+        cols.push(['col', w ? { width: String(w) } : {}])
+      }
+    }
+    // A user style on the table (from tiptap's attribute) is dropped for the same reason.
+    const attrs = mergeAttributes(this.options.HTMLAttributes, HTMLAttributes)
+    delete attrs.style
+    return ['table', fixed && total > 0 ? { ...attrs, width: String(total) } : attrs, ['colgroup', {}, ...cols], ['tbody', 0]]
+  },
+})
+
 export const richTextExtensions = [
   StarterKit,
-  Table.configure({ resizable: false }),
+  CspSafeTable.configure({ resizable: false }),
   TableRow,
   TableHeader,
   TableCell,

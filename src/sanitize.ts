@@ -35,12 +35,18 @@ export const isSafeImageDataUrl = (src: unknown): src is string =>
 const ALLOWED_URI_REGEXP = /^(?:https?:|mailto:|tel:)/i
 
 /*
- * tiptap tables write `style="min-width: 25px;"` / `width: 100px;` on <table> and <col>.
- * Styles are otherwise banned because CSS url()/image-set() can load external resources,
- * so we only keep style there when it consists solely of pixel widths.
+ * Column widths of tiptap tables. Older tiptap output wrote them as `style="width: 100px;"`
+ * on <table> and <col>; richTextExtensions now writes a `width` attribute instead.
+ * Why no style at all: CSS url()/image-set() can load external resources, and the CSP
+ * (style-src 'self', #2) blocks style attributes anyway, so they never applied and only caused
+ * violations. A presentational width attribute is not CSS, so the CSP leaves it alone.
+ * We only convert a style that consists solely of pixel widths; anything else is dropped whole.
  */
 const SAFE_TABLE_STYLE = /^\s*(?:(?:min-)?width:\s*\d{1,5}(?:\.\d+)?px;?\s*)+$/i
-const STYLE_TAGS = new Set(['table', 'col'])
+// `width` but not `min-width`: the start of the string or a `;` must precede it.
+const STYLE_WIDTH = /(?:^|;)\s*width:\s*(\d{1,5})(?:\.\d+)?px/i
+const WIDTH = /^\d{1,5}$/
+const WIDTH_TAGS = new Set(['table', 'col'])
 const NUMERIC_ATTRS = new Set(['colspan', 'rowspan'])
 // tiptap writes one width per spanned column, comma separated.
 const COLWIDTH = /^\d{1,5}(?:,\d{1,5})*$/
@@ -54,12 +60,12 @@ const CONFIG: Config & { RETURN_TRUSTED_TYPE: false } = {
     'a', 'img',
     'table', 'thead', 'tbody', 'tr', 'th', 'td', 'colgroup', 'col',
   ],
-  ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'colwidth', 'target', 'rel', 'style'],
+  ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'colwidth', 'width', 'target', 'rel'],
   ALLOWED_URI_REGEXP,
   // DOMPurify tests every allowed attribute that is not marked "URI safe" against
   // ALLOWED_URI_REGEXP. These are not URLs, so mark them safe; their values are
   // validated in the hook below instead.
-  ADD_URI_SAFE_ATTR: ['colspan', 'rowspan', 'colwidth', 'target', 'rel'],
+  ADD_URI_SAFE_ATTR: ['colspan', 'rowspan', 'colwidth', 'width', 'target', 'rel'],
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
   // Unknown wrappers (div, span, font, ...) are unwrapped so their text survives.
@@ -68,10 +74,19 @@ const CONFIG: Config & { RETURN_TRUSTED_TYPE: false } = {
   RETURN_TRUSTED_TYPE: false,
 }
 
+// Runs before the attribute loop, so the new width attribute is validated like any other.
+purify.addHook('beforeSanitizeAttributes', (node) => {
+  if (!(node instanceof Element) || !WIDTH_TAGS.has(node.nodeName.toLowerCase())) return
+  const style = node.getAttribute('style')
+  if (style === null || node.hasAttribute('width') || !SAFE_TABLE_STYLE.test(style)) return
+  const width = STYLE_WIDTH.exec(style)?.[1]
+  if (width) node.setAttribute('width', width)
+})
+
 purify.addHook('uponSanitizeAttribute', (node, data) => {
   const tag = node.nodeName.toLowerCase()
-  if (data.attrName === 'style') {
-    data.keepAttr = STYLE_TAGS.has(tag) && SAFE_TABLE_STYLE.test(data.attrValue)
+  if (data.attrName === 'width') {
+    data.keepAttr = WIDTH_TAGS.has(tag) && WIDTH.test(data.attrValue)
   } else if (data.attrName === 'src') {
     data.keepAttr = tag === 'img' && isSafeImageDataUrl(data.attrValue)
   } else if (NUMERIC_ATTRS.has(data.attrName)) {

@@ -171,23 +171,43 @@ describe('sanitizeHtml: legitimate content stays intact', () => {
     expect(sanitizeHtml('<a href="https://x.be" target="_blank">x</a>')).toMatch(/target="_blank"/)
   })
 
-  it('keeps the exact HTML that the tiptap editor produces', () => {
-    // Captured from editor.getHTML() with the extensions used in RichText.tsx.
+  it('keeps the HTML that the tiptap editor produces, with column widths as width attributes (#2)', () => {
+    // Captured from editor.getHTML() with the extensions used in RichText.tsx (richTextExtensions
+    // writes widths as attributes, so this round-trips unchanged).
     const tiptap =
       '<h1>H</h1><p><strong>b</strong><em>i</em><u>u</u><s>s</s><code>c</code>' +
       '<a target="_blank" rel="noopener noreferrer nofollow" href="https://x.be">l</a><br></p>' +
       '<ul><li><p>a</p></li></ul><ol><li><p>b</p></li></ol><blockquote><p>q</p></blockquote>' +
       `<pre><code>x</code></pre><hr><img src="${PNG}" alt="a" title="t">` +
-      '<table style="min-width: 50px;"><colgroup><col style="min-width: 25px;"><col style="width: 100px;"></colgroup>' +
+      '<table><colgroup><col><col width="100"></colgroup>' +
       '<tbody><tr><th colspan="2" rowspan="1"><p>a</p></th></tr>' +
       '<tr><td colspan="1" rowspan="1"><p>b</p></td><td colspan="1" rowspan="1" colwidth="100"><p>c</p></td></tr></tbody></table><p></p>'
     expect(sanitizeHtml(tiptap)).toBe(tiptap)
   })
 
-  it('only allows width styles on tables and columns', () => {
-    expect(sanitizeHtml('<table style="min-width: 50px; background: url(https://evil.example)"><tbody><tr><td>a</td></tr></tbody></table>')).not.toMatch(/style|evil/)
-    expect(sanitizeHtml('<table style="width: expression(alert(1))"><tbody><tr><td>a</td></tr></tbody></table>')).not.toMatch(/style/)
-    expect(sanitizeHtml('<td style="width: 10px">a</td>')).not.toMatch(/style/)
+  it('turns pixel widths from older tiptap output into width attributes and drops every style (#2)', () => {
+    // Why: the CSP (style-src 'self') blocks style attributes, so they never applied and only
+    // caused violations. A presentational width attribute is not CSS and is not blocked.
+    const old =
+      '<table style="min-width: 50px;"><colgroup><col style="min-width: 25px;"><col style="width: 100px;"></colgroup>' +
+      '<tbody><tr><td>a</td><td colwidth="100">b</td></tr></tbody></table>'
+    expect(sanitizeHtml(old)).toBe(
+      '<table><colgroup><col><col width="100"></colgroup><tbody><tr><td>a</td><td colwidth="100">b</td></tr></tbody></table>',
+    )
+    expect(sanitizeHtml('<table style="width: 230.5px"><tbody><tr><td>a</td></tr></tbody></table>')).toMatch(/^<table width="230">/)
+  })
+
+  it('never keeps a style attribute, and only numeric widths on tables and columns', () => {
+    expect(sanitizeHtml('<table style="min-width: 50px; background: url(https://evil.example)"><tbody><tr><td>a</td></tr></tbody></table>')).not.toMatch(/style|evil|width/)
+    expect(sanitizeHtml('<table style="width: expression(alert(1))"><tbody><tr><td>a</td></tr></tbody></table>')).not.toMatch(/style|width/)
+    expect(sanitizeHtml('<table style="width: 10px; background: red"><tbody><tr><td>a</td></tr></tbody></table>')).not.toMatch(/style|width/)
+    expect(sanitizeHtml('<td style="width: 10px">a</td>')).not.toMatch(/style|width/)
+    expect(sanitizeHtml('<table><colgroup><col width="50%"><col width="1e3"><col width="12"></colgroup></table>')).toBe(
+      '<table><colgroup><col><col><col width="12"></colgroup></table>',
+    )
+    expect(sanitizeHtml(`<img src="${PNG}" width="10">`)).not.toMatch(/width/)
+    // An explicit width attribute wins over the style; the style is still dropped.
+    expect(sanitizeHtml('<table><colgroup><col width="40" style="width: 90px"></colgroup></table>')).toBe('<table><colgroup><col width="40"></colgroup></table>')
   })
 
   it('keeps the content of the example plan unchanged (tables and QR image)', () => {

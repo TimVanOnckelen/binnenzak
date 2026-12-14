@@ -1,0 +1,74 @@
+/*
+ * Basisregels die vroeger door ChakraProvider (via Emotion) als <style>-tags in de pagina
+ * werden gezet (#2). Waarom als bestand: de CSP `style-src 'self'` blokkeert elke inline
+ * <style>, en de app gebruikte van Chakra alleen deze reset, geen componenten. Door de regels
+ * hier statisch op te nemen, blijft de app er hetzelfde uitzien zonder CSS-in-JS en zonder
+ * 'unsafe-inline' in de CSP.
+ *
+ * Overgenomen uit de reset- en base-laag van @chakra-ui/react 3.33 (MIT), ingekort tot wat
+ * de app raakt. Bewust in dezelfde cascade-lagen: de regels in app.css staan buiten een laag
+ * en winnen dus altijd, net zoals voorheen.
+ */
+@layer reset, base;
+
+@layer reset {
+  html {
+    line-height: 1.5;
+    text-size-adjust: 100%;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizelegibility;
+    touch-action: manipulation;
+    tab-size: 4;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol';
+  }
+  * {
+    margin: 0;
+    padding: 0;
+    font: inherit;
+    overflow-wrap: break-word;
+    -webkit-tap-highlight-color: transparent;
+  }
+  *, ::before, ::after, ::backdrop {
+    box-sizing: border-box;
+    border-width: 0;
+    border-style: solid;
+    border-color: #e4e4e7;
+  }
+  hr { height: 0; color: inherit; border-top-width: 1px; }
+  body { min-height: 100dvh; position: relative; }
+  img { border-style: none; }
+  img, svg, video, canvas, audio, iframe, embed, object { display: block; vertical-align: middle; }
+  iframe { border: none; }
+  img, video { max-width: 100%; height: auto; }
+  ol, ul { list-style: none; }
+  button, [type='button'], [type='reset'], [type='submit'] { appearance: button; background-color: transparent; background-image: none; }
+  button, input, optgroup, select, textarea { color: inherit; }
+  button, select { text-transform: none; }
+  table { text-indent: 0; border-color: inherit; border-collapse: collapse; }
+  textarea { resize: vertical; }
+  summary { display: list-item; }
+  small { font-size: 80%; }
+  sub, sup { font-size: 75%; line-height: 0; position: relative; vertical-align: baseline; }
+  sub { bottom: -0.25em; }
+  sup { top: -0.5em; }
+  dialog { padding: 0; }
+  a { color: inherit; text-decoration: inherit; }
+  abbr:where([title]) { text-decoration: underline dotted; }
+  b, strong { font-weight: bolder; }
+  code, kbd, samp, pre {
+    font-size: 1em;
+    font-family: SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+  }
+  input[type='text'], input[type='email'], input[type='search'], input[type='password'] { appearance: none; }
+  input[type='search'] { appearance: textfield; outline-offset: -2px; }
+  ::-webkit-search-decoration, ::-webkit-search-cancel-button { appearance: none; }
+  ::-webkit-file-upload-button { appearance: button; font: inherit; }
+  [hidden]:where(:not([hidden='until-found'])) { display: none !important; }
+}
+
+@layer base {
+  * { font-feature-settings: 'cv11'; }
+  html { color: #09090b; background: #ffffff; }
+  ::placeholder, [data-placeholder] { color: color-mix(in srgb, #52525b 80%, transparent); }
+  ::selection { background: color-mix(in srgb, #d4d4d8 80%, transparent); }
+}

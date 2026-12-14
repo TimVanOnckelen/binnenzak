@@ -12,6 +12,7 @@ import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { NoticeProvider } from './components/Notice'
 import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
+import { applyPageRule } from './pageRule'
 
 type Mode = 'overview' | 'steps'
 
@@ -214,14 +215,17 @@ function PlanApp() {
     })
   useEffect(() => {
     if (!printSrc) return
+    // Via CSSOM instead of a <style> element: the CSP blocks inline styles (#2, src/pageRule.ts).
+    const removePageRule = applyPageRule(pageSize, orientation)
     const after = () => setPrintSrc(null)
     window.addEventListener('afterprint', after, { once: true })
     const t = setTimeout(() => window.print(), 50)
     return () => {
       clearTimeout(t)
       window.removeEventListener('afterprint', after)
+      removePageRule()
     }
-  }, [printSrc])
+  }, [printSrc, pageSize, orientation])
 
   const wipe = () => {
     if (!window.confirm('Alles wat Gezinsplan op dit toestel bewaart wissen? Bewaar het plan eerst als bestand als je het nog nodig hebt. Dit kan niet ongedaan gemaakt worden.')) return
@@ -367,7 +371,6 @@ function PlanApp() {
 
       {printSrc && (
         <div className="print-area">
-          <style>{`@page { size: ${pageSize} ${orientation}; margin: 8mm; }`}</style>
           <img src={printSrc} alt="" />
         </div>
       )}
