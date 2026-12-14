@@ -3,7 +3,7 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { emptyPlan, examplePlan, findAspect, normalizePlan, pageSizeMm, stepsFor, stripHtml } from './model'
+import { emptyPlan, encodeGpl, examplePlan, findAspect, pageSizeMm, parseGpl, stepsFor, stripHtml } from './model'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
@@ -87,7 +87,7 @@ function App() {
     `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan.${ext}`
 
   const saveFile = () => {
-    const base64 = btoa(unescape(encodeURIComponent(JSON.stringify(plan))))
+    const base64 = encodeGpl(plan)
     const url = URL.createObjectURL(new Blob([base64], { type: 'application/octet-stream' }))
     const a = document.createElement('a')
     a.href = url
@@ -108,8 +108,7 @@ function App() {
       const reader = new FileReader()
       reader.onload = () => {
         try {
-          const json = decodeURIComponent(escape(atob(String(reader.result).trim())))
-          replace(normalizePlan(JSON.parse(json)))
+          replace(parseGpl(String(reader.result)))
           setStep(0)
         } catch (error) {
           console.error(error)
