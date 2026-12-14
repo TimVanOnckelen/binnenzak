@@ -1,0 +1,36 @@
+name: 🐞 Probleem melden
+description: Iets werkt niet zoals verwacht
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Plak nooit inhoud van een plan, namen of andere gegevens van cliënten**, ook niet in schermafbeeldingen. Gebruik het diagnoserapport (Help → Diagnose kopiëren): dat bevat geen inhoud.
+  - type: textarea
+    id: wat
+    attributes:
+      label: Wat gebeurde er, en wat verwachtte je?
+    validations:
+      required: true
+  - type: textarea
+    id: stappen
+    attributes:
+      label: Stappen om het na te doen
+      placeholder: "1. Open ...\n2. Klik op ...\n3. ..."
+  - type: textarea
+    id: diagnose
+    attributes:
+      label: Diagnoserapport
+      description: Help → Diagnose kopiëren. Bevat geen inhoud.
+      render: text
+  - type: dropdown
+    id: opslag
+    attributes:
+      label: Waar staat het plan?
+      options:
+        - Op dit toestel
+        - Bestand
+        - OneDrive
+        - SharePoint-teammap
+        - Weet ik niet

@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Concepten van de workflow nieuw-idee (lokaal, niet committen)
+.ideeen/

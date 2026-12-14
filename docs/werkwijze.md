@@ -54,6 +54,49 @@ Een agent beslist nooit over deze vier zaken:
 3. **`tier:kritiek`.** De PR vraagt expliciet een menselijke review van de privacy- en securitykeuzes.
 4. **`tier:mens`-issues** worden niet door agents opgepakt.
 
+## Nieuwe ideeën: de workflow `nieuw-idee`
+
+Een idee wordt pas gebouwd als het een getoetst issue is.
+
+```mermaid
+flowchart LR
+  ID[Idee<br/>tekst of idee-issue] --> TO{Toets<br/>architect · opus}
+  TO -- past --> OD[Opdelen<br/>sonnet]
+  TO -- nieuwe beslissing --> ADR[ADR-voorstel<br/>+ beslissingsissue tier:mens] --> OD
+  TO -- botst --> ALT{Alternatief dat de<br/>privacy respecteert?}
+  ALT -- ja --> OD
+  ALT -- nee --> NEE[Afgewezen<br/>met uitleg]
+  OD --> KR[Kritische check<br/>opus]
+  KR --> CO[Concept in .ideeen/]
+  CO -- jouw akkoord --> GH[Issues op GitHub]
+  GH --> BI[bouw-issue]
+```
+
+1. **Indienen.** Via het GitHub-formulier "💡 Idee of wens" (vraagt naar het probleem, de gegevens en of er iets de browser verlaat), of rechtstreeks als tekst.
+2. **Concept maken:** `Run de workflow nieuw-idee met { "issue": 51 }` of `{ "idee": "…" }`. Het resultaat is een concept in `.ideeen/<slug>.md`. Er wordt nog niets op GitHub aangemaakt.
+3. **Nakijken.** Lees het concept en pas het eventueel aan in het JSON-bestand.
+4. **Aanmaken:** `Run de workflow nieuw-idee met { "concept": ".ideeen/<slug>.json", "bronIssue": 51 }`. Dat maakt de issues of de epic aan, met labels, milestone en afhankelijkheden, en zet een comment op het idee-issue.
+
+Wat de toets kan beslissen:
+- **past:** het idee past binnen de aanvaarde ADR's en gaat meteen door naar opdelen.
+- **nieuwe beslissing:** de architect schrijft een ADR-voorstel, en het eerste issue is een beslissingsissue met `tier:mens`. De rest wacht daarop.
+- **botst met de kernbelofte:** geen botte nee. De workflow werkt een alternatief uit dat de privacy respecteert (zoals architectuur §11), of wijst het idee af met uitleg als er geen alternatief is.
+
+### Checklist: nieuwe app in de suite
+
+Een nieuwe app wordt altijd een epic. Elk punt wordt een deelissue, of de epic vermeldt waarom het niet nodig is:
+
+- [ ] Payload-schema en `schemaVersion` 1 binnen de `.binnenzak`-envelop (ADR-0003), met fixtures
+- [ ] Stabiele ID's per onderdeel en regels voor het samenvoegen (ADR-0006)
+- [ ] Gebruik van `@binnenzak/core`, `connectors`, `ui` en `license`, zonder eigen opslag of netwerkcode
+- [ ] Een tegel in de launcher en een kleur voor de `AppIcon` (koraal, mint, paars of amber, of een nieuwe met contrastcheck)
+- [ ] Een licentieclaim `apps` en de staffel- en abonnementslogica
+- [ ] Startsjablonen (`kind: "template"`)
+- [ ] Een PDF-export die bruikbaar is voor het dossier (B-02)
+- [ ] Modus "gedeeld toestel", touch en iPad, toegankelijkheid (WCAG 2.2 AA), i18n
+- [ ] End-to-end-tests op Chromium en WebKit
+- [ ] Een korte aanvulling op de IT-handleiding en de DPIA (welke gegevens, waar)
+
 ## Hoe start je het?
 
 In Claude Code, vanuit deze repo:
@@ -78,6 +121,8 @@ Run de workflow bouw-issue met { "issue": 5 }
 
 - `CLAUDE.md`: regels en Definition of Done voor elke agent
 - `.claude/agents/*.md`: de zeven agents en hun model
-- `.claude/workflows/bouw-issue.js`: de orkestratie
+- `.claude/workflows/bouw-issue.js`: de orkestratie van het bouwen
+- `.claude/workflows/nieuw-idee.js`: van idee naar getoetste issues
+- `.github/ISSUE_TEMPLATE/`: formulieren voor ideeën en problemen (met een waarschuwing: geen cliëntgegevens)
 - `.github/pull_request_template.md`: het PR-sjabloon
 - `.github/workflows/claude-review.yml`: de optionele review in CI
