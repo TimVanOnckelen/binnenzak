@@ -5,9 +5,11 @@ import { decryptRecord, encryptRecord, generateDataKey } from './recordCrypto'
 
 // Spec versleuteling.md §3.2, §3.3 en §8.1 punten 4 en 5.
 
+const DEK_ID = '00000000-0000-4000-8000-000000000001'
 const passkeyRecord = (id: 'dek' | 'dek-nieuw' = 'dek'): PasskeyKeyRecord => ({
   id,
   v: 1,
+  dekId: DEK_ID,
   mode: 'passkey',
   createdAt: '2026-12-14T10:00:00.000Z',
   wrapped: new ArrayBuffer(40),
@@ -61,7 +63,7 @@ describe('keystore', () => {
     const ks = createKeyStore({ app: 'g', indexedDB: new IDBFactory() })
     expect(await ks.add(passkeyRecord())).toBe(true)
     const key = await generateDataKey()
-    expect(await ks.add({ id: 'dek', v: 1, mode: 'toestel', key, createdAt: 'x' })).toBe(false)
+    expect(await ks.add({ id: 'dek', v: 1, dekId: DEK_ID, mode: 'toestel', key, createdAt: 'x' })).toBe(false)
     expect((await ks.get('dek'))?.mode).toBe('passkey')
   })
 
@@ -76,11 +78,13 @@ describe('keystore', () => {
     const ks = createKeyStore({ app: 'g', indexedDB: new IDBFactory() })
     await loadDeviceKey(ks, true)
     await ks.add(passkeyRecord('dek-nieuw'))
-    await ks.promote()
+    await ks.promote(DEK_ID)
     expect((await ks.get('dek'))?.mode).toBe('passkey')
     expect(await ks.get('dek-nieuw')).toBeUndefined()
-    // Zonder dek-nieuw: een fout, en dek blijft.
-    await expect(ks.promote()).rejects.toBeInstanceOf(KeyStoreError)
+    // Al gebeurd (een ander tabblad): geen fout.
+    await ks.promote(DEK_ID)
+    // Een ander dekId, zonder dek-nieuw: een fout, en dek blijft.
+    await expect(ks.promote('00000000-0000-4000-8000-000000000002')).rejects.toBeInstanceOf(KeyStoreError)
     expect((await ks.get('dek'))?.mode).toBe('passkey')
   })
 
@@ -91,8 +95,10 @@ describe('keystore', () => {
     await ks.replaceDek({ ...passkeyRecord(), wrapped: new ArrayBuffer(8) } as PasskeyKeyRecord & { id: 'dek' })
     await expect(ks.get('dek')).rejects.toMatchObject({ name: 'InvalidKeyRecord' })
     const exportable = await generateDataKey(true)
-    expect(isKeyRecord({ id: 'dek', v: 1, mode: 'toestel', key: exportable, createdAt: 'x' })).toBe(false)
-    expect(isKeyRecord({ id: 'dek', v: 2, mode: 'toestel', key: await generateDataKey(), createdAt: 'x' })).toBe(false)
+    expect(isKeyRecord({ id: 'dek', v: 1, dekId: DEK_ID, mode: 'toestel', key: exportable, createdAt: 'x' })).toBe(false)
+    expect(isKeyRecord({ id: 'dek', v: 2, dekId: DEK_ID, mode: 'toestel', key: await generateDataKey(), createdAt: 'x' })).toBe(false)
+    expect(isKeyRecord({ id: 'dek', v: 1, dekId: 'geen-uuid', mode: 'toestel', key: await generateDataKey(), createdAt: 'x' })).toBe(false)
+    expect(isKeyRecord({ id: 'dek', v: 1, dekId: DEK_ID, mode: 'toestel', key: await generateDataKey(), createdAt: 'x' })).toBe(true)
   })
 
   it('zonder IndexedDB: KeyStoreError met alleen een naam', async () => {

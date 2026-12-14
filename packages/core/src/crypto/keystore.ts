@@ -26,6 +26,13 @@ export type KeyId = 'dek' | 'dek-nieuw'
 export interface DeviceKeyRecord {
   id: KeyId
   v: 1
+  /**
+   * Willekeurig id van deze DEK (geen sleutelmateriaal). De meta `dekId` van de records zegt met
+   * welke DEK ze versleuteld zijn. Waarom: zo weet een herstart na een onderbreking zeker welke
+   * sleutel geldt (§3.3), ook zonder records, en kan een tabblad met een oude sleutel niet meer
+   * schrijven na een wissel (metaEquals in encrypted.ts).
+   */
+  dekId: string
   mode: 'toestel'
   /** De DEK zelf, niet-exporteerbaar. */
   key: CryptoKey
@@ -35,6 +42,7 @@ export interface DeviceKeyRecord {
 export interface PasskeyKeyRecord {
   id: KeyId
   v: 1
+  dekId: string
   mode: 'passkey'
   createdAt: string
   /** AES-KW(KEK, DEK): 40 bytes. */
@@ -63,6 +71,9 @@ const toKeyStoreError = (e: unknown): Error => {
   return new KeyStoreError(typeof name === 'string' ? name : 'Error')
 }
 
+const DEK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+export const newDekId = (): string => crypto.randomUUID()
+
 const isBuffer = (v: unknown, length: number) => v instanceof ArrayBuffer && v.byteLength === length
 
 /**
@@ -74,6 +85,7 @@ export function isKeyRecord(v: unknown): v is KeyRecord {
   if (typeof v !== 'object' || v === null) return false
   const r = v as Record<string, unknown>
   if ((r.id !== 'dek' && r.id !== 'dek-nieuw') || r.v !== 1 || typeof r.createdAt !== 'string') return false
+  if (typeof r.dekId !== 'string' || !DEK_ID.test(r.dekId)) return false
   if (r.mode === 'toestel') {
     const k = r.key
     return (
@@ -104,8 +116,11 @@ export interface KeyStore {
   add(record: KeyRecord): Promise<boolean>
   /** Vervangt `dek` (passkey uitzetten, §3.3). Alleen gebruiken als er al een `dek` is. */
   replaceDek(record: KeyRecord & { id: 'dek' }): Promise<void>
-  /** §3.3 stap 6: `dek` verwijderen en `dek-nieuw` als `dek` bewaren, in één transactie. */
-  promote(): Promise<void>
+  /**
+   * §3.3 stap 6: `dek` verwijderen en `dek-nieuw` als `dek` bewaren, in één transactie. Is dat
+   * al gebeurd (een ander tabblad deed het), dan is het geen fout: `dek` heeft dan `dekId`.
+   */
+  promote(dekId: string): Promise<void>
   delete(id: KeyId): Promise<void>
   close(): void
 }
@@ -224,14 +239,21 @@ export function createKeyStore(opts: KeyStoreOptions): KeyStore {
       })
     },
 
-    async promote() {
+    async promote(dekId) {
       await transact<void>('readwrite', (s, _r, fail) => {
         const g = s.get('dek-nieuw')
         g.onsuccess = () => {
           const next = g.result as KeyRecord | undefined
-          if (!next || !isKeyRecord(next)) return fail(new KeyStoreError('NotFoundError'))
-          s.put({ ...next, id: 'dek' })
-          s.delete('dek-nieuw')
+          if (next && isKeyRecord(next) && next.dekId === dekId) {
+            s.put({ ...next, id: 'dek' })
+            s.delete('dek-nieuw')
+            return
+          }
+          const cur = s.get('dek')
+          cur.onsuccess = () => {
+            const dek = cur.result as KeyRecord | undefined
+            if (!dek || !isKeyRecord(dek) || dek.dekId !== dekId) fail(new KeyStoreError('NotFoundError'))
+          }
         }
       }).catch((e: unknown) => {
         throw toKeyStoreError(e)
@@ -263,47 +285,82 @@ export function createKeyStore(opts: KeyStoreOptions): KeyStore {
  * - Geen record en niet `mayCreate`: `null` (de oproeper beslist, bv. `sleutel-kwijt`).
  */
 export type DeviceKeyResult =
-  | { kind: 'open'; key: CryptoKey; created: boolean }
+  | { kind: 'open'; key: CryptoKey; dekId: string; created: boolean }
   | { kind: 'locked'; record: PasskeyKeyRecord }
   | { kind: 'none' }
 
+const opened = (r: KeyRecord, created: boolean): DeviceKeyResult =>
+  r.mode === 'toestel' ? { kind: 'open', key: r.key, dekId: r.dekId, created } : { kind: 'locked', record: r }
+
 export async function loadDeviceKey(keys: KeyStore, mayCreate: boolean): Promise<DeviceKeyResult> {
   const existing = await keys.get('dek')
-  if (existing) return existing.mode === 'toestel' ? { kind: 'open', key: existing.key, created: false } : { kind: 'locked', record: existing }
+  if (existing) return opened(existing, false)
   if (!mayCreate) return { kind: 'none' }
   const key = await generateDataKey(false)
-  const record: DeviceKeyRecord = { id: 'dek', v: 1, mode: 'toestel', key, createdAt: new Date().toISOString() }
-  if (await keys.add(record)) return { kind: 'open', key, created: true }
+  const record: DeviceKeyRecord = { id: 'dek', v: 1, dekId: newDekId(), mode: 'toestel', key, createdAt: new Date().toISOString() }
+  if (await keys.add(record)) return opened(record, true)
   // ConstraintError: een ander tabblad was sneller. Diens sleutel gebruiken.
   const other = await keys.get('dek')
   if (!other) throw new KeyStoreError('NotFoundError')
-  return other.mode === 'toestel' ? { kind: 'open', key: other.key, created: false } : { kind: 'locked', record: other }
+  return opened(other, false)
+}
+
+/** Een DEK met haar id. */
+export interface LoadedKey {
+  key: CryptoKey
+  dekId: string
 }
 
 /**
  * Waar de versleutelde opslag haar DEK haalt. Los van de sleutelopslag, zodat de passkey (laag 2)
- * later een ontgrendelde sleutel kan aanreiken zonder dat de opslag dat hoeft te weten.
+ * een ontgrendelde sleutel kan aanreiken zonder dat de opslag dat hoeft te weten.
  */
 export interface DataKeySource {
   /**
-   * De DEK. `null`: er is geen sleutelrecord en `mayCreate` is false. Gooit een CryptoError als
-   * de sleutel niet beschikbaar is (bv. vergrendeld met een passkey).
+   * De DEK van de records. `recordsDekId` is de meta `dekId` (undefined vóór de eerste
+   * versleuteling). `null`: er is geen sleutelrecord en `mayCreate` is false. Gooit
+   * CryptoError('vergrendeld') als eerst de passkey nodig is.
    */
-  load(mayCreate: boolean): Promise<CryptoKey | null>
+  load(mayCreate: boolean, recordsDekId?: string): Promise<LoadedKey | null>
+}
+
+export interface KeySource extends DataKeySource {
+  readonly keys: KeyStore
+  /** Na ontgrendelen met de passkey (of na het aanzetten ervan): vanaf nu deze DEK. */
+  setUnlocked(k: LoadedKey): void
+  /** De DEK in het geheugen, als er een is. */
+  current(): LoadedKey | null
 }
 
 /**
- * Sleutelbron van laag 1. Een passkey-record (laag 2) kan deze bron niet openen: dan moet het
- * ontgrendelscherm eerst de passkey vragen. Tot dat er is (#12, stap 6), gooit ze
- * `passkey-past-niet`, zodat de app nooit een tweede sleutel naast de passkey maakt.
+ * De sleutelbron van de app (laag 1 en 2, §3.3).
+ * - Ontgrendeld (in het geheugen): die DEK.
+ * - Een `dek-nieuw` waarvan de records al het dekId dragen: stap 5 van het aanzetten gebeurde,
+ *   stap 6 niet. Dan eerst de passkey (`vergrendeld`); ontgrendelen voert stap 6 alsnog uit.
+ *   Een ander `dek-nieuw` laten we staan: misschien is een ander tabblad net bezig met stap 4
+ *   of 5. Het aanzetten ruimt een oud exemplaar zelf op.
+ * - `dek` in modus `toestel`: die sleutel. In modus `passkey`: `vergrendeld`.
+ * - Niets: een nieuwe toestel-DEK als `mayCreate`, anders `null`.
  */
-export function deviceKeySource(keys: KeyStore): DataKeySource {
+export function createKeySource(keys: KeyStore): KeySource {
+  let unlocked: LoadedKey | null = null
   return {
-    async load(mayCreate) {
+    keys,
+    setUnlocked(k) {
+      unlocked = k
+    },
+    current: () => unlocked,
+    async load(mayCreate, recordsDekId) {
+      if (unlocked) return unlocked
+      const pending = await keys.get('dek-nieuw')
+      if (pending && recordsDekId !== undefined && pending.dekId === recordsDekId) throw new CryptoError('vergrendeld')
       const r = await loadDeviceKey(keys, mayCreate)
-      if (r.kind === 'open') return r.key
+      if (r.kind === 'open') {
+        unlocked = { key: r.key, dekId: r.dekId }
+        return unlocked
+      }
       if (r.kind === 'none') return null
-      throw new CryptoError('passkey-past-niet')
+      throw new CryptoError('vergrendeld')
     },
   }
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createKeyStore, deviceKeySource, isFormatError, keyDatabaseName, type FormatErrorCode } from '@binnenzak/core'
+import { createKeyStore, createKeySource, isFormatError, keyDatabaseName, type FormatErrorCode } from '@binnenzak/core'
 import {
   ConflictError,
   createEncryptedStore,
@@ -83,7 +83,7 @@ let defaultStore: LocalStore | null = null
 const getDefaultStore = (): LocalStore =>
   (defaultStore ??= createEncryptedStore(createIndexedDbConnector({ app: APP_ID }), {
     app: APP_ID,
-    keys: deviceKeySource(createKeyStore({ app: APP_ID })),
+    keys: createKeySource(createKeyStore({ app: APP_ID })),
   }))
 
 /**

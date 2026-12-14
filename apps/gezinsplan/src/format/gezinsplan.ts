@@ -449,6 +449,8 @@ export const CRYPTO_ERROR_TEXT: Record<CryptoErrorCode, string> = {
   'geen-webcrypto': 'Deze browser kan je gegevens niet veilig bewaren. Exporteer je plan voor je het venster sluit.',
   'herversleutelen-mislukt':
     'Het beveiligen is niet gelukt, omdat Gezinsplan in een ander tabblad open staat. Sluit de andere tabbladen en probeer opnieuw.',
+  // Intern signaal (het ontgrendelscherm); deze tekst verschijnt alleen in een pad zonder dat scherm.
+  vergrendeld: 'Gezinsplan is vergrendeld. Ontgrendel het met je passkey.',
 }
 
 /** Foutcode van een onbekende fout; alles wat geen FormatError is, telt als `ongeldig`. */

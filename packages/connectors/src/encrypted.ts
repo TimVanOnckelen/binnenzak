@@ -25,6 +25,10 @@
  * 3. Een record dat niet te ontsleutelen is, wordt nooit verwijderd of overschreven.
  * 4. Een onversleuteld record na de vlag (bv. van een oud tabblad dat nog openstond) wordt
  *    versleuteld naar de back-ups verplaatst en verschijnt niet als plan (§3.5).
+ * 5. Elke schrijfactie met versleutelde tekst controleert in dezelfde transactie dat de meta
+ *    `dekId` nog die van onze sleutel is. Waarom: zet een ander tabblad de passkey aan (nieuwe
+ *    DEK), dan zou dit tabblad anders nog met de oude DEK schrijven, en is dat record na de
+ *    wissel onleesbaar. Nu krijgt het een ConflictError en vraagt de app te herladen.
  *
  * Privacy (ADR-0001): fouten zijn een ConnectorError met alleen een naam, of een CryptoError met
  * alleen een code. Nooit inhoud, sleutels of IV's.
@@ -38,12 +42,15 @@ import {
   recordAadForDocument,
   requireSubtle,
   type DataKeySource,
+  type LoadedKey,
 } from '@binnenzak/core'
 import { ConflictError, NotFoundError } from './errors'
 import type { AtomicExtra, BackupRecord, LocalStore, ReplaceTextsInput, SaveOptions } from './types'
 
 /** Meta-vlag: alle records zijn versleuteld (§3.5). */
 export const ENCRYPTED_FLAG = 'encryptedV1'
+/** Meta: het id van de DEK waarmee de records versleuteld zijn (geen sleutelmateriaal). */
+export const DEK_ID_KEY = 'dekId'
 /** Reden van een back-up die onversleuteld binnenkwam na de vlag. Een code, nooit inhoud. */
 export const UNENCRYPTED_REASON = 'onversleuteld'
 /** §3.5: hoogstens 3 pogingen bij een conflict, daarna `herversleutelen-mislukt`. */
@@ -56,10 +63,22 @@ export interface EncryptedStoreOptions {
 
 const isConflict = (e: unknown) => e instanceof ConflictError || e instanceof NotFoundError
 
-export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOptions): LocalStore {
+/** De versleutelde opslag, plus de wissel van DEK (passkey aanzetten, §3.3 stap 5). */
+export interface EncryptedLocalStore extends LocalStore {
+  /**
+   * Versleutelt alle records opnieuw met `to`, in één transactie, alleen als de records nog op
+   * onze huidige DEK staan. Daarna werkt deze opslag met `to`. Gooit `herversleutelen-mislukt`
+   * na 3 conflicten; dan is er niets veranderd.
+   */
+  rekey(to: LoadedKey): Promise<void>
+  /** De meta `dekId`, zonder sleutel en zonder migratie (voor het ontgrendelscherm). */
+  recordsDekId(): Promise<string | undefined>
+}
+
+export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOptions): EncryptedLocalStore {
   const docAad = (id: string) => recordAadForDocument(opts.app, id)
   const backupAad = recordAadForBackup(opts.app)
-  let readyPromise: Promise<CryptoKey> | null = null
+  let readyPromise: Promise<LoadedKey> | null = null
 
   /** Klare tekst van een bewaard record, met de sleutel; gooit als het niet te ontsleutelen is. */
   async function plainOf(key: CryptoKey, stored: string, aad: string): Promise<string> {
@@ -104,23 +123,40 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
     throw new CryptoError('herversleutelen-mislukt')
   }
 
-  async function init(): Promise<CryptoKey> {
+  const metaDekId = async (): Promise<string | undefined> => {
+    const v = await inner.getMeta(DEK_ID_KEY)
+    return typeof v === 'string' ? v : undefined
+  }
+
+  async function init(): Promise<LoadedKey> {
     // Zonder WebCrypto: niets lokaal bewaren, ook niet onversleuteld (§6 `geen-webcrypto`).
     requireSubtle()
     const flag = await inner.getMeta(ENCRYPTED_FLAG)
-    let key = await opts.keys.load(false)
-    if (!key) {
+    const recordsDekId = flag ? await metaDekId() : undefined
+    let loaded = await opts.keys.load(false, recordsDekId)
+    if (!loaded) {
       // Versleutelde records zonder sleutel: onherroepelijk. Nooit een nieuwe sleutel maken die
       // dan de oude records "overschrijft" (§3.3 `sleutel-kwijt`).
       if (flag || (await hasEncryptedRecords())) throw new CryptoError('sleutel-kwijt')
-      key = await opts.keys.load(true)
-      if (!key) throw new CryptoError('sleutel-kwijt')
+      loaded = await opts.keys.load(true)
+      if (!loaded) throw new CryptoError('sleutel-kwijt')
     }
     if (!flag) {
-      const k = key
-      await reencryptAll(k, k, { metaAbsent: [ENCRYPTED_FLAG] }, { [ENCRYPTED_FLAG]: true }, async () => !!(await inner.getMeta(ENCRYPTED_FLAG)))
+      const k = loaded
+      await reencryptAll(
+        k.key,
+        k.key,
+        { metaAbsent: [ENCRYPTED_FLAG] },
+        { [ENCRYPTED_FLAG]: true, [DEK_ID_KEY]: k.dekId },
+        async () => !!(await inner.getMeta(ENCRYPTED_FLAG)),
+      )
+      // Een ander tabblad migreerde tegelijk: dan moet het dezelfde DEK zijn (add, keystore.ts).
+      if ((await metaDekId()) !== k.dekId) throw new CryptoError('sleutel-kwijt')
+    } else if (recordsDekId !== loaded.dekId) {
+      // De records staan op een andere DEK dan de bewaarde: die is weg.
+      throw new CryptoError('sleutel-kwijt')
     }
-    return key
+    return loaded
   }
 
   async function hasEncryptedRecords(): Promise<boolean> {
@@ -129,7 +165,7 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
   }
 
   /** Regel 1. Eén init per wrapper; faalt ze, dan probeert de volgende oproep opnieuw. */
-  function ready(): Promise<CryptoKey> {
+  function ready(): Promise<LoadedKey> {
     if (readyPromise) return readyPromise
     const p = init()
     readyPromise = p
@@ -139,15 +175,17 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
     return p
   }
 
-  const encryptBackups = async (key: CryptoKey, extra: AtomicExtra): Promise<AtomicExtra> => ({
+  /** Regel 5: versleutelde back-ups, en de controle op de `dekId` in dezelfde transactie. */
+  const guarded = async (k: LoadedKey, extra: AtomicExtra): Promise<AtomicExtra> => ({
     ...extra,
-    backups: extra.backups && (await Promise.all(extra.backups.map(async (b) => ({ ...b, text: await encryptRecord(key, b.text, backupAad) })))),
+    metaEquals: { ...extra.metaEquals, [DEK_ID_KEY]: k.dekId },
+    backups: extra.backups && (await Promise.all(extra.backups.map(async (b) => ({ ...b, text: await encryptRecord(k.key, b.text, backupAad) })))),
   })
 
   /** Het id waaronder een save schrijft: nodig vóór het schrijven, voor de AAD. */
   const idFor = (o: SaveOptions) => o.ref?.id ?? o.id ?? crypto.randomUUID()
 
-  const store: LocalStore = {
+  const store: EncryptedLocalStore = {
     get id() {
       return inner.id
     },
@@ -159,37 +197,40 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
     },
 
     async open(ref) {
-      const key = await ready()
+      const k = await ready()
       const r = await inner.open(ref)
-      if (isEncryptedRecord(r.text)) return { ref: r.ref, text: await plainOf(key, r.text, docAad(r.ref.id)) }
+      if (isEncryptedRecord(r.text)) return { ref: r.ref, text: await plainOf(k.key, r.text, docAad(r.ref.id)) }
       // Regel 4: onversleuteld na de vlag. Versleuteld naar de back-ups, in één transactie, en
       // voor de app is het document er niet (zoals een onleesbaar record van #11).
-      await inner.commit({
+      await inner.commit(await guarded(k, {
         remove: [{ id: r.ref.id, etag: r.ref.etag }],
-        backups: [{ text: await encryptRecord(key, r.text, backupAad), reason: UNENCRYPTED_REASON }],
-      })
+        backups: [{ text: r.text, reason: UNENCRYPTED_REASON }],
+      }))
       throw new NotFoundError()
     },
 
+    // Waarom saveAtomic en niet save: alleen zo kan de controle op `dekId` (regel 5) in dezelfde
+    // transactie. Voor de oproeper is het gedrag gelijk aan save.
     async save(text, o = {}) {
-      const key = await ready()
+      const k = await ready()
       const id = idFor(o)
-      return inner.save(await encryptRecord(key, text, docAad(id)), { ...o, id })
+      return inner.saveAtomic(await encryptRecord(k.key, text, docAad(id)), { ...o, id }, await guarded(k, {}))
     },
 
     async saveAtomic(text, o, extra) {
-      const key = await ready()
+      const k = await ready()
       const id = idFor(o)
-      return inner.saveAtomic(await encryptRecord(key, text, docAad(id)), { ...o, id }, await encryptBackups(key, extra))
+      return inner.saveAtomic(await encryptRecord(k.key, text, docAad(id)), { ...o, id }, await guarded(k, extra))
     },
 
     async commit(extra) {
-      const key = await ready()
-      return inner.commit(await encryptBackups(key, extra))
+      const k = await ready()
+      return inner.commit(await guarded(k, extra))
     },
 
     async moveToBackup(ref, reason, clearMeta = []) {
-      const key = await ready()
+      const k = await ready()
+      const key = k.key
       const r = await inner.open(ref)
       // De AAD van een document hangt aan zijn id; een back-up heeft er geen. Daarom opnieuw
       // versleutelen met de AAD van een back-up. Niet te ontsleutelen: ongewijzigd bewaren.
@@ -203,14 +244,15 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
       await inner.commit({
         remove: [{ id: r.ref.id, etag: r.ref.etag }],
         backups: [{ text, reason }],
-        meta: Object.fromEntries(clearMeta.map((k) => [k, undefined])),
+        meta: Object.fromEntries(clearMeta.map((m) => [m, undefined])),
+        metaEquals: { [DEK_ID_KEY]: k.dekId },
       })
       const added = (await inner.listBackups()).map((b) => b.id).filter((id) => !before.has(id))
       return added.length ? Math.max(...added) : -1
     },
 
     async listBackups(): Promise<BackupRecord[]> {
-      const key = await ready()
+      const { key } = await ready()
       return Promise.all(
         (await inner.listBackups()).map(async (b) => {
           if (!isEncryptedRecord(b.text)) return b
@@ -246,13 +288,24 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
     },
 
     async replaceTexts(input) {
-      const key = await ready()
+      const { key, dekId } = await ready()
       return inner.replaceTexts({
         ...input,
+        metaEquals: { ...input.metaEquals, [DEK_ID_KEY]: dekId },
         docs: await Promise.all(input.docs.map(async (d) => ({ ...d, text: await encryptRecord(key, d.text, docAad(d.id)) }))),
         backups: await Promise.all(input.backups.map(async (b) => ({ ...b, text: await encryptRecord(key, b.text, backupAad) }))),
       })
     },
+
+    async rekey(to) {
+      const from = await ready()
+      if (from.dekId === to.dekId) return
+      // Alleen als de records nog op onze DEK staan; anders deed een ander tabblad al iets.
+      await reencryptAll(from.key, to.key, { metaEquals: { [DEK_ID_KEY]: from.dekId } }, { [DEK_ID_KEY]: to.dekId }, async () => (await metaDekId()) === to.dekId)
+      readyPromise = Promise.resolve(to)
+    },
+
+    recordsDekId: metaDekId,
 
     /**
      * Wist documenten, back-ups en meta, ook zonder sleutel (zo werkt "Opnieuw beginnen" bij

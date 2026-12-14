@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CryptoError, createKeyStore, deviceKeySource, generateDataKey, isEncryptedRecord, toBase64, type DataKeySource } from '@binnenzak/core'
+import { CryptoError, createKeyStore, createKeySource, generateDataKey, isEncryptedRecord, toBase64, type DataKeySource } from '@binnenzak/core'
 import { MARKER_TEXT, runConnectorContract, runLocalStoreContract } from './contract'
 import { ENCRYPTED_FLAG, MAX_REENCRYPT_ATTEMPTS, UNENCRYPTED_REASON, createEncryptedStore } from './encrypted'
 import { ConflictError, NotFoundError } from './errors'
@@ -23,7 +23,7 @@ function device() {
   const tab = () => {
     const keys = createKeyStore({ app: APP, indexedDB: factory })
     opened.push(keys)
-    return createEncryptedStore(raw(), { app: APP, keys: deviceKeySource(keys) })
+    return createEncryptedStore(raw(), { app: APP, keys: createKeySource(keys) })
   }
   return { factory, raw, tab, cleanup: () => opened.forEach((c) => c.close()) }
 }
@@ -80,7 +80,7 @@ runLocalStoreContract('versleuteld (indexeddb)', () => {
 runLocalStoreContract('versleuteld (memory)', () => {
   const data: MemoryData = { documents: new Map(), backups: [], meta: new Map() }
   const factory = new IDBFactory()
-  const make = () => createEncryptedStore(createMemoryConnector({ data }), { app: APP, keys: deviceKeySource(createKeyStore({ app: APP, indexedDB: factory })) })
+  const make = () => createEncryptedStore(createMemoryConnector({ data }), { app: APP, keys: createKeySource(createKeyStore({ app: APP, indexedDB: factory })) })
   return { store: make(), second: make }
 })
 
@@ -161,7 +161,7 @@ describe('versleutelde opslag', () => {
       if (calls === 1) await old.save('{"plan":2}', { ref: (await old.list())[0], ifMatch: (await old.list())[0].etag })
       return real(input)
     }
-    const store = createEncryptedStore(inner, { app: APP, keys: deviceKeySource(createKeyStore({ app: APP, indexedDB: d.factory })) })
+    const store = createEncryptedStore(inner, { app: APP, keys: createKeySource(createKeyStore({ app: APP, indexedDB: d.factory })) })
     expect((await store.open({ connector: 'indexeddb', id: 'plan', name: 'g', etag: '' })).text).toBe('{"plan":2}')
     expect(calls).toBe(2)
     d.cleanup()
@@ -177,7 +177,7 @@ describe('versleutelde opslag', () => {
       calls++
       throw new ConflictError()
     }
-    const store = createEncryptedStore(inner, { app: APP, keys: deviceKeySource(createKeyStore({ app: APP, indexedDB: d.factory })) })
+    const store = createEncryptedStore(inner, { app: APP, keys: createKeySource(createKeyStore({ app: APP, indexedDB: d.factory })) })
     expect(await codeOf(store.list())).toBe('herversleutelen-mislukt')
     expect(calls).toBe(MAX_REENCRYPT_ATTEMPTS)
     expect(await old.getMeta(ENCRYPTED_FLAG)).toBeUndefined()
@@ -252,7 +252,7 @@ describe('versleutelde opslag', () => {
   it('geen-webcrypto: niets lezen of schrijven, ook niet onversleuteld', async () => {
     const d = device()
     const inner = d.raw()
-    const store = createEncryptedStore(inner, { app: APP, keys: deviceKeySource(createKeyStore({ app: APP, indexedDB: d.factory })) })
+    const store = createEncryptedStore(inner, { app: APP, keys: createKeySource(createKeyStore({ app: APP, indexedDB: d.factory })) })
     vi.spyOn(globalThis.crypto, 'subtle', 'get').mockReturnValue(undefined as unknown as SubtleCrypto)
     expect(await codeOf(store.save('{"a":1}', { id: 'a', name: 'g' }))).toBe('geen-webcrypto')
     vi.restoreAllMocks()
@@ -272,7 +272,7 @@ describe('versleutelde opslag', () => {
     const d = device()
     const store = d.tab()
     await store.list()
-    const other = createEncryptedStore(d.raw(), { app: APP, keys: { load: async () => generateDataKey() } })
+    const other = createEncryptedStore(d.raw(), { app: APP, keys: { load: async () => ({ key: await generateDataKey(), dekId: (await store.recordsDekId())! }) } })
     // Een back-up met een vreemde sleutel (onmogelijk zonder fout, maar nooit stil laten verdwijnen).
     await other.commit({ backups: [{ text: 'vreemd', reason: 'r' }] })
     const list = await store.listBackups()

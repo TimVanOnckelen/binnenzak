@@ -25,6 +25,11 @@ export type CryptoErrorCode =
   | 'sleutel-kwijt'
   | 'geen-webcrypto'
   | 'herversleutelen-mislukt'
+  /**
+   * Toestand `vergrendeld` van §3.3: de passkey is nodig voor de DEK. Geen fout voor de
+   * gebruiker maar een intern signaal: de app toont dan het ontgrendelscherm.
+   */
+  | 'vergrendeld'
 
 export const CRYPTO_ERROR_CODES: readonly CryptoErrorCode[] = [
   'verkeerde-zin',
@@ -39,6 +44,7 @@ export const CRYPTO_ERROR_CODES: readonly CryptoErrorCode[] = [
   'sleutel-kwijt',
   'geen-webcrypto',
   'herversleutelen-mislukt',
+  'vergrendeld',
 ]
 
 /** Fout van de versleuteling. Bevat bewust alleen de code (geen inhoud, geen sleutelmateriaal). */
