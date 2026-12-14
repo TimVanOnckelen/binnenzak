@@ -1,7 +1,7 @@
 # Spec: versleuteling (toestelsleutel, passkey en wachtwoordzin)
 
 - **Status:** Ontwerp, bij [#12](https://github.com/TimVanOnckelen/binnenzak/issues/12). **Nog na te lezen door iemand met security-ervaring** (acceptatiecriterium van #12, ADR-0004).
-- **Bron van de beslissingen:** [ADR-0004](../adr/0004-versleuteling-toestelsleutel-en-passkey.md), B-04, [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md). Voor de velden `history`, `comments` en `lock` in een versleuteld bestand: [ADR-0012](../adr/0012-versleuteld-bestand-verbergt-history-comments-lock.md) (**Voorgesteld**, een mens beslist). Bij twijfel wint een aanvaarde ADR.
+- **Bron van de beslissingen:** [ADR-0004](../adr/0004-versleuteling-toestelsleutel-en-passkey.md), B-04, [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md). Voor de velden `history`, `comments` en `lock` in een versleuteld bestand: [ADR-0012](../adr/0012-versleuteld-bestand-verbergt-history-comments-lock.md) (aanvaard, B-24). Verder B-25 (alleen PBKDF2) en B-26 (minstens 12 tekens). Bij twijfel wint een aanvaarde ADR.
 - **Licentie:** §5 (het formaat van een versleuteld bestand) hoort bij de open bestandsspec en valt onder CC BY 4.0, zoals `bestandsformaat.md` (B-21).
 
 ## 0. Samenvatting
@@ -221,7 +221,7 @@ Het formaat laat Argon2id later toe (`kdf: "argon2id"`, §5). Een lezer die het 
 
 ## 5. Een versleuteld `.binnenzak`-bestand
 
-Volgt de vorm van ADR-0003 en `bestandsformaat.md` §2. Welke velden in de ciphertext zitten, volgt **ADR-0012 (Voorgesteld)**. Wordt ADR-0012 verworpen, dan is het binnenste object alleen de payload en blijven `history`, `comments` en `lock` leesbaar (§5.4).
+Volgt de vorm van ADR-0003 en `bestandsformaat.md` §2. Welke velden in de ciphertext zitten, volgt **ADR-0012 (aanvaard, B-24)**.
 
 ### 5.1 Envelop
 
@@ -277,11 +277,19 @@ JSON.stringify(["binnenzak-envelop", 1, formatVersion, app, schemaVersion, kind,
 
 Een array van primitieve waarden, dus de volgorde ligt vast. Wie `app`, `schemaVersion` of de parameters wijzigt, doet het ontsleutelen falen. Onbekende velden in de envelop vallen **niet** onder de AAD (ADR-0012 punt 3).
 
-### 5.4 Als ADR-0012 verworpen wordt
+### 5.4 Bestanden die al bestaan
 
-Dan is de klare tekst alleen `JSON.stringify(payload)`, en blijven `history`, `comments` en `lock` leesbaar en buiten de AAD. De UI moet dan bij export zeggen dat opmerkingen en namen leesbaar blijven. Tot `history` en `comments` live gaan (#24) zijn ze in de praktijk leeg.
+- Er bestaan geen echte versleutelde bestanden van ons: tot #12 weigerde elke lezer ze (ADR-0012 punt 5).
+- De fixture `geldig/versleuteld.binnenzak` van #10 heeft `alg: "AES-GCM"`, `kdf: null` en `keyRef: "toestel"`, met nep-ciphertext. Die vorm kent v1 niet. Ze blijft **schema-geldig** (het schema legt `alg` en `kdf` niet vast, zodat later andere waarden kunnen), maar de app geeft er `onbekende-versleuteling` voor. De tests die deze fixture nu als `versleuteld` verwachten, worden aangepast.
+- De echte fixture voor v1 is `geldig/versleuteld-pbkdf2.binnenzak` (§8.1 test 19).
 
-### 5.5 Schema
+### 5.5 Waar de code komt
+
+- `packages/core/src/crypto/fileCrypto.ts`: `encryptEnvelope(env, zin)` en `decryptEnvelope(env, zin)`, asynchroon. `decryptEnvelope` controleert eerst de vorm (§6 `ongeldige-versleuteling`, `onbekende-versleuteling`), leidt dan pas af, en geeft een envelop met `encryption: null` terug.
+- `readEnvelope` blijft **synchroon** en blijft bij `encryption` ≠ `null` de code `versleuteld` gooien. Die code betekent vanaf nu intern: "eerst `decryptEnvelope`". Het pad om een bestand te openen vangt ze op en vraagt de zin. De gebruiker ziet de melding van `versleuteld` niet meer, behalve in een pad dat geen zin kan vragen.
+- De lokale opslag (`storageMigration.ts`) houdt `versleuteld` in `PROTECTED`: een lokaal record met een versleutelde envelop hoort niet te bestaan (§4.1: lokaal bewaren we met de DEK, met `encryption: null`), en wordt dus nooit overschreven maar als back-up bewaard.
+
+### 5.6 Schema
 
 `packages/core/schema/envelope.v1.schema.json` krijgt, als `encryption` een object is: `history` met `maxItems: 0`, `comments` met `maxItems: 0` en `lock` `null` (volgens ADR-0012), en de velden van §5.1 met hun formaat. `additionalProperties` blijft open.
 
@@ -303,7 +311,7 @@ Elke fout heeft een **code**. De melding komt uit een vaste tekst. Fouten, logs 
 | `geen-webcrypto` | `crypto.subtle` ontbreekt (geen veilige context, zeer oude browser) | Niet lokaal bewaren, zoals bij een geblokkeerde IndexedDB (#11) | Deze browser kan je gegevens niet veilig bewaren. Exporteer je plan voor je het venster sluit. |
 | `herversleutelen-mislukt` | `replaceTexts` faalt drie keer met `ConflictError` | Niets veranderd, opnieuw proberen aanbieden | Het beveiligen is niet gelukt, omdat Gezinsplan in een ander tabblad open staat. Sluit de andere tabbladen en probeer opnieuw. |
 
-De code `versleuteld` uit `bestandsformaat.md` §7 verdwijnt: in de plaats komen de codes hierboven.
+De code `versleuteld` uit `bestandsformaat.md` §7 blijft bestaan als interne code van het synchrone `readEnvelope` (§5.5). Zijn melding wordt: "Dit bestand is versleuteld. Open het via Openen, dan vraagt Gezinsplan de wachtwoordzin."
 
 ## 7. Beveiligingsoverwegingen
 
@@ -336,13 +344,16 @@ De code `versleuteld` uit `bestandsformaat.md` §7 verdwijnt: in de plaats komen
 10. PRF ontbreekt (`prf.enabled` `false`, of `getClientCapabilities` zegt nee): `prf-niet-beschikbaar`, de toestand blijft laag 1, geen records gewijzigd.
 11. Onderbreking bij het aanzetten van de passkey na elke stap (§3.3): na een nieuwe start opent de app de records altijd met één van de twee sleutels.
 12. Passkey uitzetten: de sleutelopslag bevat weer een niet-exporteerbare `CryptoKey`, alle records openen.
-13. Bestand: versleutelen en ontsleutelen met dezelfde zin geeft dezelfde envelop terug (inclusief onbekende velden en, volgens ADR-0012, `history`, `comments` en `lock`).
+13. Bestand: versleutelen en ontsleutelen met dezelfde zin geeft dezelfde envelop terug (inclusief onbekende velden en, volgens ADR-0012, `history`, `comments` en `lock`). Het resultaat valideert tegen het schema van §5.6 (Ajv, alleen in tests).
 14. Verkeerde zin: `verkeerde-zin`. Een gewijzigd `app`, `schemaVersion`, `id`, `updatedAt` of `iterations`: ook een fout (AAD).
 15. Iteraties 99.999 en 10.000.001, een IV van 11 bytes, ongeldige base64, `alg` onbekend: de juiste code, **zonder** dat `deriveKey` aangeroepen wordt (spy).
 16. Een zin met `é` als één teken en als `e` + combinerend accent opent hetzelfde bestand (NFC).
 17. Volgens ADR-0012: een markeertekst in `history`, `comments` en `lock` komt niet leesbaar voor in het versleutelde bestand.
 18. Geen enkele fout, log of diagnoserapport bevat de zin, een markeertekst, een salt, IV of `credentialId` (test op `console` en op de foutobjecten).
-19. Fixture `packages/core/fixtures/geldig/versleuteld-pbkdf2.binnenzak` met een **bekende** zin uit de testcode: ontsleutelt naar een geldig v2-plan. Dat bewijst dat het formaat stabiel blijft tussen versies.
+19. Fixture `packages/core/fixtures/geldig/versleuteld-pbkdf2.binnenzak` met een **bekende** zin uit de testcode: ontsleutelt naar een geldig v2-plan. Dat bewijst dat het formaat stabiel blijft tussen versies. De fixture wordt één keer gegenereerd met een script in `scripts/` en daarna nooit opnieuw.
+20. De oude fixture `geldig/versleuteld.binnenzak` (§5.4) geeft `onbekende-versleuteling`, zonder `deriveKey` aan te roepen.
+21. Schema: een versleutelde envelop met een niet-lege `history` of `comments`, of een `lock` die geen `null` is, is ongeldig (nieuwe fixture in `ongeldig/`).
+22. Een lokaal record met een versleutelde envelop wordt een back-up en niet overschreven (`storageMigration`, code `versleuteld`).
 
 ### 8.2 E2E (Playwright)
 
@@ -375,8 +386,10 @@ Bij elk: bestand exporteren met een zin en openen op een ander toestel uit de ma
 
 ## 10. Open vragen voor een mens
 
-1. **ADR-0012** aanvaarden of verwerpen (wat in de ciphertext zit). Zonder beslissing bouwt de bouwer §5 volgens ADR-0012, omdat `history` en `comments` vandaag leeg zijn en die keuze later het minst kost. Verwerpen betekent §5.4.
-2. **Alleen PBKDF2 in v1** (§4.4) bevestigen.
-3. **Minimumlengte 12** voor de zin (§4.2).
-4. **Wie leest de spec na** met security-ervaring (acceptatiecriterium). Tot dan blijft de status "Ontwerp" en gaat de PR niet uit draft.
-5. §1.2 punt 3: hoe goed beschermt een niet-exporteerbare `CryptoKey` in IndexedDB echt tegen een kopie van het volledige profiel, per browser? Dat is een vraag voor de reviewer, niet iets dat ik met zekerheid weet.
+Beslist op 2026-12-14 (PO): ADR-0012 aanvaard (B-24), alleen PBKDF2 in v1 (B-25), minstens 12 tekens (B-26).
+
+Nog open:
+
+1. **Wie leest de spec na** met security-ervaring (acceptatiecriterium). Tot dan blijft de status "Ontwerp" en gaat de PR niet uit draft. De bouw mag starten; wat de reviewer wijzigt aan §2 of §5 moet vóór de eerste release, omdat het bestandsformaat daarna vastligt.
+2. §1.2 punt 3: hoe goed beschermt een niet-exporteerbare `CryptoKey` in IndexedDB echt tegen een kopie van het volledige profiel, per browser? Dat is een vraag voor de reviewer, niet iets dat ik met zekerheid weet.
+3. Wie voert de manuele testmatrix (§8.3) uit, en op welke toestellen? Zonder Windows 11 met Hello en een Mac of iPhone met Touch ID of Face ID is het tweede acceptatiecriterium niet af te vinken.

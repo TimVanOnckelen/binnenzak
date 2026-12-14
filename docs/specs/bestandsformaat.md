@@ -206,7 +206,7 @@ Een lezer geeft een fout met een **code**. De melding in de UI komt uit een vast
 | `geen-envelop` | JSON zonder geldige `formatVersion`, of geen object | Weigeren (behalve het `.gpl`-importpad) | idem |
 | `nieuwere-envelop` | `formatVersion` > 1 | Weigeren | Dit bestand is gemaakt met een nieuwere versie van binnenzak. Werk de app bij en probeer opnieuw. |
 | `andere-app` | `app` ≠ `gezinsplan` | Weigeren | Dit bestand hoort bij een andere binnenzak-app. |
-| `versleuteld` | `encryption` ≠ `null` | Weigeren tot #12 | Dit bestand is versleuteld. Openen van versleutelde bestanden kan nog niet. |
+| `versleuteld` | `encryption` ≠ `null` | Interne code: eerst ontsleutelen met de zin ([`versleuteling.md`](versleuteling.md) §5.5 en §6) | Dit bestand is versleuteld. Open het via Openen, dan vraagt Gezinsplan de wachtwoordzin. |
 | `ongeldig` | Envelop of payload valideert niet, ook niet na migratie | Weigeren | Dit bestand is beschadigd of onvolledig en kon niet geopend worden. |
 | `nieuwere-payload` | `schemaVersion` > huidig | **Alleen-lezen openen** | Dit plan is gemaakt met een nieuwere versie van Gezinsplan. Je kunt het bekijken en exporteren, maar niet wijzigen. |
 | `groot` | 5 MB tot 30 MB | Openen, waarschuwen | Bestaande teksten over de grootte. |
@@ -220,7 +220,7 @@ Een lezer geeft een fout met een **code**. De melding in de UI komt uit een vast
 4. **Prototype-vervuiling.** `JSON.parse` maakt van `__proto__` een gewone eigen sleutel. Code mag die niet via `Object.assign`, `for...in` of een eigen deep-merge in een bestaand object kopiëren. Objectspreiding (`{...x}`) en `structuredClone` zijn veilig. Een fixture met `__proto__` en `constructor` test dat.
 5. **Onbekende velden** reizen ongewijzigd mee, maar worden nooit getoond, geïnterpreteerd of gelogd.
 6. **Versleuteling:** deze spec legt alleen de vorm vast. Een versleutelde payload is ondoorzichtig. Er komt geen eigen cryptografie: #12 gebruikt WebCrypto (AES-GCM).
-7. **Open punt voor #12 en #24:** bij een versleuteld bestand staan `history`, `comments` en `lock` (namen, opmerkingen) **leesbaar** in de envelop, volgens de vorm van ADR-0003. Dat moet beslist zijn vóór versleuteling of opmerkingen live gaan, mogelijk via een nieuwe ADR.
+7. **`history`, `comments` en `lock` bij een versleuteld bestand:** beslist in [ADR-0012](../adr/0012-versleuteld-bestand-verbergt-history-comments-lock.md) (B-24). Ze zitten mee in de ciphertext; in de leesbare envelop staan ze leeg. Zie [`versleuteling.md`](versleuteling.md) §5.
 8. **Bestandsnaam:** de app noemt een bestand naar de voornaam (`Sam-gezinsplan.binnenzak`), zoals bij `.gpl`. In een gedeelde map is die naam zichtbaar. Dat verandert hier niet, maar hoort in de DPIA (#32).
 9. **Geen kopieën:** geen automatische PDF of preview naast het bestand (B-22).
 
