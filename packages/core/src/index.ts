@@ -2,3 +2,7 @@
 // Voorlopig via een alias in tsconfig.app.json en vite.config.ts, tot #9 de monorepo opzet.
 export * from './envelope'
 export * from './migrate'
+// Toestelmodus `shared` (#13, ADR-0007, B-01).
+export * from './devicePolicy'
+export * from './idleTimer'
+export * from './wipe'
