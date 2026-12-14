@@ -44,8 +44,12 @@ const mixWithWhite = (hex: string, ratio: number): string => {
  */
 export function SafeHtml({ html }: { html: string }) {
   const locale = useLocale()
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- de taal bepaalt de alt-tekst van QR-codes
-  const clean = useMemo(() => localizeQrAlts(sanitizeHtml(html)), [html, locale])
+  // DOMPurify blijft de laatste stap vóór dangerouslySetInnerHTML (mXSS, ADR-0001, #51).
+  // `locale` staat erin omdat de taal de alt-tekst van QR-codes bepaalt (localizeQrAlts leest ze).
+  const clean = useMemo(() => {
+    void locale
+    return sanitizeHtml(localizeQrAlts(html))
+  }, [html, locale])
   return <div className="pv-html" dangerouslySetInnerHTML={{ __html: clean }} />
 }
 
@@ -362,7 +366,8 @@ export const PlanPreview = forwardRef<
       {...(onSelect
         ? {
             role: 'button',
-            'aria-labelledby': titleId,
+            // Geen aria-label(ledby): de naam is de zichtbare inhoud van de kaart (WCAG 2.5.3,
+            // axe label-content-name-mismatch), zodat schermlezers ook de details horen.
             tabIndex: 0,
             onKeyDown: (e: React.KeyboardEvent) => {
               if (e.target !== e.currentTarget) return
