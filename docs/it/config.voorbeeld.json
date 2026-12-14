@@ -1,0 +1,5 @@
+{
+  "$comment": "Voorbeeld voor IT (#13). Kopieer naar config.json in de root van je fork, of wijs ernaar met BINNENZAK_CONFIG. Zie docs/it/gedeeld-toestel.md.",
+  "deviceMode": "shared",
+  "idleTimeoutMinutes": 15
+}

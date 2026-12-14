@@ -1,9 +1,12 @@
 # @binnenzak/core
 
-Gedeelde bouwstenen voor de binnenzak-apps. Voorlopig alleen het bestandsformaat `.binnenzak` (#10):
+Gedeelde bouwstenen voor de binnenzak-apps: het bestandsformaat `.binnenzak` (#10) en de toestelmodus (#13).
 
 - `src/envelope.ts`: de envelop lezen, valideren en schrijven, de begrensde `history`, sjablonen en de foutcodes;
 - `src/migrate.ts`: de migratierunner;
+- `src/devicePolicy.ts`: de toestelmodus `personal` of `shared` (ADR-0007, B-01). `parseDeviceConfig` leest een `config.json` streng (een onbekend veld is een fout), `resolveDevicePolicy` combineert de bronnen, en `shared` wint altijd;
+- `src/idleTimer.ts`: de inactiviteitstimer van de modus `shared`, met een deadline en een waarschuwing vooraf, en met een geïnjecteerde klok;
+- `src/wipe.ts`: `wipeOrigin` wist IndexedDB, `localStorage`, `sessionStorage` en Cache Storage zonder iets te lezen. De browser-API's worden geïnjecteerd, en de log bevat alleen stap- en foutnamen;
 - `schema/`: de JSON Schema's (dialect 2020-12);
 - `fixtures/`: voorbeeldbestanden per versie, met **alleen fictieve gegevens**.
 
@@ -20,6 +23,6 @@ Sinds #11 heeft het pakket een eigen typecheck (`tsconfig.json`, script `build`)
 
 ## Regels
 
-- Geen DOM, geen opslag, geen netwerk in `src/`: alles is puur en testbaar.
+- Geen DOM, geen opslag, geen netwerk in `src/`: alles is puur en testbaar. `wipe.ts` raakt de opslag alleen via wat de app injecteert.
 - Ajv draait alleen in tests (`src/testkit.ts`). De app valideert met de handgeschreven spiegel van het schema, omdat Ajv `new Function` gebruikt en de CSP geen `unsafe-eval` toelaat. ESLint bewaakt dat.
 - Een nieuwe `schemaVersion` of `formatVersion` krijgt fixtures en tests, voor altijd (ADR-0003, Gevolgen).
