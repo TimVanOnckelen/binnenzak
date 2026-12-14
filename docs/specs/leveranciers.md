@@ -43,6 +43,9 @@ Vraag schriftelijk na, bij voorkeur als bijlage bij de verwerkersovereenkomst:
 | Pull Zone | `binnenzak.b-cdn.net`, origin = Storage Zone, **routingfilter EU/EER**, **logging geanonimiseerd** |
 | Domein | `app.binnenzak.be` → CNAME bij Vimexx |
 | Toegang vanuit CI | Alleen het wachtwoord van de Storage Zone (secret `BUNNY_STORAGE_PASSWORD`), **geen** API-sleutel van het account |
+| Headers | CSP en security-headers als **Edge Rules** in de Pull Zone, manueel aangemaakt volgens [`docs/hosting/bunny.md`](../hosting/bunny.md). Enige bron: `hosting/security-headers.json`. Na elke deploy vergelijkt CI de live headers ermee ([#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2)) |
+| Cache | `index.html` en `/`: `no-cache`. `/assets/*` (gehashte namen): een jaar, `immutable`. De rest: 5 minuten. Geen purge vanuit CI (geen API-sleutel) |
+| Deploy | `.github/workflows/deploy.yml`, alleen vanaf `main`, upload met `curl` naar de Storage API (geen action van een derde) |
 
 ## Gedocumenteerde uitzonderingen
 
@@ -59,7 +62,7 @@ Alleen voor leveranciers die **geen klantgegevens, metadata van eindgebruikers o
 | Leverancier | Waarom niet | Datum |
 |---|---|---|
 | **Cloudflare** (VS) | Faalt op E1 en E2 (Amerikaans bedrijf, CLOUD Act), ook met de Data Localization Suite. Als proxy ziet Cloudflare elk request van eindgebruikers, dus een uitzondering is niet mogelijk. Een proxy kan bovendien scripts injecteren (ADR-0001). DNS, CDN en DDoS-bescherming komen van Vimexx en Bunny | 2026-12-14 |
-| **Vercel** (VS) | Faalt op E1 en E2. Verhuis naar Bunny in [#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2) | 2026-12-14 |
+| **Vercel** (VS) | Faalt op E1 en E2. Verhuis naar Bunny in [#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2): **uit de CI gehaald** (deploy naar Bunny). Het project en de secrets `VERCEL_*` worden opgezegd en verwijderd na de overstap van het domein (menselijke stap) | 2026-12-14 |
 
 ## Buiten scope (eigen keuze van de klant)
 
