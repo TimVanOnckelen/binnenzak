@@ -75,6 +75,9 @@ jobs:
         # dat in onze eigen bron niet staat.
         run: npm run guard:dist
 
+      - name: Meta-CSP in de build (tweede laag naast de Edge Rules, #2)
+        run: npm run headers:build
+
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

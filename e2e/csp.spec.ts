@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { laadSecurityHeaders } from '../scripts/security-headers.mjs'
+import { laadSecurityHeaders, metaCsp } from '../scripts/security-headers.mjs'
 
 /*
  * #2, ADR-0001: de CSP is de technische garantie dat de app niets naar een niet-toegelaten
@@ -172,6 +172,60 @@ test('een inline stijl via <style> wordt geblokkeerd (style-src)', async ({ page
     document.head.append(s)
   })
   await expect.poll(() => violations(page)).toContainEqual(expect.objectContaining({ directive: 'style-src-elem' }))
+})
+
+/**
+ * Simuleert een vergeten of gewiste Edge Rule: het document komt zonder CSP-header binnen.
+ * Alleen de meta-CSP uit de build (vite.config.ts) blijft dan over.
+ */
+async function zonderCspHeader(page: Page) {
+  await page.route(
+    (url) => url.pathname === '/' || url.pathname === '/index.html',
+    async (route) => {
+      const response = await route.fetch()
+      const kopteksten = { ...response.headers() }
+      delete kopteksten['content-security-policy']
+      await route.fulfill({ response, headers: kopteksten })
+    },
+  )
+}
+
+test('de build bevat de volledige CSP als meta-tag, gelijk aan de header zonder frame-ancestors', async ({ page }) => {
+  await page.goto('/')
+  const metas = await page.locator('meta[http-equiv="Content-Security-Policy"]').evaluateAll((els) => els.map((e) => e.getAttribute('content')))
+  expect(metas).toContain(metaCsp(headers['Content-Security-Policy']))
+})
+
+test('zonder CSP-header (vergeten Edge Rule) blokkeert de meta-CSP nog altijd fetch en sendBeacon naar een niet-toegelaten domein', async ({ page }) => {
+  await zonderCspHeader(page)
+  const teller = await telExterneRequests(page)
+  const res = await page.goto('/')
+  expect(res!.headers()['content-security-policy']).toBeUndefined()
+  const resultaat = await page.evaluate(async () => {
+    navigator.sendBeacon('https://beacon.geblokkeerd.example/b', 'inhoud')
+    try {
+      await fetch('https://geblokkeerd.example/x', { method: 'POST', body: 'inhoud' })
+      return 'gelukt'
+    } catch (e) {
+      return (e as Error).name
+    }
+  })
+  expect(resultaat).toBe('TypeError')
+  await expect.poll(() => violations(page)).toContainEqual({ directive: 'connect-src', blocked: 'https://geblokkeerd.example/x' })
+  await expect.poll(async () => (await violations(page)).filter((v) => v.directive === 'connect-src').length).toBeGreaterThanOrEqual(2)
+  expect(teller.n).toBe(0)
+})
+
+test('zonder CSP-header draait een ingevoegd inline script nog altijd niet', async ({ page }) => {
+  await zonderCspHeader(page)
+  await page.goto('/')
+  await page.evaluate(() => {
+    const s = document.createElement('script')
+    s.textContent = 'window.__inlineRan = true'
+    document.body.append(s)
+  })
+  await expect.poll(() => violations(page)).toContainEqual(expect.objectContaining({ directive: 'script-src-elem' }))
+  expect(await page.evaluate(() => window.__inlineRan)).toBeUndefined()
 })
 
 for (const [knop, controle] of [

@@ -4,7 +4,9 @@ import {
   ConfigFout,
   cacheControlVoor,
   controleerLive,
+  controleerMetaCsp,
   laadSecurityHeaders,
+  metaCsp,
   parseCsp,
   valideerSecurityHeaders,
   vergelijkHeaders,
@@ -148,5 +150,72 @@ describe('controleerLive', () => {
     const fetchStub = async () => new Response('', { status: 301, headers: { Location: 'https://elders.example/' } })
     const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/'], fetch: fetchStub })
     expect(fouten.join('\n')).toMatch(/301/)
+  })
+})
+
+// Tweede laag (#2, review): ontbreekt de Edge Rule met de CSP, dan moet de meta-CSP in de
+// build nog altijd connect-src, script-src en de rest afdwingen (architectuur §8.1).
+const VOLLEDIG =
+  "default-src 'self'; script-src 'self'; connect-src https://api.binnenzak.example; frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+
+describe('metaCsp', () => {
+  it('neemt elke directive over, behalve die welke een browser in een meta-tag negeert', () => {
+    const meta = parseCsp(metaCsp(`${VOLLEDIG}; report-uri /r; report-to g; sandbox`))
+    expect([...meta.keys()]).toEqual(['default-src', 'script-src', 'connect-src', 'object-src', 'base-uri'])
+    expect(meta.get('connect-src')).toEqual(['https://api.binnenzak.example'])
+  })
+
+  it('normaliseert de witruimte', () => {
+    expect(metaCsp("  default-src   'self' ;connect-src  https://a.example ")).toBe("default-src 'self'; connect-src https://a.example")
+  })
+
+  it.each([
+    ['een aanhalingsteken (zou het attribuut afsluiten)', `default-src 'self' "x`],
+    ['een <', "default-src 'self' <x"],
+    ['een >', "default-src 'self' >x"],
+    ['een &', "default-src 'self' &x"],
+    ['een regeleinde', "default-src 'self'\nconnect-src *"],
+  ])('weigert %s', (_naam, policy) => {
+    expect(() => metaCsp(policy)).toThrow(ConfigFout)
+  })
+
+  it('weigert een policy zonder connect-src of default-src: dan beschermt de meta-tag niets', () => {
+    expect(() => metaCsp("frame-ancestors 'none'")).toThrow(ConfigFout)
+    expect(() => metaCsp("img-src 'self'")).toThrow(ConfigFout)
+  })
+
+  it('weigert een policy waarin connect-src ontbreekt terwijl default-src ruimer is dan self', () => {
+    expect(() => metaCsp("default-src *")).toThrow(ConfigFout)
+  })
+})
+
+describe('controleerMetaCsp', () => {
+  const verwacht = metaCsp(VOLLEDIG)
+  const tag = (inhoud) => `<meta http-equiv="Content-Security-Policy" content="${inhoud.replaceAll("'", '&#39;')}">`
+  const html = (kop) => `<!doctype html><html><head><meta charset="UTF-8" />${kop}</head><body></body></html>`
+
+  it('is groen als de build de volledige meta-CSP vóór het eerste script heeft', () => {
+    const doc = html(`${tag(verwacht)}<script type="module" src="/assets/a.js"></script>`)
+    expect(controleerMetaCsp(doc, VOLLEDIG)).toEqual([])
+  })
+
+  it('aanvaardt naast de volledige ook de smalle img-src-meta van index.html', () => {
+    const doc = html(`${tag(verwacht)}${tag("img-src 'self' data: blob:")}<script src="/a.js"></script>`)
+    expect(controleerMetaCsp(doc, VOLLEDIG)).toEqual([])
+  })
+
+  it('meldt een build zonder volledige meta-CSP', () => {
+    const doc = html(`${tag("img-src 'self' data: blob:")}<script src="/a.js"></script>`)
+    expect(controleerMetaCsp(doc, VOLLEDIG).join('\n')).toMatch(/ontbreekt/)
+  })
+
+  it('meldt een meta-CSP die pas na een script komt (dat script liep dan al zonder CSP)', () => {
+    const doc = html(`<script src="/a.js"></script>${tag(verwacht)}`)
+    expect(controleerMetaCsp(doc, VOLLEDIG).join('\n')).toMatch(/script/)
+  })
+
+  it('meldt een meta-CSP die afwijkt van de header', () => {
+    const doc = html(`${tag(verwacht.replace('https://api.binnenzak.example', 'https://elders.example'))}<script src="/a.js"></script>`)
+    expect(controleerMetaCsp(doc, VOLLEDIG)).not.toEqual([])
   })
 })

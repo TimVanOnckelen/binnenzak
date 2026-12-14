@@ -1,17 +1,47 @@
 import { defineConfig, configDefaults } from 'vitest/config'
+import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { laadSecurityHeaders } from './scripts/security-headers.mjs'
+import { laadSecurityHeaders, metaCsp } from './scripts/security-headers.mjs'
+
+const securityHeaders = laadSecurityHeaders()
+
+/**
+ * Zet de CSP uit hosting/security-headers.json ook als meta-tag in de gebouwde index.html (#2).
+ * Waarom: de header komt uit manuele Edge Rules bij Bunny. Ontbreekt of verschilt er een, dan
+ * houdt deze tweede laag connect-src, script-src, style-src, object-src en base-uri toch aan
+ * (ADR-0001, architectuur §8.1). frame-ancestors werkt niet in een meta-tag en blijft alleen
+ * in de header en X-Frame-Options.
+ * Alleen bij de build: de dev-server van Vite heeft inline scripts en een websocket nodig.
+ * Meteen na <meta charset>: de policy moet gelden vóór het eerste script dat Vite in <head> zet.
+ * metaCsp weigert ", <, > en &, dus de waarde kan het attribuut niet verlaten.
+ */
+function cspMeta(): Plugin {
+  const content = metaCsp(securityHeaders.headers['Content-Security-Policy'] ?? '')
+  const charset = /<meta charset="UTF-8" \/>/
+  return {
+    name: 'binnenzak-csp-meta',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler(html) {
+        // Liever een kapotte build dan een build zonder tweede laag.
+        if (!charset.test(html)) throw new Error('cspMeta: <meta charset="UTF-8" /> niet gevonden in index.html')
+        return html.replace(charset, `$&\n    <meta http-equiv="Content-Security-Policy" content="${content}" />`)
+      },
+    },
+  }
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), cspMeta()],
   // `vite preview` geeft dezelfde security-headers als Bunny (hosting/security-headers.json, #2),
   // zodat de Playwright-tests de app met de echte CSP aan controleren. De dev-server bewust niet:
   // HMR van Vite heeft inline scripts en een websocket nodig, die de CSP blokkeert.
   // Cache-Control hangt af van het pad en is hier niet nodig; de smoke-check na de deploy
   // controleert die live.
   preview: {
-    headers: laadSecurityHeaders().headers,
+    headers: securityHeaders.headers,
   },
   test: {
     // The sanitizer needs a real DOM parser; jsdom provides one without a browser.

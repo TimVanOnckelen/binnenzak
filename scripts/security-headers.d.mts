@@ -22,3 +22,5 @@ export declare function controleerLive(
   basis: string,
   opties?: { config?: SecurityHeaders; paden?: string[]; fetch?: typeof fetch },
 ): Promise<string[]>
+export declare function metaCsp(policy: string): string
+export declare function controleerMetaCsp(html: string, policy: string): string[]

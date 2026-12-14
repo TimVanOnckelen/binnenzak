@@ -3,13 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <!--
-      Vangnet naast de volledige CSP in de HTTP-header (hosting/security-headers.json, #2).
-      Waarom ook hier: de header zet Bunny via manuele Edge Rules; ontbreekt die door een fout,
-      dan houdt deze regel externe afbeeldingen nog altijd tegen. Een externe afbeelding zou het
-      IP-adres en het tijdstip van openen lekken naar een derde (ADR-0001, #4).
+      De build zet meteen na <meta charset> de volledige CSP uit hosting/security-headers.json
+      als meta-tag (vite.config.ts, cspMeta): een tweede laag naast de HTTP-header die Bunny via
+      manuele Edge Rules zet. Ontbreekt een Edge Rule, dan blijven connect-src en de rest gelden
+      (#2, ADR-0001, architectuur §8.1). frame-ancestors werkt niet in een meta-tag.
+      Deze smalle regel geldt ook in de dev-server, die geen volledige CSP verdraagt (HMR): een
+      externe afbeelding zou het IP-adres en het tijdstip van openen lekken naar een derde (#4).
       img-src moet gelijk zijn aan die van de header (src/securityHeaders.test.ts); de browser
-      past beide policies toe: een afbeelding laadt alleen als beide ze toelaten.
-      Bewust alleen img-src: frame-ancestors werkt niet in een meta-tag, en de rest staat in de header.
+      past alle policies toe: een afbeelding laadt alleen als elke policy ze toelaat.
     -->
     <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />

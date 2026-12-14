@@ -5,6 +5,7 @@
 // voor vite preview (vite.config.ts), de tests en de controle na de deploy:
 //
 //   node scripts/security-headers.mjs --controleer https://app.binnenzak.be [--pad /assets/x.js]...
+//   node scripts/security-headers.mjs --build dist/index.html
 //
 // vergelijkt de headers die de live site echt stuurt met het bestand. Bunny zet ze via Edge
 // Rules die een mens manueel aanmaakt (docs/hosting/bunny.md); zonder deze controle zou een
@@ -105,6 +106,63 @@ export function parseCsp(policy) {
   return map
 }
 
+// Directives die een browser in een <meta>-CSP negeert (CSP Level 3, "delivery via meta").
+// frame-ancestors blijft dus alleen in de header (en X-Frame-Options) bestaan.
+const NIET_IN_META = new Set(['frame-ancestors', 'report-uri', 'report-to', 'sandbox'])
+// Tekens die in een HTML-attribuut iets anders betekenen. De CSP heeft ze nooit nodig; zitten
+// ze erin, dan klopt er iets niet, en escapen zou dat alleen verbergen.
+const HTML_TEKENS = /["<>&]/
+
+/**
+ * De CSP voor de meta-tag in de build: de policy van de header zonder de directives die in
+ * een meta-tag niet werken.
+ *
+ * Waarom een tweede laag (#2, review): de header komt uit Edge Rules die een mens manueel
+ * aanmaakt. Ontbreekt een regel (eerste livegang, tikfout, gewiste regel), dan draait productie
+ * anders zonder connect-src en kan inhoud naar eender welk domein vertrekken (ADR-0001,
+ * architectuur §8.1). Met dezelfde policy ook in de HTML blijft die garantie overeind. De
+ * browser past beide toe; omdat ze gelijk zijn, verandert er niets als beide er zijn.
+ */
+export function metaCsp(policy) {
+  if (typeof policy !== 'string' || CONTROLETEKEN.test(policy) || HTML_TEKENS.test(policy)) {
+    throw new ConfigFout('CSP voor de meta-tag bevat een ongeldig teken')
+  }
+  const csp = parseCsp(policy)
+  const delen = []
+  for (const [directive, bronnen] of csp) {
+    if (!NIET_IN_META.has(directive)) delen.push([directive, ...bronnen].join(' '))
+  }
+  // Zonder expliciete connect-src beschermt de meta-tag net tegen het lek dat ze moet tegenhouden niet.
+  if (!csp.has('connect-src')) throw new ConfigFout('CSP voor de meta-tag heeft geen connect-src')
+  return delen.join('; ')
+}
+
+const ENTITEITEN = { '&#39;': "'", '&#x27;': "'", '&quot;': '"', '&lt;': '<', '&gt;': '>', '&amp;': '&' }
+const decodeer = (s) => s.replace(/&(?:#39|#x27|quot|lt|gt|amp);/g, (e) => ENTITEITEN[e])
+
+/**
+ * Controleert de gebouwde index.html: de volledige meta-CSP staat erin, gelijk aan metaCsp(policy),
+ * en vóór het eerste <script> (een script dat eerder komt, draait zonder die policy).
+ * Geeft een lijst met afwijkingen. Bewust een eenvoudige scan van de output van Vite, geen
+ * HTML-parser: het bestand is onze eigen build.
+ */
+export function controleerMetaCsp(html, policy) {
+  const verwacht = normaliseer(metaCsp(policy))
+  const fouten = []
+  const eersteScript = html.search(/<script\b/i)
+  const re = /<meta\s+http-equiv=["']?Content-Security-Policy["']?\s+content="([^"]*)"/gi
+  let gevonden = -1
+  for (const m of html.matchAll(re)) {
+    if (normaliseer(decodeer(m[1])) === verwacht) {
+      gevonden = m.index
+      break
+    }
+  }
+  if (gevonden < 0) fouten.push('de volledige meta-CSP ontbreekt in index.html of wijkt af van hosting/security-headers.json')
+  else if (eersteScript >= 0 && gevonden > eersteScript) fouten.push('de meta-CSP staat na het eerste <script>')
+  return fouten
+}
+
 /** De Cache-Control voor een pad: de eerste regel waarvan het patroon past. */
 export function cacheControlVoor(pad, cache) {
   const zuiver = pad.split(/[?#]/)[0]
@@ -164,6 +222,31 @@ export async function controleerLive(basis, { config = laadSecurityHeaders(), pa
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const args = process.argv.slice(2)
+  const b = args.indexOf('--build')
+  if (b >= 0) {
+    // Vóór de upload: de build moet de meta-CSP als tweede laag hebben (zie metaCsp).
+    try {
+      const pad = args[b + 1]
+      if (!pad) throw new ConfigFout('gebruik: --build dist/index.html')
+      let html
+      try {
+        html = readFileSync(pad, 'utf8')
+      } catch (e) {
+        throw new ConfigFout(`kan ${pad} niet lezen (${e?.name ?? 'Error'})`)
+      }
+      const fouten = controleerMetaCsp(html, laadSecurityHeaders().headers['Content-Security-Policy'] ?? '')
+      if (fouten.length) {
+        for (const f of fouten) console.error(`security-headers: ${f}`)
+        process.exitCode = 1
+      } else {
+        console.log('security-headers: de build heeft de volledige meta-CSP vóór het eerste script.')
+      }
+    } catch (e) {
+      console.error(e instanceof ConfigFout ? `security-headers: configuratiefout: ${e.message}` : `security-headers: onverwachte fout (${e?.name ?? 'Error'})`)
+      process.exitCode = 2
+    }
+    process.exit()
+  }
   const i = args.indexOf('--controleer')
   const basis = i >= 0 ? args[i + 1] : undefined
   const paden = []

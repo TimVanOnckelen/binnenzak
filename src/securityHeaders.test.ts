@@ -3,7 +3,7 @@ import headersRaw from '../hosting/security-headers.json?raw'
 import allowlistRaw from '../scripts/privacy-allowlist.json?raw'
 import bunnyMd from '../docs/hosting/bunny.md?raw'
 import indexHtml from '../index.html?raw'
-import { parseCsp, valideerSecurityHeaders } from '../scripts/security-headers.mjs'
+import { metaCsp, parseCsp, valideerSecurityHeaders } from '../scripts/security-headers.mjs'
 
 // Bewaakt #2, ADR-0001 en architectuur §8.1: de CSP is de garantie in de browser dat er geen
 // inhoud naar een niet-toegelaten adres vertrekt, ook niet bij een bug of een gecompromitteerde
@@ -82,6 +82,23 @@ describe('Overige security-headers', () => {
 
   it('Permissions-Policy zet camera, microfoon en locatie uit', () => {
     for (const f of ['camera=()', 'microphone=()', 'geolocation=()']) expect(headers['Permissions-Policy']).toContain(f)
+  })
+})
+
+describe('Meta-CSP in de build (tweede laag, vite.config.ts)', () => {
+  // Ontbreekt de Edge Rule met de CSP, dan is dit de enige policy. Ze moet dus even streng zijn
+  // als de header, op frame-ancestors na (werkt niet in een meta-tag; X-Frame-Options en de
+  // header dekken dat).
+  const meta = parseCsp(metaCsp(policy))
+
+  it('bevat elke directive van de header met dezelfde bronnen, behalve frame-ancestors', () => {
+    const verwacht = [...csp.keys()].filter((d) => d !== 'frame-ancestors')
+    expect([...meta.keys()]).toEqual(verwacht)
+    for (const d of verwacht) expect(meta.get(d), d).toEqual(csp.get(d))
+  })
+
+  it.each(['connect-src', 'script-src', 'style-src', 'object-src', 'base-uri', 'default-src'])('bevat %s', (d) => {
+    expect(meta.has(d)).toBe(true)
   })
 })
 

@@ -15,7 +15,8 @@
     "e2e": "playwright test",
     "guard": "node scripts/privacy-guard.mjs",
     "guard:dist": "node scripts/privacy-guard.mjs --dist",
-    "headers:controleer": "node scripts/security-headers.mjs --controleer"
+    "headers:controleer": "node scripts/security-headers.mjs --controleer",
+    "headers:build": "node scripts/security-headers.mjs --build dist/index.html"
   },
   "dependencies": {
     "@tiptap/extension-image": "^3.19.0",
