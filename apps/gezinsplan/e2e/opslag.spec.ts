@@ -131,9 +131,16 @@ const aantalKopieen = (page: Page) =>
   )
 
 test('een kopie van een onleesbaar plan blijft gemeld tot ze verwijderd is, en de focus valt niet op <body>', async ({ page }) => {
+  // Flaky (#76): de oude test zette localStorage ná de eerste start. Was die start al klaar, dan
+  // stond de migratiemarker er en wiste de volgende start het restant ongelezen, zodat de melding
+  // wegbleef. Nu staat het restant er vóór de allereerste start, precies één keer (sessionStorage
+  // overleeft het herladen), zoals bij een gebruiker met een plan van een oudere versie.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('test-geplant')) return
+    sessionStorage.setItem('test-geplant', '1')
+    localStorage.setItem('gezinsplan_document', '{"kapot": "Fictief kind"')
+  })
   await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('gezinsplan_document', '{"kapot": "Fictief kind"'))
-  await page.reload()
   const melding = page.locator('.notice', { hasText: 'Een bewaard plan kon niet geopend worden' })
   await expect(melding).toBeVisible()
   expect(await aantalKopieen(page)).toBe(1)

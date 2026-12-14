@@ -4,6 +4,7 @@ import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
   SESSION_CHANNEL,
+  clearRenderedPlan,
   endSharedSession,
   isSessionEndedMessage,
   isSessionEndedUrl,
@@ -320,5 +321,20 @@ describe('useIdleWipe', () => {
     mount(false, onExpire)
     await advance(60 * 60_000)
     expect(onExpire).not.toHaveBeenCalled()
+  })
+})
+
+describe('clearRenderedPlan (bfcache, #76)', () => {
+  it('haalt het getoonde plan uit de DOM, zodat de momentopname voor de back/forward-cache leeg is', () => {
+    document.body.innerHTML = '<div id="root"><input value="Fictief kind"><p>Fictief plan</p></div>'
+    clearRenderedPlan()
+    expect(document.getElementById('root')?.childNodes.length).toBe(0)
+    expect(document.body.textContent).not.toContain('Fictief')
+    document.body.innerHTML = ''
+  })
+
+  it('zonder #root: geen fout', () => {
+    document.body.innerHTML = ''
+    expect(() => clearRenderedPlan()).not.toThrow()
   })
 })

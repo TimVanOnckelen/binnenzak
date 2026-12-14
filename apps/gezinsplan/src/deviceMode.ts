@@ -297,6 +297,16 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
 }
 
 /**
+ * Haalt het getoonde plan uit de DOM. Bij `pagehide` aangeroepen, vóór de browser een momentopname
+ * voor de back/forward-cache neemt (#76): zonder dit staat het plan na "Vorige" kort op het
+ * scherm, vóór `pageshow` het wist en herlaadt. Het wegnavigeren is dan al onderweg; een
+ * volgende render voegt niets meer toe.
+ */
+export function clearRenderedPlan(doc: Document = document) {
+  doc.getElementById('root')?.replaceChildren()
+}
+
+/**
  * Sluiten en terugkeren in de modus `shared`.
  * - Er staat niets blijvend, dus een gesloten tabblad is al gewist.
  * - Komt de pagina terug uit de back/forward-cache (Vorige na wegnavigeren), dan zit het plan
@@ -312,8 +322,17 @@ export function useSharedLifecycle(enabled: boolean, hasUnsavedWork: boolean, le
       leaving.current = true
       void wipeOrigin(browserWipeDeps(true)).finally(() => window.location.replace(sessionEndedUrl('tabblad')))
     }
+    // Alleen als de pagina echt de bfcache in gaat: een pagehide zonder persisted (bv. een
+    // geannuleerde navigatie, of iOS bij het wegzetten van een tabblad) mag het scherm niet leegmaken.
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (e.persisted) clearRenderedPlan()
+    }
     window.addEventListener('pageshow', onPageShow)
-    return () => window.removeEventListener('pageshow', onPageShow)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener('pagehide', onPageHide)
+    }
   }, [enabled, leaving])
 
   useEffect(() => {

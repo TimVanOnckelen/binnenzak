@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
+import { createIndexedDbConnector, createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
 import { IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
 import { openText } from './format/gezinsplan'
 import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
@@ -366,6 +366,48 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     // Na het wissen schrijft de autosave het lege plan niet terug.
     await flush(2000)
     expect(await conn.list()).toEqual([])
+  })
+
+  it('IndexedDB niet beschikbaar: het plan uit localStorage blijft tot de gebruiker wist, en wissen laat niets in localStorage achter (#76)', async () => {
+    const SEC = 'Fictief kind'
+    localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)
+    localStorage.setItem('gezinsplan_document', `{"kapot": "${SEC}"`)
+    localStorage.setItem('gezinsplan_page_size', 'A3')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const conn = createMemoryConnector()
+    const stuk = new DOMException('stuk', 'InvalidStateError')
+    for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
+    const { store } = await mount(conn)
+    expect(store.current.storageUnavailable).toBe('InvalidStateError')
+    expect(localStorage.getItem('gezinsplan_autosave')).not.toBeNull()
+    // Een tijdelijke fout: in IndexedDB kan nog een plan staan, dus wissen meldt een mislukking.
+    await act(() => expect(store.current.wipe()).rejects.toMatchObject({ name: 'InvalidStateError' }))
+    expect(localStorage.length).toBe(0)
+    expect(store.current.plan.familyMember.name).toBe('')
+  })
+
+  it('IndexedDB tijdelijk onbruikbaar terwijl er nog een plan en back-up in staan: wissen meldt een mislukking, geen vals "gewist" (#76)', async () => {
+    const data = newData()
+    const conn = createMemoryConnector({ data })
+    await conn.save(fixture('import/autosave.json').text, { name: 'gezinsplan' })
+    data.backups.push({ id: 1, text: '{"kapot": "Fictief kind"', reason: 'test', at: new Date(0).toISOString() })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const stuk = new DOMException('stuk', 'UnknownError')
+    for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
+    const { store } = await mount(conn)
+    expect(store.current.storageUnavailable).toBe('UnknownError')
+    await act(() => expect(store.current.wipe()).rejects.toMatchObject({ name: 'UnknownError' }))
+    // Wat in IndexedDB staat, is niet gewist: de gebruiker mag dus niet "alles gewist" te zien krijgen.
+    expect(data.documents.size + data.backups.length).toBeGreaterThan(0)
+  })
+
+  it('Geen IndexedDB in deze browser: wissen lukt, want daar kan niets staan (#76)', async () => {
+    localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { store } = await mount(createIndexedDbConnector({ app: 'gezinsplan', indexedDB: null }))
+    expect(store.current.storageUnavailable).toBe('NotSupportedError')
+    await act(() => store.current.wipe())
+    expect(localStorage.length).toBe(0)
   })
 
   it('wipe wacht op een lopende save, zodat die het plan niet terugzet', async () => {
