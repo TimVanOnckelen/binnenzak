@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { Linter } from 'eslint'
 import tsParser from '@typescript-eslint/parser'
 import nlBE from './nl-BE.json'
-import { formatDate, formatNumber, formatTime, t } from './index'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
+import { afterEach } from 'vitest'
+import { formatDate, formatTime, registerMessages, setLocale, t, useLocale } from './index'
 import regel from '../../../../eslint-rules/geen-harde-teksten.js'
 
 describe('t', () => {
@@ -25,9 +28,6 @@ describe('notatie nl-BE', () => {
   })
   it('toont een tijd met 24 uur', () => {
     expect(formatTime(new Date(2026, 11, 14, 9, 5))).toBe('09:05')
-  })
-  it('gebruikt de punt als duizendtal en de komma als decimaal', () => {
-    expect(formatNumber(1234.5)).toBe('1.234,5')
   })
 })
 
@@ -68,7 +68,60 @@ describe('lint-regel geen-harde-teksten', () => {
     expect(lint("notify('Bewaard')")).toHaveLength(1)
     expect(lint("const a = { label: 'Nieuw plan' }")).toHaveLength(1)
   })
+  it('meldt tekst in een ternary, in && en in {\'tekst\'}', () => {
+    expect(lint("const a = <p>{ok ? 'Bewaard' : 'Niet bewaard'}</p>")).toHaveLength(1)
+    expect(lint("const a = <p>{ok && 'Bewaard'}</p>")).toHaveLength(1)
+    expect(lint("const a = <td>{'IndexedDB'}</td>")).toHaveLength(1)
+    expect(lint("const a = <button aria-label={ok ? 'Sluiten' : 'Openen'} />")).toHaveLength(1)
+  })
+  it('meldt een variabele met tekst die in JSX gebruikt wordt', () => {
+    expect(lint("const tekst = 'Hallo wereld'\nconst a = <p>{tekst}</p>")).toHaveLength(1)
+    expect(lint("const tekst = ok ? 'Hallo' : 'Wereld'\nconst a = <p title={tekst} />")).toHaveLength(1)
+    expect(lint("function C() { const titel = 'Nieuw plan'; return <p>{titel}</p> }")).toHaveLength(1)
+  })
+  it('laat variabelen zonder tekst en t() in een ternary toe', () => {
+    expect(lint("const tekst = t('a')\nconst a = <p>{tekst}</p>")).toHaveLength(0)
+    expect(lint("const a = <p>{ok ? t('a') : t('b')}</p>")).toHaveLength(0)
+    expect(lint("const a = <p className={ok ? 'muted' : 'wide'}>{naam}</p>")).toHaveLength(0)
+    expect(lint("const a = <p>{ok ? '×' : '·'}</p>")).toHaveLength(0)
+  })
   it('laat sleutels, symbolen en klassen toe', () => {
     expect(lint("const a = <p className=\"muted\">{t('x')} ×</p>")).toHaveLength(0)
+  })
+})
+
+describe('taalwissel zonder herladen', () => {
+  afterEach(() => setLocale('nl-BE'))
+  const pseudo = Object.fromEntries(Object.entries(nlBE).map(([k, v]) => [k, `[${String(v)}]`]))
+
+  it('toont na setLocale de pseudotekst en valt terug op nl-BE', () => {
+    registerMessages('fr-BE', { ...pseudo, 'melding.sessionRestart': undefined as unknown as string })
+    expect(t('melding.badgeFile', { naam: 'x' })).toBe('Ook als bestand: x')
+    setLocale('fr-BE')
+    expect(t('melding.badgeFile', { naam: 'x' })).toBe('[Ook als bestand: {naam}]'.replace('{naam}', 'x'))
+    expect(t('melding.sessionRestart')).toBe('Nieuwe sessie starten')
+    setLocale('nl-BE')
+    expect(t('melding.badgeFile', { naam: 'x' })).toBe('Ook als bestand: x')
+  })
+
+  it('tekent een component opnieuw bij een taalwissel', () => {
+    registerMessages('fr-BE', pseudo)
+    const Knop = () => {
+      useLocale()
+      return createElement('button', null, t('melding.sessionRestart'))
+    }
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    act(() => root.render(createElement(Knop)))
+    expect(container.textContent).toBe('Nieuwe sessie starten')
+    act(() => setLocale('fr-BE'))
+    expect(container.textContent).toBe('[Nieuwe sessie starten]')
+    act(() => root.unmount())
+  })
+
+  it('negeert een onbekende taal', () => {
+    setLocale('xx-XX')
+    expect(t('melding.sessionRestart')).toBe('Nieuwe sessie starten')
   })
 })

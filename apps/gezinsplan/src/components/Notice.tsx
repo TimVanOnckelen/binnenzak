@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { NoticeBar } from '@binnenzak/ui'
 import { NoticeContext, type NoticeApi, type NoticeInput, type NoticeTone } from './useNotice'
@@ -162,7 +163,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
         {/* Alleen een benoemde landmark als er iets in staat: een lege "Meldingen" is ruis. */}
         <section
           className="notices"
-          aria-label={notices.length > 0 ? 'Meldingen' : undefined}
+          aria-label={notices.length > 0 ? t('notice.meldingen') : undefined}
           aria-keyshortcuts={notices.length > 0 ? 'Alt+Shift+M' : undefined}
           ref={regionRef}
         >

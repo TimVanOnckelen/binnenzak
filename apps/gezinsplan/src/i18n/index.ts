@@ -1,39 +1,66 @@
-// Vertaalbare teksten (B-07, #15). Zelf gebouwd en zonder dependency: de teksten staan in
+// Vertaalbare teksten (B-07, #15, #83). Zelf gebouwd en zonder dependency: de teksten staan in
 // nl-BE.json, worden mee gebundeld en er is geen netwerkverkeer. Datum- en getalnotatie gaat
-// via Intl met nl-BE. Een tweede taal toevoegen = een tweede JSON met dezelfde sleutels.
+// via Intl met de actieve taal. Een tweede taal toevoegen = een tweede JSON met dezelfde sleutels,
+// geregistreerd met `registerMessages`. Wisselen kan zonder herladen met `setLocale`; componenten
+// die meeverschuiven gebruiken `useLocale()`.
+import { useSyncExternalStore } from 'react'
 import nlBE from './nl-BE.json'
 
-export const LOCALE = 'nl-BE'
+export const DEFAULT_LOCALE = 'nl-BE'
 
 export type TextKey = keyof typeof nlBE
 type Params = Record<string, string | number>
+type Messages = Record<string, string>
 
-const plural = new Intl.PluralRules(LOCALE)
+const catalogi = new Map<string, Messages>([[DEFAULT_LOCALE, nlBE as Messages]])
+let actief = DEFAULT_LOCALE
+const luisteraars = new Set<() => void>()
+
+/** Voegt een vertaling toe (of vervangt ze). Wisselt niet zelf van taal. */
+export function registerMessages(locale: string, teksten: Messages) {
+  catalogi.set(locale, teksten)
+}
+
+export const getLocale = () => actief
+
+/** Wisselt van taal zonder herladen. Een niet-geregistreerde taal wordt genegeerd. */
+export function setLocale(locale: string) {
+  if (!catalogi.has(locale) || locale === actief) return
+  actief = locale
+  luisteraars.forEach((l) => l())
+}
+
+const subscribe = (l: () => void) => {
+  luisteraars.add(l)
+  return () => void luisteraars.delete(l)
+}
+
+/** Laat een component opnieuw renderen bij een taalwissel. Geeft de actieve taal terug. */
+export const useLocale = () => useSyncExternalStore(subscribe, getLocale)
 
 const fill = (tekst: string, params?: Params) =>
   params ? tekst.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m)) : tekst
 
 /**
- * Geeft de tekst voor een sleutel. Met `n` in de parameters kiest ze de meervoudsvorm
- * (`sleutel_one` of `sleutel_other`). Een onbekende sleutel geeft de sleutel zelf terug,
- * zodat een fout zichtbaar is zonder dat de app stukgaat.
+ * Geeft de tekst voor een sleutel in de actieve taal. Met `n` in de parameters kiest ze de
+ * meervoudsvorm (`sleutel_one` of `sleutel_other`). Een onbekende sleutel valt terug op nl-BE
+ * en daarna op de sleutel zelf, zodat een fout zichtbaar is zonder dat de app stukgaat.
  */
 export function t(key: string, params?: Params): string {
-  const teksten = nlBE as Record<string, string>
-  let tekst = teksten[key]
-  if (tekst === undefined && params && typeof params.n === 'number') {
-    tekst = teksten[`${key}_${plural.select(params.n)}`] ?? teksten[`${key}_other`]
+  const zoek = (teksten: Messages) => {
+    let tekst = teksten[key]
+    if (tekst === undefined && params && typeof params.n === 'number') {
+      tekst = teksten[`${key}_${new Intl.PluralRules(actief).select(params.n)}`] ?? teksten[`${key}_other`]
+    }
+    return tekst
   }
+  const tekst = zoek(catalogi.get(actief)!) ?? zoek(nlBE as Messages)
   return tekst === undefined ? key : fill(tekst, params)
 }
 
-const datum = new Intl.DateTimeFormat(LOCALE, { day: '2-digit', month: '2-digit', year: 'numeric' })
-const tijd = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', hour12: false })
-const getal = new Intl.NumberFormat(LOCALE)
-
 /** 14/12/2026 */
-export const formatDate = (d: Date | number) => datum.format(d)
+export const formatDate = (d: Date | number) =>
+  new Intl.DateTimeFormat(actief, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(d)
 /** 09:05 */
-export const formatTime = (d: Date | number) => tijd.format(d)
-/** 1.234,5 */
-export const formatNumber = (n: number) => getal.format(n)
+export const formatTime = (d: Date | number) =>
+  new Intl.DateTimeFormat(actief, { hour: '2-digit', minute: '2-digit', hour12: false }).format(d)

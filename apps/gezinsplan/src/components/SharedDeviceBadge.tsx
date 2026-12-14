@@ -7,7 +7,7 @@ import { Button } from '@binnenzak/ui'
  * schakelaar: de organisatie legt de modus op, de gebruiker kan hem niet uitzetten (B-01).
  */
 import { useEffect, useId, useRef, useState } from 'react'
-import { TEXT_SHARED_BADGE, textSharedExplain } from './texts'
+import { textSharedBadge, textSharedExplain } from './texts'
 
 export function SharedDeviceBadge({ idleMinutes }: { idleMinutes: number }) {
   const [open, setOpen] = useState(false)
@@ -43,7 +43,7 @@ export function SharedDeviceBadge({ idleMinutes }: { idleMinutes: number }) {
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
       >
-        {TEXT_SHARED_BADGE}
+        {textSharedBadge()}
       </Button>
       <div id={panelId} className="shared-badge-panel" hidden={!open}>
         <p>{textSharedExplain(idleMinutes)}</p>

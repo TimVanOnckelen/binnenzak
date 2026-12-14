@@ -377,22 +377,29 @@ export const openBytes = (bytes: Uint8Array, opts: ReadOptions = {}): OpenedPlan
 
 /* ---------- meldingen (spec §7) ---------- */
 
-const TEXT_NOT_OPENED = t('melding.fileNotOpened')
+const textNotOpened = () => t('melding.fileNotOpened')
 
 /**
  * Vaste tekst per foutcode. Bewust nooit iets uit het bestand of uit de fout zelf: een
  * melding kan op een gedeeld scherm staan (ADR-0001, B-16).
  */
-export const FORMAT_ERROR_TEXT: Record<FormatErrorCode, string> = {
-  'te-groot': 'Dit bestand is te groot om te openen.',
-  'geen-json': TEXT_NOT_OPENED,
-  'geen-envelop': TEXT_NOT_OPENED,
-  'nieuwere-envelop': 'Dit bestand is gemaakt met een nieuwere versie van binnenzak. Werk de app bij en probeer opnieuw.',
-  'andere-app': 'Dit bestand hoort bij een andere binnenzak-app.',
-  versleuteld: 'Dit bestand is versleuteld. Openen van versleutelde bestanden kan nog niet.',
-  ongeldig: 'Dit bestand is beschadigd of onvolledig en kon niet geopend worden.',
-  'nieuwere-payload':
-    'Dit plan is gemaakt met een nieuwere versie van Gezinsplan. Je kunt het bekijken en exporteren, maar niet wijzigen.',
+export const formatErrorText = (code: FormatErrorCode): string => {
+  switch (code) {
+    case 'te-groot':
+      return t('formaat.teGroot')
+    case 'nieuwere-envelop':
+      return t('formaat.nieuwereEnvelop')
+    case 'andere-app':
+      return t('formaat.andereApp')
+    case 'versleuteld':
+      return t('formaat.versleuteld')
+    case 'ongeldig':
+      return t('formaat.ongeldig')
+    case 'nieuwere-payload':
+      return t('formaat.nieuwerePayload')
+    default:
+      return textNotOpened()
+  }
 }
 
 /** Foutcode van een onbekende fout; alles wat geen FormatError is, telt als `ongeldig`. */

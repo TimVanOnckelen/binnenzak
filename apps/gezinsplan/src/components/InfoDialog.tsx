@@ -3,7 +3,7 @@ import { t, formatDate } from '../i18n'
 import { useEffect, useRef } from 'react'
 import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
 import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
-import { TEXT_SHARED_LOGOUT } from './texts'
+import { textSharedLogout } from './texts'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
 type SharedInfo = { idleMinutes: number } | null
@@ -121,7 +121,7 @@ function Contact() {
   )
 }
 
-const minutes = (n: number) => (n === 1 ? '1 minuut' : `${n} minuten`)
+const minutes = (n: number) => t('melding.minuten', { n })
 
 /** Uitleg over de modus "gedeeld toestel". Altijd in de verklaring, met de stand van dit toestel. */
 function SharedDeviceSection({ shared }: { shared: SharedInfo }) {
@@ -191,7 +191,7 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
       <h2>{t('infoDialog.jeGegevensWissen')}</h2>
       <p>{t('infoDialog.jeKuntAllesWatGezinsplan')}</p>
       <Button variant="danger" onClick={onWipe}>
-        {shared ? TEXT_SHARED_LOGOUT : 'Gegevens van dit toestel wissen'}
+        {shared ? textSharedLogout() : t('app.gegevensVanDitToestelWissen')}
       </Button>
 
       <Contact />
@@ -228,26 +228,26 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
           <tbody>
             <tr>
               <td><code>{IDB_DATABASES[0]}</code></td>
-              <td>{'IndexedDB'}</td>
+              <td>{t('techniek.indexedDB')}</td>
               <td>
                 {t('infoDialog.hetPlanWaaraanJeWerkt')}</td>
               <td>{t('infoDialog.hetPlanTotJeHet')}</td>
             </tr>
             <tr>
               <td><code>{LOCAL_STORAGE_KEYS[0]}</code></td>
-              <td>{'localStorage'}</td>
+              <td>{t('techniek.localStorage')}</td>
               <td>{t('infoDialog.jeGekozenPapierformaatA4Of')}</td>
               <td>{t('infoDialog.totJeHetWist')}</td>
             </tr>
             <tr>
               <td><code>{LOCAL_STORAGE_KEYS[1]}</code></td>
-              <td>{'localStorage'}</td>
+              <td>{t('techniek.localStorage')}</td>
               <td>{t('infoDialog.jeGekozenOrientatieLiggendOf')}</td>
               <td>{t('infoDialog.totJeHetWist')}</td>
             </tr>
             <tr>
               <td><code>{LOCAL_STORAGE_KEYS[2]}</code></td>
-              <td>{'localStorage'}</td>
+              <td>{t('techniek.localStorage')}</td>
               <td>{t('infoDialog.hetMomentVanJeEersteWijzigingZonderBackup')}</td>
               <td>{t('infoDialog.totJeEenBackupMaaktOfHet')}</td>
             </tr>
@@ -256,14 +256,14 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
       </div>
 
       <p>
-        {t('infoDialog.eenOudereVersieVanGezinsplan')} <em>{'localStorage'}</em>{t('infoDialog.onder')} <code>{DOCUMENT_KEY}</code>{' '}
+        {t('infoDialog.eenOudereVersieVanGezinsplan')} <em>{t('techniek.localStorage')}</em>{t('infoDialog.onder')} <code>{DOCUMENT_KEY}</code>{' '}
         {t('infoDialog.of')} <code>{LEGACY_KEY}</code>{t('infoDialog.bijDeEersteStartZet')}</p>
 
       <h2>{t('infoDialog.wissen')}</h2>
       <p>
         {t('infoDialog.gebruikDeKnopHieronderOf')}</p>
       <Button variant="danger" onClick={onWipe}>
-        {shared ? TEXT_SHARED_LOGOUT : 'Gegevens van dit toestel wissen'}
+        {shared ? textSharedLogout() : t('app.gegevensVanDitToestelWissen')}
       </Button>
 
       <Contact />

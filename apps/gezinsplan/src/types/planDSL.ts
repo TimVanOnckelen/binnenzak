@@ -1,4 +1,5 @@
 import qrcode from "qrcode-generator";
+import { t } from "../i18n";
 import type { FamilyPlan, LifeAspect, Detail, DetailSection } from "../types";
 
 export interface DSLParseError {
@@ -87,6 +88,18 @@ function extractTables(
   return { text, tables };
 }
 
+/**
+ * Alt-tekst van een QR-code (via t()). Dezelfde tekst herkent de QR-code bij het bewaren; een
+ * plan dat in een andere taal gemaakt werd, wordt herkend via de nl-BE-vorm (QR_ALT_LEGACY).
+ */
+export const qrAlt = (text: string) => t("richText.qrAlt", { tekst: text });
+const QR_ALT_LEGACY = /^QR-code:\s*(.+)$/;
+const qrAltMatch = (alt: string) => {
+  const prefix = t("richText.qrAlt", { tekst: "\u0000" }).split("\u0000")[0];
+  if (prefix && alt.startsWith(prefix) && alt.length > prefix.length) return [alt, alt.slice(prefix.length).trim()];
+  return alt.match(QR_ALT_LEGACY);
+};
+
 function serializeDetail(detail: Detail): string {
   let dsl = "";
   const { text: withoutImages, images } = extractImages(detail.content);
@@ -97,7 +110,7 @@ function serializeDetail(detail: Detail): string {
   dsl += `${prefix} ${plainText}\n`;
 
   images.forEach((image) => {
-    const qrMatch = image.alt.match(/^QR-code:\s*(.+)$/);
+    const qrMatch = qrAltMatch(image.alt);
     if (qrMatch) {
       dsl += `  [qr: ${qrMatch[1]}]\n`;
     } else {
@@ -252,7 +265,7 @@ export function dslToPlan(dsl: string): {
         qr.addData(qrText);
         qr.make();
         const src = qr.createDataURL(6, 4);
-        currentDetail.content += `<img src="${src}" alt="QR-code: ${qrText}" />`;
+        currentDetail.content += `<img src="${src}" alt="${qrAlt(qrText)}" />`;
       }
       continue;
     }
