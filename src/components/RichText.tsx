@@ -172,7 +172,7 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
 
   const insertQr = () => {
     busyRef.current = true
-    const text = window.prompt('Tekst of internetadres voor de QR-code:')?.trim()
+    const text = window.prompt('Tekst of internetadres voor de QR-code.\n\nZet geen namen of andere gegevens over iemand in de code: iedereen met een camera kan hem lezen.')?.trim()
     busyRef.current = false
     if (!text) return editor.commands.focus()
     const qr = qrcode(0, 'M')
