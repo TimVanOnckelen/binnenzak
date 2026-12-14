@@ -423,7 +423,7 @@ Uit een korte review van de huidige code:
 
 | # | Bevinding | Waarom het telt | Voorstel |
 |---|---|---|---|
-| 1 | De SVG-export laadt het lettertype via `fonts.googleapis.com` (`MindmapVisualization.tsx`) | Wie de SVG opent, maakt contact met Google, en daarmee lekt het IP-adres | Lettertype zelf hosten en in de SVG inbedden |
+| 1 | De SVG-export laadt het lettertype via `fonts.googleapis.com` (`MindmapVisualization.tsx`) | Wie de SVG opent, maakt contact met Google, en daarmee lekt het IP-adres | Lettertype zelf hosten en in de SVG inbedden. Stand issue #3: de app gebruikt een systeemlettertype en de export laadt niets extern; de laatste Google-Fonts-verwijzing (`docs/seats.html`) is weg en een test bewaakt dit |
 | 2 | De DSL staat afbeeldingen via externe URL toe (`![alt](https://...)`) | Het laden van die afbeelding verraadt aan een derde partij dat het plan geopend wordt | Afbeeldingen bij invoer omzetten naar een data-URL; externe URL's blokkeren via CSP |
 | 3 | Het plan staat onversleuteld in `localStorage` | Op een gedeelde pc (bureau, leefgroep) kan de volgende gebruiker het zien | Naar IndexedDB verhuizen, met een optie "versleuteld lokaal bewaren" en een "sessiemodus" die alles wist bij afsluiten |
 | 4 | Geen CSP of security-headers in de hostingconfig | Er is geen technische garantie dat data niet weglekt | headers uit §8 in de config van de EU-host (B-05) |
