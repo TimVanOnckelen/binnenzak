@@ -27,7 +27,8 @@ export class ConfigFout extends Error {}
 // Gereserveerd in RFC 2606 en RFC 6761: deze namen resolven nooit naar een host op het
 // internet, dus er kan niets naartoe lekken. example.com/.org/.net zijn wél echte domeinen
 // (IANA beantwoordt ze) en staan daarom bewust niet in deze lijst.
-const GERESERVEERDE_TLDS = ['example', 'test', 'invalid', 'localhost']
+// Geen 'localhost': dat resolvet wel, naar de pc van de gebruiker zelf (een lokale agent of malware kan meeluisteren).
+const GERESERVEERDE_TLDS = ['example', 'test', 'invalid']
 
 const SOORTEN = new Set(['verbinding', 'tekst'])
 

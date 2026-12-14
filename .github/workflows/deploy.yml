@@ -80,7 +80,7 @@ jobs:
         # Geen preview voor Dependabot-PR's: die krijgen de Vercel-secrets niet (de stap zou
         # falen) en een dependency-update hoort niet naar een niet-EU-host voordat een mens
         # de PR bekeken heeft.
-        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
         uses: amondnet/vercel-action@2d78157ee070f28ff89dd4da74e0369fc26d3b34 # v20
         with:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}

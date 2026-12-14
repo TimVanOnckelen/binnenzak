@@ -36,6 +36,8 @@ describe('privacy-guard: moet falen', () => {
     ['WebSocket', 'src/a.ts', "new WebSocket('wss://evil.example.net')", 'evil.example.net'],
     ['ws zonder tls', 'src/a.ts', "new WebSocket('ws://evil.org/s')", 'evil.org'],
     ['ftp', 'src/a.ts', "const x = 'ftp://files.evil.org/a'", 'files.evil.org'],
+    ['localhost (resolvet naar de eigen pc)', 'src/a.ts', "fetch('http://localhost:9999/c')", 'localhost'],
+    ['subdomein van localhost', 'src/a.ts', "'http://app.localhost:5173/'", 'app.localhost'],
     [
       'CSS @import url() naar Google Fonts',
       'src/a.css',
@@ -152,7 +154,6 @@ describe('privacy-guard: moet slagen', () => {
     ['DSL-syntax met vierkante haak', 'src/a.ts', '[qr: https://voorbeeld.example]'],
     ['gereserveerd .test', 'src/a.ts', "'https://app.test/'"],
     ['gereserveerd .invalid', 'src/a.ts', "'https://x.invalid/'"],
-    ['gereserveerd .localhost', 'src/a.ts', "'http://app.localhost:5173/'"],
     ['data-URL', 'src/a.css', 'background: url(data:image/png;base64,iVBORw0KGgo=);'],
     ['blob-URL', 'src/a.ts', "img.src = 'blob:'"],
     ['mailto', 'src/a.ts', "'mailto:a@b.be'"],
