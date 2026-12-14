@@ -1,6 +1,6 @@
-# Bijdehand: architectuur voor een suite van privacy-first zorgtools
+# binnenzak: architectuur voor een suite van privacy-first zorgtools
 
-> Werkdocument, versie 0.2 (december 2026). Nieuw: lichtgewicht SaaS-laag voor SSO en licenties (§7)
+> Werkdocument, versie 0.3 (december 2026). Nieuw: naam binnenzak (§2); lichtgewicht SaaS-laag voor SSO en licenties (§7)
 > Vertrekpunt: de bestaande app **Gezinsplan**
 
 ---
@@ -15,25 +15,24 @@ We zijn een *gereedschapskist*, geen *archiefkast*. We leveren het gereedschap e
 
 ## 2. Naam
 
-### Aanbeveling: **Bijdehand**
+### Gekozen: **binnenzak**, apps voor de zorg
 
-- *Bij de hand*: kleine tools die je altijd bij de hand hebt.
-- *Bijdehand*: slim en handig, met een knipoog. Dat past bij jongeren en bij het praktische werk van begeleiders.
-- Klinkt in Vlaanderen en Nederland vertrouwd, is kort en makkelijk uit te spreken.
-- Werkt goed als merk met subnamen: **Bijdehand Gezinsplan**, **Bijdehand Netwerkkaart**, **Bijdehand Dagplanner**, ...
-- Tagline: *"Slimme hulpmiddelen. Jouw gegevens blijven bij jou."*
+- **Wat in je binnenzak zit, is van jou.** Persoonlijk, veilig en altijd bij je. De naam vertelt meteen het privacyverhaal: de gegevens zitten in jouw binnenzak, niet bij ons.
+- **Het zakmes erin:** een suite van kleine, handige tools die je altijd bij je hebt. Het zakmes blijft een beeld, zonder mes in naam of logo: in de jeugdhulp en de gehandicaptenzorg is een mes beladen.
+- **Schrijfwijze:** altijd in kleine letters, ook aan het begin van een zin. Apps heten *binnenzak Gezinsplan*, *binnenzak Netwerkkaart*, ...
+- **Huisstijl:** zie het design system "binnenzak" (kleuren `jas` en `voering`, Atkinson Hyperlegible Next, de zakvorm als motief).
 
-### Alternatieven
+### Afgevallen
 
-| Naam | Sterkte | Zwakte |
-|---|---|---|
-| **Nulspoor** | Zegt meteen dat we geen gegevens bijhouden ("geen spoor") | Klinkt technisch en wat koel voor de zorg |
-| **Zorgwerkbank** | Beeld van gereedschap: je werkt erop en neemt je werk mee | Lang, en minder warm |
-| **Handreiking** | Warm, en sluit aan bij hulpverlening | Al een gangbaar woord, moeilijk als merk te beschermen |
-| **Kompas** | Richting geven, plannen | Wordt al heel vaak gebruikt in de zorgsector |
-| **Lokaal** | Zegt letterlijk waar de data staat | Te generiek, slecht vindbaar |
+| Naam | Waarom niet |
+|---|---|
+| **binnenzak** | "Iets binnenzaks doen" betekent in Vlaanderen iets ernaast of onder de radar doen. Verkeerde bijklank voor een product dat op vertrouwen draait |
+| **Kapstok**, **Handvat**, **Zorggerei** | Sterk, maar minder persoonlijk dan binnenzak |
+| **Uitklap**, **Plooi**, **Vouw** | In de goede richting (het uitklappen van een zakmes), maar het gevoel zat er nog niet |
+| **Houvast**, **Kompaan** | Al in gebruik door zorgorganisaties |
+| **Zorgzakmes** | Een mes in de naam valt verkeerd in de sector |
 
-**Te checken voor de definitieve keuze:** merkregister (BOIP voor de Benelux), domeinen (`bijdehand.be`, `.app`, `.nl`) en bestaande zorgsoftware met een gelijkaardige naam.
+**Nog te doen voor de lancering:** merkregister (BOIP voor de Benelux), domeinen (`binnenzak.be`, `.app`, `.nl`) en een korte toets bij hulpverleners in Vlaanderen en Nederland ("waar denk je aan bij binnenzak?").
 
 ---
 
@@ -59,12 +58,12 @@ Deze principes zijn de "grondwet" van de suite. Elke nieuwe feature wordt eraan 
 ```mermaid
 flowchart LR
     subgraph Browser["Browser / PWA op toestel zorgverlener"]
-        Shell["Bijdehand-shell<br/>(launcher, instellingen)"]
+        Shell["binnenzak-shell<br/>(launcher, instellingen)"]
         A1["Gezinsplan"]
         A2["Netwerkkaart"]
         A3["Dagplanner"]
-        Core["@bijdehand/core<br/>bestandsformaat · opslag · crypto · export"]
-        Conn["@bijdehand/connectors<br/>M365 · Google · lokaal bestand"]
+        Core["@binnenzak/core<br/>bestandsformaat · opslag · crypto · export"]
+        Conn["@binnenzak/connectors<br/>M365 · Google · lokaal bestand"]
         Local[("IndexedDB / OPFS<br/>(optioneel versleuteld)")]
         Shell --- A1 & A2 & A3
         A1 & A2 & A3 --> Core --> Conn
@@ -74,7 +73,7 @@ flowchart LR
     Static["Statische hosting<br/>(Vercel / Cloudflare / eigen server)<br/>alleen code, geen data"]
     M365["Microsoft 365 van de organisatie<br/>OneDrive · SharePoint"]
     GWS["Google Workspace van de organisatie<br/>Drive"]
-    File["Bestand op schijf<br/>.bijdehand"]
+    File["Bestand op schijf<br/>.binnenzak"]
 
     Lic["Licentie-API (controlevlak)<br/>alleen tenant, seats, abonnement"]
     IdP["SSO: Entra ID / Google"]
@@ -96,7 +95,7 @@ flowchart LR
 ### 5.1 Monorepo-structuur
 
 ```
-bijdehand/
+binnenzak/
 ├── apps/
 │   ├── shell/            # launcher, instellingen, "verbind je opslag"
 │   ├── gezinsplan/       # huidige app, gemigreerd
@@ -117,13 +116,13 @@ bijdehand/
 
 Tooling: pnpm workspaces met Vite. De apps blijven los te bouwen en los te deployen, maar delen de packages.
 
-### 5.2 Het bestandsformaat (`.bijdehand`)
+### 5.2 Het bestandsformaat (`.binnenzak`)
 
 Eén gemeenschappelijke "envelop" voor alle apps. Het huidige `.gpl`-bestand wordt hier de payload van.
 
 ```jsonc
 {
-  "format": "bijdehand",
+  "format": "binnenzak",
   "formatVersion": 1,
   "app": "gezinsplan",          // welke app dit opent
   "schemaVersion": 3,            // versie van de payload, met migraties in core
@@ -146,8 +145,8 @@ Elke app praat met één interface en weet niet waar de data echt staat:
 interface StorageConnector {
   id: 'local' | 'file' | 'm365' | 'google';
   list(app: string): Promise<DocumentRef[]>;
-  open(ref: DocumentRef): Promise<BijdehandFile>;
-  save(doc: BijdehandFile, ref?: DocumentRef): Promise<DocumentRef>;
+  open(ref: DocumentRef): Promise<BinnenzakFile>;
+  save(doc: BinnenzakFile, ref?: DocumentRef): Promise<DocumentRef>;
   remove?(ref: DocumentRef): Promise<void>;
 }
 ```
@@ -163,7 +162,7 @@ interface StorageConnector {
 
 - **Launcher** met tegels per app, een overzicht van "recente documenten" (alleen verwijzingen, lokaal bewaard) en een keuze voor de standaardopslag.
 - **Service worker** cachet alle app-code, zodat alles offline werkt.
-- **Hosting op één origin met paden** (`app.bijdehand.be/gezinsplan`). Zo delen alle apps één login en één lokale opslag. De IndexedDB krijgt per app een eigen namespace.
+- **Hosting op één origin met paden** (`app.binnenzak.be/gezinsplan`). Zo delen alle apps één login en één lokale opslag. De IndexedDB krijgt per app een eigen namespace.
 
 ---
 
@@ -178,20 +177,20 @@ sequenceDiagram
     participant U as Zorgverlener (browser)
     participant IdP as Microsoft Entra ID / Google
     participant API as Graph API / Drive API
-    participant H as Bijdehand-hosting
+    participant H as binnenzak-hosting
     H-->>U: statische app-code (geen data)
     U->>IdP: login (OAuth 2.0 + PKCE)
     IdP-->>U: access token (blijft in browser)
     U->>API: bestand lezen/schrijven met token
     API-->>U: inhoud
-    Note over H: Bijdehand ziet geen token<br/>en geen inhoud
+    Note over H: binnenzak ziet geen token<br/>en geen inhoud
 ```
 
 ### 6.2 Microsoft 365
 
 - **App-registratie** in Entra ID: multi-tenant, type "Single-page application", via MSAL.js.
 - **Minimale rechten (scopes):**
-  - `Files.ReadWrite.AppFolder`: alleen een eigen map *Apps/Bijdehand* in de OneDrive van de gebruiker. Dat is de beste keuze om mee te starten.
+  - `Files.ReadWrite.AppFolder`: alleen een eigen map *Apps/binnenzak* in de OneDrive van de gebruiker. Dat is de beste keuze om mee te starten.
   - Later, voor gedeelde teamdossiers: `Sites.Selected`, waarmee de beheerder per SharePoint-site toegang geeft. Vermijd brede scopes zoals `Files.ReadWrite.All`.
 - **Admin consent:** veel zorgorganisaties staan alleen apps toe die een beheerder goedkeurt. Zorg voor een korte "IT-handleiding" met de scopes, de redirect-URI's en een verklaring dat er geen data naar ons gaat.
 - **Organisaties die zelf hosten** kunnen hun eigen app-registratie gebruiken (client-id via `config.json`). Dan staat er van ons niets meer tussen.
@@ -214,7 +213,7 @@ Wil je met twee begeleiders aan hetzelfde plan werken, dan gebeurt dat via **ged
 
 Om licenties te kunnen afdwingen, hebben we toch een kleine server nodig. Dat kan zonder het kernprincipe te breken, door de architectuur strikt in twee vlakken te splitsen:
 
-| | **Controlevlak** (Bijdehand-cloud) | **Datavlak** (browser + cloud van de organisatie) |
+| | **Controlevlak** (binnenzak-cloud) | **Datavlak** (browser + cloud van de organisatie) |
 |---|---|---|
 | Vraag | *Wie* mag de tools gebruiken? | *Wat* staat er in een dossier? |
 | Gegevens | Tenant-ID, pseudonieme gebruikers-ID, aantal seats, abonnementsstatus, laatste activiteit | Gezinsplannen, netwerkkaarten, namen van cliënten, ... |
@@ -233,11 +232,11 @@ flowchart LR
     end
 
     subgraph Browser["Browser zorgverlener"]
-        App["Bijdehand-apps"]
-        Lic["License client<br/>(@bijdehand/license)"]
+        App["binnenzak-apps"]
+        Lic["License client<br/>(@binnenzak/license)"]
     end
 
-    subgraph BH["Bijdehand-cloud (controlevlak, EU)"]
+    subgraph BH["binnenzak-cloud (controlevlak, EU)"]
         API["Licentie-API<br/>(serverless)"]
         DB[("Licentie-DB<br/>tenants · seats · abonnementen")]
         Admin["Beheerportaal<br/>(voor IT/coördinator)"]
@@ -264,7 +263,7 @@ flowchart LR
   - **Google Workspace** (OIDC; de `hd`-claim geeft het domein van de organisatie).
   - Later eventueel **generieke OIDC/SAML** voor organisaties met een eigen identiteitsprovider (bv. via een broker als Keycloak of WorkOS). Dat pas doen als er vraag naar is.
 - **Eén login, twee doelen, maar gescheiden tokens:**
-  - een token voor **onze API** (eigen scope, bv. `api://bijdehand/license.read`) gaat naar de licentie-API;
+  - een token voor **onze API** (eigen scope, bv. `api://binnenzak/license.read`) gaat naar de licentie-API;
   - het **Graph- of Drive-token** voor de inhoud blijft in de browser en gaat nooit naar onze server.
   
   MSAL en Google Identity Services kunnen beide tokens uit dezelfde aanmeldsessie halen. De gebruiker logt dus maar één keer in.
@@ -276,13 +275,13 @@ flowchart LR
 
 1. Een organisatie (tenant) heeft een abonnement met *N* seats en een lijst van ingeschakelde apps of features.
 2. **Wie een seat krijgt**, bepaalt de organisatie bij voorkeur zelf in haar eigen identiteitsbeheer:
-   - in Entra: *"Gebruikerstoewijzing vereist"* op de enterprise app, plus een app-rol `Bijdehand.User` die aan een groep wordt gegeven. Entra laat dan alleen die mensen binnen, en de rol staat in het token;
+   - in Entra: *"Gebruikerstoewijzing vereist"* op de enterprise app, plus een app-rol `Binnenzak.User` die aan een groep wordt gegeven. Entra laat dan alleen die mensen binnen, en de rol staat in het token;
    - in Google: een groep of organisatie-eenheid;
    - als alternatief: toewijzen in ons beheerportaal, of automatisch "wie eerst komt" tot het maximum bereikt is.
 3. Bij het openen vraagt de app een **licentietoken** aan de API. De API controleert het SSO-token, de tenant, het abonnement en de seat, en geeft een **ondertekend JWT** terug (bv. 7 dagen geldig) met de rechten:
    ```jsonc
    {
-     "iss": "https://api.bijdehand.be",
+     "iss": "https://api.binnenzak.be",
      "sub": "<pseudonieme gebruikers-ID>",
      "tid": "<tenant-ID>",
      "plan": "organisatie",
@@ -359,7 +358,7 @@ Dit maakt het verschil tussen *"wij beloven het"* en *"je kan het zelf controler
 1. **Strikte Content Security Policy** in de hosting-headers:
    ```
    default-src 'self';
-   connect-src 'self' https://api.bijdehand.be https://graph.microsoft.com https://login.microsoftonline.com
+   connect-src 'self' https://api.binnenzak.be https://graph.microsoft.com https://login.microsoftonline.com
                https://www.googleapis.com https://oauth2.googleapis.com;
    img-src 'self' data: blob:;
    font-src 'self';
@@ -393,10 +392,10 @@ Uit een korte review van de huidige code:
 ## 10. Juridisch kader (AVG/GDPR): wat deze architectuur oplevert
 
 - Jeugdhulp- en zorggegevens zijn vaak **bijzondere categorieën van persoonsgegevens** (art. 9 AVG, gezondheid) en gaan vaak over **minderjarigen**. Dat is het zwaarste regime.
-- Omdat Bijdehand **de inhoud niet verwerkt** (er gebeurt geen opslag, doorgifte of inzage aan onze kant), zijn we voor die inhoud **geen verwerker** in de zin van de AVG. Er is dan geen verwerkersovereenkomst nodig voor de inhoud. Dat is een enorme drempelverlaging voor organisaties.
+- Omdat binnenzak **de inhoud niet verwerkt** (er gebeurt geen opslag, doorgifte of inzage aan onze kant), zijn we voor die inhoud **geen verwerker** in de zin van de AVG. Er is dan geen verwerkersovereenkomst nodig voor de inhoud. Dat is een enorme drempelverlaging voor organisaties.
 - **Wees wel precies in wat je belooft:** de hosting ziet IP-adressen in de toegangslogs, en ook dat zijn persoonsgegevens. Zeg dus *"wij verwerken geen inhoud of dossiergegevens"*, niet *"wij verwerken niets"*. Kies een hosting in de EU of met beperkte logretentie.
 - **De SaaS-laag (§7) verandert dit voor één beperkte set:** voor de licentiegegevens (pseudonieme gebruikers-ID's, tenant, activiteit) zijn we wél verwerker. Er is dus een **verwerkersovereenkomst** nodig, maar die gaat alleen over die licentiegegevens. Dat is een veel kleinere en eenvoudigere overeenkomst dan voor dossierdata, en de bijlage met categorieën van gegevens past op een halve pagina.
-- Bij M365- of Google-opslag valt de data onder de **bestaande overeenkomsten van de organisatie** met Microsoft of Google. Bijdehand voegt geen nieuwe partij toe.
+- Bij M365- of Google-opslag valt de data onder de **bestaande overeenkomsten van de organisatie** met Microsoft of Google. binnenzak voegt geen nieuwe partij toe.
 - **Lever een DPIA-bouwsteen mee:** één pagina die een organisatie kan overnemen in haar eigen DPIA (dataflows, scopes, wat er niet gebeurt).
 
 ---
@@ -405,7 +404,7 @@ Uit een korte review van de huidige code:
 
 | Wens | Waarom niet in de basis | Alternatief binnen de principes |
 |---|---|---|
-| Eigen account met wachtwoord bij Bijdehand | Wachtwoorden en profielen beheren is een extra risico en extra werk | SSO met het M365- of Google-account; wij bewaren alleen een pseudonieme ID voor de licentie (§7) |
+| Eigen account met wachtwoord bij binnenzak | Wachtwoorden en profielen beheren is een extra risico en extra werk | SSO met het M365- of Google-account; wij bewaren alleen een pseudonieme ID voor de licentie (§7) |
 | Synchronisatie tussen toestellen | Dat vraagt een sync-server | Via de OneDrive of Drive van de organisatie |
 | AI-hulp (bv. tekst herschrijven) | De inhoud zou naar een externe AI-dienst gaan | Een lokaal model in de browser (WebGPU), of de AI-omgeving binnen de eigen tenant van de organisatie (bv. Azure OpenAI), altijd opt-in |
 | Real-time co-editing | Dat vraagt een relay-server | Eventueel later: end-to-end versleutelde relay waarbij de server niets kan lezen. Pas overwegen als de vraag er echt is |
@@ -433,7 +432,7 @@ Ideeën die passen bij hetzelfde patroon (visueel, één taak, gevoelige inhoud)
 | Fase | Inhoud | Resultaat |
 |---|---|---|
 | **0. Opruimen** | Punten 1 tot 4 en 6 uit §9 oplossen, `vercel.json` met CSP | Gezinsplan wordt aantoonbaar privacy-proof |
-| **1. Kern uittrekken** | Monorepo, `@bijdehand/core` (envelop, migraties, IndexedDB, crypto), `.gpl` wordt `.bijdehand` met import van oude bestanden | Herbruikbare basis |
+| **1. Kern uittrekken** | Monorepo, `@binnenzak/core` (envelop, migraties, IndexedDB, crypto), `.gpl` wordt `.binnenzak` met import van oude bestanden | Herbruikbare basis |
 | **2. Tweede app + shell** | Bijvoorbeeld de netwerkkaart; launcher-PWA; gedeelde UI | De suite bewijst zichzelf |
 | **3. Microsoft 365 + SaaS-basis** | MSAL met SSO, `Files.ReadWrite.AppFolder`; licentie-API (token-endpoint, JWKS, tenant-onboarding), handmatige activatie van abonnementen; IT-handleiding; pilot met één organisatie | Eerste betalende organisatie |
 | **3b. Beheerportaal + facturatie** | Seats beheren, app-rollen in Entra, Mollie/Stripe-koppeling, facturen, audit-log | Organisaties kunnen zelf beheren en betalen |
@@ -448,6 +447,6 @@ Ideeën die passen bij hetzelfde patroon (visueel, één taak, gevoelige inhoud)
 2. **Licentie en verdienmodel:** prijs per seat, per organisatie of per app? Is er een gratis niveau voor individuele begeleiders (lokaal, zonder login)? En blijft de code volledig open source (EUPL/AGPL), of wordt ze *source-available*?
 3. **Seat-toewijzing:** laten we de organisatie dat in Entra of Google regelen (aanbevolen), in ons beheerportaal, of automatisch?
 4. **Hoe streng afdwingen:** hoe lang is de grace-periode, en wat gebeurt er na afloop (alleen-lezen of beperkte functies)?
-5. **Merk:** Bijdehand of een alternatief? Domeinen en merkregistratie vastleggen voor je publiek lanceert.
+5. **Merk:** binnenzak is gekozen. Domeinen en merkregistratie vastleggen voor je publiek lanceert.
 6. **Versleuteling standaard aan of uit** voor lokale opslag? Veiliger, maar met het risico dat iemand de wachtwoordzin vergeet.
 7. **Sector-afstemming:** is er interesse bij een koepel of een voorziening (bv. in jeugdhulp of VAPH-context) om als pilotpartner mee te denken?

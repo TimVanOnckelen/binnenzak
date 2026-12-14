@@ -87,7 +87,7 @@ figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:68ch}
   <h1>Een seat is een stoel, geen persoon</h1>
   <p class="lead">De organisatie koopt een aantal stoelen. Wie zich aanmeldt, neemt er één in. Wie 30 dagen niet meer komt, maakt de stoel vrij voor een collega. De beheerder kan een stoel ook meteen vrijgeven.</p>
   <ul class="rules">
-    <li><b>Wie mag binnen?</b>De IT-afdeling van de organisatie: lid van de Entra-groep "Bijdehand-gebruikers".</li>
+    <li><b>Wie mag binnen?</b>De IT-afdeling van de organisatie: lid van de Entra-groep "binnenzak-gebruikers".</li>
     <li><b>Wanneer bezet?</b>Bij de eerste aanmelding. Elke volgende aanmelding houdt de stoel warm.</li>
     <li><b>Wanneer weer vrij?</b>Na 30 dagen zonder aanmelding, of meteen als de beheerder hem vrijgeeft.</li>
     <li><b>En als alles vol is?</b>Eén buffer-stoel (+10%) met een melding aan de beheerder. Daarna kan er niemand nieuw bij, maar wie al binnen is, merkt niets.</li>
@@ -106,7 +106,7 @@ figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:68ch}
         <button id="d30" class="pri">+30 dagen</button>
         <button id="rs">Opnieuw</button>
       </div>
-      <p class="note">Voorbeeld: een voorziening met 10 seats. De namen zijn verzonnen. Bijdehand zelf bewaart geen namen, alleen een pseudonieme ID per persoon.</p>
+      <p class="note">Voorbeeld: een voorziening met 10 seats. De namen zijn verzonnen. binnenzak zelf bewaart geen namen, alleen een pseudonieme ID per persoon.</p>
     </div>
     <div class="card">
       <h3>Begeleiders van de voorziening</h3>
@@ -128,7 +128,7 @@ figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:68ch}
 <div class="wrap two">
   <div>
     <h2>Wat de licentie-API doet bij elke aanmelding</h2>
-    <p>De eerste poort is niet van ons: wie niet in de groep zit, komt niet eens voorbij de aanmelding bij Microsoft. Bijdehand ziet die persoon dus nooit.</p>
+    <p>De eerste poort is niet van ons: wie niet in de groep zit, komt niet eens voorbij de aanmelding bij Microsoft. binnenzak ziet die persoon dus nooit.</p>
     <p>Pas daarna kijkt de licentie-API naar de stoelen. Ze krijgt alleen de tenant-ID en een pseudonieme gebruikers-ID, en geeft een licentietoken terug dat 7 dagen geldig is. Daarmee werkt de app ook offline.</p>
     <p>Iemand die al een stoel heeft, wordt nooit geweigerd omdat het vol is. Afdwingen gebeurt altijd aan de "voordeur" voor nieuwe mensen.</p>
   </div>
@@ -163,7 +163,7 @@ figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:68ch}
         <text x="160" y="295">Nog een stoel vrij?</text>
         <text x="160" y="381">Buffer-stoel nog vrij?</text>
         <text x="490" y="116">Entra weigert</text>
-        <text x="490" y="132" font-size="12">Bijdehand ziet niets</text>
+        <text x="490" y="132" font-size="12">binnenzak ziet niets</text>
         <text x="490" y="202">Token 7 dagen</text>
         <text x="490" y="218" font-size="12">"laatst actief" = vandaag</text>
         <text x="490" y="288">Seat toekennen + token</text>
@@ -195,7 +195,7 @@ figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:68ch}
     <p>Wij hoeven daarvoor nooit in de Entra-groep van de organisatie te kijken. Wie uit de groep gaat, kan zich gewoon niet meer aanmelden, en de stoel loopt vanzelf leeg.</p>
   </div>
   <ol class="steps">
-    <li><span class="when">Dag 0</span><span>IT zet Jens in de groep "Bijdehand-gebruikers". Er gebeurt nog niets: Jens heeft nog geen stoel.</span></li>
+    <li><span class="when">Dag 0</span><span>IT zet Jens in de groep "binnenzak-gebruikers". Er gebeurt nog niets: Jens heeft nog geen stoel.</span></li>
     <li><span class="when">Dag 2</span><span>Jens meldt zich voor het eerst aan. Jens krijgt een stoel en een token dat 7 dagen geldig is.</span></li>
     <li><span class="when">Dag 2–60</span><span>Elke aanmelding verlengt het token en zet "laatst actief" op vandaag. De stoel blijft bezet.</span></li>
     <li class="r"><span class="when">Dag 61</span><span>Jens vertrekt. IT haalt Jens uit de groep. Vanaf nu weigert Microsoft de aanmelding.</span></li>
@@ -211,10 +211,10 @@ figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:68ch}
   <h2>Wie doet wat</h2>
   <div class="who" style="margin-top:16px">
     <div class="card"><h3>IT van de organisatie</h3><p class="tag">in Entra ID of Google Admin</p>
-      <ul><li>Geeft één keer toestemming (admin consent)</li><li>Beheert de groep "Bijdehand-gebruikers"</li><li>Haalt vertrekkers uit de groep, zoals bij elke andere app</li></ul></div>
-    <div class="card"><h3>Coördinator of beheerder</h3><p class="tag">in het Bijdehand-beheerportaal</p>
+      <ul><li>Geeft één keer toestemming (admin consent)</li><li>Beheert de groep "binnenzak-gebruikers"</li><li>Haalt vertrekkers uit de groep, zoals bij elke andere app</li></ul></div>
+    <div class="card"><h3>Coördinator of beheerder</h3><p class="tag">in het binnenzak-beheerportaal</p>
       <ul><li>Ziet hoeveel stoelen bezet zijn en door wie (namen opgezocht in de eigen browser)</li><li>Geeft stoelen meteen vrij</li><li>Koopt stoelen bij of af</li></ul></div>
-    <div class="card"><h3>Bijdehand (licentie-API)</h3><p class="tag">bewaart alleen dit</p>
+    <div class="card"><h3>binnenzak (licentie-API)</h3><p class="tag">bewaart alleen dit</p>
       <ul><li>Tenant + aantal gekochte stoelen</li><li>Per stoel: pseudonieme ID en "laatst actief"</li><li>Geen namen, geen e-mail, geen inhoud</li></ul></div>
     <div class="card"><h3>Begeleider</h3><p class="tag">merkt er bijna niets van</p>
       <ul><li>Meldt zich aan met het werkaccount</li><li>Krijgt alleen een melding als de organisatie vol zit en de begeleider nieuw is</li><li>Kan de eigen gegevens altijd openen en exporteren</li></ul></div>
