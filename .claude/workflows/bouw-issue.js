@@ -1,7 +1,7 @@
 export const meta = {
   name: 'bouw-issue',
   description: 'Bouw een GitHub-issue van binnenzak met de juiste agent-tier, reviews (code, privacy, toegankelijkheid), verificatie en fix-rondes',
-  whenToUse: 'Om één issue uit timvanonckelen/gezinsplan uit te werken. Args: { issue: <nummer>, basis?: "main", pr?: false }',
+  whenToUse: 'Om één issue uit timvanonckelen/binnenzak uit te werken. Args: { issue: <nummer>, basis?: "main", pr?: false }',
   phases: [
     { title: 'Intake', detail: 'issue lezen, tier en scope bepalen' },
     { title: 'Plan', detail: 'architect (opus) voor spec of tier:kritiek' },
@@ -18,7 +18,7 @@ const ISSUE = typeof args === 'number' ? args : args && args.issue
 if (!ISSUE) throw new Error('Geef een issuenummer mee: { issue: 12 }')
 const BASIS = (args && args.basis) || 'main'
 const MAAK_PR = Boolean(args && args.pr)
-const REPO = 'timvanonckelen/gezinsplan'
+const REPO = 'timvanonckelen/binnenzak'
 const MAX_FIXRONDES = 2
 
 // ---------- schema's ----------

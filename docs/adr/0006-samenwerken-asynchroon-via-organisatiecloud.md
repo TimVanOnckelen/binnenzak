@@ -3,7 +3,7 @@
 - **Status:** Aanvaard
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
-- **Gerelateerd:** architectuur §6.4; ADR-0001, ADR-0002, ADR-0003; [#23](https://github.com/TimVanOnckelen/gezinsplan/issues/23), [#24](https://github.com/TimVanOnckelen/gezinsplan/issues/24), [#35](https://github.com/TimVanOnckelen/gezinsplan/issues/35), [#37](https://github.com/TimVanOnckelen/gezinsplan/issues/37), [#38](https://github.com/TimVanOnckelen/gezinsplan/issues/38)
+- **Gerelateerd:** architectuur §6.4; ADR-0001, ADR-0002, ADR-0003; [#23](https://github.com/TimVanOnckelen/binnenzak/issues/23), [#24](https://github.com/TimVanOnckelen/binnenzak/issues/24), [#35](https://github.com/TimVanOnckelen/binnenzak/issues/35), [#37](https://github.com/TimVanOnckelen/binnenzak/issues/37), [#38](https://github.com/TimVanOnckelen/binnenzak/issues/38)
 
 ## Context
 

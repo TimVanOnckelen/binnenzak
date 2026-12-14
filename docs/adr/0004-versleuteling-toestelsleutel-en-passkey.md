@@ -3,7 +3,7 @@
 - **Status:** Aanvaard
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
-- **Gerelateerd:** ADR-0001, ADR-0003, ADR-0007; B-04; [#12](https://github.com/TimVanOnckelen/gezinsplan/issues/12)
+- **Gerelateerd:** ADR-0001, ADR-0003, ADR-0007; B-04; [#12](https://github.com/TimVanOnckelen/binnenzak/issues/12)
 
 ## Context
 

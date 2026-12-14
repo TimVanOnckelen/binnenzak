@@ -3,7 +3,7 @@
 - **Status:** Aanvaard (juridische check open, Q-05)
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
-- **Gerelateerd:** architectuur §7.7 en §15; ADR-0003, ADR-0005; B-12; [#8](https://github.com/TimVanOnckelen/gezinsplan/issues/8)
+- **Gerelateerd:** architectuur §7.7 en §15; ADR-0003, ADR-0005; B-12; [#8](https://github.com/TimVanOnckelen/binnenzak/issues/8)
 
 ## Context
 
@@ -15,11 +15,11 @@ Met een volledig open licentie (EUPL of AGPL) mag iedereen een concurrerende die
 
 ## Beslissing
 
-1. **De code is source-available onder de Functional Source License (FSL-1.1).** Ze wordt na **2 jaar** per release automatisch Apache-2.0 of MIT. Welke van de twee wordt beslist in [#8](https://github.com/TimVanOnckelen/gezinsplan/issues/8).
+1. **De code is source-available onder de Functional Source License (FSL-1.1).** Ze wordt na **2 jaar** per release automatisch Apache-2.0 of MIT. Welke van de twee wordt beslist in [#8](https://github.com/TimVanOnckelen/binnenzak/issues/8).
 2. **Toegelaten:** lezen, auditen, intern gebruik (ook door een voorziening of vzw, onder voorbehoud van de juridische check), aanpassen voor eigen gebruik en bijdragen.
 3. **Niet toegelaten:** een concurrerend product of een concurrerende dienst aanbieden op basis van de code, binnen die 2 jaar.
 4. **Het bestandsformaat is open:** spec en schema vallen onder CC BY 4.0 (ADR-0003), zodat gegevens nooit opgesloten raken.
-5. **Bijdragen** gebeuren via een DCO of CLA, te beslissen in [#8](https://github.com/TimVanOnckelen/gezinsplan/issues/8).
+5. **Bijdragen** gebeuren via een DCO of CLA, te beslissen in [#8](https://github.com/TimVanOnckelen/binnenzak/issues/8).
 
 ## Overwogen alternatieven
 

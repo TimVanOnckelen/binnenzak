@@ -1,4 +1,6 @@
-# Gezinsplan
+# binnenzak · Gezinsplan
+
+> Deze repo heet **binnenzak**: de suite van kleine, privacy-first tools voor begeleiders in de jeugdhulp en de gehandicaptenzorg. **Gezinsplan** is de eerste app. Live op [app.binnenzak.be](https://app.binnenzak.be). Zie `docs/architectuur.md` en `docs/werkwijze.md`.
 
 Een hulpmiddel voor hulpverleners om samen met een jongere of gezin snel een overzichtelijk plan te maken per levensdomein, en dat af te drukken of als afbeelding te bewaren.
 
@@ -58,7 +60,7 @@ De app gebruikt geen inline `<style>` en geen `style`-attributen in HTML, want d
 
 `scripts/privacy-guard.mjs` zoekt in `src/`, `public/`, `index.html`, `docs/*.html` en in de build (`dist/`) naar externe domeinen: absolute URL's (`http`, `https`, `ws`, `wss`, `ftp`) en protocol-relatieve URL's (`//host`, maar ook `///host`, `\\host` en `/\host`, die de browser net zo laadt) in `url()`, `@import`, attributen als `src`, `href` en `srcset`, en aan het begin van elke string (`fetch('//host')`, `import("//host")`, `navigator.sendBeacon('//host')`). Ook een ander schema zonder slashes (`wss:host`) en een numeriek IPv4-adres (`//1572395042`, `//0x5db8d822`) tellen mee. Elk domein dat niet exact op `scripts/privacy-allowlist.json` staat, doet de check falen ([ADR-0001](docs/adr/0001-local-first-geen-inhoud-op-onze-servers.md), architectuur §8.6). Toegestaan zonder allowlist zijn alleen de gereserveerde namen `.example`, `.test`, `.invalid` en `.localhost`. Testbestanden (`*.test.*`) worden niet gescand.
 
-De guard is een **vangnet, geen garantie**. Een URL die pas in runtime wordt opgebouwd (`'https://' + host`, `'/' + '/host'`) of gecodeerd in de code staat (`'\x2f\x2fhost'`, tabs of regeleinden midden in de URL, die de browser weglaat), ziet hij niet. De garantie in de browser is de Content-Security-Policy in de hosting-headers ([#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2), B-05).
+De guard is een **vangnet, geen garantie**. Een URL die pas in runtime wordt opgebouwd (`'https://' + host`, `'/' + '/host'`) of gecodeerd in de code staat (`'\x2f\x2fhost'`, tabs of regeleinden midden in de URL, die de browser weglaat), ziet hij niet. De garantie in de browser is de Content-Security-Policy in de hosting-headers ([#2](https://github.com/TimVanOnckelen/binnenzak/issues/2), B-05).
 
 ### Een domein toevoegen aan de allowlist
 

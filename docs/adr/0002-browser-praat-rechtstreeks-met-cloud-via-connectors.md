@@ -3,7 +3,7 @@
 - **Status:** Aanvaard
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
-- **Gerelateerd:** architectuur §5.3 en §6; ADR-0001; B-03, B-06, B-14; [#11](https://github.com/TimVanOnckelen/gezinsplan/issues/11), [#21](https://github.com/TimVanOnckelen/gezinsplan/issues/21)–[#23](https://github.com/TimVanOnckelen/gezinsplan/issues/23)
+- **Gerelateerd:** architectuur §5.3 en §6; ADR-0001; B-03, B-06, B-14; [#11](https://github.com/TimVanOnckelen/binnenzak/issues/11), [#21](https://github.com/TimVanOnckelen/binnenzak/issues/21)–[#23](https://github.com/TimVanOnckelen/binnenzak/issues/23)
 
 ## Context
 
@@ -42,7 +42,7 @@ Volgens ADR-0001 staat de inhoud op het toestel of in de cloud van de organisati
 
 ### Negatief, en wat we aanvaarden
 - In de browser is er geen langlevend refresh token. Gebruikers moeten periodiek stil of met één klik opnieuw aanmelden.
-- `Sites.Selected` vraagt een extra stap van de beheerder (via PowerShell of Graph). Dat vangen we op met de IT-handleiding ([#26](https://github.com/TimVanOnckelen/gezinsplan/issues/26)).
+- `Sites.Selected` vraagt een extra stap van de beheerder (via PowerShell of Graph). Dat vangen we op met de IT-handleiding ([#26](https://github.com/TimVanOnckelen/binnenzak/issues/26)).
 - Op Safari en iOS ontbreekt de File System Access API. Lokaal werkt daar met IndexedDB en download/upload, wat minder vlot is.
 - Elke connector moet zelf conflictdetectie (eTag) en offline-gedrag goed implementeren. Gedeelde contracttests dwingen dat af.
 
