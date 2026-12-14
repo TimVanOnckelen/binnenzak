@@ -23,6 +23,7 @@ Een upload naar de Storage Zone staat meteen publiek op `https://binnenzak.b-cdn
 **Poort 2: vóór de CNAME van `app.binnenzak.be` naar Bunny.**
 
 - [ ] Na de eerste upload is `npm run headers:controleer -- https://binnenzak.b-cdn.net --pad /vite.svg` groen.
+- [ ] Na de CNAME en SSL: zet de repo-variabele `APP_URL` op `https://app.binnenzak.be`. Tot dan controleert de job `controle-live` het Bunny-domein `https://binnenzak.b-cdn.net`.
 
 Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert de routingfilter, zet `BUNNY_LIVEGANG_KLAAR` dan meteen terug op `nee`. Dat stopt nieuwe uploads; wat al online staat, blijft staan tot de instelling hersteld is.
 

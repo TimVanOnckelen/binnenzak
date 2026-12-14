@@ -33,7 +33,9 @@ env:
   npm_config_engine_strict: "true"
   # Playwright gebruikt de Chrome van de runner en downloadt niets (zie playwright.config.ts).
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
-  APP_URL: https://app.binnenzak.be
+  # Welk adres de controle na de deploy test. Standaard het Bunny-domein (poort 2 in docs/hosting/bunny.md).
+  # Zet de repo-variabele APP_URL op https://app.binnenzak.be zodra de CNAME naar Bunny wijst en SSL aan staat.
+  APP_URL: ${{ vars.APP_URL || 'https://binnenzak.b-cdn.net' }}
 
 jobs:
   build-and-deploy:
