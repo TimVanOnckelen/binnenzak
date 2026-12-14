@@ -6,7 +6,7 @@ import { usePlanStore } from './usePlanStore'
 import { FILE_EXTENSION } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import { FORMAT_ERROR_TEXT, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
-import { errorName } from './format/storageMigration'
+import { OLD_KEY_REASON, errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
@@ -25,7 +25,18 @@ import {
   saveFileErrorNotice,
   type FileLink,
 } from './fileStorage'
-import { TEXT_RECOVERED, TEXT_RECOVERED_SAVE, TEXT_SAVE_AS_NEW, TEXT_SAVE_FILE_FAILED } from './components/texts'
+import {
+  TEXT_RECOVERED,
+  TEXT_RECOVERED_DELETE,
+  TEXT_RECOVERED_DELETE_CONFIRM,
+  TEXT_RECOVERED_DELETE_FAILED,
+  TEXT_RECOVERED_OLD,
+  TEXT_RECOVERED_SAVE,
+  TEXT_RECOVERED_SAVED,
+  TEXT_SAVE_AS_NEW,
+  TEXT_SAVE_FILE_FAILED,
+  textRecoveredMore,
+} from './components/texts'
 
 type Mode = 'overview' | 'steps'
 
@@ -71,7 +82,7 @@ function PlanApp() {
   const store = usePlanStore()
   const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable } = store
   const loading = store.status === 'loading'
-  const { notify: showNotice, dismiss: hideNotice } = notice
+  const { notify: showNotice, dismiss: hideNotice, close: closeNotice } = notice
 
   // Stable getter on the latest plan: editors capture it once (see PlanContext.planBytes).
   const planRef = useRef(plan)
@@ -143,22 +154,37 @@ function PlanApp() {
     return () => clearTimeout(t)
   }, [toast])
 
-  // Een bewaard plan dat niet te openen was, staat als kopie in IndexedDB (opvolgpunt #10/PR #72).
-  // De gebruiker kan die kopie ongewijzigd als bestand bewaren, bv. om ze aan support te geven.
+  // Kopieën in de back-ups van IndexedDB (opvolgpunt #10/PR #72): een bewaard plan dat niet te
+  // openen was, of een restant van een oudere versie. Eén melding per kopie, de oudste eerst, bij
+  // elke start opnieuw tot de gebruiker ze verwijdert. Waarom niet stil laten staan: het zijn
+  // kopieën van persoonsgegevens, op een toestel dat soms gedeeld wordt (ADR-0001, ADR-0007).
   const recoveredCopy = store.recovered[0]
-  const { dismissRecovered } = store
+  const recoveredMore = store.recovered.length - 1
+  const { deleteRecovered } = store
+  // Welke kopie al als bestand bewaard werd: de melding zegt dat dan, en vraagt om te verwijderen.
+  const [savedCopy, setSavedCopy] = useState<typeof recoveredCopy | null>(null)
+  const shownRecovered = useRef<string | null>(null)
   useEffect(() => {
-    if (!recoveredCopy) return hideNotice('recovered')
+    const id = recoveredCopy ? `recovered-${recoveredCopy.id ?? 'sessie'}` : null
+    // Een vorige melding die niet meer klopt (bv. na wissen): weghalen. Na een actie van de
+    // gebruiker deed `closeNotice` dat al, met focusherstel.
+    if (shownRecovered.current && shownRecovered.current !== id) hideNotice(shownRecovered.current)
+    shownRecovered.current = id
+    if (!recoveredCopy || !id) return
+    const saved = savedCopy === recoveredCopy
+    const base = saved ? TEXT_RECOVERED_SAVED : recoveredCopy.reason === OLD_KEY_REASON ? TEXT_RECOVERED_OLD : TEXT_RECOVERED
     showNotice({
-      id: 'recovered',
+      id,
       tone: 'warning',
-      text: TEXT_RECOVERED,
+      text: recoveredMore > 0 ? base + textRecoveredMore(recoveredMore) : base,
       action: {
         label: TEXT_RECOVERED_SAVE,
         onSelect: () => {
           files.save(recoveredCopy.text, { name: `gezinsplan-kopie${FILE_EXTENSION}` }).then(() => {
-            dismissRecovered()
-            notify('Kopie bewaard als bestand')
+            // De melding blijft staan (met de focus op dezelfde knop) en zegt dat het gelukt is;
+            // de kopie op dit toestel verdwijnt pas als de gebruiker dat zelf kiest.
+            hideNotice('save-file')
+            setSavedCopy(recoveredCopy)
           }, (error: unknown) => {
             if (!saveFileErrorNotice(error)) return
             console.error('Kopie bewaren mislukt:', errorName(error))
@@ -166,8 +192,30 @@ function PlanApp() {
           })
         },
       },
+      // Zonder id (back-ups niet leesbaar) kunnen we ze niet gericht verwijderen; dan blijft
+      // alleen 'Gegevens van dit toestel wissen'.
+      actions: recoveredCopy.id === undefined ? [] : [{
+        label: TEXT_RECOVERED_DELETE,
+        onSelect: () => {
+          if (!window.confirm(TEXT_RECOVERED_DELETE_CONFIRM)) return
+          // Vooraf loslaten: zo haalt de effect deze melding niet weg via hideNotice (zonder
+          // focusherstel) als ze vóór de `then` hieronder opnieuw loopt.
+          shownRecovered.current = null
+          deleteRecovered(recoveredCopy).then(() => {
+            // Via close, niet via hideNotice: de knop met de focus verdwijnt, en de focus mag
+            // niet op <body> vallen (WCAG 2.4.3).
+            closeNotice(id)
+            hideNotice('recovered-delete')
+            notify('De kopie is van dit toestel gewist')
+          }, (error: unknown) => {
+            shownRecovered.current = id
+            console.error('Kopie verwijderen mislukt:', errorName(error))
+            showNotice({ id: 'recovered-delete', tone: 'error', text: TEXT_RECOVERED_DELETE_FAILED, focus: true })
+          })
+        },
+      }],
     })
-  }, [recoveredCopy, files, dismissRecovered, showNotice, hideNotice, notify])
+  }, [recoveredCopy, recoveredMore, savedCopy, files, deleteRecovered, showNotice, hideNotice, closeNotice, notify])
 
   const ctx: PlanContextValue = useMemo(
     () => ({ plan, update, focusId, setFocusId, notify, planBytes: getPlanBytes }),

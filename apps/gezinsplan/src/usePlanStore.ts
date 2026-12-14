@@ -342,7 +342,16 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
   /** The current plan as a `.binnenzak` file (sanitized). Throws a FormatError when it cannot. */
   const fileText = useCallback(() => serializePlan(history.present.plan, history.present.meta), [history.present])
 
-  const dismissRecovered = useCallback(() => setRecovered([]), [])
+  /**
+   * Verwijdert een back-up uit IndexedDB, nadat de gebruiker ze bewaarde of niet meer nodig heeft.
+   * Waarom geen "verbergen" zonder verwijderen: dan bleef een kopie van persoonsgegevens
+   * onzichtbaar op het toestel staan (ADR-0001, ADR-0007). Gooit bij een opslagfout; de lijst
+   * verandert dan niet.
+   */
+  const deleteRecovered = useCallback(async (r: Recovered): Promise<void> => {
+    if (r.id !== undefined) await store.deleteBackup(r.id)
+    setRecovered((list) => list.filter((x) => x !== r))
+  }, [store])
 
   // Autosave shortly after the last change. Only to IndexedDB, never to a file.
   useEffect(() => {
@@ -387,8 +396,11 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     planBytes: bytes,
     /** Error type of the last failed autosave, or null when the last one succeeded. */
     saveError,
-    /** Copies of stored content that could not be opened (kept in IndexedDB backups). */
+    /**
+     * All backups on this device (content that could not be opened, or leftovers of an older
+     * version), shown at every start until the user deletes them.
+     */
     recovered,
-    dismissRecovered,
+    deleteRecovered,
   }
 }

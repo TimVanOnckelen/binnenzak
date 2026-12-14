@@ -93,7 +93,24 @@ describe.each(stores)('§11.11 eenmalige migratie van localStorage naar %s', (_l
     expect(state.kind).toBe('loaded')
     expect(await currentText(store)).toBe(PLAN_V2)
     expect((await store.listBackups()).map((b) => b.text)).toEqual([LEGACY])
+    // Geen stille kopie (review #11): de gebruiker ziet het restant en kan het verwijderen.
+    expect(state.recovered).toEqual([expect.objectContaining({ text: LEGACY, reason: 'oude-sleutel', id: expect.any(Number) })])
     expect(storage.data.size).toBe(0)
+  })
+
+  it('back-ups van een vorige sessie komen bij elke start terug, met hun id, tot ze verwijderd zijn', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    await startFromStores(storage, store, opts)
+    const again = await startFromStores(new MemoryStorage(), store, opts)
+    expect(again.kind).toBe('loaded')
+    expect(again.recovered).toHaveLength(1)
+    const [r] = again.recovered
+    expect(r).toMatchObject({ text: LEGACY, reason: 'oude-sleutel' })
+    await store.deleteBackup(r.id!)
+    expect((await startFromStores(new MemoryStorage(), store, opts)).recovered).toEqual([])
   })
 
   it('(c) IDB-schrijven faalt: localStorage onaangeroerd, plan in het geheugen, de volgende start probeert opnieuw', async () => {

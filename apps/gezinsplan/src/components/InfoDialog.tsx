@@ -217,9 +217,10 @@ function Cookies({ onWipe }: { onWipe: () => void }) {
               <td>IndexedDB</td>
               <td>
                 Het plan waaraan je werkt, zodat het er nog is als je de pagina opnieuw opent. Kon een bewaard plan niet
-                geopend worden, dan staat hier ook een kopie ervan, zodat er niets verloren gaat.
+                geopend worden, of stond er nog een ouder plan van een vorige versie, dan staat hier ook een kopie ervan,
+                zodat er niets verloren gaat. Gezinsplan meldt zo'n kopie bij elke start, tot je ze verwijdert.
               </td>
-              <td>Tot je het wist</td>
+              <td>Het plan: tot je het wist. Een kopie: tot je ze verwijdert of alles wist.</td>
             </tr>
             <tr>
               <td><code>gezinsplan_page_size</code></td>

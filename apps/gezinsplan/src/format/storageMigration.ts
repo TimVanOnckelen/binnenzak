@@ -34,14 +34,19 @@ export const MIGRATED_KEY = 'migratedFromLocalStorage'
 export const RECORD_NAME = 'gezinsplan'
 
 /** Reden voor een back-up van de oude sleutel naast een geldig document: geen fout, een restant. */
-const OLD_KEY_REASON = 'oude-sleutel'
+export const OLD_KEY_REASON = 'oude-sleutel'
 
 export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 
-/** Een kopie van iets dat de app niet kon openen; de gebruiker kan ze als bestand bewaren. */
+/**
+ * Een kopie in de back-ups (iets dat de app niet kon openen, of een restant van een oudere
+ * versie). De gebruiker kan ze als bestand bewaren en verwijderen.
+ */
 export interface Recovered {
+  /** Id in de back-ups; ontbreekt alleen als de back-ups niet gelezen konden worden. */
+  id?: number
   text: string
-  /** Een FormatError-code, nooit inhoud. */
+  /** Een FormatError-code of OLD_KEY_REASON, nooit inhoud. */
   reason: string
 }
 
@@ -147,8 +152,6 @@ function planMigration(doc: string | null, legacy: string | null, opts: StartOpt
   return { primary, backups }
 }
 
-const userFacing = (backups: Recovered[]) => backups.filter((b) => b.reason !== OLD_KEY_REASON)
-
 function removeLeftovers(storage: StorageLike) {
   for (const key of [DOCUMENT_KEY, LEGACY_KEY]) {
     try {
@@ -214,8 +217,26 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
 /**
  * Bepaalt bij de start welk plan de app toont. Idempotent: na een geslaagde migratie staat de
  * marker, en leest een volgende start localStorage niet meer (restanten worden ongelezen gewist).
+ *
+ * `recovered` bevat álle back-ups op dit toestel, niet alleen die van deze start. Waarom: een
+ * back-up is een kopie van persoonsgegevens. Die mag niet onzichtbaar blijven staan nadat de
+ * melding één keer gesloten werd (ADR-0001 dataminimalisatie, ADR-0007 gedeelde pc). Zo ziet de
+ * gebruiker ze bij elke start tot ze ze bewaart en verwijdert, of alles wist.
  */
 export async function startFromStores(storage: StorageLike, store: LocalStore, opts: StartOptions): Promise<StartState> {
+  const state = await start(storage, store, opts)
+  if (state.kind === 'unavailable') return state
+  try {
+    const all = await store.listBackups()
+    return { ...state, recovered: all.map((b) => ({ id: b.id, text: b.text, reason: b.reason })) }
+  } catch (error) {
+    // Dan tonen we wat deze start zelf opleverde (zonder id: niet te verwijderen via de melding).
+    console.error('Kon de back-ups niet lezen:', errorName(error))
+    return state
+  }
+}
+
+async function start(storage: StorageLike, store: LocalStore, opts: StartOptions): Promise<StartState> {
   let migrated: unknown
   try {
     migrated = await store.getMeta(MIGRATED_KEY)
@@ -264,7 +285,7 @@ export async function startFromStores(storage: StorageLike, store: LocalStore, o
   }
 
   removeLeftovers(storage)
-  const recovered = userFacing(plan.backups)
+  const recovered = plan.backups
   if (!plan.primary || !ref) return { kind: 'empty', recovered }
   const c = plan.primary.classified
   // Direct uit de migratie, niet opnieuw ingelezen: zo blijft bv. het aantal verwijderde

@@ -114,6 +114,46 @@ test('twee tabbladen: het tweede bewaart niet over het werk van het eerste en ze
   await expect(naamVeld(page)).toHaveValue('Tab A, gewijzigd')
 })
 
+/** Aantal back-ups in IndexedDB, rechtstreeks uit de database. */
+const aantalKopieen = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const req = indexedDB.open('binnenzak-gezinsplan')
+        req.onsuccess = () => {
+          const db = req.result
+          const r = db.transaction('backups').objectStore('backups').count()
+          r.onsuccess = () => resolve(r.result)
+          r.transaction!.oncomplete = () => db.close()
+        }
+        req.onerror = () => resolve(-1)
+      }),
+  )
+
+test('een kopie van een onleesbaar plan blijft gemeld tot ze verwijderd is, en de focus valt niet op <body>', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => localStorage.setItem('gezinsplan_document', '{"kapot": "Fictief kind"'))
+  await page.reload()
+  const melding = page.locator('.notice', { hasText: 'Een bewaard plan kon niet geopend worden' })
+  await expect(melding).toBeVisible()
+  expect(await aantalKopieen(page)).toBe(1)
+
+  // Gesloten met het kruisje: na herladen opnieuw gemeld, geen verborgen kopie.
+  await melding.getByRole('button', { name: 'Melding sluiten' }).click()
+  await page.reload()
+  await expect(melding).toBeVisible()
+
+  // Verwijderen met het toetsenbord: de melding en de kopie verdwijnen, de focus blijft in de pagina.
+  await melding.getByRole('button', { name: 'Kopie verwijderen' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(melding).toHaveCount(0)
+  await expect.poll(() => aantalKopieen(page)).toBe(0)
+  expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true)
+  await page.reload()
+  await expect(naamVeld(page)).toHaveValue('')
+  await expect(melding).toHaveCount(0)
+})
+
 test.describe('terugval zoals in Safari en iOS (zonder File System Access API)', () => {
   test.beforeEach(async ({ page }) => {
     await zonderFsa(page)

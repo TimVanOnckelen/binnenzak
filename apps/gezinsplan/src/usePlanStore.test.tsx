@@ -112,7 +112,7 @@ describe('usePlanStore: grootte en autosave (#4)', () => {
     const { store, conn } = await mount()
     expect(store.current.plan.familyMember.name).toBe('')
     expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
-    expect(store.current.recovered).toEqual([{ text: broken, reason: 'geen-json' }])
+    expect(store.current.recovered).toEqual([{ id: expect.any(Number), text: broken, reason: 'geen-json' }])
     expect((await conn.listBackups()).map((b) => b.text)).toEqual([broken])
   })
 })
@@ -412,12 +412,30 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     await conn.saveAtomic(broken, { id: 'doc', name: 'gezinsplan' }, { meta: { [CURRENT_KEY]: 'doc', [MIGRATED_KEY]: true } })
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { store } = await mount(conn)
-    expect(store.current.recovered).toEqual([{ text: broken, reason: 'geen-json' }])
+    expect(store.current.recovered).toEqual([{ id: expect.any(Number), text: broken, reason: 'geen-json' }])
     expect(store.current.autosaveBlocked).toBeNull()
     act(() => store.current.update((d) => { d.familyMember.name = 'Nieuw plan' }))
     await flush()
     expect((await conn.listBackups()).map((b) => b.text)).toEqual([broken])
     expect((await conn.list()).map((r) => r.id)).toEqual([store.current.documentId])
+  })
+
+  it('een back-up blijft zichtbaar bij elke start tot de gebruiker ze verwijdert (geen verborgen kopie)', async () => {
+    const data = newData()
+    const conn = createMemoryConnector({ data })
+    const broken = `{"kapot": "${SECRET}"`
+    await conn.saveAtomic(broken, { id: 'doc', name: 'gezinsplan' }, { meta: { [CURRENT_KEY]: 'doc', [MIGRATED_KEY]: true } })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    await mount(conn)
+    act(() => root?.unmount())
+    root = undefined
+    // Een volgende start (herladen): de kopie wordt opnieuw getoond.
+    const { store } = await mount(createMemoryConnector({ data }))
+    expect(store.current.recovered).toEqual([expect.objectContaining({ text: broken, reason: 'geen-json' })])
+    await act(() => store.current.deleteRecovered(store.current.recovered[0]))
+    expect(store.current.recovered).toEqual([])
+    expect(await conn.listBackups()).toEqual([])
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
   })
 
   it('kapot record dat niet verplaatst kan worden: autosave blijft uit', async () => {
