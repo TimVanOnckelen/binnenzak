@@ -6,7 +6,7 @@ import { fontEmbedCSS } from '@binnenzak/ui'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
 import { pageSizeMm } from '../model'
-import { ZOOM_STEP, clampZoom, pinchZoom, scrollForFocus, touchDistance } from '../zoom'
+import { ZOOM_MAX, ZOOM_STEP, clampZoom, pinchZoom, scrollForFocus, touchDistance } from '../zoom'
 
 /*
  * The printable plan. Cards are real HTML so their size is measured, not guessed;
@@ -435,13 +435,13 @@ export const PlanPreview = forwardRef<
       </div>
     </div>
     <div className="pv-zoom">
-      <button type="button" className="icon-btn" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} disabled={zoom <= 1} onClick={() => zoomTo(zoom / ZOOM_STEP)}>
+      <button type="button" className="icon-btn" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} aria-disabled={zoom <= 1} onClick={() => zoom > 1 && zoomTo(zoom / ZOOM_STEP)}>
         <FiZoomOut aria-hidden />
       </button>
-      <button type="button" className="icon-btn" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} disabled={zoom === 1} onClick={() => zoomTo(1)}>
+      <button type="button" className="icon-btn" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1} onClick={() => zoom !== 1 && zoomTo(1)}>
         <FiMinimize aria-hidden />
       </button>
-      <button type="button" className="icon-btn" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} onClick={() => zoomTo(zoom * ZOOM_STEP)}>
+      <button type="button" className="icon-btn" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} aria-disabled={zoom >= ZOOM_MAX} onClick={() => zoom < ZOOM_MAX && zoomTo(zoom * ZOOM_STEP)}>
         <FiZoomIn aria-hidden />
       </button>
     </div>
