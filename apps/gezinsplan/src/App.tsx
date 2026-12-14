@@ -180,6 +180,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [info, setInfo] = useState<InfoTab | null>(null)
   const [bigPreview, setBigPreview] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
+  // De knop Opmerkingen krijgt de focus terug als het paneel sluit (WCAG 2.4.3).
+  const commentsButtonRef = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   // In de modus `shared` leven de pagina-instellingen alleen in deze state (pageStorage bewaart niets).
   const { pageStorage } = stores
@@ -596,7 +598,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           <Button variant="icon" aria-label={t('app.opnieuwCtrlShiftZ')} title={t('app.opnieuwCtrlShiftZ')} disabled={!store.canRedo} onClick={redo}>
             <AppIcon icon={FiCornerUpRight} size={16} />
           </Button>
-          <Button variant="icon" aria-label={t('opmerkingen.open')} title={t('opmerkingen.open')} aria-expanded={commentsOpen} disabled={loading} onClick={() => setCommentsOpen((o) => !o)}>
+          <Button ref={commentsButtonRef} variant="icon" aria-label={t('opmerkingen.open')} title={t('opmerkingen.open')} aria-expanded={commentsOpen} disabled={loading} onClick={() => setCommentsOpen((o) => !o)}>
             <AppIcon icon={FiMessageSquare} size={16} />
           </Button>
           {shared && <SharedDeviceBadge idleMinutes={Math.round(device.policy.idleTimeoutMs / 60_000)} />}
@@ -691,6 +693,22 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             />
             <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
           </section>
+          {/* In de flow van de werkruimte, naast het plan: nooit een laag erover (WCAG 2.4.11, 1.4.10). */}
+          {commentsOpen && !loading && (
+            <CommentsPanel
+              plan={store.documentPlan}
+              comments={store.comments}
+              history={store.fileHistory}
+              author={store.author}
+              readOnly={readOnly}
+              shared={shared}
+              returnFocusRef={commentsButtonRef}
+              onAuthor={store.setAuthor}
+              onAdd={store.addComment}
+              onResolve={store.resolveComment}
+              onClose={() => setCommentsOpen(false)}
+            />
+          )}
         </main>
 
         <p className="sr-only" role="status">{themeStatus}</p>
@@ -713,19 +731,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           onWipe={shared ? logout : wipe}
           shared={shared ? { idleMinutes: Math.round(device.policy.idleTimeoutMs / 60_000) } : null}
         />
-        {commentsOpen && !loading && (
-          <CommentsPanel
-            plan={store.documentPlan}
-            comments={store.comments}
-            history={store.fileHistory}
-            author={store.author}
-            readOnly={readOnly}
-            onAuthor={store.setAuthor}
-            onAdd={store.addComment}
-            onResolve={store.resolveComment}
-            onClose={() => setCommentsOpen(false)}
-          />
-        )}
         <IdleWarning msLeft={idle.warningMsLeft} onContinue={idle.extend} />
       </div>
 

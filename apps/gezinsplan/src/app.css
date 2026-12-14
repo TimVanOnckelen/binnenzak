@@ -395,7 +395,15 @@ dialog.idle-warning { width: min(480px, calc(100vw - 32px)); }
 .person-name .field { gap: 0; }
 
 /* ---------- Opmerkingen en geschiedenis (#24) ---------- */
-.side-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(24rem, 100vw); overflow-y: auto; padding: 16px 20px; background: var(--paper); color: var(--ink); border-left: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 12px; }
+/* Een kolom in de werkruimte, niet position:fixed: een vaste laag lag over de werkbalk en het plan
+   en kon een element met focus volledig verbergen (WCAG 2.4.11, 1.4.10), zoals bij de Notice.
+   Het plan krijgt de ruimte ernaast; op een smal scherm komt het paneel bovenaan in de flow. */
+.side-panel { flex: 0 0 min(24rem, 40%); min-width: 0; overflow-y: auto; padding: 16px 20px; background: var(--paper); color: var(--ink); border-left: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 12px; }
+/* Tikdoel van minstens 24 px (WCAG 2.5.8); op touch geeft ui.css 44 px. */
+.comment .comment-action { min-height: 24px; }
+@media (max-width: 960px) {
+  .side-panel { order: -1; flex: none; width: auto; overflow: visible; border-left: 0; border-bottom: 1px solid var(--line); }
+}
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .side-head h2 { margin: 0; font-size: 18px; }
 .side-panel h3 { margin: 8px 0; font-size: 15px; }
