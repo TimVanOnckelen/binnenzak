@@ -70,14 +70,14 @@ export function DomainEditor({
           <ColorSwatches aspect={aspect} palette={isSub ? SUB_COLORS : COLORS} />
           <TextField
             id={`title-${aspect.id}`}
-            label={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
+            label={isSub ? t('domainEditor.naamVanOnderdeel') : t('domainEditor.naamVanDomein')}
             labelHidden
             bare
             wrapperClassName="domain-title-field"
             className="domain-title"
             autoComplete="off"
             value={aspect.title}
-            placeholder={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
+            placeholder={isSub ? t('domainEditor.naamVanOnderdeel') : t('domainEditor.naamVanDomein')}
             onChange={(e) => {
               const title = e.target.value
               update((d) => {
