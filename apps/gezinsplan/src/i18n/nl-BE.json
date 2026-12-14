@@ -135,7 +135,7 @@
   "infoDialog.hetPlanWaaraanJeWerkt": "Het plan waaraan je werkt, zodat het er nog is als je de pagina opnieuw opent. Kon een bewaard plan niet geopend worden, of stond er nog een ouder plan van een vorige versie, dan staat hier ook een kopie ervan, zodat er niets verloren gaat. Gezinsplan meldt zo'n kopie bij elke start, tot je ze verwijdert.",
   "infoDialog.hetPlanTotJeHet": "Het plan: tot je het wist. Een kopie: tot je ze verwijdert of alles wist.",
   "infoDialog.jeGekozenPapierformaatA4Of": "Je gekozen papierformaat (A4 of A3).",
-  "melding.backupReminder": "Je maakte meer dan 7 dagen wijzigingen zonder back-up. Gezinsplan bewaart je plan alleen op dit toestel en bewaart niets voor jou op een server. Verdwijnen de browsergegevens of het toestel, dan is je plan weg. Maak daarom regelmatig een back-up als bestand.",
+  "melding.backupReminder": "Je hebt al meer dan 7 dagen geen back-up gemaakt. Je plan staat alleen op dit toestel. Raakt dat kwijt, dan is je plan weg. Maak een back-up als bestand.",
   "melding.backupReminderAction": "Nu back-up maken",
   "infoDialog.hetMomentVanJeEersteWijzigingZonderBackup": "Het moment van je eerste wijziging sinds je laatste back-up, als één getal zonder inhoud. Zo kan Gezinsplan je na 7 dagen aan een back-up herinneren.",
   "infoDialog.totJeEenBackupMaaktOfHet": "Tot je een back-up maakt, of tot je het wist",
