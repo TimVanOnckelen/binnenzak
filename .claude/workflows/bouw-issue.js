@@ -59,6 +59,14 @@ const BOUW = {
   },
   required: ['branch', 'gestopt', 'reden', 'criteriaGehaald', 'criteriaOpen', 'dependencies', 'openPunten'],
 }
+const FIX = {
+  type: 'object',
+  properties: {
+    ...BOUW.properties,
+    vorigeHead: { type: 'string', description: 'de uitvoer van `git rev-parse HEAD` VOOR je eerste fix-commit' },
+  },
+  required: [...BOUW.required, 'vorigeHead'],
+}
 const BEVINDINGEN = {
   type: 'object',
   properties: {
@@ -155,6 +163,18 @@ Implementeer dit issue op branch ${BRANCH}. Volg de Definition of Done uit CLAUD
   { label: `${BOUWER} (${BOUWMODEL})`, agentType: BOUWER, model: BOUWMODEL, schema: BOUW },
 )
 if (!bouw) throw new Error('Bouwen mislukt')
+if (bouw.gestopt && intake.tier === 'klein') {
+  // Klein bleek groter of gevoeliger: één tier hoger opnieuw proberen in plaats van te stoppen.
+  log(`klusjes stopte (${bouw.reden}) → opschalen naar bouwer (sonnet)`)
+  const opnieuw = await agent(
+    `${ctx}
+
+De vorige poging (tier klein) stopte met deze reden: ${bouw.reden}
+Werk het issue verder af op branch ${BRANCH} (bestaande commits behouden). Volg de Definition of Done uit CLAUDE.md. Push niet.`,
+    { label: 'bouwer (sonnet, opgeschaald)', agentType: 'bouwer', model: 'sonnet', schema: BOUW },
+  )
+  if (opnieuw) bouw = opnieuw
+}
 if (bouw.gestopt) {
   return { issue: ISSUE, status: 'gestopt door bouwer', reden: bouw.reden, openPunten: bouw.openPunten }
 }
@@ -166,22 +186,35 @@ const reviewers = [
 ]
 if (intake.raaktUI) reviewers.push({ key: 'toegankelijkheid', agentType: 'a11y-reviewer', model: 'sonnet' })
 
-const reviewPrompt = (r, ronde) => `${ctx}
+const reviewPrompt = (r, ronde, vorige, vorigeHead) => ronde === 1
+  ? `${ctx}
 
-Review ronde ${ronde}: bekijk \`git diff ${BASIS}...${BRANCH}\` en de context.
+Review ronde 1: bekijk \`git diff ${BASIS}...${BRANCH}\` en de context.
 Focus op je eigen domein (${r.key}). Rapporteer alleen echte problemen.`
+  : `${ctx}
+
+Review ronde ${ronde} (hercontrole). Bekijk ALLEEN de fix-commits: \`git diff ${vorigeHead || BASIS}..${BRANCH}\`.
+1. Rapporteer elk van deze eerdere bevindingen opnieuw als ze NIET (volledig) opgelost zijn:
+${vorige.length ? vorige.map((b, i) => `   ${i + 1}. [${b.ernst}] ${b.bestand}:${b.regel || '?'} - ${b.beschrijving}`).join('\n') : '   (geen in jouw domein)'}
+2. Rapporteer nieuwe problemen in jouw domein (${r.key}) die door de fix-commits ontstaan.
+Geen nieuwe opmerkingen over code die de fix niet raakte.`
 
 let ronde = 1
 let openBlokkers = []
+let vorigeHead = ''
 const kleineOpmerkingen = []
 const reviewLog = []
 
 while (true) {
   phase('Review')
   // Barrière nodig: de fix-ronde heeft ALLE bevestigde bevindingen samen nodig.
+  // Ronde 1: alle reviewers. Daarna alleen de domeinen met open bevindingen, plus privacy altijd.
+  const actief = ronde === 1
+    ? reviewers
+    : reviewers.filter((r) => r.key === 'privacy' || openBlokkers.some((b) => b.domein === r.key))
   const resultaten = await parallel(
-    reviewers.map((r) => () =>
-      agent(reviewPrompt(r, ronde), {
+    actief.map((r) => () =>
+      agent(reviewPrompt(r, ronde, openBlokkers.filter((b) => b.domein === r.key), vorigeHead), {
         label: `${r.key}-review r${ronde}`, phase: 'Review', agentType: r.agentType, model: r.model, schema: BEVINDINGEN,
       }).then((res) => ({ r, bevindingen: res ? res.bevindingen : null })),
     ),
@@ -228,13 +261,20 @@ ${zwaar.map((b, i) => `[${i}] (${b.ernst}) ${b.bestand}:${b.regel || '?'} - ${b.
 
   phase('Fix')
   if (!openBlokkers.length) break // alleen mislukte reviews: niet blind fixen, melden aan de mens
+  // Opschalen: privacyproblemen of bevindingen op tier klein worden gefixt door bouwer-kritiek (opus).
+  const escaleer = intake.tier === 'klein' || openBlokkers.some((b) => b.domein === 'privacy')
+  const FIXER = escaleer ? 'bouwer-kritiek' : BOUWER
+  const FIXMODEL = escaleer ? 'opus' : BOUWMODEL
+  if (escaleer && FIXER !== BOUWER) log(`Fix opgeschaald naar ${FIXER} (${FIXMODEL})`)
   const fix = await agent(
     `${ctx}
 
-De reviews vonden deze bevestigde problemen op branch ${BRANCH}. Los ze allemaal op, draai lint en build (en tests), en commit.
+De reviews vonden deze bevestigde problemen op branch ${BRANCH}. Noteer eerst \`git rev-parse HEAD\` (geef dat terug als vorigeHead). Los dan alle problemen op, draai lint en build (en tests), en commit.
+Is een probleem al aanwezig op ${BASIS} en valt het buiten de scope van dit issue, los het dan NIET hier op: noem het in openPunten als voorstel voor een apart issue, en zorg alleen dat deze wijziging het niet erger maakt.
 ${openBlokkers.map((b, i) => `${i + 1}. [${b.domein}/${b.ernst}] ${b.bestand}:${b.regel || '?'} - ${b.beschrijving}\n   Scenario: ${b.scenario}`).join('\n')}`,
-    { label: `fix r${ronde} (${BOUWMODEL})`, phase: 'Fix', agentType: BOUWER, model: BOUWMODEL, schema: BOUW },
+    { label: `fix r${ronde} (${FIXMODEL})`, phase: 'Fix', agentType: FIXER, model: FIXMODEL, schema: FIX },
   )
+  if (fix) vorigeHead = fix.vorigeHead
   if (fix) bouw = { ...bouw, ...fix, criteriaGehaald: fix.criteriaGehaald.length ? fix.criteriaGehaald : bouw.criteriaGehaald }
   ronde++
 }

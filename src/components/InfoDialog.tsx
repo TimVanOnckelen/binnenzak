@@ -76,7 +76,6 @@ function About() {
         <li><strong>Overzicht</strong> toont het hele plan als één document. Klik op een tekst om hem te bewerken.</li>
         <li><strong>Stap voor stap</strong> loopt domein per domein door, met hulpvragen. Handig tijdens een gesprek.</li>
         <li>Rechts zie je altijd hoe het plan op papier komt. De kaarten schikken zich vanzelf.</li>
-        <li><strong>Tekstcode</strong> is voor wie liever snel in platte tekst typt.</li>
         <li>Ctrl+Z maakt ongedaan, Ctrl+Shift+Z doet opnieuw.</li>
       </ul>
       <h2>Wie maakt dit?</h2>
@@ -150,7 +149,7 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
           pagina te kunnen leveren. De inhoud van je plan zit daar nooit bij.
         </li>
         <li>
-          Voeg je zelf een afbeelding toe via een internetadres (bv. in de tekstcode), dan haalt je browser die op bij de
+          Voeg je zelf een afbeelding toe via een internetadres, dan haalt je browser die op bij de
           betreffende website.
         </li>
       </ul>

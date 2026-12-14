@@ -46,6 +46,13 @@ Elke wijziging krijgt **minstens twee reviews**, ook een "kleine":
 
 **Fix-rondes:** maximaal 2. Blijven er daarna problemen open, dan stopt de workflow met de status "mens nodig".
 
+**Opschalen in plaats van stoppen:**
+- Stopt `klusjes` omdat het issue groter of gevoeliger blijkt, dan neemt `bouwer` (Sonnet) het over.
+- Gaat een te fixen bevinding over privacy, of is de tier `klein`, dan fixt `bouwer-kritiek` (Opus).
+- Een probleem dat al op `main` bestond en buiten de scope valt, lost de fixer niet op in dezelfde PR. Hij stelt een apart issue voor (zoals #51, gevonden bij #5).
+
+**Gerichte hercontrole:** vanaf ronde 2 reviewen alleen de domeinen met open bevindingen, plus altijd de privacy-reviewer. Ze kijken enkel naar de fix-commits. Dat houdt de kost beperkt: de eerste proefrit (#5, tier klein) kostte 19 agents door 3 volledige reviewrondes.
+
 ## Menselijke poorten
 
 Een agent beslist nooit over deze vier zaken:
