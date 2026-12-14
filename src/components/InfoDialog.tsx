@@ -145,13 +145,14 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
         <li>Geen analytics, geen tracking, geen advertenties, geen profilering.</li>
         <li>Geen lettertypen, scripts of andere onderdelen van externe diensten: alles wordt van deze website zelf geladen.</li>
         <li>
-          Zoals bij elke website wordt de app aangeboden via een hostingdienst (Vercel). Bij het openen van de pagina
-          verwerkt die de technische gegevens die elk websitebezoek meebrengt, zoals je IP-adres en browsertype, om de
-          pagina te kunnen leveren. De inhoud van je plan zit daar nooit bij.
+          Zoals bij elke website wordt de app aangeboden via een hostingdienst: Bunny.net (BunnyWay d.o.o., Slovenië),
+          met servers in de Europese Unie. Bij het openen van de pagina verwerkt die de technische gegevens die elk
+          websitebezoek meebrengt, zoals je IP-adres en browsertype, om de pagina te kunnen leveren. De inhoud van je
+          plan zit daar nooit bij.
         </li>
         <li>
-          Voeg je zelf een afbeelding toe via een internetadres, dan haalt je browser die op bij de
-          betreffende website.
+          Afbeeldingen van een internetadres worden niet geladen. Een afbeelding die je toevoegt, wordt in het plan
+          zelf bewaard.
         </li>
       </ul>
 
