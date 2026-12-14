@@ -18,7 +18,7 @@
 
 | Leverancier | Rol | Wat ziet de leverancier? | E1 | E2 | E3 | E4 | E5 | Status |
 |---|---|---|---|---|---|---|---|---|
-| **Bunny.net** (BunnyWay d.o.o., SI) | Hosting van de app (Storage en CDN). Mogelijk ook de licentie-API (Edge Scripting en Database) | IP-adressen en requests. Bij de API: pseudonieme ID's en tenant-ID's | ⏳ Sloveense d.o.o. Investeerders Runa Capital en Capital Genetics (2022): geen controlerend belang? | ⏳ er duikt een vermelding "bunnynet inc" op: bestaat er een entiteit buiten de EU met toegang? | ⏳ CDN: routingfilters beperken tot servers in de EU. Edge Scripting, Database en DNS: onbekend | ⏳ [lijst van subverwerkers](https://bunny.net/gdpr/) nakijken | ⏳ | **Gekozen** (2026-12-14). De antwoorden op de vragen hieronder worden nog verwerkt. Bij een negatief antwoord op 1, 3 of 4 volgt een nieuwe beslissing |
+| **Bunny.net** (BunnyWay d.o.o., SI) | Hosting van de app (Storage en CDN). Mogelijk ook de licentie-API (Edge Scripting en Database) | IP-adressen en requests. Bij de API: pseudonieme ID's en tenant-ID's | ⏳ Sloveense d.o.o. Investeerders Runa Capital en Capital Genetics (2022): geen controlerend belang? | ⏳ er duikt een vermelding "bunnynet inc" op: bestaat er een entiteit buiten de EU met toegang? | ⏳ CDN: ✅ routingfilter EU/EER **aan**, opslag in Falkenstein (DE), logging **geanonimiseerd** (2026-12-14). Edge Scripting en Database: nog te bevestigen | ⏳ [lijst van subverwerkers](https://bunny.net/gdpr/) nakijken | ⏳ | **Gekozen** (2026-12-14). De antwoorden op de vragen hieronder worden nog verwerkt. Bij een negatief antwoord op 1, 3 of 4 volgt een nieuwe beslissing |
 | **Scaleway** (Scaleway SAS, FR, Iliad-groep) | Terugval voor de app en de licentie-API | idem | ⏳ | ⏳ | ⏳ (Paris en Amsterdam) | ⏳ | ⏳ | **Terugval** |
 | **Vimexx** (NL) | Domeinregistrar voor `binnenzak.be` en andere domeinen | WHOIS-gegevens (die van ons) | ⏳ Nederlandse onderneming. Eigendomsstructuur nakijken | ⏳ | – | – | ⏳ algemene voorwaarden en verwerkersovereenkomst | **Gekozen** (2026-12-14) ([#34](https://github.com/TimVanOnckelen/gezinsplan/issues/34)) |
 | **Vimexx** (NL) | DNS voor onze domeinen. `app.` en later `api.` verwijzen via een CNAME naar Bunny | DNS-opvragingen (meestal van resolvers, niet van eindgebruikers) | ⏳ | ⏳ | ⏳ waar staan de nameservers? | ⏳ | ⏳ | **Gekozen** (2026-12-14). Geen Bunny DNS, waardoor vraag 3 aan Bunny voor DNS vervalt |
@@ -34,6 +34,15 @@ Vraag schriftelijk na, bij voorkeur als bijlage bij de verwerkersovereenkomst:
 5. Wie zijn de subverwerkers, waar zitten ze, en hebben colocatieproviders toegang tot gegevens?
 
 **Beslissing (2026-12-14):** we kiezen voor Bunny.net. De vragen blijven verplicht voor de livegang van de licentie-API en voor de DPIA. Is het antwoord op 1, 3 of 4 negatief, dan herbekijken we de keuze (terugval: Scaleway). Voor de statische app volstaan de routingfilters in de EU als minimum.
+
+### Configuratie (2026-12-14)
+
+| Onderdeel | Instelling |
+|---|---|
+| Storage Zone | `binnenzak`, hoofdregio Falkenstein (DE), geen replicatie buiten de EU, upload via `storage.bunnycdn.com` |
+| Pull Zone | `binnenzak.b-cdn.net`, origin = Storage Zone, **routingfilter EU/EER**, **logging geanonimiseerd** |
+| Domein | `app.binnenzak.be` → CNAME bij Vimexx |
+| Toegang vanuit CI | Alleen het wachtwoord van de Storage Zone (secret `BUNNY_STORAGE_PASSWORD`), **geen** API-sleutel van het account |
 
 ## Gedocumenteerde uitzonderingen
 
