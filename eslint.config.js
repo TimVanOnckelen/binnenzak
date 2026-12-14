@@ -3,6 +3,7 @@ import globals from 'globals'
 import reactHooks from 'eslint-plugin-react-hooks'
 import reactRefresh from 'eslint-plugin-react-refresh'
 import tseslint from 'typescript-eslint'
+import geenHardeTeksten from './eslint-rules/geen-harde-teksten.js'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
@@ -40,6 +41,13 @@ export default defineConfig([
         },
       ],
     },
+  },
+  {
+    // Alle UI-teksten komen uit nl-BE.json (B-07, #15).
+    files: ['apps/*/src/**/*.{ts,tsx}', 'packages/ui/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'apps/gezinsplan/src/i18n/**', 'apps/gezinsplan/src/types/planDSL.ts'],
+    plugins: { binnenzak: { rules: { 'geen-harde-teksten': geenHardeTeksten } } },
+    rules: { 'binnenzak/geen-harde-teksten': 'error' },
   },
   {
     // CI-scripts (privacy-guard) draaien in Node, niet in de browser.

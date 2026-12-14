@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import qrcode from 'qrcode-generator'
@@ -239,20 +240,20 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
   }
 
   return (
-    <div className="rt-toolbar" role="toolbar" aria-label="Opmaak">
-      <Tb title={'Vet (Ctrl+B)'} onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')}><b>B</b></Tb>
-      <Tb title={'Cursief (Ctrl+I)'} onClick={() => editor.chain().focus().toggleItalic().run()} active={editor.isActive('italic')}><i>I</i></Tb>
-      <Tb title={'Opsomming'} onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')}>• Lijst</Tb>
-      <Tb title={'Genummerde lijst'} onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')}>1. Lijst</Tb>
+    <div className="rt-toolbar" role="toolbar" aria-label={t('richText.opmaak')}>
+      <Tb title={t('richText.vetCtrlB')} onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')}><b>B</b></Tb>
+      <Tb title={t('richText.cursiefCtrlI')} onClick={() => editor.chain().focus().toggleItalic().run()} active={editor.isActive('italic')}><i>I</i></Tb>
+      <Tb title={t('richText.opsomming')} onClick={() => editor.chain().focus().toggleBulletList().run()} active={editor.isActive('bulletList')}>{t('richText.lijst')}</Tb>
+      <Tb title={t('richText.genummerdeLijst')} onClick={() => editor.chain().focus().toggleOrderedList().run()} active={editor.isActive('orderedList')}>{t('richText.1Lijst')}</Tb>
       <span className="tb-sep" />
-      <Tb title={'Tabel invoegen'} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run()}>Tabel</Tb>
-      {editor.isActive('table') && <Tb title={'Rij toevoegen'} onClick={() => editor.chain().focus().addRowAfter().run()}>+ rij</Tb>}
-      {editor.isActive('table') && <Tb title={'Kolom toevoegen'} onClick={() => editor.chain().focus().addColumnAfter().run()}>+ kolom</Tb>}
-      {editor.isActive('table') && <Tb title={'Tabel verwijderen'} onClick={() => editor.chain().focus().deleteTable().run()}>Tabel weg</Tb>}
-      <Tb title={'Afbeelding invoegen'} onClick={() => insertImage()}>Afbeelding</Tb>
-      <Tb title={'QR-code invoegen'} onClick={() => insertQr()}>QR-code</Tb>
+      <Tb title={t('richText.tabelInvoegen')} onClick={() => editor.chain().focus().insertTable({ rows: 3, cols: 2, withHeaderRow: true }).run()}>{t('richText.tabel')}</Tb>
+      {editor.isActive('table') && <Tb title={t('richText.rijToevoegen')} onClick={() => editor.chain().focus().addRowAfter().run()}>{t('richText.rij')}</Tb>}
+      {editor.isActive('table') && <Tb title={t('richText.kolomToevoegen')} onClick={() => editor.chain().focus().addColumnAfter().run()}>{t('richText.kolom')}</Tb>}
+      {editor.isActive('table') && <Tb title={t('richText.tabelVerwijderen')} onClick={() => editor.chain().focus().deleteTable().run()}>{t('richText.tabelWeg')}</Tb>}
+      <Tb title={t('richText.afbeeldingInvoegen')} onClick={() => insertImage()}>{t('richText.afbeelding')}</Tb>
+      <Tb title={t('richText.qrCodeInvoegen')} onClick={() => insertQr()}>{t('richText.qrCode')}</Tb>
       <span className="tb-fill" />
-      <Tb title={'Klaar met bewerken (Esc)'} onClick={onDone}>Klaar</Tb>
+      <Tb title={t('richText.klaarMetBewerkenEsc')} onClick={onDone}>{t('richText.klaar')}</Tb>
     </div>
   )
 }

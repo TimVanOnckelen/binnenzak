@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { FiCheck } from 'react-icons/fi'
 import type { FamilyPlan } from '../types'
 import { COLORS } from '../constants'
@@ -40,15 +41,15 @@ export function PersonFields() {
   return (
     <div className="person">
       <button type="button" className="photo" onClick={pickPhoto} aria-label={photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
-        {photo ? <img src={photo} alt="" /> : <span>Foto</span>}
+        {photo ? <img src={photo} alt="" /> : <span>{t('views.foto')}</span>}
       </button>
       <div className="person-name">
-        <label htmlFor="member-name">Plan voor</label>
+        <label htmlFor="member-name">{t('views.planVoor')}</label>
         <input
           id="member-name"
           autoComplete="off"
           value={plan.familyMember.name}
-          placeholder="Naam van de jongere"
+          placeholder={t('views.naamVanDeJongere')}
           onChange={(e) => {
             const name = e.target.value
             update((d) => { d.familyMember.name = name }, 'member-name')
@@ -57,8 +58,7 @@ export function PersonFields() {
       </div>
       {photo && (
         <button type="button" className="link-btn muted" onClick={() => update((d) => { d.familyMember.photo = undefined })}>
-          Foto weg
-        </button>
+          {t('views.fotoWeg')}</button>
       )}
     </div>
   )
@@ -80,12 +80,12 @@ export function DomainPicker({ compact = false }: { compact?: boolean }) {
     })
   return (
     <fieldset className={`picker ${compact ? 'compact' : ''}`}>
-      <legend>Welke levensdomeinen bespreken jullie?</legend>
+      <legend>{t('views.welkeLevensdomeinenBesprekenJullie')}</legend>
       <div className="picker-grid">
-        {STANDARD_DOMAINS.map((t) => (
-          <label key={t} className="check">
-            <input type="checkbox" checked={has(t)} onChange={() => toggle(t)} />
-            {t}
+        {STANDARD_DOMAINS.map((domein) => (
+          <label key={domein} className="check">
+            <input type="checkbox" checked={has(domein)} onChange={() => toggle(domein)} />
+            {domein}
           </label>
         ))}
       </div>
@@ -131,15 +131,14 @@ export function OverviewView({ onLoadExample }: { onLoadExample: () => void }) {
       {untouched && (
         <div className="empty">
           {plan.aspects.length === 0 && (
-            <p>Kies de levensdomeinen om mee te starten. Je kunt later altijd domeinen toevoegen, hernoemen of herschikken.</p>
+            <p>{t('views.kiesDeLevensdomeinenOmMee')}</p>
           )}
           <DomainPicker />
           {plan.aspects.length === 0 && (
             <p className="muted">
-              Eerst eens rondkijken?{' '}
+              {t('views.eerstEensRondkijken')}{' '}
               <button type="button" className="link-btn inline" onClick={onLoadExample}>
-                Laad een voorbeeldplan
-              </button>
+                {t('views.laadEenVoorbeeldplan')}</button>
             </p>
           )}
         </div>
@@ -149,7 +148,7 @@ export function OverviewView({ onLoadExample }: { onLoadExample: () => void }) {
       ))}
       {!untouched && (
         <div className="doc-foot">
-          <AddDomainButton label="+ Domein toevoegen" />
+          <AddDomainButton label={t('views.domeinToevoegen')} />
         </div>
       )}
     </div>
@@ -167,7 +166,7 @@ const filled = (plan: FamilyPlan, id: string) => {
 export function Stepper({ steps, current, onGo }: { steps: Step[]; current: number; onGo: (i: number) => void }) {
   const { plan } = usePlan()
   return (
-    <nav className="stepper" aria-label="Stappen">
+    <nav className="stepper" aria-label={t('views.stappen')}>
       <ol>
         {steps.map((s, i) => {
           const title =
@@ -176,7 +175,7 @@ export function Stepper({ steps, current, onGo }: { steps: Step[]; current: numb
           return (
             <li key={s.kind === 'domain' ? s.id : s.kind}>
               <button type="button" aria-current={i === current ? 'step' : undefined} onClick={() => onGo(i)}>
-                <span className="step-num">{done ? <FiCheck aria-label="ingevuld" /> : i + 1}</span>
+                <span className="step-num">{done ? <FiCheck aria-label={t('views.ingevuld')} /> : i + 1}</span>
                 {title}
               </button>
             </li>
@@ -215,7 +214,7 @@ export function StepView({
     <div className="doc">
       {step.kind === 'person' && (
         <>
-          <h1 className="step-title">Over de jongere</h1>
+          <h1 className="step-title">{t('views.overDeJongere')}</h1>
           <PersonFields />
           <DomainPicker compact />
         </>
@@ -260,8 +259,8 @@ function DomainStep({ id }: { id: string }) {
           className="step-title-input"
           autoComplete="off"
           value={aspect.title}
-          placeholder="Naam van domein"
-          aria-label="Naam van domein"
+          placeholder={t('views.naamVanDomein')}
+          aria-label={t('views.naamVanDomein')}
           onChange={(e) => {
             const title = e.target.value
             update((d) => { const f = findAspect(d, id); if (f) f.aspect.title = title }, `title-${id}`)
@@ -273,9 +272,9 @@ function DomainStep({ id }: { id: string }) {
           <DomainEditor aspect={aspect} index={index} count={plan.aspects.length} showTitle={false} />
         </div>
         {questions.length > 0 && (
-          <aside className="prompts" aria-label="Hulpvragen">
-            <h2>Hulpvragen</h2>
-            <p className="muted">Klik om als punt toe te voegen.</p>
+          <aside className="prompts" aria-label={t('views.hulpvragen')}>
+            <h2>{t('views.hulpvragen')}</h2>
+            <p className="muted">{t('views.klikOmAlsPuntToe')}</p>
             <ul>
               {questions.map((q) => (
                 <li key={q}>
@@ -307,42 +306,40 @@ function ReviewStep({
 }) {
   const { plan } = usePlan()
   const issues: { text: string; step: number }[] = []
-  if (!plan.familyMember.name.trim()) issues.push({ text: 'De naam van de jongere ontbreekt.', step: 0 })
+  if (!plan.familyMember.name.trim()) issues.push({ text: t('views.deNaamVanDeJongere'), step: 0 })
   steps.forEach((s, i) => {
     if (s.kind !== 'domain') return
     const a = findAspect(plan, s.id)?.aspect
     if (!a) return
-    if (!a.title.trim()) issues.push({ text: 'Een domein heeft nog geen naam.', step: i })
+    if (!a.title.trim()) issues.push({ text: t('views.eenDomeinHeeftNogGeen'), step: i })
     const empty = a.details.filter((d) => isEmptyHtml(d.content)).length
-    if (a.details.length === empty) issues.push({ text: `“${a.title || 'Naamloos'}” heeft nog geen inhoud.`, step: i })
-    else if (empty) issues.push({ text: `“${a.title}” heeft ${empty} leeg punt${empty > 1 ? 'en' : ''}.`, step: i })
+    if (a.details.length === empty) issues.push({ text: t('views.heeftNogGeenInhoud', { titel: a.title || t('views.naamloos') }), step: i })
+    else if (empty) issues.push({ text: t('views.heeftLegePunten', { titel: a.title, n: empty }), step: i })
   })
 
   return (
     <>
-      <h1 className="step-title">Nakijken</h1>
+      <h1 className="step-title">{t('views.nakijken')}</h1>
       {issues.length === 0 ? (
-        <p>Alles is ingevuld. Bekijk het plan rechts nog eens samen.</p>
+        <p>{t('views.allesIsIngevuldBekijkHet')}</p>
       ) : (
         <ul className="issues">
           {issues.map((it, i) => (
             <li key={i}>
               {it.text}{' '}
               <button type="button" className="link-btn inline" onClick={() => onGo(it.step)}>
-                Ga naar stap
-              </button>
+                {t('views.gaNaarStap')}</button>
             </li>
           ))}
         </ul>
       )}
       <div className="review-actions">
-        <button type="button" className="btn btn-ink" onClick={onPrint}>Afdrukken of PDF</button>
-        <button type="button" className="btn" onClick={onExportPng}>Afbeelding (PNG)</button>
-        <button type="button" className="btn" onClick={onSaveFile}>Bewaren als bestand</button>
+        <button type="button" className="btn btn-ink" onClick={onPrint}>{t('views.afdrukkenOfPdf')}</button>
+        <button type="button" className="btn" onClick={onExportPng}>{t('views.afbeeldingPng')}</button>
+        <button type="button" className="btn" onClick={onSaveFile}>{t('views.bewarenAlsBestand')}</button>
       </div>
       <p className="muted small">
-        Het plan staat alleen op dit toestel. Bewaar het als bestand als je er later op een andere computer aan wilt verder werken.
-      </p>
+        {t('views.hetPlanStaatAlleenOp')}</p>
     </>
   )
 }
