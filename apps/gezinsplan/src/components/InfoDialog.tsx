@@ -244,6 +244,12 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
               <td>{t('infoDialog.jeGekozenOrientatieLiggendOf')}</td>
               <td>{t('infoDialog.totJeHetWist')}</td>
             </tr>
+            <tr>
+              <td><code>{LOCAL_STORAGE_KEYS[2]}</code></td>
+              <td>{'localStorage'}</td>
+              <td>{t('infoDialog.hetMomentVanJeEersteWijzigingZonderBackup')}</td>
+              <td>{t('infoDialog.totJeEenBackupMaaktOfHet')}</td>
+            </tr>
           </tbody>
         </table>
       </div>

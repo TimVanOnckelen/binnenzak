@@ -31,6 +31,7 @@ import {
 import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
+import { useBackupReminder } from './backupReminder'
 import {
   activeLink,
   canLinkOpenedFile,
@@ -40,6 +41,8 @@ import {
   type FileLink,
 } from './fileStorage'
 import {
+  TEXT_BACKUP_REMINDER,
+  TEXT_BACKUP_REMINDER_ACTION,
   TEXT_RECOVERED,
   TEXT_RECOVERED_DELETE,
   TEXT_RECOVERED_DELETE_CONFIRM,
@@ -222,6 +225,16 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     endSession('afgemeld')
   }
 
+  // Back-upherinnering (#17, B-03): alleen in de gratis, lokale versie. Niet in `shared` (daar
+  // staat niets blijvend; pageStorage is dan NO_STORAGE) en niet tijdens laden of alleen-lezen.
+  // Cloudopslag bestaat nog niet in de app; zodra ze er is, geeft de opslagkeuze hier 'cloud'.
+  const backup = useBackupReminder({
+    enabled: !shared && !loading && !readOnly,
+    storage: pageStorage,
+    storageKind: 'local',
+    plan: store.documentPlan,
+  })
+
   const notify = useCallback((message: string) => setToast(message), [])
   useEffect(() => {
     if (!toast) return
@@ -373,6 +386,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       (ref) => {
         hideNotice('save-file')
         setFileSavedPlan(savedPlan)
+        // Een back-up als bestand telt als export; een PNG of SVG is geen back-up.
+        closeNotice('backup-reminder')
+        backup.exported()
         if (files.hasHandle(ref)) {
           setFileLink({ ref, docId })
           notify(t('app.bewaardAlsBestand'))
@@ -383,6 +399,25 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       showFileSaveError,
     )
   }
+
+  // De knop in de melding roept de nieuwste saveFile aan, zonder dat de melding bij elke render opnieuw getoond wordt.
+  const saveFileRef = useRef(saveFile)
+  useEffect(() => {
+    saveFileRef.current = saveFile
+  })
+  const backupDue = backup.due
+  useEffect(() => {
+    if (!backupDue) {
+      hideNotice('backup-reminder')
+      return
+    }
+    showNotice({
+      id: 'backup-reminder',
+      tone: 'info',
+      text: TEXT_BACKUP_REMINDER,
+      action: { label: TEXT_BACKUP_REMINDER_ACTION, onSelect: () => saveFileRef.current() },
+    })
+  }, [backupDue, showNotice, hideNotice])
 
   const showOpenError = (error: unknown) => {
     const text = openFileErrorText(error)
@@ -485,6 +520,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     setMode('overview')
     setInfo(null)
     try {
+      // Eerst de herinnering: anders telt het nieuwe, lege plan als wijziging en schrijft ze
+      // het back-uptijdstip meteen terug (#17).
+      backup.reset()
       // Wist ook de pagina-instellingen uit localStorage.
       await store.wipe()
       notify(t('app.alleGegevensOpDitToestel'))
