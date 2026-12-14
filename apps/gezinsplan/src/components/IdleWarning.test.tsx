@@ -29,12 +29,12 @@ describe('IdleWarning (#13, WCAG 2.2.1)', () => {
     expect(dialog.open).toBe(false)
   })
 
-  it('opent als alertdialog, met de focus op "Ik werk verder" en de resterende tijd in de tekst', () => {
+  it('opent als alertdialog, met de focus op "Ik werk verder" en de termijn in de tekst', () => {
     const { dialog } = render(60_000)
     expect(dialog.open).toBe(true)
     expect(dialog.getAttribute('role')).toBe('alertdialog')
     expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe('Werk je nog verder?')
-    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toContain('Over 60 seconden')
+    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toContain('Binnen een minuut')
     const button = dialog.querySelector('button')!
     expect(button.textContent).toBe('Ik werk verder')
     expect(document.activeElement).toBe(button)

@@ -119,3 +119,29 @@ describe('createIdleTimer (#13)', () => {
     expect(() => createIdleTimer({ timeoutMs: Number.NaN, now: () => 0, onWarn() {}, onExpire() {} })).toThrow(RangeError)
   })
 })
+
+describe('na een slaapstand (geen tick tussendoor)', () => {
+  it('een toets na de deadline verlengt niet, maar wist', () => {
+    const { clock, timer, onExpire } = setup()
+    clock.t = 1_000_000 + 2 * 60 * MIN // twee uur later, zonder check()
+    timer.activity()
+    expect(onExpire).toHaveBeenCalledTimes(1)
+    expect(timer.state()).toBe('expired')
+  })
+  it('een toets in de waarschuwingsperiode toont de waarschuwing in plaats van te verlengen', () => {
+    const { clock, timer, onWarn, onExpire } = setup()
+    clock.t = 1_000_000 + 15 * MIN - 30_000
+    timer.activity()
+    expect(onWarn).toHaveBeenCalledTimes(1)
+    expect(onExpire).not.toHaveBeenCalled()
+    expect(timer.state()).toBe('warning')
+  })
+  it('"Ik werk verder" na de deadline wist toch', () => {
+    const { clock, timer, onExpire } = setup()
+    clock.t = 1_000_000 + 15 * MIN - 30_000
+    timer.check()
+    clock.t = 1_000_000 + 20 * MIN
+    timer.extend()
+    expect(onExpire).toHaveBeenCalledTimes(1)
+  })
+})

@@ -279,6 +279,7 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
     for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { capture: true, passive: true })
     document.addEventListener('visibilitychange', onWake)
     window.addEventListener('focus', onWake)
+    window.addEventListener('pageshow', onWake)
     schedule()
     return () => {
       clearTimeout(handle)
@@ -287,6 +288,7 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
       for (const e of ACTIVITY_EVENTS) window.removeEventListener(e, onActivity, { capture: true })
       document.removeEventListener('visibilitychange', onWake)
       window.removeEventListener('focus', onWake)
+      window.removeEventListener('pageshow', onWake)
     }
   }, [enabled, timeoutMs])
 

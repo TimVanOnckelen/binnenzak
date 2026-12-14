@@ -57,15 +57,25 @@ export function createIdleTimer(opts: IdleTimerOptions): IdleTimer {
     state = 'active'
   }
 
-  return {
+  const timer: IdleTimer = {
     activity() {
       // Waarom niet tijdens de waarschuwing: een toevallige toets of tik van iemand anders aan
       // een gedeelde pc mag de sessie niet stil verlengen. Verlengen is een bewuste keuze.
       if (stopped || state !== 'active') return
+      // Na een slaapstand of een vertraagde timer kan de deadline al (bijna) voorbij zijn: dan eerst
+      // de klok volgen, nooit stil verlengen. Anders verlengt één toets van een collega de sessie (ADR-0007).
+      if (now() >= deadline - lead) {
+        timer.check()
+        return
+      }
       restart()
     },
     extend() {
       if (stopped || state === 'expired') return
+      if (now() >= deadline) {
+        timer.check()
+        return
+      }
       const wasWarning = state === 'warning'
       restart()
       if (wasWarning) opts.onResume?.()
@@ -91,4 +101,5 @@ export function createIdleTimer(opts: IdleTimerOptions): IdleTimer {
       stopped = true
     },
   }
+  return timer
 }

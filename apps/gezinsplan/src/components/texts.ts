@@ -55,8 +55,9 @@ export const TEXT_SESSION_ENDED_TAB =
 export const TEXT_SESSION_RESTART = 'Nieuwe sessie starten'
 export const TEXT_SESSION_ENDING = 'Alles wordt gewist…'
 export const TEXT_IDLE_TITLE = 'Werk je nog verder?'
-export const textIdleWarning = (msLeft: number) => {
-  const s = Math.max(1, Math.round(msLeft / 1000))
-  return `Je was een tijd niet actief. Over ${s} seconden wordt alles gewist, omdat dit een gedeeld toestel is. Werk je nog verder, kies dan "Ik werk verder". Niet bewaard werk gaat anders verloren.`
+// Geen aftellende seconden: de tekst wordt één keer gezet en zou anders een verkeerde resterende tijd tonen (WCAG 2.2.1).
+// De waarschuwing komt hoogstens 60 s vooraf (warningLeadMs), dus "binnen een minuut" klopt altijd.
+export const textIdleWarning = () => {
+  return `Je was een tijd niet actief. Binnen een minuut wordt alles gewist, omdat dit een gedeeld toestel is. Werk je nog verder, kies dan "Ik werk verder". Niet bewaard werk gaat anders verloren.`
 }
 export const TEXT_IDLE_CONTINUE = 'Ik werk verder'

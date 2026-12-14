@@ -47,7 +47,7 @@ export function IdleWarning({ msLeft, onContinue }: { msLeft: number | null; onC
     >
       <div className="info-body">
         <h2 id="idle-warning-title">{TEXT_IDLE_TITLE}</h2>
-        <p id="idle-warning-text">{open ? textIdleWarning(msLeft) : ''}</p>
+        <p id="idle-warning-text">{open ? textIdleWarning() : ''}</p>
         <button ref={button} type="button" className="btn btn-ink" onClick={onContinue}>
           {TEXT_IDLE_CONTINUE}
         </button>
