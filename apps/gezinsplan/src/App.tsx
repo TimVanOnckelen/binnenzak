@@ -14,6 +14,18 @@ import { Menu } from './components/Menu'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { NoticeProvider } from './components/Notice'
 import { StorageBadge } from './components/StorageBadge'
+import { SharedDeviceBadge } from './components/SharedDeviceBadge'
+import { IdleWarning } from './components/IdleWarning'
+import { SessionEnded } from './components/SessionEnded'
+import {
+  endSharedSession,
+  useDeviceSession,
+  useDeviceStores,
+  useIdleWipe,
+  useSessionEndedBroadcast,
+  useSharedLifecycle,
+  type SessionEndReason,
+} from './deviceMode'
 import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
@@ -35,6 +47,12 @@ import {
   TEXT_RECOVERED_SAVED,
   TEXT_SAVE_AS_NEW,
   TEXT_SAVE_FILE_FAILED,
+  TEXT_SESSION_ENDING,
+  TEXT_SHARED_LEGAL_NOTE,
+  TEXT_SHARED_LOGOUT,
+  TEXT_SHARED_LOGOUT_CONFIRM,
+  TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED,
+  TEXT_SHARED_WIPE_INCOMPLETE,
   textRecoveredMore,
 } from './components/texts'
 
@@ -70,16 +88,39 @@ const textImagesRemoved = (n: number) =>
     : `${n} afbeeldingen van een externe website werden verwijderd. Voeg ze opnieuw toe als bestand.`
 
 function App() {
+  const { policy, sessionEnded, endReason, startWipe } = useDeviceSession()
+  const [ending, setEnding] = useState(false)
+  // Modus "gedeeld toestel" (#13): afmelden of inactiviteit. Het plan verdwijnt meteen van het
+  // scherm (PlanApp wordt afgebroken), daarna wist endSharedSession alles en herlaadt de pagina.
+  // Bij afmelden verwittigt endSharedSession ook de andere tabbladen (ADR-0007 §3).
+  const endSession = useCallback((reason: SessionEndReason) => {
+    setEnding(true)
+    void endSharedSession({ reason })
+  }, [])
+  // Een ander tabblad meldde af: dit tabblad wist zichzelf, zonder te vragen. Waarom zonder
+  // bevestiging: afmelden betekent dat de volgende gebruiker niets meer mag zien, ook niet hier.
+  // Waarom `announce: false`: het bericht is al bij alle tabbladen; opnieuw uitzenden kaatst rond.
+  const endFromOtherTab = useCallback(() => {
+    setEnding(true)
+    void endSharedSession({ reason: 'afgemeld', announce: false })
+  }, [])
+  useSessionEndedBroadcast(policy.mode === 'shared' && !sessionEnded && !ending, endFromOtherTab)
+  if (policy.mode === 'shared' && sessionEnded)
+    return <SessionEnded reason={endReason ?? 'afgemeld'} wipeIncomplete={startWipe?.ok === false} />
+  if (ending) return <p className="loading" role="status">{TEXT_SESSION_ENDING}</p>
   return (
     <NoticeProvider>
-      <PlanApp />
+      <PlanApp onEndSession={endSession} />
     </NoticeProvider>
   )
 }
 
-function PlanApp() {
+function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) => void }) {
   const notice = useNotice()
-  const store = usePlanStore()
+  const device = useDeviceSession()
+  const shared = device.policy.mode === 'shared'
+  const stores = useDeviceStores()
+  const store = usePlanStore(stores.store, stores.storage)
   const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable } = store
   const loading = store.status === 'loading'
   const { notify: showNotice, dismiss: hideNotice, close: closeNotice } = notice
@@ -129,9 +170,11 @@ function PlanApp() {
   const [info, setInfo] = useState<InfoTab | null>(null)
   const [bigPreview, setBigPreview] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [pageSize, setPageSize] = useState<PageSize>(() => (localStorage.getItem('gezinsplan_page_size') === 'A3' ? 'A3' : 'A4'))
+  // In de modus `shared` leven de pagina-instellingen alleen in deze state (pageStorage bewaart niets).
+  const { pageStorage } = stores
+  const [pageSize, setPageSize] = useState<PageSize>(() => (pageStorage.getItem('gezinsplan_page_size') === 'A3' ? 'A3' : 'A4'))
   const [orientation, setOrientation] = useState<PageOrientation>(() =>
-    localStorage.getItem('gezinsplan_page_orientation') === 'portrait' ? 'portrait' : 'landscape',
+    pageStorage.getItem('gezinsplan_page_orientation') === 'portrait' ? 'portrait' : 'landscape',
   )
   // Eén bestandsconnector per tabblad: de handles van geopende bestanden leven alleen hier.
   const [files] = useState(createGezinsplanFileConnector)
@@ -143,8 +186,41 @@ function PlanApp() {
   const setPage = (size: PageSize, o: PageOrientation) => {
     setPageSize(size)
     setOrientation(o)
-    localStorage.setItem('gezinsplan_page_size', size)
-    localStorage.setItem('gezinsplan_page_orientation', o)
+    try {
+      pageStorage.setItem('gezinsplan_page_size', size)
+      pageStorage.setItem('gezinsplan_page_orientation', o)
+    } catch {
+      // Een instelling die niet bewaard kan worden, is geen reden om het formaat niet te wijzigen.
+    }
+  }
+
+  // Modus "gedeeld toestel" (#13): restanten die bij de start niet gewist konden worden.
+  const startWipeFailed = device.startWipe?.ok === false
+  useEffect(() => {
+    if (startWipeFailed) showNotice({ id: 'start-wipe', tone: 'error', text: TEXT_SHARED_WIPE_INCOMPLETE })
+  }, [startWipeFailed, showNotice])
+
+  // Welk plan het laatst als bestand bewaard werd. Waarom: in de modus `shared` gaat al de rest
+  // verloren bij afmelden, inactiviteit of sluiten, dus daar waarschuwen we voor.
+  const [fileSavedPlan, setFileSavedPlan] = useState<FamilyPlan | null>(null)
+  const unsavedWork = hasContent(store.documentPlan) && store.documentPlan !== fileSavedPlan
+  const leaving = useRef(false)
+  useSharedLifecycle(shared, unsavedWork, leaving)
+  const endSession = useCallback(
+    (reason: SessionEndReason) => {
+      leaving.current = true
+      onEndSession(reason)
+    },
+    [onEndSession],
+  )
+  // Inactiviteit wist alleen dit tabblad: elk tabblad heeft zijn eigen timer. Waarom niet alle
+  // tabbladen: in een ander tabblad kan iemand net aan het werk zijn, en dat werk zou zonder
+  // waarschuwing verdwijnen. Dat tabblad wist zich na zijn eigen inactiviteit.
+  const endIdle = useCallback(() => endSession('tabblad'), [endSession])
+  const idle = useIdleWipe(shared, device.policy.idleTimeoutMs, endIdle)
+  const logout = () => {
+    if (!window.confirm(unsavedWork ? TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED : TEXT_SHARED_LOGOUT_CONFIRM)) return
+    endSession('afgemeld')
   }
 
   const notify = useCallback((message: string) => setToast(message), [])
@@ -287,6 +363,7 @@ function PlanApp() {
       return
     }
     const docId = store.documentId
+    const savedPlan = store.documentPlan
     const target = asNew ? null : linkedFile
     // Met een gekoppeld bestand (Chrome, Edge): terugschrijven met ifMatch, zodat een wijziging
     // van elders niet stil overschreven wordt. Anders de kiezer, of een download (Safari, iOS).
@@ -296,6 +373,7 @@ function PlanApp() {
     saving.then(
       (ref) => {
         hideNotice('save-file')
+        setFileSavedPlan(savedPlan)
         if (files.hasHandle(ref)) {
           setFileLink({ ref, docId })
           notify('Bewaard als bestand')
@@ -453,7 +531,9 @@ function PlanApp() {
           <button type="button" className="icon-btn" aria-label="Opnieuw (Ctrl+Shift+Z)" title="Opnieuw (Ctrl+Shift+Z)" disabled={!store.canRedo} onClick={redo}>
             <FiCornerUpRight aria-hidden />
           </button>
+          {shared && <SharedDeviceBadge idleMinutes={Math.round(device.policy.idleTimeoutMs / 60_000)} />}
           <StorageBadge
+            shared={shared}
             savedAt={store.savedAt}
             saveError={saveError}
             autosaveOff={!!(autosaveBlocked || autosaveConflict || storageUnavailable)}
@@ -473,7 +553,11 @@ function PlanApp() {
               { label: 'Over Gezinsplan', onSelect: () => setInfo('over'), separatorBefore: true },
               { label: 'Privacyverklaring', onSelect: () => setInfo('privacy') },
               { label: 'Cookieverklaring', onSelect: () => setInfo('cookies') },
-              { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
+              // In de modus `shared` vervangt "Afmelden en wissen" het gewone wissen (#13): dat wist
+              // alles van de origin en beëindigt de sessie, in plaats van alleen het plan.
+              shared
+                ? { label: TEXT_SHARED_LOGOUT, onSelect: logout, danger: true, separatorBefore: true }
+                : { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
           <button type="button" className="btn btn-ink" onClick={print} disabled={busy}>
@@ -501,7 +585,7 @@ function PlanApp() {
               <button type="button" className="link-btn inline muted" onClick={() => setInfo('cookies')}>Cookies</button>
               <span aria-hidden>·</span>
               <button type="button" className="link-btn inline muted" onClick={() => setInfo('over')}>Over</button>
-              <span className="legal-note">Je plan blijft op dit toestel. Wij bewaren niets.</span>
+              <span className="legal-note">{shared ? TEXT_SHARED_LEGAL_NOTE : 'Je plan blijft op dit toestel. Wij bewaren niets.'}</span>
             </footer>
           </section>
 
@@ -552,7 +636,14 @@ function PlanApp() {
           </div>
         )}
 
-        <InfoDialog tab={info} onTab={setInfo} onClose={() => setInfo(null)} onWipe={wipe} />
+        <InfoDialog
+          tab={info}
+          onTab={setInfo}
+          onClose={() => setInfo(null)}
+          onWipe={shared ? logout : wipe}
+          shared={shared ? { idleMinutes: Math.round(device.policy.idleTimeoutMs / 60_000) } : null}
+        />
+        <IdleWarning msLeft={idle.warningMsLeft} onContinue={idle.extend} />
       </div>
 
       {printSrc && (
