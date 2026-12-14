@@ -173,9 +173,10 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
         ) : (
           <li>
             Om je werk niet kwijt te raken, bewaart je browser het plan in de <em>lokale opslag</em> (IndexedDB) van dit
-            toestel, <strong>versleuteld</strong> met een sleutel die alleen op dit toestel staat. Wie een kopie van de
-            schijf of een back-up van het toestel maakt, kan het plan daarmee niet lezen. Zie de cookieverklaring voor de
-            details.
+            toestel, <strong>versleuteld</strong> met een sleutel die alleen op dit toestel staat. Een losse kopie van de
+            gegevens zonder die sleutel is niet te lezen. Zonder passkey staat de sleutel wel in hetzelfde
+            browserprofiel: een volledige kopie van de schijf of het profiel kan ze bevatten. Met een passkey is het plan
+            beter beschermd. Zie hieronder en in de cookieverklaring voor de details.
           </li>
         )}
         <li>
@@ -241,7 +242,7 @@ function EncryptionLimits() {
   return (
     <>
       <h2>Wat de versleuteling wel en niet doet</h2>
-      <p>Het plan op dit toestel is altijd versleuteld. Dat beschermt tegen iemand die een kopie van de schijf, een back-up of je browsergegevens meeneemt. Het beschermt niet tegen alles:</p>
+      <p>Het plan op dit toestel is altijd versleuteld. Dat beschermt tegen iemand die een losse kopie van de gegevens meeneemt zonder de sleutel. Met een passkey is het plan ook beschermd als iemand het volledige browserprofiel of een back-up van het toestel meeneemt. Het beschermt niet tegen alles:</p>
       <ul>
         <li>
           Wie met <strong>hetzelfde browserprofiel</strong> op dit toestel werkt, ziet het plan gewoon: Gezinsplan opent het
