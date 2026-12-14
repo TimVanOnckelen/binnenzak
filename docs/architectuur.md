@@ -1,6 +1,6 @@
 # binnenzak: architectuur voor een suite van privacy-first zorgtools
 
-> Werkdocument, versie 0.3 (december 2026). Nieuw: naam binnenzak (§2); lichtgewicht SaaS-laag voor SSO en licenties (§7)
+> Werkdocument, versie 0.4 (december 2026). Nieuw: naam binnenzak (§2); samenwerken in lagen (§6.4); lichtgewicht SaaS-laag voor SSO en licenties (§7); positionering en meerwaarde (§15)
 > Vertrekpunt: de bestaande app **Gezinsplan**
 
 ---
@@ -201,9 +201,47 @@ sequenceDiagram
 - Voordeel: `drive.file` is geen "restricted" scope, dus er is geen dure security-audit van Google nodig.
 - Nadeel: in de browser krijg je geen refresh token, dus ongeveer elk uur stil of met één klik opnieuw aanmelden. Voor dit gebruik is dat aanvaardbaar.
 
-### 6.4 Wat met samenwerken?
+### 6.4 Samenwerken
 
-Wil je met twee begeleiders aan hetzelfde plan werken, dan gebeurt dat via **gedeelde bestanden in de cloud van de organisatie** (SharePoint of een gedeelde Drive), met eenvoudige versie-detectie (eTag) en een melding "dit bestand werd intussen gewijzigd". Real-time samenwerken vraagt een relay-server en valt daarom bewust buiten scope.
+"Kunnen we hier samen aan werken?" wordt een van de eerste vragen. Achter die vraag zitten meestal heel verschillende noden. Vraag daarom eerst door wat de gebruiker precies bedoelt. We bouwen in lagen en gaan pas naar een zwaardere laag als de vraag aantoonbaar bestaat.
+
+| Wat bedoelt de gebruiker? | Laag | Raakt onze server de inhoud? |
+|---|---|---|
+| "Mijn collega moet verder kunnen", overdracht, nalezen door een teamleider | 1. Niet tegelijk, via de cloud van de organisatie | Nee |
+| "We bekijken het samen tijdens een overleg of met het gezin" | 2. Presentatiemodus | Nee |
+| "We typen tegelijk in hetzelfde plan" | 3. Real-time via een versleutelde relay | Alleen versleutelde gegevens, niet leesbaar |
+| "Het gezin moet het plan kunnen zien" | 4. Delen met gezinnen | Nee |
+
+#### Laag 1: niet tegelijk, via de cloud van de organisatie (standaard)
+
+Dit dekt naar schatting het grootste deel van de vraag.
+
+- **Gedeeld bestand.** Het `.binnenzak`-bestand staat in een gedeelde map in SharePoint/Teams (`Sites.Selected`) of in een gedeelde Google Drive. Wie toegang heeft, regelt de organisatie zelf met haar bestaande groepen en rechten.
+- **Conflicten detecteren.** Bij openen onthoudt de app de eTag (Graph) of de `version` (Drive). Bij opslaan stuurt ze `If-Match` mee. Werd het bestand intussen gewijzigd, dan weigert de cloud het opslaan, en de app opent een scherm om beide versies samen te voegen. Daarin staan de wijzigingen per veld naast elkaar en kiest de gebruiker welke versie blijft.
+- **Optioneel vastzetten.** Het bestand kan even op slot terwijl iemand het bewerkt: SharePoint-checkout, of een lock-veld in de envelop met naam en tijdstip. Na een time-out valt het slot vanzelf weg.
+- **Opmerkingen en geschiedenis in het bestand zelf.** De envelop krijgt `comments[]` (opmerking per veld, met auteur en tijdstip) en `history[]` (wie vulde wat aan en wanneer). De auteursnaam komt uit het M365- of Google-account, dus er is geen eigen gebruikersbeheer nodig.
+- **Versiegeschiedenis** levert SharePoint of Drive gratis mee. In de app tonen we een link "eerdere versies".
+
+Technisch hoort dit thuis in `@binnenzak/core` (merge-logica, comments) en `@binnenzak/connectors` (eTag/If-Match), zodat elke app het meteen krijgt.
+
+#### Laag 2: "samen in gesprek", de presentatiemodus
+
+Vaak wil men niet samen *typen*, maar samen *kijken*: in een teamoverleg of in een gesprek met het gezin. Een **presentatiemodus** maakt dat mogelijk: groot lettertype, rustige weergave, gevoelige velden verborgen en stap voor stap door het plan. Je deelt die via Teams of Meet, of toont ze op een groot scherm. Dat is goedkoop om te bouwen en sluit aan bij hoe gesprekken vandaag al verlopen.
+
+#### Laag 3: real-time samenwerken via een end-to-end versleutelde relay (alleen als het echt nodig is)
+
+- **Techniek.** Een CRDT (Yjs) houdt het document consistent. Een kleine relay-server stuurt de wijzigingen door, versleuteld met AES-GCM. De sleutel zit in het **fragment van de link** (`#key=…`). De browser stuurt dat deel nooit naar een server. Excalidraw werkt op dezelfde manier.
+- **Wat de server ziet:** versleutelde gegevens, een sessie-ID, IP-adressen en tijdstippen. Hij **bewaart niets**: de sessie bestaat alleen in het geheugen en het eindresultaat wordt opgeslagen in de cloud van de organisatie (laag 1).
+- **Eerlijk communiceren.** Dit is technisch gezien geen "nooit op onze servers" meer, wel "nooit *leesbaar* op onze servers". Het hoort zo in de DPIA en in de documentatie. Het staat standaard uit, de organisatie zet het zelf aan, en het kan een betalende extra zijn.
+- **Alternatieven:**
+  - **Peer-to-peer met WebRTC.** Er gaat geen inhoud via ons, maar het is in netwerken van organisaties vaak onbetrouwbaar en heeft toch een signaling-server en TURN nodig.
+  - **Relay in de tenant van de organisatie** (Azure Fluid Relay of onze relay als container in hun Azure). Er gaat dan niets via ons, maar de installatie is zwaarder. Dat is interessant voor grote voorzieningen in de organisatiemodus (roadmap fase 5).
+
+#### Laag 4: delen met gezinnen en externen
+
+- **PDF-export** (bestaat al) is de standaard en past bij hoe plannen vandaag gedeeld worden.
+- **Link die enkel lezen toelaat, met de inhoud in het fragment.** De volledige inhoud zit versleuteld en gecomprimeerd in het fragment van de link. Er komt niets op een server, maar de lengte is beperkt en wie de link heeft, kan het plan lezen. Daarom gebruiken we zo'n link alleen met een wachtwoordzin of een vervaldatum, die in de app staat.
+- **Gastaccess** via de M365- of Google-tenant van de organisatie (gast uitnodigen op het bestand) is mogelijk, maar zwaar voor gezinnen. Dat laten we aan de organisatie over.
 
 ---
 
@@ -407,7 +445,7 @@ Uit een korte review van de huidige code:
 | Eigen account met wachtwoord bij binnenzak | Wachtwoorden en profielen beheren is een extra risico en extra werk | SSO met het M365- of Google-account; wij bewaren alleen een pseudonieme ID voor de licentie (§7) |
 | Synchronisatie tussen toestellen | Dat vraagt een sync-server | Via de OneDrive of Drive van de organisatie |
 | AI-hulp (bv. tekst herschrijven) | De inhoud zou naar een externe AI-dienst gaan | Een lokaal model in de browser (WebGPU), of de AI-omgeving binnen de eigen tenant van de organisatie (bv. Azure OpenAI), altijd opt-in |
-| Real-time co-editing | Dat vraagt een relay-server | Eventueel later: end-to-end versleutelde relay waarbij de server niets kan lezen. Pas overwegen als de vraag er echt is |
+| Real-time co-editing | Dat vraagt een relay-server | Eerst samenwerken zonder dat iemand tegelijk bewerkt, en een presentatiemodus (§6.4). Pas daarna eventueel een end-to-end versleutelde relay waarbij de server niets kan lezen |
 | Wachtwoord vergeten van een versleuteld bestand | Wij hebben de sleutel niet | Duidelijk communiceren; geen herstel mogelijk, en dat is net de bedoeling |
 
 ---
@@ -450,3 +488,29 @@ Ideeën die passen bij hetzelfde patroon (visueel, één taak, gevoelige inhoud)
 5. **Merk:** binnenzak is gekozen. Domeinen en merkregistratie vastleggen voor je publiek lanceert.
 6. **Versleuteling standaard aan of uit** voor lokale opslag? Veiliger, maar met het risico dat iemand de wachtwoordzin vergeet.
 7. **Sector-afstemming:** is er interesse bij een koepel of een voorziening (bv. in jeugdhulp of VAPH-context) om als pilotpartner mee te denken?
+8. **Samenwerken:** wat bedoelen gebruikers concreet met "samenwerken"? Toets dat in de pilot voor we laag 3 (real-time) bouwen.
+
+---
+
+## 15. Positionering: wat is onze meerwaarde als iedereen kan vibecoden?
+
+Een eenvoudige app als Gezinsplan kan iemand met een AI-assistent in een namiddag namaken. De code zelf is dus geen verdedigbare troef. Onze meerwaarde zit in wat **rond** de code zit, en daar is een namiddag vibecoden niet genoeg.
+
+### 15.1 Waar de waarde zit
+
+1. **Vertrouwen en goedkeuring.** In een zorgorganisatie beslist niet de begeleider, maar de IT-dienst en de DPO. Wij leveren wat zij nodig hebben: een DPIA-sjabloon, een verwerkersovereenkomst voor de licentiegegevens, een IT-handleiding voor de SSO-koppeling, een CSP die je kan controleren, ondertekende en reproduceerbare builds, en open source code die je kan auditen. Een zelfgebouwde app moet dat traject telkens opnieuw doorlopen. Bij ons gebeurt dat één keer, en daarna mag de hele suite.
+2. **Kennis van de sector.** Methodieken als Signs of Safety, het driekolommenmodel, signaleringsplannen en ondersteuningsplannen verwerken we in goede sjablonen, taal en voorbeelden. Dat bouwen we samen met de praktijk op, en niemand vibecodet dat ongezien na.
+3. **De suite als geheel.** Eén login, één bestandsformaat, één manier van opslaan en één beheerportaal voor alle apps. Elke nieuwe app wordt meteen goedgekeurd binnen een bestaand kader. Losse zelfgebouwde tools worden een wildgroei die IT net wil vermijden.
+4. **Continuïteit.** Migraties van het bestandsformaat, updates van MSAL, Graph en Google, toegankelijkheid (WCAG), veiligheidsupdates en support. Wat iemand ooit zelf bouwde, raakt verweesd zodra die persoon vertrekt.
+5. **Integraties die moeilijk correct te krijgen zijn.** SSO met app-rollen, `Sites.Selected`, eTag-conflicten, versleuteling en seat-beheer zonder persoonsgegevens. Hier gaat het bij vibecoding het vaakst mis, en dat zijn net de privacyrisico's.
+
+### 15.2 Het vibecoden omarmen in plaats van bevechten
+
+- **binnenzak-kit:** we stellen `@binnenzak/core`, de connectors, de UI-componenten en de privacy guard open als bouwdoos. Wie zelf een tooltje wil maken, bouwt het binnen ons kader en erft automatisch de veilige opslag, de SSO en de CSP-controle.
+- **Certificering:** een app die met de kit gebouwd is en door onze controles in CI raakt (domein-allowlist, geen trackers, toegankelijkheid), kan in de suite van de organisatie worden opgenomen.
+- Zo worden vibecoders geen concurrenten, maar bijdragers. Zij brengen ideeën uit de praktijk aan, en de organisatie houdt één beheerd en goedgekeurd platform.
+
+### 15.3 Gevolgen voor de prioriteiten
+
+- Investeer vroeg in de "papieren" kant (DPIA, verwerkersovereenkomst, IT-handleiding) en in een pilot met een herkenbare voorziening. Die referentie is meer waard dan een extra functie.
+- Houd de apps bewust klein. De waarde zit in het platform en de sector-inhoud, niet in een rijke feature-set per app.
