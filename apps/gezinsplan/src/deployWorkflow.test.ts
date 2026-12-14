@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import deployYml from '../.github/workflows/deploy.yml?raw'
-import bunnyMd from '../docs/hosting/bunny.md?raw'
+import deployYml from '../../../.github/workflows/deploy.yml?raw'
+import bunnyMd from '../../../docs/hosting/bunny.md?raw'
 
 // Bewaakt #2, ADR-0010 (E3) en docs/hosting/bunny.md §0: de upload naar de Storage Zone zet de
 // app meteen publiek op https://binnenzak.b-cdn.net. Zolang de logging van de Pull Zone niet

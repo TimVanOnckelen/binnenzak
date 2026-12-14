@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { laadSecurityHeaders, metaCsp } from '../scripts/security-headers.mjs'
+import { laadSecurityHeaders, metaCsp } from '../../../scripts/security-headers.mjs'
 
 /*
  * #2, ADR-0001: de CSP is de technische garantie dat de app niets naar een niet-toegelaten

@@ -24,7 +24,7 @@
     {
       "domein": "xeweb.be",
       "soort": "tekst",
-      "reden": "Website van de uitgever, als gewone link in het info-venster (src/components/InfoDialog.tsx). De gebruiker opent die zelf; de app laadt er niets van."
+      "reden": "Website van de uitgever, als gewone link in het info-venster (apps/gezinsplan/src/components/InfoDialog.tsx). De gebruiker opent die zelf; de app laadt er niets van."
     },
     {
       "domein": "api.binnenzak.be",

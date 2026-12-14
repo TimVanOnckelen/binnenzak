@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { STORAGE_KEYS, usePlanStore } from './usePlanStore'
 import { openText } from './format/gezinsplan'
 import { emptyPlan } from './model'
-import { fixture } from '../packages/core/src/testkit'
+import { fixture } from '../../../packages/core/src/testkit'
 
 type Store = ReturnType<typeof usePlanStore>
 

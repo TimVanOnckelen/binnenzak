@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   ConfigFout,
   formatteer,
+  isBronPad,
   isToegestaan,
   laadAllowlist,
   run,
@@ -186,6 +187,26 @@ describe('privacy-guard: moet slagen', () => {
   })
 })
 
+describe('isBronPad', () => {
+  it.each([
+    ['apps/gezinsplan/vite.config.ts', false],
+    ['vitest.config.ts', false],
+    ['packages/core/vitest.config.ts', false],
+    ['apps/gezinsplan/src/test/setup.ts', false],
+    ['apps/gezinsplan/e2e/csp.spec.ts', false],
+    ['apps/gezinsplan/src/App.test.tsx', false],
+    ['docs/architectuur.md', false],
+    ['docs/seats.html', true],
+    // Dieper dan het root-niveau van een workspace telt de uitzondering niet.
+    ['apps/gezinsplan/src/vite.config.ts', true],
+    ['packages/core/src/lib/vite.config.ts', true],
+    ['packages/core/src/x/src/test/a.ts', true],
+    ['apps/gezinsplan/src/App.tsx', true],
+  ])('%s → %s', (pad, verwacht) => {
+    expect(isBronPad(pad)).toBe(verwacht)
+  })
+})
+
 describe('vindHosts', () => {
   it('normaliseert naar kleine letters, zonder poort en slotpunt', () => {
     expect(vindHosts('x HTTPS://WWW.W3.ORG.:443/x').map((t) => t.host)).toEqual(['www.w3.org'])
@@ -325,10 +346,10 @@ describe('integratie: de echte repo', () => {
   it('scanBronnen vindt bestanden en nul overtredingen', () => {
     const { bestanden, overtredingen } = scanBronnen()
     expect(bestanden.length).toBeGreaterThan(20)
-    expect(bestanden).toContain('index.html')
+    expect(bestanden).toContain('apps/gezinsplan/index.html')
     expect(bestanden).toContain('docs/seats.html')
-    expect(bestanden).toContain('public/vite.svg')
-    expect(bestanden).toContain('src/app.css')
+    expect(bestanden).toContain('apps/gezinsplan/public/vite.svg')
+    expect(bestanden).toContain('apps/gezinsplan/src/app.css')
     expect(bestanden.some((p) => /\.test\./.test(p))).toBe(false)
     expect(overtredingen).toEqual([])
   })
