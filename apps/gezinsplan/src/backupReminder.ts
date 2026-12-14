@@ -77,6 +77,8 @@ export function useBackupReminder({ enabled, storage, storageKind, plan, now = D
   })
   // Het plan bij het inschakelen is het geladen plan: dat is geen wijziging.
   const baseline = useRef<unknown>(undefined)
+  // Tijdstip van de laatste wijziging in dit tabblad, om een back-up tegen te toetsen.
+  const lastChangeAt = useRef<number | null>(null)
 
   const evaluate = useCallback(
     () => setDue(enabled && isReminderDue(readBackupSince(storage), nowRef.current(), storageKind)),
@@ -91,25 +93,35 @@ export function useBackupReminder({ enabled, storage, storageKind, plan, now = D
     if (baseline.current === undefined) baseline.current = plan
     else if (baseline.current !== plan) {
       baseline.current = plan
-      markChange(storage, nowRef.current())
+      lastChangeAt.current = nowRef.current()
+      markChange(storage, lastChangeAt.current)
     }
   }, [enabled, storage, storageKind, plan])
 
   useEffect(() => {
     // Het tijdstip staat in externe opslag (localStorage) en de klok loopt buiten React: de
     // state volgt die twee bronnen, dus een setState in deze effect is hier bedoeld.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     evaluate()
     if (!enabled) return
     const handle = setInterval(evaluate, RECHECK_MS)
     return () => clearInterval(handle)
   }, [enabled, evaluate, plan])
 
-  /** Aanroepen nadat het plan als bestand bewaard is. */
-  const exported = useCallback(() => {
-    markExported(storage)
-    setDue(false)
-  }, [storage])
+  /**
+   * Aanroepen nadat het plan als bestand bewaard is, met het tijdstip waarop de momentopname
+   * genomen werd. Het bewaren kan even duren (bestandskiezer, schrijftoestemming); wat in die tijd
+   * gewijzigd werd, zit niet in het bestand. Dan blijft er een herinnering lopen vanaf die wijziging.
+   */
+  const exported = useCallback(
+    (snapshotAt: number = nowRef.current()) => {
+      markExported(storage)
+      const changed = lastChangeAt.current
+      if (changed !== null && changed > snapshotAt) markChange(storage, changed)
+      lastChangeAt.current = null
+      setDue(false)
+    },
+    [storage],
+  )
 
   /**
    * Aanroepen vlak voor 'alles wissen'. Waarom: de store wist de sleutel en zet een nieuw, leeg
@@ -122,6 +134,7 @@ export function useBackupReminder({ enabled, storage, storageKind, plan, now = D
    */
   const reset = useCallback(() => {
     baseline.current = undefined
+    lastChangeAt.current = null
     markExported(storage)
     setDue(false)
   }, [storage])

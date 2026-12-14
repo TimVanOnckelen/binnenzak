@@ -1,14 +1,15 @@
 import { Button } from '@binnenzak/ui'
-import { t } from '../i18n'
+import { t, useLocale } from '../i18n'
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FiMinimize, FiZoomIn, FiZoomOut } from 'react-icons/fi'
 import { toPng, toSvg } from 'html-to-image'
 import { fontEmbedCSS } from '@binnenzak/ui'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
+import { localizeQrAlts } from '../types/planDSL'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
 import { pageSizeMm } from '../model'
 import { useIsPhone } from '../useIsPhone'
-import { ZOOM_MAX, ZOOM_STEP, clampZoom, pinchZoom, scrollForFocus, touchDistance } from '../zoom'
+import { ZOOM_MAX, ZOOM_STEP, clampZoom, focusFraction, pinchZoom, scrollForFocus, touchDistance } from '../zoom'
 
 /*
  * The printable plan. Cards are real HTML so their size is measured, not guessed;
@@ -42,7 +43,9 @@ const mixWithWhite = (hex: string, ratio: number): string => {
  * detail gives one memo each without calling hooks in a loop.
  */
 export function SafeHtml({ html }: { html: string }) {
-  const clean = useMemo(() => sanitizeHtml(html), [html])
+  const locale = useLocale()
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- de taal bepaalt de alt-tekst van QR-codes
+  const clean = useMemo(() => localizeQrAlts(sanitizeHtml(html)), [html, locale])
   return <div className="pv-html" dangerouslySetInnerHTML={{ __html: clean }} />
 }
 
@@ -190,6 +193,7 @@ export const PlanPreview = forwardRef<
   const isPhone = useIsPhone()
   const sheetRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
+  const scalerRef = useRef<HTMLDivElement>(null)
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({})
   const [scale, setScale] = useState(1)
   // Extra zoom bovenop "past in het venster" (1). Boven 1 scrolt het venster, en slepen met een
@@ -234,14 +238,15 @@ export const PlanPreview = forwardRef<
   const zoomTo = (next: number, at?: { x: number; y: number }) => {
     const vp = viewportRef.current
     const z = clampZoom(next)
-    if (vp && layout) {
+    const scaler = scalerRef.current
+    if (vp && scaler && layout) {
       const r = vp.getBoundingClientRect()
       const ox = at ? at.x - r.left : vp.clientWidth / 2
       const oy = at ? at.y - r.top : vp.clientHeight / 2
-      const w = layout.width * scale * zoom
-      const h = layout.height * scale * zoom
-      // Het scaler-element ligt in het venster met een marge van 16 px.
-      focus.current = { fx: w ? (vp.scrollLeft + ox - 16) / w : 0.5, fy: h ? (vp.scrollTop + oy - 16) / h : 0.5, ox, oy }
+      // Ten opzichte van het scaler-element zelf, niet van een vaste marge: is de mindmap kleiner dan
+      // het venster, dan staat ze gecentreerd en klopt "16 px marge" niet.
+      const s = scaler.getBoundingClientRect()
+      focus.current = { fx: focusFraction(r.left + ox, s.left, s.width), fy: focusFraction(r.top + oy, s.top, s.height), ox, oy }
     }
     setZoom(z)
   }
@@ -356,7 +361,6 @@ export const PlanPreview = forwardRef<
         ? {
             role: 'button',
             tabIndex: 0,
-            'aria-label': a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback')),
             onKeyDown: (e: React.KeyboardEvent) => {
               if (e.target !== e.currentTarget) return
               if (e.key === 'Enter' || e.key === ' ') {
@@ -400,10 +404,11 @@ export const PlanPreview = forwardRef<
       ref={viewportRef}
       role="group"
       aria-label={t('planPreview.mindmap')}
+      aria-keyshortcuts="+ - 0"
       tabIndex={0}
       onKeyDown={onKeyDown}
     >
-      <div className="pv-scaler" style={{ width: (layout?.width ?? 0) * scale * zoom, height: (layout?.height ?? 0) * scale * zoom }}>
+      <div className="pv-scaler" ref={scalerRef} style={{ width: (layout?.width ?? 0) * scale * zoom, height: (layout?.height ?? 0) * scale * zoom }}>
         <div
           ref={sheetRef}
           className="pv-sheet"

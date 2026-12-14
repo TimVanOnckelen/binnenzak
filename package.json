@@ -19,6 +19,7 @@
     "headers:build": "node scripts/security-headers.mjs --build dist/index.html"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^9.39.1",
     "@playwright/test": "1.66.0",
     "@types/node": "^24.10.1",

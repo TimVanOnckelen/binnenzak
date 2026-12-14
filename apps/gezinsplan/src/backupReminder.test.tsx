@@ -111,6 +111,24 @@ describe('useBackupReminder', () => {
     expect(hook.result.current.due).toBe(false)
   })
 
+  it('houdt de herinnering bij een wijziging na het tijdstip van de momentopname', () => {
+    const { storage, clock, hook } = setup()
+    change(hook)
+    const snapshotAt = clock.t
+    clock.t += 5000 // het bewaren duurt even; ondertussen wijzigt het plan
+    change(hook)
+    act(() => hook.result.current.exported(snapshotAt))
+    expect(readBackupSince(storage)).toBe(clock.t)
+  })
+
+  it('wist het tijdstip als er na de momentopname niets meer wijzigde', () => {
+    const { storage, clock, hook } = setup()
+    change(hook)
+    clock.t += 5000
+    act(() => hook.result.current.exported(clock.t - 1000))
+    expect(readBackupSince(storage)).toBeNull()
+  })
+
   it('verschijnt niet voor 7 dagen en niet zonder wijziging', () => {
     const { clock, hook } = setup()
     clock.t += 30 * DAY

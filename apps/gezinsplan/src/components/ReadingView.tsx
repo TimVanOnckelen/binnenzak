@@ -17,7 +17,8 @@ import { SafeHtml } from './PlanPreview'
 function ReadSection({ aspect, sub, onEdit }: { aspect: LifeAspect; sub?: boolean; onEdit?: () => void }) {
   const id = aspect.id
   const title = aspect.title || t('reading.naamloos')
-  const empty = aspect.details.every((d) => isEmptyHtml(d.content))
+  // Een domein met alleen onderdelen is niet leeg: de inhoud staat dan in de onderdelen.
+  const empty = aspect.details.every((d) => isEmptyHtml(d.content)) && !aspect.subAspects?.length
   return (
     <section className={sub ? 'read-section read-sub' : 'read-section'} aria-label={title}>
       <header className="read-head">
@@ -61,7 +62,10 @@ export function ReadingList({ editing, onEdit, onDone }: { editing: string | nul
     const el = root.current
     if (!el || before === editing) return
     if (editing) {
-      const target = el.querySelector<HTMLElement>('.read-editing input, .read-editing [contenteditable="true"], .read-editing textarea, .read-editing button')
+      // Via het data-attribuut, niet via de klassenaam: die is stijl en kan veranderen.
+      const target = el.querySelector<HTMLElement>(
+        `[data-editing-id="${CSS.escape(editing)}"] :is(input, [contenteditable="true"], textarea, button)`,
+      )
       target?.focus()
     } else if (before) {
       el.querySelector<HTMLElement>(`[data-edit-id="${CSS.escape(before)}"]`)?.focus()
@@ -71,7 +75,7 @@ export function ReadingList({ editing, onEdit, onDone }: { editing: string | nul
     <div ref={root}>
       {plan.aspects.map((a, i) =>
         editing === a.id ? (
-          <div key={a.id} className="read-editing">
+          <div key={a.id} className="read-editing" data-editing-id={a.id}>
             <DomainEditor aspect={a} index={i} count={plan.aspects.length} />
             <Button variant="primary" aria-label={t('reading.klaarVan', { titel: a.title || t('reading.naamloos') })} onClick={onDone}>
               {t('reading.klaar')}

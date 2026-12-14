@@ -17,8 +17,8 @@ const plan: FamilyPlan = {
   updatedAt: new Date(0),
 }
 
-const render = (editing: string | null) => {
-  const ctx: PlanContextValue = { plan, update: () => {}, focusId: null, setFocusId: () => {}, notify: () => {}, planBytes: () => 0 }
+const render = (editing: string | null, p: FamilyPlan = plan) => {
+  const ctx: PlanContextValue = { plan: p, update: () => {}, focusId: null, setFocusId: () => {}, notify: () => {}, planBytes: () => 0 }
   return renderToStaticMarkup(
     <NoticeProvider>
       <PlanContext.Provider value={ctx}>
@@ -44,5 +44,24 @@ describe('ReadingList (smartphone)', () => {
     expect(html).toContain('Klaar met bewerken van School')
     expect(html).toContain('aria-label="Wonen bewerken"')
     expect(html).not.toContain('aria-label="School bewerken"')
+  })
+
+  it('noemt een domein met alleen onderdelen niet leeg', () => {
+    const metOnderdeel: FamilyPlan = {
+      ...plan,
+      aspects: [
+        {
+          id: 'c', title: 'Gezondheid', color: '#000', details: [{ id: 'f', content: '' }],
+          subAspects: [{ id: 'g', title: 'Medicatie', color: '#000', details: [{ id: 'h', content: '<p>Ochtend</p>' }] }],
+        },
+      ],
+    }
+    const html = render(null, metOnderdeel)
+    expect(html).toContain('Ochtend')
+    expect(html).not.toContain('Nog niets ingevuld.')
+  })
+
+  it('markeert de editor met een stabiel data-attribuut voor de focus', () => {
+    expect(render('a')).toContain('data-editing-id="a"')
   })
 })

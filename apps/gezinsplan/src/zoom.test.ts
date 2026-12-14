@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ZOOM_MAX, ZOOM_MIN, clampZoom, pinchZoom, scrollForFocus, touchDistance } from './zoom'
+import { ZOOM_MAX, ZOOM_MIN, clampZoom, focusFraction, pinchZoom, scrollForFocus, touchDistance } from './zoom'
 
 describe('zoom van de mindmap', () => {
   it('houdt de zoom tussen min en max', () => {
@@ -20,5 +20,12 @@ describe('zoom van de mindmap', () => {
   it('houdt het punt onder de vingers op zijn plaats', () => {
     expect(scrollForFocus(0.5, 2000, 150)).toBe(850)
     expect(scrollForFocus(0, 2000, 150)).toBe(0)
+  })
+  it('bepaalt de focus ten opzichte van de inhoud en klemt een punt in de marge vast', () => {
+    expect(focusFraction(300, 100, 400)).toBe(0.5)
+    // Mindmap kleiner dan het venster: een punt links of rechts van de inhoud hoort bij de rand.
+    expect(focusFraction(20, 100, 400)).toBe(0)
+    expect(focusFraction(900, 100, 400)).toBe(1)
+    expect(focusFraction(5, 0, 0)).toBe(0.5)
   })
 })

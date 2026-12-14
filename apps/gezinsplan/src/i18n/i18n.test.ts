@@ -6,7 +6,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach } from 'vitest'
 import { formatDate, formatTime, registerMessages, setLocale, t, useLocale } from './index'
-import { planToDSL, qrAlt } from '../types/planDSL'
+import { localizeQrAlts, planToDSL, qrAlt } from '../types/planDSL'
 import regel from '../../../../eslint-rules/geen-harde-teksten.js'
 
 describe('t', () => {
@@ -139,6 +139,17 @@ describe('taalwissel zonder herladen', () => {
       aspects: [{ id: 'a', title: 'T', color: '#000', details: [{ id: 'd', content: `x<img src="data:image/png;base64,AAAA" alt="${alt}" />` }] }],
     } as unknown as Parameters<typeof planToDSL>[0]
     expect(planToDSL(plan)).toContain('[qr: hallo]')
+  })
+
+  it('bouwt de alt-tekst van een QR-code bij het tonen op in de actieve taal', () => {
+    registerMessages('fr-BE', { ...pseudo, 'richText.qrAlt': 'Code QR : {tekst}' })
+    const html = `<p>x</p><img src="data:image/png;base64,AAAA" alt="${qrAlt('hallo')}"><img src="data:image/png;base64,AAAA" alt="Een foto">`
+    setLocale('fr-BE')
+    const out = localizeQrAlts(html)
+    setLocale('nl-BE')
+    expect(out).toContain('alt="Code QR : hallo"')
+    expect(out).toContain('alt="Een foto"')
+    expect(localizeQrAlts('<p>zonder afbeelding</p>')).toBe('<p>zonder afbeelding</p>')
   })
 
   it('negeert een onbekende taal', () => {

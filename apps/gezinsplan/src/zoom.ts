@@ -19,3 +19,12 @@ export const pinchZoom = (startZoom: number, startDistance: number, distance: nu
  * `frac` = positie in de inhoud (0..1), `offset` = positie van het punt in het venster in px.
  */
 export const scrollForFocus = (frac: number, contentSize: number, offset: number): number => Math.max(0, frac * contentSize - offset)
+
+/**
+ * Positie (0..1) van een punt in de inhoud, voor de focus van een zoom. `pos` en `start` staan in
+ * hetzelfde coördinatenstelsel (bv. clientX en de linkerrand van de inhoud). Is de inhoud kleiner
+ * dan het venster, dan ligt ze gecentreerd met marge: een punt in die marge hoort bij de rand van
+ * de inhoud, niet bij een positie erbuiten (die tot een sprong na het zoomen leidt).
+ */
+export const focusFraction = (pos: number, start: number, size: number): number =>
+  size > 0 ? Math.min(1, Math.max(0, (pos - start) / size)) : 0.5
