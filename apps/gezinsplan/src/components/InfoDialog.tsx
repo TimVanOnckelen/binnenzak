@@ -1,4 +1,4 @@
-import { t } from '../i18n'
+import { t, formatDate } from '../i18n'
 import { useEffect, useRef } from 'react'
 import { IDB_DATABASES } from '../usePlanStore'
 import { TEXT_SHARED_LOGOUT } from './texts'
@@ -18,7 +18,7 @@ const PUBLISHER = {
   city: '2100 Deurne',
   companyNumber: 'BE 0672.654.319',
 }
-const LAST_UPDATED = '14 december 2026'
+const LAST_UPDATED = formatDate(new Date(2026, 11, 14))
 
 export function InfoDialog({
   tab,
