@@ -3,6 +3,7 @@ import {
   IMAGE_NO_SIZE_MESSAGE,
   IMAGE_UPLOAD_MESSAGE,
   ImageUploadError,
+  dataUrlToSafeImageDataUrl,
   MAX_IMAGE_EDGE,
   fileToSafeImageDataUrl,
   pickedImageToDataUrl,
@@ -128,5 +129,50 @@ describe('pickedImageToDataUrl', () => {
     const c = codec(10, 10, { readOriginal: vi.fn(async () => { throw new Error('intern detail') }) })
     const r = await pickedImageToDataUrl(file('image/png'), c)
     expect(r).toEqual({ ok: false, message: IMAGE_UPLOAD_MESSAGE })
+  })
+})
+
+describe('dataUrlToSafeImageDataUrl (geplakte of geïmporteerde data-URL, #4)', () => {
+  // "hallo" in base64; de inhoud doet er niet toe, de nep-codec decodeert niets echt.
+  const SRC = 'data:image/png;base64,aGFsbG8='
+
+  it(`verkleint een data-URL groter dan ${MAX_IMAGE_EDGE}px`, async () => {
+    const c = codec(3200, 800)
+    const out = await dataUrlToSafeImageDataUrl(SRC, c)
+    expect(c.encode).toHaveBeenCalledWith(expect.anything(), 1600, 400, 'image/png')
+    expect(out).toBe(PNG)
+  })
+
+  it('laat een kleine data-URL ongewijzigd, zonder opnieuw te coderen', async () => {
+    const c = codec(800, 600)
+    expect(await dataUrlToSafeImageDataUrl(SRC, c)).toBe(SRC)
+    expect(c.encode).not.toHaveBeenCalled()
+  })
+
+  it('decodeert de base64 lokaal naar een bestand met het juiste type en de juiste bytes', async () => {
+    const c = codec(10, 10)
+    await dataUrlToSafeImageDataUrl('data:image/jpg;base64,aGFs\nbG8=', c)
+    const f = (c.decode as ReturnType<typeof vi.fn>).mock.calls[0][0] as File
+    expect(f.type).toBe('image/jpeg')
+    expect(new TextDecoder().decode(await f.arrayBuffer())).toBe('hallo')
+  })
+
+  it.each([
+    'https://tracker.example/p.png',
+    '//tracker.example/p.png',
+    'data:image/svg+xml;base64,PHN2Zz4=',
+    'data:text/html;base64,PHNjcmlwdD4=',
+    'blob:https://x/1',
+  ])('weigert %s zonder iets op te halen', async (src) => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response())
+    const c = codec(10, 10)
+    await expect(dataUrlToSafeImageDataUrl(src, c)).rejects.toBeInstanceOf(ImageUploadError)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(c.decode).not.toHaveBeenCalled()
+    fetchSpy.mockRestore()
+  })
+
+  it('weigert een data-URL waarvan de base64 niet te decoderen is', async () => {
+    await expect(dataUrlToSafeImageDataUrl('data:image/png;base64,a', codec(10, 10))).rejects.toBeInstanceOf(ImageUploadError)
   })
 })

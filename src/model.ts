@@ -1,7 +1,8 @@
 import qrcode from 'qrcode-generator'
 import type { FamilyPlan, LifeAspect, Detail, DetailSection, PageOrientation, PageSize } from './types'
 import { COLORS } from './constants'
-import { isSafeImageDataUrl, sanitizeHtmlReport } from './sanitize'
+import { isSafeImageDataUrl, sanitizeHtml, sanitizeHtmlReport } from './sanitize'
+import { dataUrlToSafeImageDataUrl, type ImageCodec } from './imageUpload'
 
 export const newId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -199,6 +200,54 @@ export const normalizePlan = (raw: FamilyPlan): FamilyPlan => normalizePlanRepor
  */
 export const encodeGpl = (plan: FamilyPlan): string =>
   btoa(unescape(encodeURIComponent(JSON.stringify(normalizePlan(plan)))))
+
+/**
+ * Downscales every embedded image in a plan to max 1600 px (ADR-0003 punt 6), e.g. after
+ * opening a file made elsewhere. Returns a new plan; the input is not changed.
+ *
+ * Expects a normalized plan: only data-URLs that the sanitizer accepted are touched, and
+ * nothing is ever fetched (ADR-0001). An image that cannot be shrunk is kept as it is:
+ * it is already safe, and dropping it would be data loss.
+ */
+export async function shrinkPlanImages(plan: FamilyPlan, codec?: ImageCodec): Promise<FamilyPlan> {
+  // One decode per distinct image, also when it occurs several times.
+  const cache = new Map<string, Promise<string>>()
+  const shrink = (src: string) => {
+    let p = cache.get(src)
+    if (!p) {
+      p = dataUrlToSafeImageDataUrl(src, codec).catch(() => src)
+      cache.set(src, p)
+    }
+    return p
+  }
+  const shrinkHtml = async (html: string): Promise<string> => {
+    if (!/<img\b/i.test(html)) return html
+    // DOMParser documents are inert: images in them are not loaded, scripts do not run.
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    let changed = false
+    for (const img of doc.querySelectorAll('img')) {
+      const src = img.getAttribute('src')
+      if (!isSafeImageDataUrl(src)) continue
+      const next = await shrink(src)
+      if (next !== src) {
+        img.setAttribute('src', next)
+        changed = true
+      }
+    }
+    // Sanitize again: what goes back into the plan passes the same allowlist as an import.
+    return changed ? sanitizeHtml(doc.body.innerHTML) : html
+  }
+  const out = structuredClone(plan)
+  for (const aspect of out.aspects.flatMap((a) => [a, ...(a.subAspects ?? [])])) {
+    for (const d of aspect.details) {
+      d.content = await shrinkHtml(d.content)
+      for (const sec of d.sections ?? []) sec.content = await shrinkHtml(sec.content)
+    }
+  }
+  const photo = out.familyMember.photo
+  if (isSafeImageDataUrl(photo)) out.familyMember.photo = await shrink(photo)
+  return out
+}
 
 /** Parses and normalizes (= sanitizes) a .gpl file and reports removed images. Throws on invalid input. */
 export function parseGplReport(text: string): NormalizeReport {

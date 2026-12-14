@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { encodeGpl, normalizePlan, normalizePlanReport, parseGpl, parseGplReport, qrImage } from './model'
+import { describe, expect, it, vi } from 'vitest'
+import { encodeGpl, normalizePlan, normalizePlanReport, parseGpl, parseGplReport, qrImage, shrinkPlanImages } from './model'
+import type { ImageCodec } from './imageUpload'
 import type { FamilyPlan } from './types'
 
 const PNG =
@@ -175,5 +176,85 @@ describe('#4: een plan bevat na opslaan geen externe afbeeldingen', () => {
     const json = decodeURIComponent(escape(atob(file)))
     expectNoExternal(json)
     expect(json).toContain(PNG)
+  })
+})
+
+describe('shrinkPlanImages: geïmporteerde afbeeldingen tot 1600 px (#4, ADR-0003 punt 6)', () => {
+  const SMALL = 'data:image/jpeg;base64,/9j/c21hbGw='
+  const BIG = 'data:image/png;base64,QklHQklH'
+  const BIG2 = 'data:image/png;base64,QklHMg=='
+
+  // Nep-codec: jsdom kan niet decoderen. Bestanden met "BIG" in de inhoud zijn 3200x800.
+  const codec = (): ImageCodec => ({
+    decode: vi.fn(async (f: File) => {
+      const big = (await f.text()).startsWith('BIG')
+      return { width: big ? 3200 : 100, height: big ? 800 : 100, source: {} as CanvasImageSource, release: () => {} }
+    }),
+    readOriginal: vi.fn(async () => 'niet gebruikt'),
+    encode: vi.fn(async () => SMALL),
+  })
+
+  const plan = (): FamilyPlan =>
+    normalizePlan({
+      id: 'p',
+      familyMember: { id: 'm', name: 'Sam', photo: BIG },
+      aspects: [
+        {
+          id: 'a',
+          title: 'T',
+          color: '#4ECDC4',
+          details: [
+            { id: 'd', content: `<p>tekst</p><img src="${BIG}" alt="a"><img src="${PNG}">`, sections: [{ id: 's', title: 'K', content: `<img src="${BIG2}">` }] },
+          ],
+          subAspects: [{ id: 'b', title: 'S', color: '#4ECDC4', details: [{ id: 'e', content: `<img src="${BIG}">` }] }],
+        },
+      ],
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    })
+
+  it('verkleint afbeeldingen in inhoud, kolommen, sub-domeinen en de foto', async () => {
+    const original = plan()
+    const out = await shrinkPlanImages(original, codec())
+    const json = JSON.stringify(out)
+    expect(json).not.toContain(BIG)
+    expect(json).not.toContain(BIG2)
+    expect(out.familyMember.photo).toBe(SMALL)
+    expect(out.aspects[0].details[0].content).toContain(SMALL)
+    expect(out.aspects[0].details[0].content).toContain('alt="a"')
+    expect(out.aspects[0].details[0].content).toContain('<p>tekst</p>')
+    expect(out.aspects[0].details[0].sections?.[0].content).toContain(SMALL)
+    expect(out.aspects[0].subAspects?.[0].details[0].content).toContain(SMALL)
+    // Het origineel blijft onaangeroerd (de store werkt met onveranderlijke state).
+    expect(original.familyMember.photo).toBe(BIG)
+  })
+
+  it('laat kleine afbeeldingen exact staan', async () => {
+    const out = await shrinkPlanImages(plan(), codec())
+    expect(out.aspects[0].details[0].content).toContain(PNG)
+  })
+
+  it('decodeert elke unieke afbeelding maar één keer', async () => {
+    const c = codec()
+    await shrinkPlanImages(plan(), c)
+    // BIG (2x in inhoud + foto), BIG2, PNG = 3 unieke bronnen.
+    expect(c.decode).toHaveBeenCalledTimes(3)
+  })
+
+  it('houdt het origineel als verkleinen mislukt, in plaats van de afbeelding te verliezen', async () => {
+    const c = { ...codec(), decode: vi.fn(async () => { throw new Error('kan niet') }) }
+    const out = await shrinkPlanImages(plan(), c)
+    expect(out.familyMember.photo).toBe(BIG)
+    expect(out.aspects[0].details[0].content).toContain(BIG)
+  })
+
+  it('haalt nooit iets op en laat geen externe afbeelding binnen', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response())
+    const raw = plan()
+    raw.aspects[0].details[0].content += '<img src="https://tracker.example/p.png">'
+    const out = await shrinkPlanImages(raw, codec())
+    expect(JSON.stringify(out)).not.toContain('tracker.example')
+    expect(fetchSpy).not.toHaveBeenCalled()
+    fetchSpy.mockRestore()
   })
 })

@@ -145,3 +145,32 @@ export async function pickedImageToDataUrl(file: File, codec?: ImageCodec): Prom
     return { ok: false, message: e instanceof ImageUploadError ? e.message : IMAGE_UPLOAD_MESSAGE }
   }
 }
+
+// Same formats as SAFE_IMAGE_DATA_URL in sanitize.ts; captures type and payload.
+const DATA_URL_PARTS = /^data:image\/(png|jpe?g|gif|webp);base64,([a-z0-9+/=\s]+)$/i
+
+/**
+ * Downscales an embedded image (pasted, or from an imported plan) to MAX_IMAGE_EDGE.
+ *
+ * Only accepts what the sanitizer already accepts: an embedded raster data-URL. It never
+ * calls fetch() or loads a URL: converting an external image would contact a third party,
+ * which is exactly the leak #4 closes (ADR-0001). The base64 is decoded locally into a File
+ * so the exact same checks as an upload apply. Small images come back unchanged (same string),
+ * so callers can compare to see whether anything changed.
+ */
+export async function dataUrlToSafeImageDataUrl(src: string, codec: ImageCodec = browserCodec): Promise<string> {
+  const m = isSafeImageDataUrl(src) ? DATA_URL_PARTS.exec(src) : null
+  if (!m) throw new ImageUploadError(IMAGE_UPLOAD_MESSAGE)
+  const type = `image/${m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase()}`
+  let bytes: Uint8Array<ArrayBuffer>
+  try {
+    const binary = atob(m[2].replace(/\s+/g, ''))
+    bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  } catch {
+    throw new ImageUploadError(IMAGE_UPLOAD_MESSAGE)
+  }
+  const file = new File([bytes], 'afbeelding', { type })
+  // When no downscaling is needed, keep the original string instead of a re-read copy.
+  return fileToSafeImageDataUrl(file, { ...codec, readOriginal: async () => src })
+}

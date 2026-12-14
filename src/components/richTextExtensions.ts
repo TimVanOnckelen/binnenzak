@@ -1,4 +1,5 @@
 import type { EditorProps } from '@tiptap/pm/view'
+import type { Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Table } from '@tiptap/extension-table'
 import { TableRow } from '@tiptap/extension-table-row'
@@ -70,5 +71,58 @@ export function createRichTextEditorProps({ onImagesRefused }: RichTextEditorOpt
       if (removedImages > 0) onImagesRefused?.(removedImages, 'external')
       return clean
     },
+  }
+}
+
+/**
+ * Downscales images that entered the editor (paste, drop) to max 1600 px (ADR-0003 punt 6).
+ *
+ * `seen` maps each checked src to its result (the same string when nothing changed). A src is
+ * marked before the await, so overlapping runs never decode the same image twice; a src that
+ * shows up again (paste twice, redo) gets the known result without decoding.
+ *
+ * Racing with typing/undo: the image is looked up again by src after the await, on the state
+ * at that moment, and is only replaced if it still exists. The step is kept out of the undo
+ * history, so one undo removes the paste instead of first restoring the large image.
+ */
+export async function shrinkNewImages(
+  editor: Editor,
+  seen: Map<string, string>,
+  shrink: (src: string) => Promise<string>,
+): Promise<void> {
+  const replaceSrc = (from: string, to: string) => {
+    if (editor.isDestroyed || from === to) return
+    const tr = editor.state.tr
+    editor.state.doc.descendants((node, pos) => {
+      // An image is a leaf of size 1, so setNodeMarkup does not shift other positions.
+      if (node.type.name === 'image' && node.attrs.src === from) tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: to })
+    })
+    if (!tr.docChanged) return
+    tr.setMeta('addToHistory', false)
+    editor.view.dispatch(tr)
+  }
+
+  const todo = new Set<string>()
+  editor.state.doc.descendants((node) => {
+    const src: unknown = node.attrs.src
+    if (node.type.name === 'image' && isSafeImageDataUrl(src)) todo.add(src)
+  })
+  for (const src of todo) {
+    const known = seen.get(src)
+    if (known !== undefined) {
+      replaceSrc(src, known)
+      continue
+    }
+    seen.set(src, src)
+    let next: string
+    try {
+      next = await shrink(src)
+    } catch {
+      // Already a safe embedded image; keeping it beats losing it.
+      continue
+    }
+    seen.set(src, next)
+    seen.set(next, next)
+    replaceSrc(src, next)
   }
 }

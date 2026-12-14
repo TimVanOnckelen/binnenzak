@@ -3,7 +3,7 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { emptyPlan, encodeGpl, examplePlan, findAspect, pageSizeMm, parseGplReport, stepsFor, stripHtml } from './model'
+import { emptyPlan, encodeGpl, examplePlan, findAspect, pageSizeMm, parseGplReport, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
@@ -130,16 +130,27 @@ function PlanApp() {
       const file = input.files?.[0]
       if (!file) return
       const reader = new FileReader()
-      reader.onload = () => {
+      reader.onload = async () => {
+        let report
         try {
-          const { plan: opened, removedImages } = parseGplReport(String(reader.result))
-          replace(opened)
-          setStep(0)
-          if (removedImages > 0) notice.notify({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(removedImages) })
+          report = parseGplReport(String(reader.result))
         } catch (error) {
           // Alleen het fouttype loggen: een SyntaxError van JSON.parse bevat een stuk van de invoer (ADR-0001).
           console.error('Openen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
           notice.notify({ id: 'open', tone: 'error', text: TEXT_OPEN_FAILED })
+          return
+        }
+        setBusy(true)
+        try {
+          // Afbeeldingen uit een bestand van elders verkleinen tot 1600 px (ADR-0003 punt 6).
+          // Faalt nooit: een afbeelding die niet verkleind kan worden, blijft zoals ze is.
+          replace(await shrinkPlanImages(report.plan))
+        } finally {
+          setBusy(false)
+        }
+        setStep(0)
+        if (report.removedImages > 0) {
+          notice.notify({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(report.removedImages) })
         }
       }
       reader.readAsText(file)

@@ -3,8 +3,8 @@ import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import qrcode from 'qrcode-generator'
 import { isEmptyHtml } from '../model'
 import { sanitizeHtml } from '../sanitize'
-import { pickedImageToDataUrl } from '../imageUpload'
-import { createRichTextEditorProps, richTextExtensions, type ImageRefusal } from './richTextExtensions'
+import { dataUrlToSafeImageDataUrl, pickedImageToDataUrl } from '../imageUpload'
+import { createRichTextEditorProps, richTextExtensions, shrinkNewImages, type ImageRefusal } from './richTextExtensions'
 import { useNotice } from './useNotice'
 
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
@@ -140,6 +140,25 @@ function ActiveEditor({
       onClose()
     },
   })
+
+  /*
+   * Pasted/dropped data-URL images are downscaled to 1600 px (ADR-0003 punt 6) after they
+   * landed, because decoding is async and transformPastedHTML is not. Images already in the
+   * content when editing starts are left alone: opening a field must not change the plan.
+   */
+  const seenRef = useRef(new Map<string, string>())
+  useEffect(() => {
+    if (!editor) return
+    const seen = seenRef.current
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'image' && typeof node.attrs.src === 'string') seen.set(node.attrs.src, node.attrs.src)
+    })
+    const run = () => void shrinkNewImages(editor, seen, (src) => dataUrlToSafeImageDataUrl(src))
+    editor.on('update', run)
+    return () => {
+      editor.off('update', run)
+    }
+  }, [editor])
 
   return (
     <div ref={wrapRef} className={`rt-editing ${className ?? ''}`}>

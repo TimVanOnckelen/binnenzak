@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/react'
-import { createRichTextEditorProps, richTextExtensions, type RichTextEditorOptions } from './richTextExtensions'
+import { createRichTextEditorProps, richTextExtensions, shrinkNewImages, type RichTextEditorOptions } from './richTextExtensions'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
 const TRACKER = '<p>Zie hieronder</p><img src="https://tracker.example/pixel.png?u=42">'
@@ -92,5 +92,82 @@ describe('createRichTextEditorProps().transformPastedHTML', () => {
     const out = createRichTextEditorProps().transformPastedHTML!(TRACKER, undefined as never)
     expect(out).not.toContain('tracker.example')
     expect(out).toContain('Zie hieronder')
+  })
+})
+
+describe('shrinkNewImages: geplakte data-URL-afbeeldingen verkleinen (#4)', () => {
+  const BIG = 'data:image/png;base64,QklHQklH'
+  const SMALL = 'data:image/jpeg;base64,/9j/c21hbGw='
+  const srcs = (e: Editor) => [...e.view.dom.querySelectorAll('img')].map((i) => i.getAttribute('src'))
+
+  it('vervangt een nieuwe afbeelding door de verkleinde versie', async () => {
+    const e = makeEditor()
+    paste(e, `<p>a</p><img src="${BIG}" alt="x">`)
+    const shrink = vi.fn(async () => SMALL)
+    await shrinkNewImages(e, new Map(), shrink)
+    expect(shrink).toHaveBeenCalledExactlyOnceWith(BIG)
+    expect(srcs(e)).toEqual([SMALL])
+    expect(e.view.dom.querySelector('img')?.getAttribute('alt')).toBe('x')
+  })
+
+  it('controleert dezelfde bron maar één keer en past een gekend resultaat meteen toe', async () => {
+    const e = makeEditor()
+    const seen = new Map<string, string>()
+    const shrink = vi.fn(async () => SMALL)
+    // Tekst rond de afbeelding, zodat de tweede plak niet de geselecteerde afbeelding vervangt.
+    paste(e, `<p>a</p><img src="${BIG}"><p>b</p>`)
+    await shrinkNewImages(e, seen, shrink)
+    paste(e, `<p>c</p><img src="${BIG}"><p>d</p>`)
+    await shrinkNewImages(e, seen, shrink)
+    expect(shrink).toHaveBeenCalledOnce()
+    expect(srcs(e)).toEqual([SMALL, SMALL])
+  })
+
+  it('slaat de afbeeldingen over die al in de inhoud stonden', async () => {
+    const e = makeEditor(`<img src="${BIG}">`)
+    const shrink = vi.fn(async () => SMALL)
+    await shrinkNewImages(e, new Map([[BIG, BIG]]), shrink)
+    expect(shrink).not.toHaveBeenCalled()
+    expect(srcs(e)).toEqual([BIG])
+  })
+
+  it('neemt het verkleinen niet op in de undo-geschiedenis: één keer ongedaan maken haalt de plak weg', async () => {
+    const e = makeEditor('<p>a</p>')
+    paste(e, `<img src="${BIG}">`)
+    // Later dan de groeperingstijd van de history (500 ms), zoals bij een echte decode.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.now() + 5000)
+      await shrinkNewImages(e, new Map(), async () => SMALL)
+      expect(srcs(e)).toEqual([SMALL])
+      e.commands.undo()
+      expect(srcs(e)).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('doet niets als de afbeelding intussen verwijderd werd of de editor weg is', async () => {
+    const e = makeEditor()
+    paste(e, `<img src="${BIG}">`)
+    let resolve!: (v: string) => void
+    const p = shrinkNewImages(e, new Map(), () => new Promise((r) => { resolve = r }))
+    e.commands.setContent('<p>leeg</p>')
+    resolve(SMALL)
+    await p
+    expect(srcs(e)).toEqual([])
+    const e2 = makeEditor()
+    paste(e2, `<img src="${BIG}">`)
+    const p2 = shrinkNewImages(e2, new Map(), () => new Promise((r) => { resolve = r }))
+    e2.destroy()
+    resolve(SMALL)
+    await expect(p2).resolves.toBeUndefined()
+  })
+
+  it('houdt het origineel als verkleinen mislukt', async () => {
+    const e = makeEditor()
+    paste(e, `<img src="${BIG}">`)
+    await shrinkNewImages(e, new Map(), async () => { throw new Error('kan niet') })
+    expect(srcs(e)).toEqual([BIG])
   })
 })
