@@ -167,7 +167,7 @@ function PlanApp() {
         } catch (error) {
           // Alleen het fouttype loggen: een SyntaxError van JSON.parse bevat een stuk van de invoer (ADR-0001).
           console.error('Openen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-          notice.notify({ id: 'open', tone: 'error', text: TEXT_OPEN_FAILED })
+          notice.notify({ id: 'open', tone: 'error', text: TEXT_OPEN_FAILED, focus: true })
           return
         }
         setBusy(true)
@@ -194,7 +194,7 @@ function PlanApp() {
       await fn()
     } catch (error) {
       console.error('Exporteren mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-      notice.notify({ id: 'export', tone: 'error', text: TEXT_EXPORT_FAILED })
+      notice.notify({ id: 'export', tone: 'error', text: TEXT_EXPORT_FAILED, focus: true })
     } finally {
       setBusy(false)
     }

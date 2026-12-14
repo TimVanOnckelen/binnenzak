@@ -116,6 +116,94 @@ describe('Notice', () => {
     expect(document.activeElement).toBe(notices()[0].querySelector('button'))
   })
 
+  const nextFrame = () => act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))))
+
+  function outsideButton(label = 'Ergens in het plan'): HTMLButtonElement {
+    const btn = document.createElement('button')
+    btn.textContent = label
+    host!.querySelector('.notice-main')!.append(btn)
+    return btn
+  }
+
+  it('zet na sluiten van de laatste melding de focus terug waar de gebruiker vandaan kwam', async () => {
+    const api = mount()
+    const origin = outsideButton()
+    origin.focus()
+    act(() => api.notify({ tone: 'warning', text: 'Enige' }))
+    const close = notices()[0].querySelector('button')!
+    close.focus()
+    key(close, 'Escape')
+    await nextFrame()
+    expect(notices()).toHaveLength(0)
+    expect(document.activeElement).toBe(origin)
+  })
+
+  it('valt terug op de hoofdinhoud als het vorige element niet meer bestaat, nooit op <body>', async () => {
+    const api = mount()
+    const origin = outsideButton()
+    origin.focus()
+    act(() => api.notify({ tone: 'info', text: 'Enige' }))
+    const close = notices()[0].querySelector('button')!
+    close.focus()
+    origin.remove()
+    act(() => close.click())
+    await nextFrame()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(document.activeElement).toBe(host!.querySelector('.notice-main'))
+  })
+
+  it('zet de focus op de melding als de oproeper daarom vraagt, en daarna terug', async () => {
+    const api = mount()
+    const origin = outsideButton('Afbeelding invoegen')
+    origin.focus()
+    act(() => api.notify({ tone: 'error', text: 'Te groot', focus: true }))
+    await nextFrame()
+    const close = notices()[0].querySelector('button')!
+    expect(document.activeElement).toBe(close)
+    key(close, 'Escape')
+    await nextFrame()
+    expect(document.activeElement).toBe(origin)
+  })
+
+  it('steelt de focus niet zonder vraag (bv. een fout bij automatisch bewaren tijdens het typen)', async () => {
+    const api = mount()
+    const origin = outsideButton()
+    origin.focus()
+    act(() => api.notify({ tone: 'error', text: 'Bewaren mislukt' }))
+    await nextFrame()
+    expect(document.activeElement).toBe(origin)
+  })
+
+  it('springt met Alt+Shift+M naar de nieuwste melding, vanaf eender waar', async () => {
+    const api = mount()
+    const origin = outsideButton()
+    origin.focus()
+    act(() => {
+      api.notify({ tone: 'info', text: 'Oud' })
+      api.notify({ tone: 'warning', text: 'Nieuw' })
+    })
+    act(() => { origin.dispatchEvent(new KeyboardEvent('keydown', { key: 'M', code: 'KeyM', altKey: true, shiftKey: true, bubbles: true })) })
+    const newest = notices().find((n) => n.textContent!.includes('Nieuw'))!
+    expect(document.activeElement).toBe(newest.querySelector('button'))
+    // Na het sluiten van alle meldingen terug naar het vertrekpunt.
+    key(document.activeElement!, 'Escape')
+    await nextFrame()
+    key(document.activeElement!, 'Escape')
+    await nextFrame()
+    expect(notices()).toHaveLength(0)
+    expect(document.activeElement).toBe(origin)
+  })
+
+  it('doet niets met Alt+Shift+M als er geen melding is', () => {
+    mount()
+    const origin = outsideButton()
+    origin.focus()
+    const ev = new KeyboardEvent('keydown', { key: 'M', code: 'KeyM', altKey: true, shiftKey: true, bubbles: true, cancelable: true })
+    act(() => { origin.dispatchEvent(ev) })
+    expect(document.activeElement).toBe(origin)
+    expect(ev.defaultPrevented).toBe(false)
+  })
+
   it('verdwijnt niet vanzelf: een melding over verwijderde inhoud mag niet onopgemerkt blijven', async () => {
     const api = mount()
     act(() => api.notify({ tone: 'warning', text: 'Blijft' }))

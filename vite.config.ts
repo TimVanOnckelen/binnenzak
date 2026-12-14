@@ -8,5 +8,8 @@ export default defineConfig({
   test: {
     // The sanitizer needs a real DOM parser; jsdom provides one without a browser.
     environment: 'jsdom',
+    // Vitest maakt CSS standaard leeg; app.css echt inlezen zodat tests de layoutregels voor
+    // toegankelijkheid (noticeLayout.test.ts) en ADR-0001 (geen externe lettertypes) zien.
+    css: { include: [/app\.css/] },
   },
 })

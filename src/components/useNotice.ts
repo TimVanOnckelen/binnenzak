@@ -18,6 +18,11 @@ export interface NoticeInput {
   text: string
   /** Met een vast id vervangt een nieuwe melding de vorige (bv. de groottewaarschuwing). */
   id?: string
+  /**
+   * Zet de focus meteen op de melding (en na sluiten terug). Alleen voor een fout die volgt op
+   * een handeling van de gebruiker; nooit voor iets dat tijdens het typen kan opduiken.
+   */
+  focus?: boolean
 }
 
 export interface NoticeApi {

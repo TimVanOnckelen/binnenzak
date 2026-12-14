@@ -90,11 +90,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .editor-pane { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
   .preview-pane { min-height: 70vh; }
   .tabs button { padding: 8px 10px; margin-bottom: 0; }
-  .topbar { position: sticky; top: 0; z-index: 20; padding: 6px 10px; }
+  .topbar { position: sticky; top: var(--notices-h, 0px); z-index: 20; padding: 6px 10px; }
   .saved { display: none; }
   .wordmark { margin-right: 8px; }
   .app { height: auto; min-height: 100%; }
   .notice-shell, .notice-main { height: auto; min-height: 100%; }
+  /* Hier schuift de hele pagina (ook bij zoom vanaf 200 %): meldingen blijven sticky in beeld
+     (WCAG 1.3.1/4.1.3 voor wie zoomt), met een eigen scroll zodat ze nooit het scherm vullen.
+     Sticky en niet fixed: ze nemen hun eigen plek in en bedekken niets bovenaan de pagina.
+     De werkbalk schuift eronder en scroll-padding-top houdt een element met focus vrij van
+     beide (WCAG 2.4.11). --notices-h zet de NoticeProvider; 64px dekt de werkbalk. */
+  .notices { position: sticky; top: 0; z-index: 30; max-height: 33vh; overflow-y: auto; }
+  html { scroll-padding-top: calc(var(--notices-h, 0px) + 64px); }
   .workspace { overflow: visible; }
   .doc { padding: 20px 16px; }
   .points, .domain-actions { padding-left: 22px; }
@@ -307,6 +314,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .notice-tone { font-weight: 600; white-space: nowrap; }
 .notice-error .notice-tone { color: var(--danger); }
 .notice-text { flex: 1; }
+/* Alleen een terugvalplek voor de focus na het sluiten van een melding, geen bedienbaar element. */
+.notice-main:focus { outline: none; }
 
 dialog.info { position: fixed; inset: 0; margin: auto; height: fit-content; border: 1px solid var(--line-2); border-radius: 6px; padding: 0; width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: var(--ink); }
 dialog.info::backdrop { background: rgba(20,20,20,.4); }

@@ -25,10 +25,10 @@ export function PersonFields() {
       if (!file) return
       // Same format/size rules as normalizePlan, so the photo is not dropped on reload.
       void pickedImageToDataUrl(file).then((r) => {
-        if (!r.ok) return notify({ tone: 'error', text: r.message })
+        if (!r.ok) return notify({ tone: 'error', text: r.message, focus: true })
         // Hard limit of 10 MB per plan (ADR-0003 punt 6); the old photo is replaced, so it no longer counts.
         const old = isSafeImageDataUrl(plan.familyMember.photo) ? jsonBytes(plan.familyMember.photo) : 0
-        if (!fitsInPlan(planBytes() - old, jsonBytes(r.src))) return notify({ tone: 'error', text: TEXT_IMAGE_TOO_LARGE })
+        if (!fitsInPlan(planBytes() - old, jsonBytes(r.src))) return notify({ tone: 'error', text: TEXT_IMAGE_TOO_LARGE, focus: true })
         update((d) => { d.familyMember.photo = r.src })
       })
     }

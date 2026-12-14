@@ -211,8 +211,10 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
       void pickedImageToDataUrl(file).then((r) => {
         // Hard limit of 10 MB per plan (ADR-0003 punt 6).
         if (r.ok && fitsInPlan(planBytes(), jsonBytes(r.src))) return editor.chain().focus().setImage({ src: r.src }).run()
-        notify({ tone: 'error', text: r.ok ? TEXT_IMAGE_TOO_LARGE : r.message })
+        // Eerst terug in de editor, dan de melding met focus: na het sluiten keert de focus zo
+        // terug naar de editor in plaats van naar het bovenaan gelegen begin van de pagina.
         editor.commands.focus()
+        notify({ tone: 'error', text: r.ok ? TEXT_IMAGE_TOO_LARGE : r.message, focus: true })
       })
     }
     input.oncancel = () => {
