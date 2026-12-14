@@ -1,361 +1,119 @@
-import { useState, useRef, useEffect } from 'react'
-import { Box, HStack, VStack, Text } from '@chakra-ui/react'
-import qrcode from 'qrcode-generator'
-import './App.css'
-import type { FamilyPlan, LifeAspect, Detail, PageSize, PageOrientation } from './types'
-import { MindmapVisualization } from './components/MindmapVisualization'
-import { SidePanel } from './components/SidePanel'
-import { ActionBar } from './components/ActionBar'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react-icons/fi'
+import './app.css'
+import type { FamilyPlan, PageOrientation, PageSize } from './types'
+import { usePlanStore } from './usePlanStore'
+import { emptyPlan, examplePlan, findAspect, normalizePlan, pageSizeMm, stepsFor, stripHtml } from './model'
+import { PlanContext, type PlanContextValue } from './components/PlanContext'
+import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
+import { OverviewView, StepView, Stepper } from './components/Views'
+import { Menu } from './components/Menu'
+import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { CodeEditor } from './components/CodeEditor'
-import { WysiwygEditor } from './components/WysiwygEditor'
-import { Disclaimer } from './components/Disclaimer'
-import { COLORS } from './constants'
 
-const LOCALSTORAGE_KEY = 'gezinsplan_autosave'
-const PAGE_SIZE_KEY = 'gezinsplan_page_size'
-const PAGE_ORIENTATION_KEY = 'gezinsplan_page_orientation'
+type Mode = 'overview' | 'steps' | 'code'
 
-// Generates a QR-code as a data-URL <img>, matching the DSL's `[qr: ...]`
-// directive so the result round-trips correctly through planToDSL/dslToPlan.
-function qrImage(text: string): string {
-  const qr = qrcode(0, 'M')
-  qr.addData(text)
-  qr.make()
-  const src = qr.createDataURL(6, 4)
-  return `<img src="${src}" alt="QR-code: ${text}" style="max-width: 100%; height: auto; border-radius: 4px; margin: 8px 0;" />`
-}
+const hasContent = (p: FamilyPlan) =>
+  !!p.familyMember.name.trim() || p.aspects.some((a) => a.title || a.details.some((d) => stripHtml(d.content)))
 
-const DEFAULT_ASPECTS: LifeAspect[] = [
-  {
-    id: '1',
-    title: 'School/Werk',
-    color: COLORS[0],
-    details: [
-      { id: '1-1', content: '<strong>Situatie:</strong> 2de jaar ASO, secundair onderwijs Gent' },
-      { id: '1-2', content: '<strong>Sterke punten:</strong> Wiskunde, techniek, creatief' },
-      { id: '1-3', content: '<strong>Uitdagingen:</strong> Concentratie, lange teksten' }
-    ],
-    subAspects: [
-      {
-        id: '1-sub-1',
-        title: 'Vakken',
-        color: '#FF8C8C',
-        details: [
-          { id: '1-sub-1-1', content: '<strong>Sterke vakken:</strong> Wiskunde, Informatica, Tekenen' },
-          { id: '1-sub-1-2', content: '<strong>Moeilijke vakken:</strong> Frans, Nederlands' },
-          {
-            id: '1-sub-1-3',
-            content: '<strong>Wekelijks rooster:</strong>' +
-              '<table><tr><th>Dag</th><th>Vak</th></tr>' +
-              '<tr><td>Maandag</td><td>Wiskunde</td></tr>' +
-              '<tr><td>Woensdag</td><td>Informatica</td></tr>' +
-              '<tr><td>Vrijdag</td><td>Tekenen</td></tr></table>'
-          }
-        ]
-      }
-    ]
-  },
-  {
-    id: '2',
-    title: 'Gezin & Vrienden',
-    color: COLORS[1],
-    details: [
-      { id: '2-1', content: '<strong>Gezin:</strong> Woont met beide ouders en zus in Antwerpen' },
-      { id: '2-2', content: '<strong>Vrienden:</strong> Vaste groep van 4-5 vrienden uit school' },
-      { id: '2-3', content: '<strong>Contacten:</strong> Warm gezin, goed sociaal contact', startNewRow: false },
-      {
-        id: '2-4',
-        content: '<strong>Contactkaart ouders:</strong>' + qrImage('https://example.com/contact/ouders')
-      }
-    ]
-  },
-  {
-    id: '3',
-    title: 'Gezondheid & Welzijn',
-    color: COLORS[2],
-    details: [
-      { id: '3-1', content: '<strong>Gezondheid:</strong> Gezond, regelmatig sporten (voetbal, skateboarden)' },
-      { id: '3-2', content: '<strong>Slaap & Voeding:</strong> 8 uur slaap, gezonde voeding thuis' },
-      { id: '3-3', content: '<strong>Welzijn:</strong> Over het algemeen content, soms onzekerheid',
-        sections: [
-          {
-            id: 'caw-1',
-            title: 'CAW Ondersteuning',
-            content: '<p><strong>Centrum voor Algemeen Welzijn (CAW)</strong></p><p>Professionele ondersteuning beschikbaar voor mentaal welzijn en persoonlijke begeleiding.</p>'
-          }
-        ]
-      }
-    ]
-  },
-  {
-    id: '4',
-    title: 'Hobby\'s & Toekomst',
-    color: COLORS[3],
-    details: [
-      { id: '4-1', content: '<strong>Hobby\'s:</strong> Voetbal, gaming (FIFA, Minecraft), skateboarden' },
-      { id: '4-2', content: '<strong>Interesses:</strong> Computers, technologie, IT' },
-      { id: '4-3', content: '<strong>Doelen:</strong> HBO-IT opleiding, werken als IT specialist' }
-    ],
-    subAspects: [
-      {
-        id: '4-sub-1',
-        title: 'Toekomstplannen',
-        color: '#FFC08C',
-        details: [
-          { id: '4-sub-1-1', content: '<strong>Volgende stap:</strong> Stage lopen bij een IT-bedrijf' },
-          {
-            id: '4-sub-1-2',
-            content: '<strong>Begeleiding:</strong> Ondersteuning bij studiekeuze en stage',
-            sections: [
-              {
-                id: 'studie-1',
-                title: 'Studiebegeleiding',
-                content: '<p>Wekelijks contact met de studiecoach voor opvolging van het traject.</p>'
-              }
-            ]
-          }
-        ]
-      }
-    ]
-  }
-]
-
-// Migrate old string-based details to new Detail object format
-function migrateDetailsToNewFormat(plan: FamilyPlan): FamilyPlan {
-  return {
-    ...plan,
-    aspects: plan.aspects.map(aspect => ({
-      ...aspect,
-      details: aspect.details.map(detail => {
-        // If detail is a string (old format), convert to Detail object
-        if (typeof detail === 'string') {
-          return {
-            id: Date.now().toString() + Math.random(),
-            content: detail
-          }
-        }
-        // If it's already a Detail object, keep it
-        return detail
-      })
-    }))
-  }
-}
+const isTyping = (el: EventTarget | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 
 function App() {
-  // Initialize plan from localStorage or with empty plan
-  const [plan, setPlan] = useState<FamilyPlan>(() => {
-    try {
-      const saved = localStorage.getItem(LOCALSTORAGE_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved) as FamilyPlan
-        parsed.createdAt = new Date(parsed.createdAt)
-        parsed.updatedAt = new Date(parsed.updatedAt)
-        // Migrate old format to new format
-        return migrateDetailsToNewFormat(parsed)
-      }
-    } catch (error) {
-      console.error('Failed to load from localStorage:', error)
-    }
-    
-    // Return empty plan as default
-    return {
-      id: '1',
-      familyMember: {
-        id: 'member-1',
-        name: 'Gezin',
-        photo: undefined,
-      },
-      aspects: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }
-  })
+  const store = usePlanStore()
+  const { plan, update, replace, undo, redo } = store
+  const [mode, setMode] = useState<Mode>('overview')
+  const [step, setStep] = useState(0)
+  const [focusId, setFocusId] = useState<string | null>(null)
+  const [toast, setToast] = useState<string | null>(null)
+  const [info, setInfo] = useState<InfoTab | null>(null)
+  const [bigPreview, setBigPreview] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [pageSize, setPageSize] = useState<PageSize>(() => (localStorage.getItem('gezinsplan_page_size') === 'A3' ? 'A3' : 'A4'))
+  const [orientation, setOrientation] = useState<PageOrientation>(() =>
+    localStorage.getItem('gezinsplan_page_orientation') === 'portrait' ? 'portrait' : 'landscape',
+  )
+  const previewRef = useRef<PlanPreviewHandle>(null)
+  const [printSrc, setPrintSrc] = useState<string | null>(null)
 
-  const [expandedAspect, setExpandedAspect] = useState<string | null>(null)
-  const [editingDetailId, setEditingDetailId] = useState<{ aspectId: string; index: number; parentAspectId?: string } | null>(null)
-  const [editingDetailValue, setEditingDetailValue] = useState('')
-  const [editingSectionId, setEditingSectionId] = useState<{ aspectId: string; detailIndex: number; sectionId: string; parentAspectId?: string } | null>(null)
-  const [editingSectionValue, setEditingSectionValue] = useState('')
-  const [editingSectionTitle, setEditingSectionTitle] = useState('')
-  const [isExporting, setIsExporting] = useState(false)
-  const [lastSavedTime, setLastSavedTime] = useState<Date | null>(null)
-  const [isCodeEditorOpen, setIsCodeEditorOpen] = useState(false)
-  const [isDisclaimerOpen, setIsDisclaimerOpen] = useState(false)
-  const [pageSize, setPageSize] = useState<PageSize>(() => {
-    const saved = localStorage.getItem(PAGE_SIZE_KEY)
-    return saved === 'A3' ? 'A3' : 'A4'
-  })
-  const [pageOrientation, setPageOrientation] = useState<PageOrientation>(() => {
-    const saved = localStorage.getItem(PAGE_ORIENTATION_KEY)
-    return saved === 'portrait' ? 'portrait' : 'landscape'
-  })
-  const mindmapRef = useRef<any>(null)
+  const setPage = (size: PageSize, o: PageOrientation) => {
+    setPageSize(size)
+    setOrientation(o)
+    localStorage.setItem('gezinsplan_page_size', size)
+    localStorage.setItem('gezinsplan_page_orientation', o)
+  }
 
+  const notify = useCallback((message: string) => setToast(message), [])
   useEffect(() => {
-    localStorage.setItem(PAGE_SIZE_KEY, pageSize)
-  }, [pageSize])
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 6000)
+    return () => clearTimeout(t)
+  }, [toast])
 
+  const ctx: PlanContextValue = useMemo(() => ({ plan, update, focusId, setFocusId, notify }), [plan, update, focusId, notify])
+
+  const steps = stepsFor(plan)
+  const currentStep = Math.min(step, steps.length - 1)
+  const activeStep = steps[currentStep]
+
+  // Undo/redo outside text fields (inside them the editor's own undo applies).
   useEffect(() => {
-    localStorage.setItem(PAGE_ORIENTATION_KEY, pageOrientation)
-  }, [pageOrientation])
-
-  // Add template to the current plan
-  const handleAddTemplate = () => {
-    setPlan({
-      id: plan.id,
-      familyMember: plan.familyMember,
-      aspects: DEFAULT_ASPECTS,
-      createdAt: plan.createdAt,
-      updatedAt: new Date(),
-    })
-  }
-
-  // Autosave to localStorage whenever plan changes
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      try {
-        localStorage.setItem(LOCALSTORAGE_KEY, JSON.stringify(plan))
-        setLastSavedTime(new Date())
-      } catch (error) {
-        console.error('Failed to autosave to localStorage:', error)
-      }
-    }, 1000) // Wait 1 second after last change before saving
-
-    return () => clearTimeout(timer)
-  }, [plan])
-
-  const handleDetailClick = (aspectId: string, detailIndex: number, detail: Detail, parentAspectId?: string) => {
-    setEditingDetailId({ aspectId, index: detailIndex, parentAspectId })
-    setEditingDetailValue(detail.content)
-  }
-
-  const handleSectionClick = (aspectId: string, detailIndex: number, section: any, parentAspectId?: string) => {
-    setEditingSectionId({ aspectId, detailIndex, sectionId: section.id, parentAspectId })
-    setEditingSectionValue(section.content)
-    setEditingSectionTitle(section.title)
-  }
-
-  const handleSectionSave = () => {
-    if (!editingSectionId) return
-    const newPlan = { ...plan }
-    
-    let aspect: LifeAspect | undefined
-    const detailObj = editingSectionId
-    
-    if (detailObj.parentAspectId) {
-      // This is a sub-aspect
-      const parentAspect = newPlan.aspects.find(a => a.id === detailObj.parentAspectId)
-      if (!parentAspect || !parentAspect.subAspects) return
-      aspect = parentAspect.subAspects.find(sa => sa.id === detailObj.aspectId)
-    } else {
-      // This is a main aspect
-      aspect = newPlan.aspects.find(a => a.id === detailObj.aspectId)
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || isTyping(e.target) || mode === 'code') return
+      const k = e.key.toLowerCase()
+      if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo() }
+      else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo() }
     }
-    
-    if (!aspect) return
-    const detail = aspect.details[detailObj.detailIndex]
-    if (!detail || !detail.sections) return
-    const section = detail.sections.find(s => s.id === detailObj.sectionId)
-    if (!section) return
-    section.content = editingSectionValue
-    section.title = editingSectionTitle
-    setPlan(newPlan)
-    setEditingSectionId(null)
-    setEditingSectionValue('')
-    setEditingSectionTitle('')
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [undo, redo, mode])
+
+  const confirmDiscard = (what: string) =>
+    !hasContent(plan) || window.confirm(`${what}\n\nHet huidige plan wordt vervangen. Bewaar het eerst als bestand als je het wilt houden. (Ongedaan maken kan met Ctrl+Z.)`)
+
+  const newPlan = () => {
+    if (!confirmDiscard('Een nieuw, leeg plan starten?')) return
+    replace(emptyPlan())
+    setStep(0)
+    setMode('overview')
   }
 
-  const handleAspectClick = (aspectId: string) => {
-    // This callback allows the sidebar to trigger focus on the aspect in the mindmap
-    // You can enhance this to highlight the aspect in the visualization if needed
-    console.log('Aspect selected:', aspectId)
+  const loadExample = () => {
+    if (!confirmDiscard('Het voorbeeldplan laden?')) return
+    replace(examplePlan())
   }
 
-  const handleNew = () => {
-    if (window.confirm('Wil je een nieuw gezinsplan aanmaken? Huidige wijzigingen die nog niet zijn opgeslagen gaan verloren.')) {
-      setPlan({
-        id: '1',
-        familyMember: {
-          id: 'member-1',
-          name: 'Voornaam',
-          photo: undefined,
-        },
-        aspects: [],
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      })
-      setExpandedAspect(null)
-      setEditingDetailId(null)
-      setEditingDetailValue('')
-      setLastSavedTime(null)
-      // Clear localStorage
-      localStorage.removeItem(LOCALSTORAGE_KEY)
-    }
-  }
+  const fileName = (ext: string) =>
+    `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan.${ext}`
 
-  const handleExportPNG = async () => {
-    setIsExporting(true)
-    try {
-      if (mindmapRef.current?.exportToPNG) {
-        await mindmapRef.current.exportToPNG()
-      }
-    } finally {
-      setIsExporting(false)
-    }
-  }
-
-  const handleExportSVG = async () => {
-    setIsExporting(true)
-    try {
-      if (mindmapRef.current?.exportToSVG) {
-        await mindmapRef.current.exportToSVG()
-      }
-    } finally {
-      setIsExporting(false)
-    }
-  }
-
-  const handleSave = () => {
-    // Serialize plan to JSON
-    const planData = JSON.stringify(plan)
-    // Encode as base64
-    const base64Data = btoa(unescape(encodeURIComponent(planData)))
-    // Create blob and download
-    const blob = new Blob([base64Data], { type: 'application/octet-stream' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `${plan.familyMember.name}-gezinsplan.gpl`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+  const saveFile = () => {
+    const base64 = btoa(unescape(encodeURIComponent(JSON.stringify(plan))))
+    const url = URL.createObjectURL(new Blob([base64], { type: 'application/octet-stream' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fileName('gpl')
+    a.click()
     URL.revokeObjectURL(url)
+    notify('Bewaard als bestand in je downloads')
   }
 
-  const handleLoad = () => {
+  const openFile = () => {
+    if (!confirmDiscard('Een plan openen?')) return
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = '.gpl'
-    input.onchange = async (e: any) => {
-      const file = e.target.files[0]
+    input.onchange = () => {
+      const file = input.files?.[0]
       if (!file) return
-      
       const reader = new FileReader()
-      reader.onload = (event: any) => {
+      reader.onload = () => {
         try {
-          // Decode base64
-          const base64Data = event.target.result
-          const jsonData = decodeURIComponent(escape(atob(base64Data)))
-          const loadedPlan = JSON.parse(jsonData) as FamilyPlan
-          // Update createdAt and updatedAt to be Date objects
-          loadedPlan.createdAt = new Date(loadedPlan.createdAt)
-          loadedPlan.updatedAt = new Date(loadedPlan.updatedAt)
-          setPlan(loadedPlan)
-          setExpandedAspect(null)
-          setEditingDetailId(null)
+          const json = decodeURIComponent(escape(atob(String(reader.result).trim())))
+          replace(normalizePlan(JSON.parse(json)))
+          setStep(0)
         } catch (error) {
-          console.error('Failed to load file:', error)
-          alert('Fout bij het laden van bestand. Controleer of het een geldig .gpl bestand is.')
+          console.error(error)
+          window.alert('Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?')
         }
       }
       reader.readAsText(file)
@@ -363,129 +121,191 @@ function App() {
     input.click()
   }
 
-  return isCodeEditorOpen ? (
-    <CodeEditor 
-      plan={plan} 
-      onPlanChange={setPlan} 
-      onClose={() => setIsCodeEditorOpen(false)} 
-    />
-  ) : (
-    <Box minH="100vh" h="100vh" bg="gray.50" overflow="hidden" display="flex" flexDir="column">
-      {/* Action Bar */}
-      <ActionBar 
-        onNew={handleNew}
-        onExportPNG={handleExportPNG} 
-        onExportSVG={handleExportSVG} 
-        onSave={handleSave} 
-        onLoad={handleLoad}
-        onToggleCodeEditor={() => setIsCodeEditorOpen(true)}
-        onShowDisclaimer={() => setIsDisclaimerOpen(true)}
-        onAddTemplate={handleAddTemplate}
-        isExporting={isExporting}
-        lastSavedTime={lastSavedTime}
-        pageSize={pageSize}
-        onPageSizeChange={setPageSize}
-        pageOrientation={pageOrientation}
-        onPageOrientationChange={setPageOrientation}
-      />
-      
-      {/* Main Content */}
-      <HStack h="100%" w="100%" gap={0} flex={1} align="stretch" overflow="hidden">
-          {/* Sidebar */}
-          <SidePanel 
-            plan={plan} 
-            onUpdate={setPlan} 
-            onAspectClick={handleAspectClick}
-            expandedAspect={expandedAspect}
-            onExpandedAspectChange={setExpandedAspect}
-            onDetailClick={handleDetailClick}
-            onSectionClick={handleSectionClick}
-          />
-          
-          {/* Main canvas */}
-          <Box flex={1} h="100%" bg="white" overflow="hidden">
-            <MindmapVisualization 
-              ref={mindmapRef}
-              plan={plan} 
-              onUpdate={setPlan}
-              expandedAspect={expandedAspect}
-              onExpandedAspectChange={setExpandedAspect}
-              editingDetailId={editingDetailId}
-              onEditingDetailIdChange={setEditingDetailId}
-              editingDetailValue={editingDetailValue}
-              onEditingDetailValueChange={setEditingDetailValue}
-              pageSize={pageSize}
-              pageOrientation={pageOrientation}
-            />
-          </Box>
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true)
+    try {
+      await fn()
+    } catch (error) {
+      console.error(error)
+      window.alert('Exporteren is mislukt.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const exportPng = () => run(async () => previewRef.current?.exportPng())
+  const exportSvg = () => run(async () => previewRef.current?.exportSvg())
 
-          {/* Section Editor Panel */}
-          {editingSectionId && (
-            <Box 
-              w="400px" 
-              bg="gray.50" 
-              borderLeft="1px solid" 
-              borderColor="gray.200"
-              p={4}
-              overflowY="auto"
-              display="flex"
-              flexDir="column"
-              gap={4}
-            >
-              <div>
-                <Text fontWeight="bold" mb={1}>Sectie bewerken</Text>
-                <Text fontSize="sm" color="gray.600" mb={3}>
-                  {(() => {
-                    let aspect: LifeAspect | undefined
-                    if (editingSectionId.parentAspectId) {
-                      const parentAspect = plan.aspects.find(a => a.id === editingSectionId.parentAspectId)
-                      if (parentAspect && parentAspect.subAspects) {
-                        aspect = parentAspect.subAspects.find(sa => sa.id === editingSectionId.aspectId)
-                      }
-                    } else {
-                      aspect = plan.aspects.find(a => a.id === editingSectionId.aspectId)
-                    }
-                    return aspect?.details[editingSectionId.detailIndex]?.content.replace(/<[^>]*>/g, '').substring(0, 40) + '...' || 'Detail'
-                  })()}
-                </Text>
-                {editingSectionId && (
-                  <VStack gap={3} align="stretch">
-                    <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 'bold', marginBottom: '4px' }}>Sectie naam</label>
-                      <input
-                        type="text"
-                        value={editingSectionTitle}
-                        onChange={(e) => setEditingSectionTitle(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '8px',
-                          border: '1px solid #cbd5e0',
-                          borderRadius: '4px',
-                          fontFamily: 'inherit',
-                          fontSize: '14px',
-                          boxSizing: 'border-box'
-                        }}
-                        placeholder="Voer sectie naam in..."
-                      />
-                    </div>
-                    <WysiwygEditor
-                      value={editingSectionValue}
-                      onChange={setEditingSectionValue}
-                      onSave={handleSectionSave}
-                      onCancel={() => {
-                        setEditingSectionId(null)
-                        setEditingSectionValue('')
-                        setEditingSectionTitle('')
-                      }}
-                    />
-                  </VStack>
-                )}
-              </div>
-            </Box>
-          )}
-        </HStack>
-        <Disclaimer isOpen={isDisclaimerOpen} onClose={() => setIsDisclaimerOpen(false)} />
-    </Box>
+  // Printing uses a print-resolution image of the sheet so paper matches the preview exactly.
+  const print = () =>
+    run(async () => {
+      const src = await previewRef.current?.renderPng()
+      if (src) setPrintSrc(src)
+    })
+  useEffect(() => {
+    if (!printSrc) return
+    const after = () => setPrintSrc(null)
+    window.addEventListener('afterprint', after, { once: true })
+    const t = setTimeout(() => window.print(), 50)
+    return () => {
+      clearTimeout(t)
+      window.removeEventListener('afterprint', after)
+    }
+  }, [printSrc])
+
+  const wipe = () => {
+    if (!window.confirm('Alles wat Gezinsplan op dit toestel bewaart wissen? Bewaar het plan eerst als bestand als je het nog nodig hebt. Dit kan niet ongedaan gemaakt worden.')) return
+    store.wipe()
+    setPage('A4', 'landscape')
+    localStorage.removeItem('gezinsplan_page_size')
+    localStorage.removeItem('gezinsplan_page_orientation')
+    setStep(0)
+    setMode('overview')
+    setInfo(null)
+    notify('Alle gegevens op dit toestel zijn gewist')
+  }
+
+  const selectFromPreview = (aspectId: string) => {
+    const found = findAspect(plan, aspectId)
+    const top = found?.parent ?? found?.aspect
+    if (!top) return
+    if (mode === 'steps') {
+      setStep(steps.findIndex((s) => s.kind === 'domain' && s.id === top.id))
+      setBigPreview(false)
+    } else {
+      setBigPreview(false)
+      requestAnimationFrame(() => {
+        const el = document.getElementById(`domain-${aspectId}`)
+        el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        el?.classList.add('flash')
+        setTimeout(() => el?.classList.remove('flash'), 1200)
+      })
+    }
+  }
+
+  const page = pageSizeMm(pageSize, orientation)
+  const savedText = store.savedAt ? 'Bewaard op dit toestel' : ''
+
+  if (mode === 'code') {
+    return <CodeEditor plan={plan} onPlanChange={replace} onClose={() => setMode('overview')} />
+  }
+
+  return (
+    <PlanContext.Provider value={ctx}>
+      <div className="app">
+        <header className="topbar">
+          <span className="wordmark">Gezinsplan</span>
+          <nav className="tabs" aria-label="Weergave">
+            <button type="button" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>Overzicht</button>
+            <button type="button" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>Stap voor stap</button>
+            <button type="button" aria-pressed={false} onClick={() => setMode('code')}>Tekstcode</button>
+          </nav>
+          <div className="topbar-fill" />
+          <button type="button" className="icon-btn" aria-label="Ongedaan maken (Ctrl+Z)" title="Ongedaan maken (Ctrl+Z)" disabled={!store.canUndo} onClick={undo}>
+            <FiCornerUpLeft aria-hidden />
+          </button>
+          <button type="button" className="icon-btn" aria-label="Opnieuw (Ctrl+Shift+Z)" title="Opnieuw (Ctrl+Shift+Z)" disabled={!store.canRedo} onClick={redo}>
+            <FiCornerUpRight aria-hidden />
+          </button>
+          <button type="button" className="saved" onClick={() => setInfo('privacy')} title="Er wordt niets online bewaard. Meer in de privacyverklaring.">
+            {savedText || 'Niets online'}
+          </button>
+          <Menu
+            label="Bestand"
+            className="btn"
+            items={[
+              { label: 'Nieuw plan', onSelect: newPlan },
+              { label: 'Openen…', onSelect: openFile },
+              { label: 'Bewaren als bestand', onSelect: saveFile },
+              { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true },
+              { label: 'Exporteren als PNG', onSelect: exportPng, separatorBefore: true },
+              { label: 'Exporteren als SVG', onSelect: exportSvg },
+              { label: 'Over Gezinsplan', onSelect: () => setInfo('over'), separatorBefore: true },
+              { label: 'Privacyverklaring', onSelect: () => setInfo('privacy') },
+              { label: 'Cookieverklaring', onSelect: () => setInfo('cookies') },
+              { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true },
+            ]}
+          />
+          <button type="button" className="btn btn-ink" onClick={print} disabled={busy}>
+            Afdrukken
+          </button>
+        </header>
+
+        {mode === 'steps' && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
+
+        <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
+          <section className="editor-pane" aria-label="Plan bewerken">
+            {mode === 'overview' ? (
+              <OverviewView onLoadExample={loadExample} />
+            ) : (
+              <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={saveFile} />
+            )}
+            <footer className="legal">
+              <button type="button" className="link-btn inline muted" onClick={() => setInfo('privacy')}>Privacy</button>
+              <span aria-hidden>·</span>
+              <button type="button" className="link-btn inline muted" onClick={() => setInfo('cookies')}>Cookies</button>
+              <span aria-hidden>·</span>
+              <button type="button" className="link-btn inline muted" onClick={() => setInfo('over')}>Over</button>
+              <span className="legal-note">Je plan blijft op dit toestel. Wij bewaren niets.</span>
+            </footer>
+          </section>
+
+          <section className="preview-pane" aria-label="Afdrukvoorbeeld">
+            <div className="preview-bar">
+              <span className="preview-label">Afdruk</span>
+              <label className="select">
+                <span className="sr-only">Papierformaat</span>
+                <select value={pageSize} onChange={(e) => setPage(e.target.value as PageSize, orientation)}>
+                  <option value="A4">A4</option>
+                  <option value="A3">A3</option>
+                </select>
+              </label>
+              <label className="select">
+                <span className="sr-only">Oriëntatie</span>
+                <select value={orientation} onChange={(e) => setPage(pageSize, e.target.value as PageOrientation)}>
+                  <option value="landscape">Liggend</option>
+                  <option value="portrait">Staand</option>
+                </select>
+              </label>
+              <span className="muted small">{page.w} × {page.h} mm</span>
+              <div className="topbar-fill" />
+              <button type="button" className="icon-btn" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? 'Voorbeeld verkleinen' : 'Voorbeeld vergroten'} title={bigPreview ? 'Verkleinen' : 'Vergroten'}>
+                {bigPreview ? <FiMinimize2 aria-hidden /> : <FiMaximize2 aria-hidden />}
+              </button>
+            </div>
+            <PlanPreview
+              ref={previewRef}
+              plan={plan}
+              pageSize={pageSize}
+              orientation={orientation}
+              onSelect={selectFromPreview}
+              activeId={mode === 'steps' && activeStep?.kind === 'domain' ? activeStep.id : null}
+            />
+            <p className="preview-hint muted small">Klik op een kaart om ernaartoe te gaan.</p>
+          </section>
+        </main>
+
+        {toast && (
+          <div className="toast" role="status">
+            <span>{toast}</span>
+            {store.canUndo && toast.includes('verwijderd') && (
+              <button type="button" className="link-btn inline" onClick={() => { undo(); setToast(null) }}>
+                Ongedaan maken
+              </button>
+            )}
+            <button type="button" className="icon-btn small" aria-label="Melding sluiten" onClick={() => setToast(null)}>×</button>
+          </div>
+        )}
+
+        <InfoDialog tab={info} onTab={setInfo} onClose={() => setInfo(null)} onWipe={wipe} />
+      </div>
+
+      {printSrc && (
+        <div className="print-area">
+          <style>{`@page { size: ${pageSize} ${orientation}; margin: 8mm; }`}</style>
+          <img src={printSrc} alt="" />
+        </div>
+      )}
+    </PlanContext.Provider>
   )
 }
 
