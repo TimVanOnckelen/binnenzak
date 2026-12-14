@@ -3,7 +3,7 @@
 - **Status:** Aanvaard
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
-- **Gerelateerd:** architectuur §9.3; ADR-0004, ADR-0005; B-01; [#13](https://github.com/TimVanOnckelen/gezinsplan/issues/13)
+- **Gerelateerd:** architectuur §9.3; ADR-0004, ADR-0005; B-01; [#13](https://github.com/TimVanOnckelen/binnenzak/issues/13)
 
 ## Context
 

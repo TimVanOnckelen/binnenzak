@@ -3,7 +3,7 @@
 - **Status:** Aanvaard
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
-- **Gerelateerd:** architectuur §5.2 en §6.4; ADR-0001, ADR-0002, ADR-0004, ADR-0006; B-02, B-18; [#10](https://github.com/TimVanOnckelen/gezinsplan/issues/10)
+- **Gerelateerd:** architectuur §5.2 en §6.4; ADR-0001, ADR-0002, ADR-0004, ADR-0006; B-02, B-18; [#10](https://github.com/TimVanOnckelen/binnenzak/issues/10)
 
 ## Context
 

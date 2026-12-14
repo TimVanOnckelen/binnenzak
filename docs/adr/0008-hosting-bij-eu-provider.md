@@ -3,7 +3,7 @@
 - **Status:** Vervangen door [ADR-0010](0010-europese-leveranciers.md): "echt Europees", niet alleen gehost in de EU
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
-- **Gerelateerd:** architectuur §8; ADR-0001, ADR-0005; B-05; [#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2)
+- **Gerelateerd:** architectuur §8; ADR-0001, ADR-0005; B-05; [#2](https://github.com/TimVanOnckelen/binnenzak/issues/2)
 
 ## Context
 
@@ -15,7 +15,7 @@ Gezinsplan draait vandaag op Vercel, een Amerikaans bedrijf. Op onze servers sta
 
 ## Beslissing
 
-**Zowel de statische apps als de licentie-API draaien bij een provider met hoofdzetel en datacenters in de EU.** Kandidaten zijn Scaleway (FR), OVHcloud (FR) en Bunny.net (SI, CDN en storage). De definitieve keuze volgt na een vergelijking in [#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2): prijs, headers per pad, serverless-functies, logbeleid en eigen domein.
+**Zowel de statische apps als de licentie-API draaien bij een provider met hoofdzetel en datacenters in de EU.** Kandidaten zijn Scaleway (FR), OVHcloud (FR) en Bunny.net (SI, CDN en storage). De definitieve keuze volgt na een vergelijking in [#2](https://github.com/TimVanOnckelen/binnenzak/issues/2): prijs, headers per pad, serverless-functies, logbeleid en eigen domein.
 
 **Eisen:**
 - eigen security-headers en CSP;

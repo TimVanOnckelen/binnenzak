@@ -4,7 +4,7 @@
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
 - **Vervangt:** [ADR-0008](0008-hosting-bij-eu-provider.md) (hosting bij een EU-provider)
-- **Gerelateerd:** ADR-0001, ADR-0005; B-05, B-23; [leveranciersregister](../specs/leveranciers.md); [#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2)
+- **Gerelateerd:** ADR-0001, ADR-0005; B-05, B-23; [leveranciersregister](../specs/leveranciers.md); [#2](https://github.com/TimVanOnckelen/binnenzak/issues/2)
 
 ## Context
 

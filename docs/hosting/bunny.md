@@ -1,6 +1,6 @@
 # Hosting op Bunny.net
 
-> De app draait op **Bunny.net** (BunnyWay d.o.o., Slovenië): opslag in een Storage Zone, levering via een Pull Zone (CDN) met alleen servers in de EU/EER. Keuze en toets: [B-23](../specs/beslissingen.md), [ADR-0010](../adr/0010-europese-leveranciers.md), [leveranciersregister](../specs/leveranciers.md). Uitvoering: [#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2).
+> De app draait op **Bunny.net** (BunnyWay d.o.o., Slovenië): opslag in een Storage Zone, levering via een Pull Zone (CDN) met alleen servers in de EU/EER. Keuze en toets: [B-23](../specs/beslissingen.md), [ADR-0010](../adr/0010-europese-leveranciers.md), [leveranciersregister](../specs/leveranciers.md). Uitvoering: [#2](https://github.com/TimVanOnckelen/binnenzak/issues/2).
 >
 > Legende: ✅ aangetoond · ⏳ te verifiëren · ❌ niet voldaan
 
@@ -32,7 +32,7 @@ Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert
 - [ ] Alles uit §0, plus de rest van de controlelijst in §3 (CNAME, scores van de scanners).
 - [ ] Vercel volledig uitgefaseerd volgens §8, uiterlijk op **2026-12-31**.
 
-**Geen voorwaarde voor #2** (besluit PO, 2026-12-14): het schriftelijke antwoord van Bunny op Q-03 vraag 4 (operationele logs, bewaartermijn, locatie). De app levert alleen code, en met de logging uit en een routingfilter op de EU blijft het risico klein. Het antwoord is wel een voorwaarde voor de DPIA ([#32](https://github.com/TimVanOnckelen/gezinsplan/issues/32)) en voor de licentie-API. De ⏳ in §6 blijven daarom staan tot het antwoord er is.
+**Geen voorwaarde voor #2** (besluit PO, 2026-12-14): het schriftelijke antwoord van Bunny op Q-03 vraag 4 (operationele logs, bewaartermijn, locatie). De app levert alleen code, en met de logging uit en een routingfilter op de EU blijft het risico klein. Het antwoord is wel een voorwaarde voor de DPIA ([#32](https://github.com/TimVanOnckelen/binnenzak/issues/32)) en voor de licentie-API. De ⏳ in §6 blijven daarom staan tot het antwoord er is.
 
 ## 1. Opzet
 
@@ -167,7 +167,7 @@ De app zelf logt niets naar een server en stuurt geen inhoud naar Bunny (ADR-000
 | Logs van de Storage Zone | De uploads komen van GitHub-runners (CI), niet van eindgebruikers. Of Bunny die apart logt, is niet bekend. | ⏳ Q-03 vraag 4 |
 | Wie heeft toegang? | Het Bunny-account van de PO. Bunny zelf: zie E2 in het register. | ⏳ Q-03 vraag 1 |
 
-Werk deze tabel bij zodra Bunny vraag 4 beantwoordt, en neem ze over in de DPIA ([#32](https://github.com/TimVanOnckelen/gezinsplan/issues/32)).
+Werk deze tabel bij zodra Bunny vraag 4 beantwoordt, en neem ze over in de DPIA ([#32](https://github.com/TimVanOnckelen/binnenzak/issues/32)).
 
 ## 7. Rollback
 

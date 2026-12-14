@@ -3,7 +3,7 @@
 - **Status:** Aanvaard
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
-- **Gerelateerd:** architectuur §7; `docs/seats.html`; ADR-0001; B-10, B-11, B-13, B-15; [#18](https://github.com/TimVanOnckelen/gezinsplan/issues/18)–[#20](https://github.com/TimVanOnckelen/gezinsplan/issues/20), [#25](https://github.com/TimVanOnckelen/gezinsplan/issues/25)
+- **Gerelateerd:** architectuur §7; `docs/seats.html`; ADR-0001; B-10, B-11, B-13, B-15; [#18](https://github.com/TimVanOnckelen/binnenzak/issues/18)–[#20](https://github.com/TimVanOnckelen/binnenzak/issues/20), [#25](https://github.com/TimVanOnckelen/binnenzak/issues/25)
 
 ## Context
 

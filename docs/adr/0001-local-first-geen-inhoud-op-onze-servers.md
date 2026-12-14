@@ -52,8 +52,8 @@ Onze servers leveren alleen **statische code** en een **licentie-API** die enkel
 - Geen analytics op inhoud, en dus minder productinzicht.
 
 ### Wat dit vraagt in de bouw
-- Een strikte CSP met een allowlist van domeinen, en een privacy-guard die dat in CI controleert ([#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2), [#6](https://github.com/TimVanOnckelen/gezinsplan/issues/6)).
-- Geen externe lettertypes, afbeeldingen of trackers ([#3](https://github.com/TimVanOnckelen/gezinsplan/issues/3), [#4](https://github.com/TimVanOnckelen/gezinsplan/issues/4)).
+- Een strikte CSP met een allowlist van domeinen, en een privacy-guard die dat in CI controleert ([#2](https://github.com/TimVanOnckelen/binnenzak/issues/2), [#6](https://github.com/TimVanOnckelen/binnenzak/issues/6)).
+- Geen externe lettertypes, afbeeldingen of trackers ([#3](https://github.com/TimVanOnckelen/binnenzak/issues/3), [#4](https://github.com/TimVanOnckelen/binnenzak/issues/4)).
 - Elke nieuwe functie krijgt bij de review de vraag: verlaat er inhoud de browser, en zo ja, naar wie?
 
 ## Wanneer herzien?
