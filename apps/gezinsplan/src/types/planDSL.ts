@@ -106,6 +106,28 @@ const qrAltMatch = (alt: string) => {
   return alt.match(QR_ALT_LEGACY);
 };
 
+/**
+ * Bouwt de alt-tekst van een QR-code bij het tonen opnieuw op in de actieve taal. In het plan staat
+ * de tekst van het moment van aanmaken (en dus de taal van toen); zo volgt ze een taalwissel.
+ * Andere afbeeldingen blijven ongemoeid.
+ */
+export function localizeQrAlts(html: string): string {
+  if (!html.includes("<img")) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  let changed = false;
+  template.content.querySelectorAll("img[alt]").forEach((img) => {
+    const match = qrAltMatch(img.getAttribute("alt") ?? "");
+    if (!match) return;
+    const alt = qrAlt(match[1]);
+    if (alt !== img.getAttribute("alt")) {
+      img.setAttribute("alt", alt);
+      changed = true;
+    }
+  });
+  return changed ? template.innerHTML : html;
+}
+
 function serializeDetail(detail: Detail): string {
   let dsl = "";
   const { text: withoutImages, images } = extractImages(detail.content);

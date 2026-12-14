@@ -4,7 +4,8 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
-import { useTheme } from './useTheme'
+import { useIsPhone } from './useIsPhone'
+import { NEXT_THEME, useTheme, type Theme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
 import { FILE_EXTENSION } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
@@ -163,7 +164,15 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     if (loadRemovedImages > 0) showNotice({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(loadRemovedImages) })
   }, [loadRemovedImages, showNotice])
   const [mode, setMode] = useState<Mode>('overview')
+  const phone = useIsPhone()
   const [theme, cycleTheme] = useTheme()
+  // Melding voor schermlezers na een themawissel: de menuknop sluit, dus anders is er geen terugkoppeling.
+  const [themeStatus, setThemeStatus] = useState('')
+  const themeName = (th: Theme) => (th === 'light' ? t('app.themaGewijzigdLicht') : th === 'dark' ? t('app.themaGewijzigdDonker') : t('app.themaGewijzigdSysteem'))
+  const changeTheme = () => {
+    setThemeStatus(themeName(NEXT_THEME[theme]))
+    cycleTheme()
+  }
   const [step, setStep] = useState(0)
   const [focusId, setFocusId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -375,6 +384,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     const docId = store.documentId
     const savedPlan = store.documentPlan
     const target = asNew ? null : linkedFile
+    // Tijdstip van de momentopname: wijzigingen tijdens het bewaren zitten niet in het bestand.
+    const snapshotAt = Date.now()
     // Met een gekoppeld bestand (Chrome, Edge): terugschrijven met ifMatch, zodat een wijziging
     // van elders niet stil overschreven wordt. Anders de kiezer, of een download (Safari, iOS).
     const saving = target
@@ -386,7 +397,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         setFileSavedPlan(savedPlan)
         // Een back-up als bestand telt als export; een PNG of SVG is geen back-up.
         closeNotice('backup-reminder')
-        backup.exported()
+        backup.exported(snapshotAt)
         if (files.hasHandle(ref)) {
           setFileLink({ ref, docId })
           notify(t('app.bewaardAlsBestand'))
@@ -584,7 +595,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.voorbeeldplanLaden'), onSelect: loadExample, separatorBefore: true, disabled: loading },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
-              { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: cycleTheme, separatorBefore: true },
+              { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: changeTheme, separatorBefore: true },
               { label: t('app.overGezinsplan'), onSelect: () => setInfo('over') },
               { label: t('app.privacyverklaring'), onSelect: () => setInfo('privacy') },
               { label: t('app.cookieverklaring'), onSelect: () => setInfo('cookies') },
@@ -592,7 +603,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               // alles van de origin en beëindigt de sessie, in plaats van alleen het plan.
               shared
                 ? { label: textSharedLogout(), onSelect: logout, danger: true, separatorBefore: true }
-                : { label: t('app.gegevensVanDitToestelWissen'), onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
+                : { label: t('app.toestelWissen'), onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
           <Button variant="primary" onClick={print} disabled={busy}>
@@ -654,9 +665,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               onSelect={selectFromPreview}
               activeId={mode === 'steps' && activeStep?.kind === 'domain' ? activeStep.id : null}
             />
-            <p className="preview-hint muted small">{t('app.klikOpEenKaartOm')}</p>
+            <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
           </section>
         </main>
+
+        <p className="sr-only" role="status">{themeStatus}</p>
 
         {toast && (
           <div className="toast" role="status">

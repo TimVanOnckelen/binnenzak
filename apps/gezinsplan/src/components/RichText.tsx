@@ -49,7 +49,9 @@ export function RichText({ value, onChange, placeholder, autoFocus, onDone, onEn
         className={`rt rt-view ${empty ? 'rt-empty' : ''} ${className ?? ''}`}
         role="button"
         tabIndex={0}
-        aria-label={empty ? placeholder : t('richText.tekstBewerken')}
+        // Met tekst erin is de naam die tekst zelf (WCAG 2.5.3: de naam bevat de zichtbare tekst);
+        // dat het bewerkbaar is, staat in de beschrijving. Leeg: het plaatsaanduidingstekstje.
+        {...(empty ? { 'aria-label': placeholder } : { 'aria-description': t('richText.tekstBewerken') })}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('a')) return
           setEditing(true)

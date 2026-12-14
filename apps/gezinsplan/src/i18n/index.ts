@@ -42,7 +42,7 @@ const subscribe = (l: () => void) => {
 }
 
 /** Laat een component opnieuw renderen bij een taalwissel. Geeft de actieve taal terug. */
-export const useLocale = () => useSyncExternalStore(subscribe, getLocale)
+export const useLocale = () => useSyncExternalStore(subscribe, getLocale, getLocale)
 
 const fill = (tekst: string, params?: Params) =>
   params ? tekst.replace(/\{(\w+)\}/g, (m, k: string) => (k in params ? String(params[k]) : m)) : tekst

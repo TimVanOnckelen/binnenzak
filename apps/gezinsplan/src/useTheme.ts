@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 export type Theme = 'system' | 'light' | 'dark'
 
-const NEXT: Record<Theme, Theme> = { system: 'light', light: 'dark', dark: 'system' }
+export const NEXT_THEME: Record<Theme, Theme> = { system: 'light', light: 'dark', dark: 'system' }
 
 /**
  * Themakeuze (licht, donker, volgt het toestel) via data-theme op <html>, zoals de tokens het verwachten.
@@ -15,5 +15,5 @@ export function useTheme(): [Theme, () => void] {
     if (theme === 'system') root.removeAttribute('data-theme')
     else root.setAttribute('data-theme', theme)
   }, [theme])
-  return [theme, () => setTheme((t) => NEXT[t])]
+  return [theme, () => setTheme((t) => NEXT_THEME[t])]
 }

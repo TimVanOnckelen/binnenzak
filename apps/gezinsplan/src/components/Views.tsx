@@ -1,4 +1,4 @@
-import { Button, TextField } from '@binnenzak/ui'
+import { Button, Checkbox, TextField } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { FiCheck } from 'react-icons/fi'
 import type { FamilyPlan } from '../types'
@@ -88,10 +88,7 @@ export function DomainPicker({ compact = false }: { compact?: boolean }) {
       <legend>{t('views.welkeLevensdomeinenBesprekenJullie')}</legend>
       <div className="picker-grid">
         {STANDARD_DOMAINS.map((domein) => (
-          <label key={domein} className="check">
-            <input type="checkbox" checked={has(domein)} onChange={() => toggle(domein)} />
-            {domein}
-          </label>
+          <Checkbox key={domein} label={domein} checked={has(domein)} onChange={() => toggle(domein)} />
         ))}
       </div>
       <AddDomainButton />

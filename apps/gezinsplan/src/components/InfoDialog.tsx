@@ -21,7 +21,7 @@ const PUBLISHER = {
   city: '2100 Deurne',
   companyNumber: 'BE 0672.654.319',
 }
-const LAST_UPDATED = formatDate(new Date(2026, 11, 14))
+const LAST_UPDATED = new Date(2026, 11, 14)
 
 export function InfoDialog({
   tab,
@@ -133,7 +133,7 @@ function SharedDeviceSection({ shared }: { shared: SharedInfo }) {
         <Rich id="infoDialog.t47" /></p>
       {shared ? (
         <p>
-          <Rich id="infoDialog.t48" params={{ duur: minutes(shared.idleMinutes) }} /></p>
+          <Rich id="infoDialog.t48" params={{ minuten: minutes(shared.idleMinutes) }} /></p>
       ) : (
         <p>{t('infoDialog.t15')}</p>
       )}
@@ -145,7 +145,7 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
   return (
     <article>
       <h1 id="info-title">{t('infoDialog.t16')}</h1>
-      <p className="muted">{t('infoDialog.t17')} {LAST_UPDATED}</p>
+      <p className="muted">{t('infoDialog.t17', { datum: formatDate(LAST_UPDATED) })}</p>
 
       <p className="lead">
         <Rich id="infoDialog.t57" /></p>
@@ -191,7 +191,7 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
       <h2>{t('infoDialog.t29')}</h2>
       <p>{t('infoDialog.t30')}</p>
       <Button variant="danger" onClick={onWipe}>
-        {shared ? textSharedLogout() : t('app.gegevensVanDitToestelWissen')}
+        {shared ? textSharedLogout() : t('app.toestelWissen')}
       </Button>
 
       <Contact />
@@ -203,7 +203,7 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
   return (
     <article>
       <h1 id="info-title">{t('infoDialog.t31')}</h1>
-      <p className="muted">{t('infoDialog.t17')} {LAST_UPDATED}</p>
+      <p className="muted">{t('infoDialog.t17', { datum: formatDate(LAST_UPDATED) })}</p>
 
       <p className="lead">
         <Rich id="infoDialog.t58" /></p>
@@ -266,7 +266,7 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
       <p>
         {t('infoDialog.t46')}</p>
       <Button variant="danger" onClick={onWipe}>
-        {shared ? textSharedLogout() : t('app.gegevensVanDitToestelWissen')}
+        {shared ? textSharedLogout() : t('app.toestelWissen')}
       </Button>
 
       <Contact />

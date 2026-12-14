@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { act } from 'react'
+import { act, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AppHeader, AppIcon, Button, NoticeBar, StorageBadge, TextField, fontEmbedCSS } from './index'
+import { AppHeader, AppIcon, Button, Checkbox, NoticeBar, StorageBadge, TextField, fontEmbedCSS } from './index'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -25,6 +25,43 @@ describe('Button', () => {
     const host = mount(<Button onClick={onClick}>Ok</Button>)
     act(() => host.querySelector('button')!.click())
     expect(onClick).toHaveBeenCalledOnce()
+  })
+  it('geeft de ref door aan de knop (React 19)', () => {
+    const ref = createRef<HTMLButtonElement>()
+    mount(<Button ref={ref}>Ok</Button>)
+    expect(ref.current).toBeInstanceOf(HTMLButtonElement)
+  })
+  it.each([
+    ['default', 'btn'],
+    ['primary', 'btn btn-ink'],
+    ['danger', 'btn btn-danger'],
+    ['plain', 'btn-plain'],
+    ['link', 'link-btn'],
+    ['link-muted', 'link-btn muted'],
+    ['icon', 'icon-btn'],
+  ] as const)('variant %s geeft klasse %s', (variant, klasse) => {
+    expect(renderToStaticMarkup(<Button variant={variant}>Ok</Button>)).toContain(`class="${klasse}"`)
+  })
+  it('bare heeft geen eigen klasse, maar neemt className over', () => {
+    const html = renderToStaticMarkup(<Button variant="bare" className="tab">Ok</Button>)
+    expect(html).toContain('class="tab"')
+  })
+  it('voegt small en inline toe en laat type=submit toe', () => {
+    const html = renderToStaticMarkup(<Button variant="icon" small inline type="submit" aria-label="Sluiten">x</Button>)
+    expect(html).toContain('class="icon-btn small inline"')
+    expect(html).toContain('type="submit"')
+  })
+})
+
+describe('Checkbox', () => {
+  it('koppelt de tekst aan het vakje en schakelt bij een klik op de tekst', () => {
+    const onChange = vi.fn()
+    const host = mount(<Checkbox label="Wonen" checked={false} onChange={onChange} />)
+    const label = host.querySelector('label')!
+    expect(label.querySelector('input')?.type).toBe('checkbox')
+    expect(label.textContent).toBe('Wonen')
+    act(() => label.click())
+    expect(onChange).toHaveBeenCalledOnce()
   })
 })
 
