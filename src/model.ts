@@ -279,7 +279,7 @@ export function examplePlan(): FamilyPlan {
     '<strong>Gezin:</strong> Woont met beide ouders en zus in Antwerpen',
     '<strong>Vrienden:</strong> Vaste groep van 4-5 vrienden uit school',
     '<strong>Contact:</strong> Warm gezin, goed sociaal contact',
-    '<strong>Contactkaart ouders:</strong>' + qrImage('https://example.com/contact/ouders'),
+    '<strong>Contactkaart ouders:</strong>' + qrImage('https://voorbeeld.example/contact/ouders'),
   ])
   gezin.details[2].startNewRow = false
   const gezondheid = newAspect('Gezondheid & Welzijn', COLORS[2], [
