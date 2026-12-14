@@ -56,6 +56,10 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
   const ref = useRef<HTMLDialogElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const pending = useRef<Registration | null>(null)
+  const confirmButton = useRef<HTMLButtonElement>(null)
+  // Alleen na een keuze van de gebruiker de focus verzetten, niet bij het eerste laden: wie
+  // intussen al naar "Sluiten" tabde, mag daar blijven.
+  const acted = useRef(false)
   const [view, setView] = useState<View>('laden')
   const [error, setError] = useState<CryptoErrorCode | null>(null)
   const [orphan, setOrphan] = useState(false)
@@ -82,6 +86,15 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
     }
   }, [actions])
 
+  // WCAG 2.4.3 en 3.2.2: bij elke weergavewissel verdwijnt de knop met de focus. Waarom de kop
+  // en niet de volgende knop: na aanzetten zou Enter anders meteen "Passkey uitzetten" kiezen.
+  // Alleen bij de tweede bevestiging is de nieuwe knop de enige zinvolle volgende stap.
+  useEffect(() => {
+    if (!acted.current) return
+    if (view === 'bevestig') confirmButton.current?.focus()
+    else heading.current?.focus()
+  }, [view])
+
   const fail = (e: unknown, back: View) => {
     const code = isCryptoError(e) ? e.code : 'passkey-geannuleerd'
     console.error('Passkey mislukt:', code)
@@ -107,6 +120,7 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
 
   // Binnen de klik: geen await vóór register (gebruikersgebaar voor WebAuthn).
   const enable = () => {
+    acted.current = true
     setError(null)
     setView('bezig')
     actions.register().then((reg) => {
@@ -119,6 +133,7 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
   const confirmAgain = () => {
     const reg = pending.current
     if (!reg) return
+    acted.current = true
     setError(null)
     setView('bezig')
     actions.confirm(reg).then(finish, (e: unknown) => fail(e, 'bevestig'))
@@ -126,6 +141,7 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
 
   const disable = () => {
     if (!window.confirm(TEXT_PASSKEY_DISABLE_CONFIRM)) return
+    acted.current = true
     setView('bezig')
     actions.turnOff().then(
       () => {
@@ -175,7 +191,7 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
             </>
           )}
           {view === 'bevestig' && (
-            <button type="button" className="btn btn-ink" onClick={confirmAgain}>{TEXT_PASSKEY_CONFIRM_AGAIN}</button>
+            <button type="button" className="btn btn-ink" ref={confirmButton} onClick={confirmAgain}>{TEXT_PASSKEY_CONFIRM_AGAIN}</button>
           )}
           {view === 'aan' && (
             <button type="button" className="btn btn-danger" onClick={disable}>{TEXT_PASSKEY_DISABLE}</button>

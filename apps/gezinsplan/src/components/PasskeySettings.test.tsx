@@ -116,6 +116,62 @@ describe('PasskeySettings', () => {
   })
 })
 
+// WCAG 2.4.3 en 3.2.2: de knop met de focus verdwijnt bij elke weergavewissel. De focus mag dan
+// niet op de dialoog of de body vallen.
+describe('PasskeySettings: focus na een weergavewissel', () => {
+  const title = (el: HTMLElement) => el.querySelector('#passkey-title')
+
+  it('na aanzetten: de focus op de kop, niet op de body', async () => {
+    const el = await render(<PasskeySettings actions={actions()} onBackup={() => {}} onChanged={() => {}} onClose={() => {}} />)
+    button(el, 'Passkey aanzetten')!.focus()
+    await click(button(el, 'Passkey aanzetten'))
+    expect(button(el, 'Passkey uitzetten')).toBeDefined()
+    expect(document.activeElement).toBe(title(el))
+  })
+
+  it('tijdens het werk staat de focus op de kop', async () => {
+    let resolve: (r: Registration) => void = () => {}
+    const a = actions({ register: vi.fn(() => new Promise<Registration>((r) => { resolve = r })) })
+    const el = await render(<PasskeySettings actions={a} onBackup={() => {}} onChanged={() => {}} onClose={() => {}} />)
+    button(el, 'Passkey aanzetten')!.focus()
+    await click(button(el, 'Passkey aanzetten'))
+    expect(button(el, 'Passkey aanzetten')).toBeUndefined()
+    expect(document.activeElement).toBe(title(el))
+    await act(async () => resolve(reg(true)))
+  })
+
+  it('de tweede bevestiging krijgt de focus, ook na een mislukte poging', async () => {
+    const confirm = vi.fn().mockRejectedValueOnce(new CryptoError('passkey-geannuleerd'))
+      .mockImplementation(async (r: Registration) => ({ ...r, prf: new Uint8Array(32) }))
+    const a = actions({ register: vi.fn(async () => reg(false)), confirm })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const el = await render(<PasskeySettings actions={a} onBackup={() => {}} onChanged={() => {}} onClose={() => {}} />)
+    await click(button(el, 'Passkey aanzetten'))
+    expect(document.activeElement).toBe(button(el, 'Nog eens bevestigen'))
+    await click(button(el, 'Nog eens bevestigen'))
+    expect(document.activeElement).toBe(button(el, 'Nog eens bevestigen'))
+    await click(button(el, 'Nog eens bevestigen'))
+    expect(document.activeElement).toBe(title(el))
+  })
+
+  it('na uitzetten: de focus op de kop', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const el = await render(<PasskeySettings actions={actions({ isOn: async () => true })} onBackup={() => {}} onChanged={() => {}} onClose={() => {}} />)
+    button(el, 'Passkey uitzetten')!.focus()
+    await click(button(el, 'Passkey uitzetten'))
+    expect(button(el, 'Passkey aanzetten')).toBeDefined()
+    expect(document.activeElement).toBe(title(el))
+  })
+
+  it('uitzetten geannuleerd: de focus blijft op de knop', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const el = await render(<PasskeySettings actions={actions({ isOn: async () => true })} onBackup={() => {}} onChanged={() => {}} onClose={() => {}} />)
+    button(el, 'Passkey uitzetten')!.focus()
+    await click(button(el, 'Passkey uitzetten'))
+    expect(document.activeElement).toBe(button(el, 'Passkey uitzetten'))
+  })
+})
+
 describe('UnlockScreen', () => {
   it('de focus op ontgrendelen; een passkey die niet past geeft de melding van §6', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
