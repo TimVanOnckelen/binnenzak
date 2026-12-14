@@ -1,6 +1,6 @@
 # Bijdehand: architectuur voor een suite van privacy-first zorgtools
 
-> Werkdocument, versie 0.1 (december 2026)
+> Werkdocument, versie 0.2 (december 2026). Nieuw: lichtgewicht SaaS-laag voor SSO en licenties (§7)
 > Vertrekpunt: de bestaande app **Gezinsplan**
 
 ---
@@ -41,7 +41,7 @@ We zijn een *gereedschapskist*, geen *archiefkast*. We leveren het gereedschap e
 
 Deze principes zijn de "grondwet" van de suite. Elke nieuwe feature wordt eraan getoetst.
 
-1. **Geen inhoud op onze servers.** Onze infrastructuur levert alleen statische bestanden (HTML/JS/CSS). Er is geen database, geen API voor inhoud en geen gebruikersaccounts bij ons.
+1. **Geen inhoud op onze servers.** Onze infrastructuur levert de app-code en beheert alleen *wie* een licentie heeft (controlevlak, zie §7). Er is geen database met dossierinhoud, geen API die inhoud aanneemt en geen eigen wachtwoorden: gebruikers melden zich aan via SSO van hun organisatie.
 2. **Bring your own storage.** Gegevens staan op één van drie plaatsen, en de gebruiker kiest zelf:
    - het eigen toestel (browseropslag),
    - een bestand dat de gebruiker zelf bewaart (export/import),
@@ -76,13 +76,18 @@ flowchart LR
     GWS["Google Workspace van de organisatie<br/>Drive"]
     File["Bestand op schijf<br/>.bijdehand"]
 
+    Lic["Licentie-API (controlevlak)<br/>alleen tenant, seats, abonnement"]
+    IdP["SSO: Entra ID / Google"]
+
     Static -. "laadt app-code (1x, daarna offline)" .-> Browser
+    Shell -- "SSO-login" --> IdP
+    Shell <-- "licentietoken, geen inhoud" --> Lic
     Conn <-- "OAuth + Graph API<br/>rechtstreeks vanuit browser" --> M365
     Conn <-- "OAuth + Drive API<br/>rechtstreeks vanuit browser" --> GWS
     Conn <--> File
 ```
 
-**Het belangrijkste kenmerk:** er loopt geen pijl met inhoud van de browser naar onze hosting. Alle data gaat tussen de browser en opslag die de gebruiker of de organisatie zelf beheert.
+**Het belangrijkste kenmerk:** er loopt geen pijl met inhoud van de browser naar onze hosting of licentie-API. Alle inhoud gaat tussen de browser en opslag die de gebruiker of de organisatie zelf beheert. De licentie-API weet alleen *dat* iemand van organisatie X een seat heeft.
 
 ---
 
@@ -96,11 +101,15 @@ bijdehand/
 │   ├── shell/            # launcher, instellingen, "verbind je opslag"
 │   ├── gezinsplan/       # huidige app, gemigreerd
 │   ├── netwerkkaart/
+│   ├── admin/            # beheerportaal (seats, abonnement, facturen)
 │   └── ...
+├── services/
+│   └── license-api/      # controlevlak: SSO-tokens in, licentietokens uit (§7)
 ├── packages/
 │   ├── core/             # bestandsformaat, schema-migraties, opslag-API, crypto
 │   ├── connectors/       # local-file, indexeddb, m365, google
 │   ├── ui/               # gedeeld design system (Chakra-thema, componenten)
+│   ├── license/          # licentietoken ophalen, lokaal verifiëren, grace-periode
 │   ├── export/           # PDF / PNG / SVG / DOCX-export, client-side
 │   └── privacy-guard/    # CSP-config, lint-regels, runtime netwerk-check
 └── docs/
@@ -127,7 +136,7 @@ Eén gemeenschappelijke "envelop" voor alle apps. Het huidige `.gpl`-bestand wor
 
 - **Migraties:** elke app levert `migrate(fromVersion, payload)`. Oude bestanden blijven dus altijd te openen.
 - **Optionele versleuteling met een wachtwoordzin** (WebCrypto, AES-GCM). Nuttig voor bestanden op een USB-stick of in een mailbijlage. Wij kennen het wachtwoord niet en kunnen het dus ook niet herstellen. Dat moet duidelijk in de UI staan.
-- **Afbeeldingen ingebed** als data-URL, niet als externe link (zie §8).
+- **Afbeeldingen ingebed** als data-URL, niet als externe link (zie §9).
 
 ### 5.3 Opslag-API (connectors)
 
@@ -199,21 +208,151 @@ Wil je met twee begeleiders aan hetzelfde plan werken, dan gebeurt dat via **ged
 
 ---
 
-## 7. Privacy afdwingen: de "privacy guard"
+## 7. Lichtgewicht SaaS-laag: identiteit en licenties
+
+### 7.1 Twee gescheiden vlakken
+
+Om licenties te kunnen afdwingen, hebben we toch een kleine server nodig. Dat kan zonder het kernprincipe te breken, door de architectuur strikt in twee vlakken te splitsen:
+
+| | **Controlevlak** (Bijdehand-cloud) | **Datavlak** (browser + cloud van de organisatie) |
+|---|---|---|
+| Vraag | *Wie* mag de tools gebruiken? | *Wat* staat er in een dossier? |
+| Gegevens | Tenant-ID, pseudonieme gebruikers-ID, aantal seats, abonnementsstatus, laatste activiteit | Gezinsplannen, netwerkkaarten, namen van cliënten, ... |
+| Waar | Onze licentie-API (EU-hosting) | Toestel, bestand, OneDrive/SharePoint, Google Drive |
+| Ooit samen? | **Nee.** Het controlevlak krijgt nooit inhoud en nooit een token waarmee het inhoud zou kunnen lezen. | |
+
+De regel wordt dus: **wij weten wie een licentie heeft, maar nooit waaraan die persoon werkt.**
+
+### 7.2 Componenten
+
+```mermaid
+flowchart LR
+    subgraph Org["Organisatie"]
+        IdP["Entra ID / Google Workspace<br/>(SSO, groepen, app-rollen)"]
+        Store["OneDrive · SharePoint · Drive<br/>(inhoud)"]
+    end
+
+    subgraph Browser["Browser zorgverlener"]
+        App["Bijdehand-apps"]
+        Lic["License client<br/>(@bijdehand/license)"]
+    end
+
+    subgraph BH["Bijdehand-cloud (controlevlak, EU)"]
+        API["Licentie-API<br/>(serverless)"]
+        DB[("Licentie-DB<br/>tenants · seats · abonnementen")]
+        Admin["Beheerportaal<br/>(voor IT/coördinator)"]
+        Billing["Facturatie<br/>(Mollie/Stripe of factuur)"]
+    end
+
+    App -- "1. SSO-login (OIDC + PKCE)" --> IdP
+    Lic -- "2. ID/API-token (geen Graph-token!)" --> API
+    API --> DB
+    API -- "3. Ondertekend licentietoken" --> Lic
+    App <-- "inhoud, rechtstreeks" --> Store
+    Admin --> API
+    Billing -- "webhook: abonnement actief/verlopen" --> API
+```
+
+- **Licentie-API:** een handvol endpoints, serverless (bv. Cloudflare Workers met D1, of Azure Functions met PostgreSQL, in een EU-regio). Geen eigen wachtwoorden; alleen tokens van Microsoft of Google.
+- **Beheerportaal:** een aparte, kleine app waarin de beheerder van de organisatie seats toewijst, het verbruik ziet en facturen downloadt. Ook dit portaal is een statische app tegen dezelfde API.
+- **Facturatie:** online betalen (Mollie is gangbaar in Benelux, Stripe kan ook) én handmatig activeren voor organisaties die met een bestelbon en factuur werken. In de zorg komt dat laatste vaak voor.
+
+### 7.3 Single sign-on
+
+- **Alleen SSO, geen eigen accounts.** Aanmelden gebeurt met het werkaccount van de organisatie:
+  - **Microsoft Entra ID** (multi-tenant app, OIDC). Hiervoor bestaat de app-registratie uit §6.2 al.
+  - **Google Workspace** (OIDC; de `hd`-claim geeft het domein van de organisatie).
+  - Later eventueel **generieke OIDC/SAML** voor organisaties met een eigen identiteitsprovider (bv. via een broker als Keycloak of WorkOS). Dat pas doen als er vraag naar is.
+- **Eén login, twee doelen, maar gescheiden tokens:**
+  - een token voor **onze API** (eigen scope, bv. `api://bijdehand/license.read`) gaat naar de licentie-API;
+  - het **Graph- of Drive-token** voor de inhoud blijft in de browser en gaat nooit naar onze server.
+  
+  MSAL en Google Identity Services kunnen beide tokens uit dezelfde aanmeldsessie halen. De gebruiker logt dus maar één keer in.
+- **Tenant-onboarding:** de eerste beheerder van een organisatie geeft *admin consent* en koppelt zo de tenant (`tid`) of het Google-domein aan een abonnement.
+
+### 7.4 Licentiemodel en afdwinging
+
+**Aanbevolen model: licentie per organisatie, met seats per actieve gebruiker.**
+
+1. Een organisatie (tenant) heeft een abonnement met *N* seats en een lijst van ingeschakelde apps of features.
+2. **Wie een seat krijgt**, bepaalt de organisatie bij voorkeur zelf in haar eigen identiteitsbeheer:
+   - in Entra: *"Gebruikerstoewijzing vereist"* op de enterprise app, plus een app-rol `Bijdehand.User` die aan een groep wordt gegeven. Entra laat dan alleen die mensen binnen, en de rol staat in het token;
+   - in Google: een groep of organisatie-eenheid;
+   - als alternatief: toewijzen in ons beheerportaal, of automatisch "wie eerst komt" tot het maximum bereikt is.
+3. Bij het openen vraagt de app een **licentietoken** aan de API. De API controleert het SSO-token, de tenant, het abonnement en de seat, en geeft een **ondertekend JWT** terug (bv. 7 dagen geldig) met de rechten:
+   ```jsonc
+   {
+     "iss": "https://api.bijdehand.be",
+     "sub": "<pseudonieme gebruikers-ID>",
+     "tid": "<tenant-ID>",
+     "plan": "organisatie",
+     "features": ["gezinsplan", "netwerkkaart", "m365-opslag", "huisstijl"],
+     "exp": 1767312000
+   }
+   ```
+4. De app controleert dat token **lokaal** met onze publieke sleutel. Zo blijven de apps **offline** bruikbaar tot het token verloopt, met daarna nog een korte grace-periode.
+
+**Zacht afdwingen, nooit midden in het werk blokkeren.** In de zorg mag een begeleider niet tijdens een crisisgesprek buitengesloten worden. Daarom:
+- Een verlopen abonnement of te veel seats geeft eerst meldingen aan de beheerder, daarna een melding aan de gebruikers. Pas na de grace-periode volgt alleen-lezen.
+- **De eigen data blijft altijd toegankelijk en exporteerbaar.** Een licentie schakelt functies en apps in, maar sluit nooit iemands gegevens op. Dat volgt rechtstreeks uit principe 5.
+
+**Eerlijk over de grenzen:** een app die volledig in de browser draait, kan iemand met genoeg technische kennis altijd omzeilen. Licentie-afdwinging is hier een **drempel en een contractuele afspraak**, geen kopieerbeveiliging. Voor B2B-klanten (organisaties) is dat voldoende; zij betalen voor gemak, integraties, beheer, support en zekerheid.
+
+### 7.5 Minimale gegevens in het controlevlak
+
+| Tabel | Velden | Waarom |
+|---|---|---|
+| `tenants` | id, provider (`entra`/`google`), externe tenant-ID of domein, naam organisatie, land, aangemaakt op | Abonnement koppelen |
+| `subscriptions` | tenant, plan, seats, features, status, begin/einde, betaalreferentie | Licentie bepalen |
+| `seats` | tenant, **pseudonieme gebruikers-ID** (`oid` / `sub`), toegekend op, laatst actief | Seats tellen |
+| `admins` | tenant, pseudonieme gebruikers-ID, rol | Toegang beheerportaal |
+| `audit_log` | wie (pseudoniem), wat (bv. "seat toegewezen"), wanneer | Aantoonbaarheid voor de klant |
+
+**We slaan geen namen of e-mailadressen van gebruikers op.** Het beheerportaal toont toch namen: de browser van de beheerder zoekt de pseudonieme ID's zelf op via Graph of de Google Directory API. Die namen komen dus nooit op onze server. Alleen voor facturatie bewaren we de contactgegevens van de organisatie (facturatieadres, btw-nummer, contactpersoon).
+
+**Bewaartermijnen:** een seat zonder activiteit verdwijnt na 90 dagen. Tenantgegevens verdwijnen na het einde van het contract, behalve wat de boekhoudwetgeving vereist (facturen).
+
+### 7.6 API-oppervlak
+
+| Endpoint | Wie | Doel |
+|---|---|---|
+| `POST /v1/license/token` | gebruiker | SSO-token in, licentietoken uit |
+| `GET /v1/.well-known/jwks.json` | iedereen | Publieke sleutels om licentietokens te controleren |
+| `POST /v1/tenants/onboard` | eerste beheerder | Tenant koppelen na admin consent |
+| `GET/PUT /v1/admin/seats` | beheerder | Seats bekijken, toewijzen, intrekken |
+| `GET /v1/admin/subscription` | beheerder | Plan, verbruik, facturen |
+| `POST /v1/billing/webhook` | betaalprovider | Status van het abonnement bijwerken |
+
+**Privacy als contract in de code:**
+- Alle request-bodies worden gevalideerd tegen een strikt schema zonder vrije tekstvelden. Onbekende velden worden geweigerd en de maximale grootte is klein (bv. 2 KB). Zo kan er zelfs per ongeluk geen dossierinhoud naar de API gaan.
+- De API weigert elk token met een Graph- of Drive-audience. Als zo'n token toch binnenkomt, wordt het niet gelogd.
+- Er wordt geen request-body gelogd, alleen methode, endpoint, status en een pseudonieme tenant-ID.
+
+### 7.7 Open source en licenties: hoe gaat dat samen?
+
+Open broncode en betaalde licenties sluiten elkaar niet uit:
+- **De apps** blijven open source, zodat iedereen kan controleren dat er geen inhoud weglekt.
+- **De betaalde dienst** is wat de organisatie koopt: SSO, het beheerportaal, de M365/Google-integratie met onze app-registratie, updates, support en een verwerkersovereenkomst.
+- Wie zelf host en de licentiecontrole uitschakelt, doet dat zonder support. Voor zorgorganisaties is dat zelden aantrekkelijk.
+- Eventueel een **gratis niveau** voor individuele zorgverleners: lokaal gebruik zonder login, zonder cloudintegraties.
+
+---
+
+## 8. Privacy afdwingen: de "privacy guard"
 
 Dit maakt het verschil tussen *"wij beloven het"* en *"je kan het zelf controleren"*.
 
 1. **Strikte Content Security Policy** in de hosting-headers:
    ```
    default-src 'self';
-   connect-src 'self' https://graph.microsoft.com https://login.microsoftonline.com
+   connect-src 'self' https://api.bijdehand.be https://graph.microsoft.com https://login.microsoftonline.com
                https://www.googleapis.com https://oauth2.googleapis.com;
    img-src 'self' data: blob:;
    font-src 'self';
    script-src 'self' https://accounts.google.com;
    frame-src https://login.microsoftonline.com https://accounts.google.com https://docs.google.com;
    ```
-   De browser blokkeert zo elke poging om data naar een ander adres te sturen, ook bij een bug of een gecompromitteerde dependency.
+   De browser blokkeert zo elke poging om data naar een ander adres te sturen, ook bij een bug of een gecompromitteerde dependency. De licentie-API is wel bereikbaar, maar weigert alles wat niet in haar strikte schema past (§7.6).
 2. **Geen trackers, geen analytics met inhoud.** Hooguit tellen we anonieme paginabezoeken zonder cookies, of we laten het helemaal weg.
 3. **Open source** (bv. EUPL-1.2 of AGPL), zodat een DPO of IT-afdeling de code kan nakijken.
 4. **Reproduceerbare, ondertekende releases** met vastgezette dependencies (`npm ci`, lockfile) en automatische dependency-audits in CI.
@@ -222,7 +361,7 @@ Dit maakt het verschil tussen *"wij beloven het"* en *"je kan het zelf controler
 
 ---
 
-## 8. Concrete aandachtspunten in Gezinsplan vandaag
+## 9. Concrete aandachtspunten in Gezinsplan vandaag
 
 Uit een korte review van de huidige code:
 
@@ -231,27 +370,28 @@ Uit een korte review van de huidige code:
 | 1 | De SVG-export laadt het lettertype via `fonts.googleapis.com` (`MindmapVisualization.tsx`) | Wie de SVG opent, maakt contact met Google, en daarmee lekt het IP-adres | Lettertype zelf hosten en in de SVG inbedden |
 | 2 | De DSL staat afbeeldingen via externe URL toe (`![alt](https://...)`) | Het laden van die afbeelding verraadt aan een derde partij dat het plan geopend wordt | Afbeeldingen bij invoer omzetten naar een data-URL; externe URL's blokkeren via CSP |
 | 3 | Het plan staat onversleuteld in `localStorage` | Op een gedeelde pc (bureau, leefgroep) kan de volgende gebruiker het zien | Naar IndexedDB verhuizen, met een optie "versleuteld lokaal bewaren" en een "sessiemodus" die alles wist bij afsluiten |
-| 4 | Geen CSP of security-headers in de Vercel-config | Er is geen technische garantie dat data niet weglekt | `vercel.json` met de headers uit §7 |
+| 4 | Geen CSP of security-headers in de Vercel-config | Er is geen technische garantie dat data niet weglekt | `vercel.json` met de headers uit §8 |
 | 5 | De QR-code bevat vrije tekst of een URL | Prima, maar gebruikers kunnen er persoonsgegevens in zetten | Korte hint in de UI |
 | 6 | CI draait op Node 18 (end-of-life) | Onderhoud en security | Naar Node 22 LTS |
 
 ---
 
-## 9. Juridisch kader (AVG/GDPR): wat deze architectuur oplevert
+## 10. Juridisch kader (AVG/GDPR): wat deze architectuur oplevert
 
 - Jeugdhulp- en zorggegevens zijn vaak **bijzondere categorieën van persoonsgegevens** (art. 9 AVG, gezondheid) en gaan vaak over **minderjarigen**. Dat is het zwaarste regime.
 - Omdat Bijdehand **de inhoud niet verwerkt** (er gebeurt geen opslag, doorgifte of inzage aan onze kant), zijn we voor die inhoud **geen verwerker** in de zin van de AVG. Er is dan geen verwerkersovereenkomst nodig voor de inhoud. Dat is een enorme drempelverlaging voor organisaties.
 - **Wees wel precies in wat je belooft:** de hosting ziet IP-adressen in de toegangslogs, en ook dat zijn persoonsgegevens. Zeg dus *"wij verwerken geen inhoud of dossiergegevens"*, niet *"wij verwerken niets"*. Kies een hosting in de EU of met beperkte logretentie.
+- **De SaaS-laag (§7) verandert dit voor één beperkte set:** voor de licentiegegevens (pseudonieme gebruikers-ID's, tenant, activiteit) zijn we wél verwerker. Er is dus een **verwerkersovereenkomst** nodig, maar die gaat alleen over die licentiegegevens. Dat is een veel kleinere en eenvoudigere overeenkomst dan voor dossierdata, en de bijlage met categorieën van gegevens past op een halve pagina.
 - Bij M365- of Google-opslag valt de data onder de **bestaande overeenkomsten van de organisatie** met Microsoft of Google. Bijdehand voegt geen nieuwe partij toe.
 - **Lever een DPIA-bouwsteen mee:** één pagina die een organisatie kan overnemen in haar eigen DPIA (dataflows, scopes, wat er niet gebeurt).
 
 ---
 
-## 10. Wat bewust *niet* kan, en het alternatief
+## 11. Wat bewust *niet* kan, en het alternatief
 
 | Wens | Waarom niet in de basis | Alternatief binnen de principes |
 |---|---|---|
-| Account bij Bijdehand | Dat vraagt een server met gebruikersdata | Aanmelden met het eigen M365- of Google-account; de identiteit blijft bij de organisatie |
+| Eigen account met wachtwoord bij Bijdehand | Wachtwoorden en profielen beheren is een extra risico en extra werk | SSO met het M365- of Google-account; wij bewaren alleen een pseudonieme ID voor de licentie (§7) |
 | Synchronisatie tussen toestellen | Dat vraagt een sync-server | Via de OneDrive of Drive van de organisatie |
 | AI-hulp (bv. tekst herschrijven) | De inhoud zou naar een externe AI-dienst gaan | Een lokaal model in de browser (WebGPU), of de AI-omgeving binnen de eigen tenant van de organisatie (bv. Azure OpenAI), altijd opt-in |
 | Real-time co-editing | Dat vraagt een relay-server | Eventueel later: end-to-end versleutelde relay waarbij de server niets kan lezen. Pas overwegen als de vraag er echt is |
@@ -259,7 +399,7 @@ Uit een korte review van de huidige code:
 
 ---
 
-## 11. Mogelijke apps in de suite
+## 12. Mogelijke apps in de suite
 
 Ideeën die passen bij hetzelfde patroon (visueel, één taak, gevoelige inhoud):
 
@@ -274,23 +414,26 @@ Ideeën die passen bij hetzelfde patroon (visueel, één taak, gevoelige inhoud)
 
 ---
 
-## 12. Roadmap
+## 13. Roadmap
 
 | Fase | Inhoud | Resultaat |
 |---|---|---|
-| **0. Opruimen** | Punten 1 tot 4 en 6 uit §8 oplossen, `vercel.json` met CSP | Gezinsplan wordt aantoonbaar privacy-proof |
+| **0. Opruimen** | Punten 1 tot 4 en 6 uit §9 oplossen, `vercel.json` met CSP | Gezinsplan wordt aantoonbaar privacy-proof |
 | **1. Kern uittrekken** | Monorepo, `@bijdehand/core` (envelop, migraties, IndexedDB, crypto), `.gpl` wordt `.bijdehand` met import van oude bestanden | Herbruikbare basis |
 | **2. Tweede app + shell** | Bijvoorbeeld de netwerkkaart; launcher-PWA; gedeelde UI | De suite bewijst zichzelf |
-| **3. Microsoft 365** | MSAL, `Files.ReadWrite.AppFolder`, IT-handleiding, pilot met één organisatie | Eerste organisatie-integratie |
+| **3. Microsoft 365 + SaaS-basis** | MSAL met SSO, `Files.ReadWrite.AppFolder`; licentie-API (token-endpoint, JWKS, tenant-onboarding), handmatige activatie van abonnementen; IT-handleiding; pilot met één organisatie | Eerste betalende organisatie |
+| **3b. Beheerportaal + facturatie** | Seats beheren, app-rollen in Entra, Mollie/Stripe-koppeling, facturen, audit-log | Organisaties kunnen zelf beheren en betalen |
 | **4. Google Workspace** | GIS met `drive.file` en de Picker | Tweede ecosysteem |
 | **5. Organisatiemodus** | Zelf hosten (statische zip of container), `config.json` per organisatie, `Sites.Selected` voor teamdossiers | Klaar voor grotere voorzieningen |
 
 ---
 
-## 13. Open vragen
+## 14. Open vragen
 
 1. **Doelpubliek:** eerst individuele begeleiders (gratis, laagdrempelig) of meteen organisaties (IT en DPO overtuigen)? Dat bepaalt of M365 vroeg of laat in de roadmap komt.
-2. **Licentie en verdienmodel:** volledig open source? Betaalde ondersteuning of hosting voor organisaties? Dat heeft invloed op de keuze tussen EUPL en AGPL.
-3. **Merk:** Bijdehand of een alternatief? Domeinen en merkregistratie vastleggen voor je publiek lanceert.
-4. **Versleuteling standaard aan of uit** voor lokale opslag? Veiliger, maar met het risico dat iemand de wachtwoordzin vergeet.
-5. **Sector-afstemming:** is er interesse bij een koepel of een voorziening (bv. in jeugdhulp of VAPH-context) om als pilotpartner mee te denken?
+2. **Licentie en verdienmodel:** prijs per seat, per organisatie of per app? Is er een gratis niveau voor individuele begeleiders (lokaal, zonder login)? En blijft de code volledig open source (EUPL/AGPL), of wordt ze *source-available*?
+3. **Seat-toewijzing:** laten we de organisatie dat in Entra of Google regelen (aanbevolen), in ons beheerportaal, of automatisch?
+4. **Hoe streng afdwingen:** hoe lang is de grace-periode, en wat gebeurt er na afloop (alleen-lezen of beperkte functies)?
+5. **Merk:** Bijdehand of een alternatief? Domeinen en merkregistratie vastleggen voor je publiek lanceert.
+6. **Versleuteling standaard aan of uit** voor lokale opslag? Veiliger, maar met het risico dat iemand de wachtwoordzin vergeet.
+7. **Sector-afstemming:** is er interesse bij een koepel of een voorziening (bv. in jeugdhulp of VAPH-context) om als pilotpartner mee te denken?
