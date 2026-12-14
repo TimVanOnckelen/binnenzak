@@ -1,7 +1,7 @@
 export const meta = {
   name: 'bouw-issue',
   description: 'Bouw een GitHub-issue van binnenzak met de juiste agent-tier, reviews (code, privacy, toegankelijkheid), verificatie en fix-rondes',
-  whenToUse: 'Om één issue uit timvanonckelen/binnenzak uit te werken. Args: { issue: <nummer>, basis?: "main", pr?: false }',
+  whenToUse: 'Om één issue uit timvanonckelen/binnenzak uit te werken. Args: { issue: <nummer>, basis?: "main", pr?: false, branch?: "<bestaande branch>" }',
   phases: [
     { title: 'Intake', detail: 'issue lezen, tier en scope bepalen' },
     { title: 'Plan', detail: 'architect (opus) voor spec of tier:kritiek' },
@@ -122,7 +122,8 @@ if (intake.tier === 'mens') {
   return { issue: ISSUE, status: 'niet voor agents', reden: 'Label tier:mens: juridisch of zakelijk werk. Een mens pakt dit op.' }
 }
 
-const BRANCH = `issue-${ISSUE}-${intake.slug}`
+// Een bestaande branch (bv. met een al goedgekeurde spec) kan meegegeven worden: { branch: '...' }.
+const BRANCH = (args && args.branch) || `issue-${ISSUE}-${intake.slug}`
 const BOUWER = { klein: 'klusjes', standaard: 'bouwer', kritiek: 'bouwer-kritiek' }[intake.tier]
 const BOUWMODEL = { klein: 'haiku', standaard: 'sonnet', kritiek: 'opus' }[intake.tier]
 const ctx = `Issue #${ISSUE}: ${intake.titel}
@@ -299,7 +300,7 @@ const samenvatting = {
 
 if (MAAK_PR) {
   const pr = await agent(
-    `Push branch ${BRANCH} naar origin en open een DRAFT pull request naar ${BASIS} in ${REPO} via \`gh api repos/${REPO}/pulls -f draft=true ...\`.
+    `Push branch ${BRANCH} naar origin. Bestaat er al een open pull request voor die branch, werk dan de body daarvan bij (PATCH) in plaats van een nieuwe te openen. Anders: open een DRAFT pull request naar ${BASIS} in ${REPO} via \`gh api repos/${REPO}/pulls -f draft=true ...\`.
 Gebruik de headings van .github/pull_request_template.md en vul ze in met deze gegevens (JSON):
 ${JSON.stringify(samenvatting, null, 2)}
 Zet "Closes #${ISSUE}" in de body. ${intake.tier === 'kritiek' ? 'Vermeld bovenaan: "⚠️ tier:kritiek: verplicht een menselijke review van de privacy- en securitykeuzes."' : ''}
