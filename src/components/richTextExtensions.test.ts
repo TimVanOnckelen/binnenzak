@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/react'
-import { richTextEditorProps, richTextExtensions } from './richTextExtensions'
+import { createRichTextEditorProps, richTextExtensions, type RichTextEditorOptions } from './richTextExtensions'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
 const TRACKER = '<p>Zie hieronder</p><img src="https://tracker.example/pixel.png?u=42">'
@@ -11,12 +11,12 @@ afterEach(() => editor?.destroy())
 // jsdom has no ClipboardEvent; pasteHTML only hands the event to handlePaste hooks.
 const paste = (e: Editor, html: string) => e.view.pasteHTML(html, new Event('paste') as ClipboardEvent)
 
-function makeEditor(content = '') {
+function makeEditor(content = '', options: RichTextEditorOptions = {}) {
   editor = new Editor({
     element: document.createElement('div'),
     extensions: richTextExtensions,
     content,
-    editorProps: richTextEditorProps,
+    editorProps: createRichTextEditorProps(options),
   })
   return editor
 }
@@ -59,10 +59,37 @@ describe('rich text editor: pasted / dropped content', () => {
   })
 })
 
-describe('richTextEditorProps.transformPastedHTML', () => {
+describe('rich text editor: geweigerde afbeeldingen worden meteen gemeld (#4)', () => {
+  it('meldt een externe afbeelding bij het plakken en laat ze niet in het document', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused })
+    paste(e, TRACKER)
+    expect(onImagesRefused).toHaveBeenCalledExactlyOnceWith(1, 'external')
+    expect(e.getJSON().content?.some((n) => n.type === 'image')).toBe(false)
+    expect(externalImgsInDom(e)).toBe(0)
+  })
+
+  it('telt meerdere geweigerde afbeeldingen in één keer', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused })
+    paste(e, `<img src="https://a.example/1.png"><img src="${PNG}"><img src="http://b.example/2.png">`)
+    expect(onImagesRefused).toHaveBeenCalledExactlyOnceWith(2, 'external')
+    expect(e.view.dom.querySelectorAll('img').length).toBe(1)
+  })
+
+  it('meldt niets bij een ingebedde afbeelding of gewone tekst', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused })
+    paste(e, `<p>x</p><img src="${PNG}">`)
+    paste(e, '<p>gewoon tekst</p>')
+    expect(onImagesRefused).not.toHaveBeenCalled()
+  })
+})
+
+describe('createRichTextEditorProps().transformPastedHTML', () => {
   // Tested on its own, so a regression in one layer is not masked by the schema.
   it('sanitizes the raw clipboard HTML', () => {
-    const out = richTextEditorProps.transformPastedHTML!(TRACKER, undefined as never)
+    const out = createRichTextEditorProps().transformPastedHTML!(TRACKER, undefined as never)
     expect(out).not.toContain('tracker.example')
     expect(out).toContain('Zie hieronder')
   })

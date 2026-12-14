@@ -4,8 +4,16 @@ import qrcode from 'qrcode-generator'
 import { isEmptyHtml } from '../model'
 import { sanitizeHtml } from '../sanitize'
 import { pickedImageToDataUrl } from '../imageUpload'
-import { richTextEditorProps, richTextExtensions } from './richTextExtensions'
+import { createRichTextEditorProps, richTextExtensions, type ImageRefusal } from './richTextExtensions'
 import { useNotice } from './useNotice'
+
+// Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
+const textImagesRefused = (n: number, reason: ImageRefusal) => {
+  void reason
+  return n === 1
+    ? 'De geplakte afbeelding komt van een externe website en werd niet toegevoegd. Bewaar ze eerst en voeg ze toe met de knop Afbeelding.'
+    : `${n} geplakte afbeeldingen komen van een externe website en werden niet toegevoegd. Bewaar ze eerst en voeg ze toe met de knop Afbeelding.`
+}
 
 interface RichTextProps {
   value: string
@@ -82,6 +90,8 @@ function ActiveEditor({
   // While a file picker or prompt is open the editor loses focus; don't close it then.
   const busyRef = useRef(false)
   const wrapRef = useRef<HTMLDivElement>(null)
+  // notify is stable (useCallback in NoticeProvider), so capturing it once in useEditor is safe.
+  const { notify } = useNotice()
   const enterRef = useRef(onEnterAtEnd)
   useEffect(() => {
     enterRef.current = onEnterAtEnd
@@ -95,8 +105,10 @@ function ActiveEditor({
     autofocus: 'end',
     editorProps: {
       // Pasted/dropped HTML is sanitized before it is parsed, so external images and
-      // script vectors never reach the live editor DOM.
-      ...richTextEditorProps,
+      // script vectors never reach the live editor DOM. Refused images are reported at once.
+      ...createRichTextEditorProps({
+        onImagesRefused: (n, reason) => notify({ tone: 'warning', text: textImagesRefused(n, reason) }),
+      }),
       attributes: { 'aria-label': placeholder ?? 'Tekst', class: 'rt' },
       handleKeyDown: (view, event) => {
         if (event.key === 'Escape') {
