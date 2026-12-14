@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { t } from '../i18n'
 import type { LifeAspect } from '../types'
 import { isEmptyHtml } from '../model'
@@ -13,6 +14,7 @@ import { SafeHtml } from './PlanPreview'
  */
 
 function ReadSection({ aspect, sub, onEdit }: { aspect: LifeAspect; sub?: boolean; onEdit?: () => void }) {
+  const id = aspect.id
   const title = aspect.title || t('reading.naamloos')
   const empty = aspect.details.every((d) => isEmptyHtml(d.content))
   return (
@@ -21,7 +23,7 @@ function ReadSection({ aspect, sub, onEdit }: { aspect: LifeAspect; sub?: boolea
         <span className="swatch" style={{ background: aspect.color }} aria-hidden />
         <h2 className="read-title">{title}</h2>
         {onEdit && (
-          <button type="button" className="btn" aria-label={t('reading.bewerkenVan', { titel: title })} onClick={onEdit}>
+          <button type="button" className="btn" data-edit-id={id} aria-label={t('reading.bewerkenVan', { titel: title })} onClick={onEdit}>
             {t('reading.bewerken')}
           </button>
         )}
@@ -49,8 +51,23 @@ function ReadSection({ aspect, sub, onEdit }: { aspect: LifeAspect; sub?: boolea
 /** Alle domeinen als tekst; het domein in `editing` staat in de editor. */
 export function ReadingList({ editing, onEdit, onDone }: { editing: string | null; onEdit: (id: string) => void; onDone: () => void }) {
   const { plan } = usePlan()
+  const root = useRef<HTMLDivElement>(null)
+  const prev = useRef<string | null>(null)
+  // Focus volgen (WCAG 2.4.3): naar de editor bij Bewerken, terug naar de Bewerken-knop bij Klaar.
+  useEffect(() => {
+    const before = prev.current
+    prev.current = editing
+    const el = root.current
+    if (!el || before === editing) return
+    if (editing) {
+      const target = el.querySelector<HTMLElement>('.read-editing input, .read-editing [contenteditable="true"], .read-editing textarea, .read-editing button')
+      target?.focus()
+    } else if (before) {
+      el.querySelector<HTMLElement>(`[data-edit-id="${CSS.escape(before)}"]`)?.focus()
+    }
+  }, [editing])
   return (
-    <>
+    <div ref={root}>
       {plan.aspects.map((a, i) =>
         editing === a.id ? (
           <div key={a.id} className="read-editing">
@@ -63,6 +80,6 @@ export function ReadingList({ editing, onEdit, onDone }: { editing: string | nul
           <ReadSection key={a.id} aspect={a} onEdit={() => onEdit(a.id)} />
         ),
       )}
-    </>
+    </div>
   )
 }

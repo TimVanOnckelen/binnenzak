@@ -343,6 +343,20 @@ export const PlanPreview = forwardRef<
       className={`pv-card ${sub ? 'pv-sub' : ''} ${activeId === a.id ? 'pv-active' : ''}`}
       style={{ ...pos(a.id), width: sub ? SUB_W : CARD_W, background: mixWithWhite(a.color, 0.62) }}
       onClick={onSelect ? () => onSelect(a.id) : undefined}
+      {...(onSelect
+        ? {
+            role: 'button',
+            tabIndex: 0,
+            'aria-label': a.title || (sub ? 'Onderdeel' : 'Domein'),
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (e.target !== e.currentTarget) return
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onSelect(a.id)
+              }
+            },
+          }
+        : {})}
     >
       <div className="pv-title">{a.title || (sub ? 'Onderdeel' : 'Domein')}</div>
       {groupRows(a.details).map((row) => (
