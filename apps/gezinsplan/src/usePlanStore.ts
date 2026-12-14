@@ -4,6 +4,7 @@ import { ConflictError, createIndexedDbConnector, databaseName, type DocumentRef
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
 import { planBytes } from './planSize'
+import { BACKUP_SINCE_KEY } from './backupReminder'
 import { APP_ID, newDocumentMeta, serializePlan, type DocumentMeta, type OpenedPlan } from './format/gezinsplan'
 import {
   CURRENT_KEY,
@@ -56,10 +57,10 @@ interface History {
 }
 
 /**
- * Every key this app still writes to localStorage: only settings, never content (#11). Listed in
+ * Every key this app still writes to localStorage: only settings and one timestamp for the backup reminder (#17), never content (#11). Listed in
  * the cookie statement.
  */
-export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation']
+export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation', BACKUP_SINCE_KEY]
 /** IndexedDB databases of this app (the plan itself). Listed in the cookie statement. */
 export const IDB_DATABASES = [databaseName(APP_ID)]
 

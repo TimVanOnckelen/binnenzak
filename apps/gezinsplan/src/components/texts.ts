@@ -50,3 +50,7 @@ export const TEXT_IDLE_TITLE = t('melding.idleTitle')
 // De waarschuwing komt hoogstens 60 s vooraf (warningLeadMs), dus "binnen een minuut" klopt altijd.
 export const textIdleWarning = () => t('melding.idleWarning')
 export const TEXT_IDLE_CONTINUE = t('melding.idleContinue')
+
+// Back-upherinnering in de gratis lokale versie (#17, B-03).
+export const TEXT_BACKUP_REMINDER = t('melding.backupReminder')
+export const TEXT_BACKUP_REMINDER_ACTION = t('melding.backupReminderAction')

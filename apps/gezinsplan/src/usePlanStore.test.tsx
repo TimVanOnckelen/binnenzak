@@ -192,7 +192,7 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     localStorage.setItem('gezinsplan_document', '{}')
     await act(() => store.current.wipe())
     expect(localStorage.length).toBe(0)
-    expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation'])
+    expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since'])
     expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan'])
   })
 })
