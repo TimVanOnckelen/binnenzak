@@ -1,0 +1,60 @@
+name: 💡 Idee of wens
+description: Stel een nieuwe functie, verbetering of app voor
+title: "[Idee] "
+labels: ["idee"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Bedankt! **Zet hier nooit gegevens van cliënten of gezinnen**, ook niet als voorbeeld. Gebruik verzonnen namen.
+        Een idee wordt eerst getoetst aan onze principes (`docs/adr/`) en daarna omgezet in issues met de workflow `nieuw-idee`.
+  - type: textarea
+    id: probleem
+    attributes:
+      label: Welk probleem lost dit op?
+      description: Beschrijf de situatie, niet de oplossing. Wat loopt er vandaag moeizaam?
+    validations:
+      required: true
+  - type: dropdown
+    id: voor-wie
+    attributes:
+      label: Voor wie?
+      multiple: true
+      options:
+        - Begeleider
+        - Teamleider of coördinator
+        - Gezin of cliënt (via export of leesversie)
+        - IT of beheerder
+        - DPO
+    validations:
+      required: true
+  - type: textarea
+    id: gegevens
+    attributes:
+      label: Welke gegevens zijn nodig, en waar moeten ze staan?
+      description: bv. "alleen in het plan zelf", "uit de agenda in M365", "gedeeld met een collega".
+    validations:
+      required: true
+  - type: dropdown
+    id: buiten-browser
+    attributes:
+      label: Moet er iets de browser verlaten, behalve naar de cloud van de organisatie?
+      description: bv. een externe dienst, AI of een server. Dat vraagt een extra beslissing (ADR-0001).
+      options:
+        - Nee
+        - Ja
+        - Weet ik niet
+    validations:
+      required: true
+  - type: textarea
+    id: idee
+    attributes:
+      label: Je idee voor een oplossing (optioneel)
+  - type: dropdown
+    id: soort
+    attributes:
+      label: Soort
+      options:
+        - Verbetering aan een bestaande app
+        - Nieuwe functie
+        - Nieuwe app in de suite

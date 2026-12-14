@@ -102,6 +102,8 @@ Bepaal de tier uit het label \`tier:klein\`, \`tier:standaard\`, \`tier:kritiek\
 - kritiek als het issue opslag, versleuteling, licenties, SSO, het bestandsformaat, samenvoegen, CSP of hosting raakt;
 - klein als het een kleine tekst- of UI-aanpassing is;
 - anders standaard.
+Vroege privacycheck: moet er voor dit issue iets de browser verlaten, behalve naar de cloud van de organisatie (nieuw domein, externe dienst, nieuwe dependency met netwerkverkeer)? Zo ja, dan is de tier altijd kritiek.
+Had het issue nog geen tier-label, zet het gekozen label dan op het issue: \`gh api repos/${REPO}/issues/${ISSUE}/labels -f "labels[]=tier:<tier>"\`, zodat de keuze zichtbaar is.
 Geef de acceptatiecriteria letterlijk terug, plus de ADR's en beslissingen waarnaar het issue verwijst. Zet raaktUI op true als er schermen of componenten wijzigen.`,
   { label: `intake #${ISSUE}`, model: 'haiku', schema: INTAKE },
 )
