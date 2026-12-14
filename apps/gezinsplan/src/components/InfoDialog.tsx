@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { IDB_DATABASES } from '../usePlanStore'
 
 export type InfoTab = 'over' | 'privacy' | 'cookies'
 
@@ -131,8 +132,9 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
         <li>Gezinsplan draait volledig in je browser. Er is geen account, geen server-database en geen opslag in de cloud.</li>
         <li>De inhoud van je plan (namen, foto’s, notities) wordt <strong>nooit naar ons of naar derden verstuurd</strong>.</li>
         <li>
-          Om je werk niet kwijt te raken, bewaart je browser het plan in de <em>lokale opslag</em> van dit toestel. Alleen jij
-          (of wie dit toestel met hetzelfde browserprofiel gebruikt) kan daarbij. Zie de cookieverklaring voor de details.
+          Om je werk niet kwijt te raken, bewaart je browser het plan in de <em>lokale opslag</em> (IndexedDB) van dit
+          toestel. Alleen jij (of wie dit toestel met hetzelfde browserprofiel gebruikt) kan daarbij. Zie de
+          cookieverklaring voor de details.
         </li>
         <li>
           Afdrukken, exporteren (PNG, SVG) en bewaren als <code>.binnenzak</code>-bestand gebeuren lokaal. Het bestand
@@ -195,32 +197,40 @@ function Cookies({ onWipe }: { onWipe: () => void }) {
 
       <h2>Lokale opslag</h2>
       <p>
-        Wel bewaart je browser een paar gegevens in de lokale opslag (<em>localStorage</em>) van dit toestel. Die worden
-        nooit verstuurd, ook niet naar ons. Ze zijn strikt nodig om de app te laten doen wat je vraagt, namelijk je werk
-        bewaren. Daarom vragen we geen toestemming en tonen we geen cookiebanner.
+        Wel bewaart je browser een paar gegevens in de lokale opslag van dit toestel. Die worden nooit verstuurd, ook
+        niet naar ons. Ze zijn strikt nodig om de app te laten doen wat je vraagt, namelijk je werk bewaren. Daarom
+        vragen we geen toestemming en tonen we geen cookiebanner.
       </p>
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Naam</th>
+              <th>Waar</th>
               <th>Wat</th>
               <th>Hoe lang</th>
             </tr>
           </thead>
           <tbody>
             <tr>
-              <td><code>gezinsplan_document</code></td>
-              <td>Het plan waaraan je werkt, zodat het er nog is als je de pagina opnieuw opent.</td>
-              <td>Tot je het wist</td>
+              <td><code>{IDB_DATABASES[0]}</code></td>
+              <td>IndexedDB</td>
+              <td>
+                Het plan waaraan je werkt, zodat het er nog is als je de pagina opnieuw opent. Kon een bewaard plan niet
+                geopend worden, of stond er nog een ouder plan van een vorige versie, dan staat hier ook een kopie ervan,
+                zodat er niets verloren gaat. Gezinsplan meldt zo'n kopie bij elke start, tot je ze verwijdert.
+              </td>
+              <td>Het plan: tot je het wist. Een kopie: tot je ze verwijdert of alles wist.</td>
             </tr>
             <tr>
               <td><code>gezinsplan_page_size</code></td>
+              <td>localStorage</td>
               <td>Je gekozen papierformaat (A4 of A3).</td>
               <td>Tot je het wist</td>
             </tr>
             <tr>
               <td><code>gezinsplan_page_orientation</code></td>
+              <td>localStorage</td>
               <td>Je gekozen oriëntatie (liggend of staand).</td>
               <td>Tot je het wist</td>
             </tr>
@@ -229,9 +239,9 @@ function Cookies({ onWipe }: { onWipe: () => void }) {
       </div>
 
       <p>
-        Een oudere versie van Gezinsplan bewaarde het plan onder <code>gezinsplan_autosave</code>. Bij de eerste start
-        zet Gezinsplan dat eenmalig om naar <code>gezinsplan_document</code> en wist het de oude sleutel. Wissen hieronder
-        verwijdert beide.
+        Een oudere versie van Gezinsplan bewaarde het plan in <em>localStorage</em>, onder <code>gezinsplan_document</code>{' '}
+        of <code>gezinsplan_autosave</code>. Bij de eerste start zet Gezinsplan dat eenmalig over naar IndexedDB en wist het
+        die sleutels. Wissen hieronder verwijdert alles.
       </p>
 
       <h2>Wissen</h2>

@@ -1,0 +1,344 @@
+/*
+ * IndexedDB-connector: de standaardopslag op dit toestel (ADR-0002 punt 4, architectuur §5.3).
+ *
+ * Waarom IndexedDB en geen localStorage meer: localStorage heeft een quota van ±5 miljoen tekens
+ * en kent geen transacties. Een IndexedDB-transactie is atomair, ook tussen tabbladen. Daardoor
+ * kan `ifMatch` hier echt een conflict tussen twee open tabbladen met hetzelfde plan tegenhouden:
+ * de vergelijking en het schrijven gebeuren in één `readwrite`-transactie, zonder race.
+ *
+ * Privacy (ADR-0001): alles blijft in de browser. Inhoud staat hier (nog) onversleuteld, net
+ * als voorheen in localStorage; #12 (ADR-0004) versleutelt de records. De recordvorm laat daar
+ * ruimte voor: een versie-upgrade kan `text` vervangen door bv. `{ iv, ciphertext }`.
+ * Fouten van de browser gaan door met alleen hun naam (errors.ts).
+ *
+ * Geen runtime-dependency (idb, dexie…): de paar regels hieronder volstaan, en elke dependency
+ * in de opslaglaag is code die bij inhoud kan.
+ */
+import { ConflictError, NotFoundError, StorageError, toConnectorError } from './errors'
+import type { AtomicExtra, BackupRecord, Capabilities, DocumentRef, LocalStore, OpenResult, SaveOptions } from './types'
+
+const DB_VERSION = 1
+const DOCUMENTS = 'documents'
+const BACKUPS = 'backups'
+const META = 'meta'
+const ALL_STORES = [DOCUMENTS, BACKUPS, META]
+
+/** Eén database per app (architectuur §5.4): apps op dezelfde origin zien elkaars data niet. */
+export const databaseName = (app: string): string => `binnenzak-${app}`
+
+interface StoredDoc {
+  id: string
+  name: string
+  text: string
+  etag: string
+  updatedAt: string
+}
+
+interface StoredMeta {
+  key: string
+  value: unknown
+}
+
+const CAPABILITIES: Capabilities = { list: true, delete: true, conflictDetection: true, overwrite: true }
+
+const toRef = (d: StoredDoc): DocumentRef => ({ connector: 'indexeddb', id: d.id, name: d.name, etag: d.etag, updatedAt: d.updatedAt })
+
+/**
+ * Voert `body` uit in één transactie en wacht tot die gecommit is. `body` werkt met callbacks
+ * (geen await): een transactie sluit zodra er geen verzoek meer loopt, en niet elke browser
+ * houdt ze open over een microtask heen. Een fout die `body` via `fail` meldt, breekt de
+ * transactie af: dan is er niets geschreven.
+ */
+function transact<T>(
+  db: IDBDatabase,
+  stores: string[],
+  mode: IDBTransactionMode,
+  body: (tx: IDBTransaction, fail: (e: unknown) => void, result: (v: T) => void) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let failure: unknown = null
+    let value: T
+    let tx: IDBTransaction
+    try {
+      tx = db.transaction(stores, mode)
+    } catch (e) {
+      reject(toConnectorError(e))
+      return
+    }
+    const fail = (e: unknown) => {
+      if (failure === null) failure = e
+      try {
+        tx.abort()
+      } catch {
+        // Al afgebroken of al klaar: de oorspronkelijke fout telt.
+      }
+    }
+    tx.oncomplete = () => (failure === null ? resolve(value) : reject(toConnectorError(failure)))
+    tx.onabort = () => reject(toConnectorError(failure ?? tx.error ?? new StorageError('AbortError')))
+    // Een mislukt verzoek breekt de transactie af; de fout komt via onabort binnen.
+    tx.onerror = (ev) => {
+      if (failure === null) failure = tx.error ?? (ev.target as IDBRequest | null)?.error
+    }
+    try {
+      body(tx, fail, (v) => (value = v))
+    } catch (e) {
+      fail(e)
+    }
+  })
+}
+
+export interface IndexedDbOptions {
+  app: string
+  /** Injecteerbaar voor tests (fake-indexeddb). `null`: deze browser heeft geen IndexedDB. */
+  indexedDB?: IDBFactory | null
+}
+
+export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
+  const name = databaseName(opts.app)
+  const factory = opts.indexedDB === undefined ? (globalThis.indexedDB ?? null) : opts.indexedDB
+  let dbPromise: Promise<IDBDatabase> | null = null
+
+  function connect(): Promise<IDBDatabase> {
+    if (dbPromise) return dbPromise
+    const p = new Promise<IDBDatabase>((resolve, reject) => {
+      if (!factory) return reject(new StorageError('NotSupportedError'))
+      let req: IDBOpenDBRequest
+      try {
+        // Privémodus in Firefox en oudere Safari: dit gooit of geeft onerror. De app gaat dan
+        // verder zonder automatisch bewaren, met een melding.
+        req = factory.open(name, DB_VERSION)
+      } catch (e) {
+        return reject(toConnectorError(e))
+      }
+      req.onupgradeneeded = () => {
+        const db = req.result
+        if (!db.objectStoreNames.contains(DOCUMENTS)) db.createObjectStore(DOCUMENTS, { keyPath: 'id' })
+        if (!db.objectStoreNames.contains(BACKUPS)) db.createObjectStore(BACKUPS, { keyPath: 'id', autoIncrement: true })
+        if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: 'key' })
+      }
+      req.onsuccess = () => {
+        const db = req.result
+        // Een ander tabblad met een nieuwere versie wil upgraden (of de database verwijderen):
+        // loslaten, zodat het niet blijft hangen. De volgende aanroep opent opnieuw.
+        db.onversionchange = () => {
+          db.close()
+          dbPromise = null
+        }
+        db.onclose = () => {
+          dbPromise = null
+        }
+        resolve(db)
+      }
+      req.onerror = () => reject(toConnectorError(req.error))
+      // Een ander tabblad houdt een oude versie open. We wachten niet eindeloos: zonder antwoord
+      // blijft de app laden. Komt pas voor bij een tweede databaseversie.
+      req.onblocked = () => reject(new StorageError('BlockedError'))
+    })
+    dbPromise = p
+    p.catch(() => {
+      if (dbPromise === p) dbPromise = null
+    })
+    return p
+  }
+
+  async function withDb<T>(fn: (db: IDBDatabase) => Promise<T>): Promise<T> {
+    try {
+      return await fn(await connect())
+    } catch (e) {
+      throw toConnectorError(e)
+    }
+  }
+
+  /**
+   * Leest het bestaande record, controleert `ifMatch` en schrijft, binnen de transactie van de
+   * oproeper. `then` loopt pas na een geslaagde put, in dezelfde transactie.
+   */
+  function putChecked(
+    tx: IDBTransaction,
+    text: string,
+    o: SaveOptions,
+    fail: (e: unknown) => void,
+    then: (d: StoredDoc) => void,
+  ) {
+    const docs = tx.objectStore(DOCUMENTS)
+    const id = o.ref?.id ?? o.id ?? crypto.randomUUID()
+    const get = docs.get(id)
+    get.onsuccess = () => {
+      const existing = get.result as StoredDoc | undefined
+      // Zonder ifMatch alleen aanmaken; met ifMatch alleen de verwachte versie overschrijven.
+      // Een verdwenen document met ifMatch is ook een conflict (zoals HTTP 412), geen aanmaken.
+      if (o.ifMatch === undefined ? existing !== undefined : existing?.etag !== o.ifMatch) {
+        fail(new ConflictError())
+        return
+      }
+      const d: StoredDoc = {
+        id,
+        name: o.name ?? o.ref?.name ?? existing?.name ?? '',
+        text,
+        etag: crypto.randomUUID(),
+        updatedAt: new Date().toISOString(),
+      }
+      docs.put(d).onsuccess = () => then(d)
+    }
+  }
+
+  function putMeta(tx: IDBTransaction, entries: Record<string, unknown>) {
+    const meta = tx.objectStore(META)
+    for (const [key, value] of Object.entries(entries)) {
+      if (value === undefined) meta.delete(key)
+      else meta.put({ key, value } satisfies StoredMeta)
+    }
+  }
+
+  /** Verwijderen (met etag-controle), back-ups en meta, binnen de transactie van de oproeper. */
+  function applyExtra(tx: IDBTransaction, extra: AtomicExtra, fail: (e: unknown) => void, keepId?: string) {
+    const meta = tx.objectStore(META)
+    for (const k of extra.metaAbsent ?? []) {
+      const r = meta.getKey(k)
+      r.onsuccess = () => {
+        if (r.result !== undefined) fail(new ConflictError())
+      }
+    }
+    // Vergelijken en schrijven in dezelfde readwrite-transactie: een ander tabblad kan er niet
+    // tussen komen, dus geen race tussen de controle en het verzetten van `current`.
+    for (const [k, expected] of Object.entries(extra.metaEquals ?? {})) {
+      const r = meta.get(k)
+      r.onsuccess = () => {
+        if ((r.result as StoredMeta | undefined)?.value !== expected) fail(new ConflictError())
+      }
+    }
+    const docs = tx.objectStore(DOCUMENTS)
+    for (const r of extra.remove ?? []) {
+      if (r.id === keepId) continue
+      const get = docs.get(r.id)
+      get.onsuccess = () => {
+        const d = get.result as StoredDoc | undefined
+        // Al weg of gewijzigd: iemand anders raakte de opslag aan. Stil overslaan zou een
+        // verouderd beeld laten doorgaan en mogelijk een wees-record achterlaten.
+        if (!d || d.etag !== r.etag) return fail(new ConflictError())
+        docs.delete(r.id)
+      }
+    }
+    const backups = tx.objectStore(BACKUPS)
+    const at = new Date().toISOString()
+    for (const b of extra.backups ?? []) backups.add({ text: b.text, reason: b.reason, at })
+    putMeta(tx, extra.meta ?? {})
+  }
+
+  const connector: LocalStore = {
+    id: 'indexeddb',
+    capabilities: () => ({ ...CAPABILITIES }),
+
+    list: () =>
+      withDb((db) =>
+        transact<DocumentRef[]>(db, [DOCUMENTS], 'readonly', (tx, _fail, result) => {
+          // Alleen de velden van de ref; de tekst wordt wel gelezen (er is geen index zonder),
+          // maar verlaat deze functie niet.
+          const r = tx.objectStore(DOCUMENTS).getAll()
+          r.onsuccess = () => result((r.result as StoredDoc[]).map(toRef))
+        }),
+      ),
+
+    open: (ref?: DocumentRef) =>
+      withDb((db) =>
+        transact<OpenResult>(db, [DOCUMENTS], 'readonly', (tx, fail, result) => {
+          if (!ref) return fail(new NotFoundError())
+          const r = tx.objectStore(DOCUMENTS).get(ref.id)
+          r.onsuccess = () => {
+            const d = r.result as StoredDoc | undefined
+            if (!d) return fail(new NotFoundError())
+            result({ ref: toRef(d), text: d.text })
+          }
+        }),
+      ),
+
+    save: (text, o = {}) =>
+      withDb((db) =>
+        transact<DocumentRef>(db, [DOCUMENTS], 'readwrite', (tx, fail, result) => {
+          putChecked(tx, text, o, fail, (d) => result(toRef(d)))
+        }),
+      ),
+
+    delete: (ref) =>
+      withDb((db) =>
+        transact<void>(db, [DOCUMENTS], 'readwrite', (tx, fail) => {
+          const docs = tx.objectStore(DOCUMENTS)
+          const r = docs.getKey(ref.id)
+          r.onsuccess = () => {
+            if (r.result === undefined) return fail(new NotFoundError())
+            docs.delete(ref.id)
+          }
+        }),
+      ),
+
+    getMeta: (key) =>
+      withDb((db) =>
+        transact<unknown>(db, [META], 'readonly', (tx, _fail, result) => {
+          const r = tx.objectStore(META).get(key)
+          r.onsuccess = () => result((r.result as StoredMeta | undefined)?.value)
+        }),
+      ),
+
+    setMeta: (entries) =>
+      withDb((db) => transact<void>(db, [META], 'readwrite', (tx) => putMeta(tx, entries))),
+
+    saveAtomic: (text, o, extra: AtomicExtra) =>
+      withDb((db) =>
+        transact<DocumentRef>(db, ALL_STORES, 'readwrite', (tx, fail, result) => {
+          putChecked(tx, text, o, fail, (d) => {
+            applyExtra(tx, extra, fail, d.id)
+            result(toRef(d))
+          })
+        }),
+      ),
+
+    commit: (extra) =>
+      withDb((db) => transact<void>(db, ALL_STORES, 'readwrite', (tx, fail) => applyExtra(tx, extra, fail))),
+
+    moveToBackup: (ref, reason, clearMeta = []) =>
+      withDb((db) =>
+        transact<number>(db, ALL_STORES, 'readwrite', (tx, fail, result) => {
+          const docs = tx.objectStore(DOCUMENTS)
+          const r = docs.get(ref.id)
+          r.onsuccess = () => {
+            const d = r.result as StoredDoc | undefined
+            if (!d) return fail(new NotFoundError())
+            // De ruwe tekst ongewijzigd: misschien kan een mens ze nog redden.
+            const add = tx.objectStore(BACKUPS).add({ text: d.text, reason, at: new Date().toISOString() })
+            add.onsuccess = () => result(add.result as number)
+            docs.delete(ref.id)
+            const meta = tx.objectStore(META)
+            for (const k of clearMeta) meta.delete(k)
+          }
+        }),
+      ),
+
+    listBackups: () =>
+      withDb((db) =>
+        transact<BackupRecord[]>(db, [BACKUPS], 'readonly', (tx, _fail, result) => {
+          const r = tx.objectStore(BACKUPS).getAll()
+          r.onsuccess = () => result(r.result as BackupRecord[])
+        }),
+      ),
+
+    deleteBackup: (id) =>
+      withDb((db) => transact<void>(db, [BACKUPS], 'readwrite', (tx) => {
+        tx.objectStore(BACKUPS).delete(id)
+      })),
+
+    clear: () =>
+      withDb((db) =>
+        transact<void>(db, ALL_STORES, 'readwrite', (tx) => {
+          for (const s of ALL_STORES) tx.objectStore(s).clear()
+        }),
+      ),
+
+    close() {
+      const p = dbPromise
+      dbPromise = null
+      p?.then((db) => db.close()).catch(() => {})
+    },
+  }
+  return connector
+}
+

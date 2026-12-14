@@ -10,28 +10,19 @@
  *   warning): refusing to open it would be data loss.
  */
 
+import { utf8Length } from '@binnenzak/core'
+
 export const PLAN_WARN_BYTES = 5_000_000
 export const PLAN_MAX_BYTES = 10_000_000
 
 export type PlanSizeLevel = 'ok' | 'warn' | 'over'
 
 /**
- * Number of UTF-8 bytes of `text`, without allocating an encoded copy: the autosave measures
- * plans of several MB every few seconds. Matches TextEncoder, also for lone surrogates (U+FFFD).
+ * Number of UTF-8 bytes of `text`, without allocating an encoded copy. One implementation for the
+ * whole repo (core also uses it for READ_MAX_BYTES), so the autosave measures exactly what the
+ * file reader will check.
  */
-export function planBytes(text: string): number {
-  let bytes = 0
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i)
-    if (c < 0x80) bytes += 1
-    else if (c < 0x800) bytes += 2
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) {
-      bytes += 4
-      i++
-    } else bytes += 3
-  }
-  return bytes
-}
+export const planBytes = utf8Length
 
 /** Bytes that `value` adds to the plan once it is serialized as JSON. */
 export const jsonBytes = (value: unknown): number => planBytes(JSON.stringify(value) ?? '')

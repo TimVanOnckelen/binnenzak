@@ -9,5 +9,5 @@
     "types": ["vite/client"],
     "jsx": "react-jsx"
   },
-  "include": ["src", "../../packages/core/src"]
+  "include": ["src"]
 }

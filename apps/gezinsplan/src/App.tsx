@@ -3,18 +3,40 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { FILE_EXTENSION, FormatError, MIME_TYPE, READ_MAX_BYTES } from '@binnenzak/core'
+import { FILE_EXTENSION } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
-import { FORMAT_ERROR_TEXT, errorCode, openBytes, type OpenedPlan } from './format/gezinsplan'
+import { FORMAT_ERROR_TEXT, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
+import { OLD_KEY_REASON, errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { NoticeProvider } from './components/Notice'
+import { StorageBadge } from './components/StorageBadge'
 import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
+import {
+  activeLink,
+  canLinkOpenedFile,
+  createGezinsplanFileConnector,
+  openFileErrorText,
+  saveFileErrorNotice,
+  type FileLink,
+} from './fileStorage'
+import {
+  TEXT_RECOVERED,
+  TEXT_RECOVERED_DELETE,
+  TEXT_RECOVERED_DELETE_CONFIRM,
+  TEXT_RECOVERED_DELETE_FAILED,
+  TEXT_RECOVERED_OLD,
+  TEXT_RECOVERED_SAVE,
+  TEXT_RECOVERED_SAVED,
+  TEXT_SAVE_AS_NEW,
+  TEXT_SAVE_FILE_FAILED,
+  textRecoveredMore,
+} from './components/texts'
 
 type Mode = 'overview' | 'steps'
 
@@ -25,10 +47,16 @@ const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
-const TEXT_SAVE_FILE_FAILED = 'Bewaren als bestand is mislukt. Probeer het opnieuw, of exporteer het plan als PNG.'
 const TEXT_READ_ONLY = FORMAT_ERROR_TEXT['nieuwere-payload']
 const TEXT_STORAGE_BLOCKED =
   'Op dit toestel staat een plan van een nieuwere versie van Gezinsplan. Automatisch bewaren staat uit, zodat dat plan niet overschreven wordt. Werk de app bij, of bewaar je werk als bestand.'
+const TEXT_STORAGE_BLOCKED_BROKEN =
+  'Je bewaarde plan kon niet geopend worden, en we konden er geen kopie van maken. Automatisch bewaren staat uit, zodat het niet overschreven wordt. Bewaar je werk als bestand.'
+const TEXT_CONFLICT =
+  'Dit plan is in een ander tabblad gewijzigd. Automatisch bewaren staat uit, zodat dat werk niet overschreven wordt. Herlaad de pagina om verder te werken.'
+const TEXT_STORAGE_UNAVAILABLE =
+  'Automatisch bewaren op dit toestel lukt niet in deze browser (bijvoorbeeld in een privévenster). Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
+const TEXT_WIPE_FAILED = 'Wissen is niet helemaal gelukt. Probeer het opnieuw, of wis de sitegegevens via de instellingen van je browser.'
 const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
 const TEXT_SAVE_FAILED =
   'Automatisch bewaren op dit toestel is mislukt, waarschijnlijk omdat het plan te groot is. Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
@@ -52,8 +80,9 @@ function App() {
 function PlanApp() {
   const notice = useNotice()
   const store = usePlanStore()
-  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked } = store
-  const { notify: showNotice, dismiss: hideNotice } = notice
+  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable } = store
+  const loading = store.status === 'loading'
+  const { notify: showNotice, dismiss: hideNotice, close: closeNotice } = notice
 
   // Stable getter on the latest plan: editors capture it once (see PlanContext.planBytes).
   const planRef = useRef(plan)
@@ -71,15 +100,23 @@ function PlanApp() {
 
   // A failed autosave must not go unnoticed: the user would think the plan is kept.
   useEffect(() => {
-    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: TEXT_SAVE_FAILED })
+    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: storageUnavailable ? TEXT_STORAGE_UNAVAILABLE : TEXT_SAVE_FAILED })
     else hideNotice('autosave')
-  }, [saveError, showNotice, hideNotice])
+  }, [saveError, storageUnavailable, showNotice, hideNotice])
 
-  // Autosave staat uit omdat er een plan van een nieuwere versie bewaard is (spec §4).
+  // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {
-    if (autosaveBlocked) showNotice({ id: 'autosave-blocked', tone: 'warning', text: TEXT_STORAGE_BLOCKED })
-    else hideNotice('autosave-blocked')
+    if (autosaveBlocked) {
+      const text = autosaveBlocked === 'ongeldig' ? TEXT_STORAGE_BLOCKED_BROKEN : TEXT_STORAGE_BLOCKED
+      showNotice({ id: 'autosave-blocked', tone: 'warning', text })
+    } else hideNotice('autosave-blocked')
   }, [autosaveBlocked, showNotice, hideNotice])
+
+  // Een ander tabblad bewaarde dit plan: niet stil verder overschrijven (#11, ADR-0006).
+  useEffect(() => {
+    if (autosaveConflict) showNotice({ id: 'autosave-conflict', tone: 'error', text: TEXT_CONFLICT })
+    else hideNotice('autosave-conflict')
+  }, [autosaveConflict, showNotice, hideNotice])
 
   // Images that were dropped from the autosave (#4): say so once instead of losing them silently.
   useEffect(() => {
@@ -96,6 +133,10 @@ function PlanApp() {
   const [orientation, setOrientation] = useState<PageOrientation>(() =>
     localStorage.getItem('gezinsplan_page_orientation') === 'portrait' ? 'portrait' : 'landscape',
   )
+  // Eén bestandsconnector per tabblad: de handles van geopende bestanden leven alleen hier.
+  const [files] = useState(createGezinsplanFileConnector)
+  const [fileLink, setFileLink] = useState<FileLink | null>(null)
+  const linkedFile = activeLink(fileLink, store.documentId, files)
   const previewRef = useRef<PlanPreviewHandle>(null)
   const [printSrc, setPrintSrc] = useState<string | null>(null)
 
@@ -112,6 +153,69 @@ function PlanApp() {
     const t = setTimeout(() => setToast(null), 6000)
     return () => clearTimeout(t)
   }, [toast])
+
+  // Kopieën in de back-ups van IndexedDB (opvolgpunt #10/PR #72): een bewaard plan dat niet te
+  // openen was, of een restant van een oudere versie. Eén melding per kopie, de oudste eerst, bij
+  // elke start opnieuw tot de gebruiker ze verwijdert. Waarom niet stil laten staan: het zijn
+  // kopieën van persoonsgegevens, op een toestel dat soms gedeeld wordt (ADR-0001, ADR-0007).
+  const recoveredCopy = store.recovered[0]
+  const recoveredMore = store.recovered.length - 1
+  const { deleteRecovered } = store
+  // Welke kopie al als bestand bewaard werd: de melding zegt dat dan, en vraagt om te verwijderen.
+  const [savedCopy, setSavedCopy] = useState<typeof recoveredCopy | null>(null)
+  const shownRecovered = useRef<string | null>(null)
+  useEffect(() => {
+    const id = recoveredCopy ? `recovered-${recoveredCopy.id ?? 'sessie'}` : null
+    // Een vorige melding die niet meer klopt (bv. na wissen): weghalen. Na een actie van de
+    // gebruiker deed `closeNotice` dat al, met focusherstel.
+    if (shownRecovered.current && shownRecovered.current !== id) hideNotice(shownRecovered.current)
+    shownRecovered.current = id
+    if (!recoveredCopy || !id) return
+    const saved = savedCopy === recoveredCopy
+    const base = saved ? TEXT_RECOVERED_SAVED : recoveredCopy.reason === OLD_KEY_REASON ? TEXT_RECOVERED_OLD : TEXT_RECOVERED
+    showNotice({
+      id,
+      tone: 'warning',
+      text: recoveredMore > 0 ? base + textRecoveredMore(recoveredMore) : base,
+      action: {
+        label: TEXT_RECOVERED_SAVE,
+        onSelect: () => {
+          files.save(recoveredCopy.text, { name: `gezinsplan-kopie${FILE_EXTENSION}` }).then(() => {
+            // De melding blijft staan (met de focus op dezelfde knop) en zegt dat het gelukt is;
+            // de kopie op dit toestel verdwijnt pas als de gebruiker dat zelf kiest.
+            hideNotice('save-file')
+            setSavedCopy(recoveredCopy)
+          }, (error: unknown) => {
+            if (!saveFileErrorNotice(error)) return
+            console.error('Kopie bewaren mislukt:', errorName(error))
+            showNotice({ id: 'save-file', tone: 'error', text: TEXT_SAVE_FILE_FAILED, focus: true })
+          })
+        },
+      },
+      // Zonder id (back-ups niet leesbaar) kunnen we ze niet gericht verwijderen; dan blijft
+      // alleen 'Gegevens van dit toestel wissen'.
+      actions: recoveredCopy.id === undefined ? [] : [{
+        label: TEXT_RECOVERED_DELETE,
+        onSelect: () => {
+          if (!window.confirm(TEXT_RECOVERED_DELETE_CONFIRM)) return
+          // Vooraf loslaten: zo haalt de effect deze melding niet weg via hideNotice (zonder
+          // focusherstel) als ze vóór de `then` hieronder opnieuw loopt.
+          shownRecovered.current = null
+          deleteRecovered(recoveredCopy).then(() => {
+            // Via close, niet via hideNotice: de knop met de focus verdwijnt, en de focus mag
+            // niet op <body> vallen (WCAG 2.4.3).
+            closeNotice(id)
+            hideNotice('recovered-delete')
+            notify('De kopie is van dit toestel gewist')
+          }, (error: unknown) => {
+            shownRecovered.current = id
+            console.error('Kopie verwijderen mislukt:', errorName(error))
+            showNotice({ id: 'recovered-delete', tone: 'error', text: TEXT_RECOVERED_DELETE_FAILED, focus: true })
+          })
+        },
+      }],
+    })
+  }, [recoveredCopy, recoveredMore, savedCopy, files, deleteRecovered, showNotice, hideNotice, closeNotice, notify])
 
   const ctx: PlanContextValue = useMemo(
     () => ({ plan, update, focusId, setFocusId, notify, planBytes: getPlanBytes }),
@@ -153,10 +257,26 @@ function PlanApp() {
   const fileName = (ext: string) =>
     `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan.${ext}`
 
-  // Bewaren als .binnenzak (ADR-0003, B-20). Alleen-lezen bewaart niet: dat zou een nieuwer
-  // bestand naar een oudere versie terugschrijven (spec §4).
-  const saveFile = () => {
-    if (readOnly) return
+  const showFileSaveError = (error: unknown) => {
+    const shown = saveFileErrorNotice(error)
+    // Annuleren is geen fout; anders alleen de naam loggen, nooit een bestandsnaam (ADR-0001).
+    if (!shown) return
+    console.error('Bewaren als bestand mislukt:', errorName(error))
+    notice.notify({
+      id: 'save-file',
+      tone: 'error',
+      text: shown.text,
+      focus: true,
+      action: shown.offerSaveAsNew ? { label: TEXT_SAVE_AS_NEW, onSelect: () => saveFile(true) } : undefined,
+    })
+  }
+
+  // Bewaren als .binnenzak (ADR-0003, B-20) via de bestandsconnector (#11). Alleen-lezen bewaart
+  // niet: dat zou een nieuwer bestand naar een oudere versie terugschrijven (spec §4).
+  // Waarom geen await vóór `files.save`: de bestandskiezer en de schrijftoestemming vragen een
+  // gebruikersgebaar (de klik). Serialiseren gebeurt daarom synchroon.
+  const saveFile = (asNew = false) => {
+    if (readOnly || loading) return
     let text: string
     try {
       // Saniteert opnieuw: het bestand verlaat de app (#4, #51).
@@ -166,21 +286,33 @@ function PlanApp() {
       notice.notify({ id: 'save-file', tone: 'error', text: TEXT_SAVE_FILE_FAILED, focus: true })
       return
     }
-    // Een Blob van een string is UTF-8 zonder BOM (spec §1).
-    const url = URL.createObjectURL(new Blob([text], { type: MIME_TYPE }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = fileName(FILE_EXTENSION.slice(1))
-    a.click()
-    URL.revokeObjectURL(url)
-    notify('Bewaard als bestand in je downloads')
+    const docId = store.documentId
+    const target = asNew ? null : linkedFile
+    // Met een gekoppeld bestand (Chrome, Edge): terugschrijven met ifMatch, zodat een wijziging
+    // van elders niet stil overschreven wordt. Anders de kiezer, of een download (Safari, iOS).
+    const saving = target
+      ? files.save(text, { ref: target, ifMatch: target.etag })
+      : files.save(text, { name: fileName(FILE_EXTENSION.slice(1)) })
+    saving.then(
+      (ref) => {
+        hideNotice('save-file')
+        if (files.hasHandle(ref)) {
+          setFileLink({ ref, docId })
+          notify('Bewaard als bestand')
+        } else {
+          notify('Bewaard als bestand in je downloads')
+        }
+      },
+      showFileSaveError,
+    )
   }
 
   const showOpenError = (error: unknown) => {
-    const code = errorCode(error)
-    // Alleen de code loggen: nooit iets uit het bestand (ADR-0001, spec §7).
-    console.error('Openen mislukt:', code)
-    notice.notify({ id: 'open', tone: 'error', text: FORMAT_ERROR_TEXT[code], focus: true })
+    const text = openFileErrorText(error)
+    if (!text) return
+    // Alleen de code of naam loggen: nooit iets uit het bestand (ADR-0001, spec §7).
+    console.error('Openen mislukt:', errorName(error))
+    notice.notify({ id: 'open', tone: 'error', text, focus: true })
   }
 
   const editorPaneRef = useRef<HTMLElement>(null)
@@ -217,24 +349,21 @@ function PlanApp() {
 
   const openFile = () => {
     if (!confirmDiscard('Een plan openen?')) return
-    const input = document.createElement('input')
-    input.type = 'file'
-    // Oude .gpl-bestanden blijven te openen; bewaren gebeurt als .binnenzak (spec §5).
-    input.accept = `${FILE_EXTENSION},.gpl`
-    input.onchange = async () => {
-      const file = input.files?.[0]
-      if (!file) return
-      // Vóór het inlezen: een bestand van honderden MB zou de tab laten vastlopen (spec §6).
-      if (file.size > READ_MAX_BYTES) return showOpenError(new FormatError('te-groot'))
-      let opened: OpenedPlan
-      try {
-        opened = openBytes(new Uint8Array(await file.arrayBuffer()))
-      } catch (error) {
-        return showOpenError(error)
-      }
-      await openOpened(opened)
-    }
-    input.click()
+    // Groottecontrole en UTF-8 gebeuren in de connector, vóór het inlezen (spec §6 en §7).
+    files.open().then(
+      async ({ ref, text }) => {
+        let opened: OpenedPlan
+        try {
+          opened = openText(text)
+        } catch (error) {
+          return showOpenError(error)
+        }
+        await openOpened(opened)
+        // Het geopende bestand onthouden, zodat "Bewaren als bestand" ernaar terugschrijft.
+        setFileLink(files.hasHandle(ref) && canLinkOpenedFile(text, opened) ? { ref, docId: opened.plan.id } : null)
+      },
+      showOpenError,
+    )
   }
 
   const run = async (fn: () => Promise<void>) => {
@@ -271,16 +400,21 @@ function PlanApp() {
     }
   }, [printSrc, pageSize, orientation])
 
-  const wipe = () => {
+  const wipe = async () => {
     if (!window.confirm('Alles wat Gezinsplan op dit toestel bewaart wissen? Bewaar het plan eerst als bestand als je het nog nodig hebt. Dit kan niet ongedaan gemaakt worden.')) return
-    store.wipe()
-    setPage('A4', 'landscape')
-    localStorage.removeItem('gezinsplan_page_size')
-    localStorage.removeItem('gezinsplan_page_orientation')
+    setPageSize('A4')
+    setOrientation('landscape')
     setStep(0)
     setMode('overview')
     setInfo(null)
-    notify('Alle gegevens op dit toestel zijn gewist')
+    try {
+      // Wist ook de pagina-instellingen uit localStorage.
+      await store.wipe()
+      notify('Alle gegevens op dit toestel zijn gewist')
+    } catch (error) {
+      console.error('Wissen mislukt:', errorName(error))
+      notice.notify({ id: 'wipe', tone: 'error', text: TEXT_WIPE_FAILED, focus: true })
+    }
   }
 
   const selectFromPreview = (aspectId: string) => {
@@ -302,7 +436,6 @@ function PlanApp() {
   }
 
   const page = pageSizeMm(pageSize, orientation)
-  const savedText = store.savedAt ? 'Bewaard op dit toestel' : ''
 
   return (
     <PlanContext.Provider value={ctx}>
@@ -320,23 +453,27 @@ function PlanApp() {
           <button type="button" className="icon-btn" aria-label="Opnieuw (Ctrl+Shift+Z)" title="Opnieuw (Ctrl+Shift+Z)" disabled={!store.canRedo} onClick={redo}>
             <FiCornerUpRight aria-hidden />
           </button>
-          <button type="button" className="saved" onClick={() => setInfo('privacy')} title="Er wordt niets online bewaard. Meer in de privacyverklaring.">
-            {savedText || 'Niets online'}
-          </button>
+          <StorageBadge
+            savedAt={store.savedAt}
+            saveError={saveError}
+            autosaveOff={!!(autosaveBlocked || autosaveConflict || storageUnavailable)}
+            fileName={linkedFile?.name ?? null}
+            onClick={() => setInfo('privacy')}
+          />
           <Menu
             label="Bestand"
             className="btn"
             items={[
-              { label: 'Nieuw plan', onSelect: newPlan },
-              { label: 'Openen…', onSelect: openFile },
-              { label: 'Bewaren als bestand', onSelect: saveFile, disabled: readOnly },
-              { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true },
+              { label: 'Nieuw plan', onSelect: newPlan, disabled: loading },
+              { label: 'Openen…', onSelect: openFile, disabled: loading },
+              { label: 'Bewaren als bestand', onSelect: () => saveFile(), disabled: readOnly || loading },
+              { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true, disabled: loading },
               { label: 'Exporteren als PNG', onSelect: exportPng, separatorBefore: true },
               { label: 'Exporteren als SVG', onSelect: exportSvg },
               { label: 'Over Gezinsplan', onSelect: () => setInfo('over'), separatorBefore: true },
               { label: 'Privacyverklaring', onSelect: () => setInfo('privacy') },
               { label: 'Cookieverklaring', onSelect: () => setInfo('cookies') },
-              { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true },
+              { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
           <button type="button" className="btn btn-ink" onClick={print} disabled={busy}>
@@ -348,12 +485,15 @@ function PlanApp() {
 
         <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
           <section className="editor-pane" aria-label="Plan bewerken" ref={editorPaneRef} tabIndex={-1}>
-            {readOnly ? (
+            {loading ? (
+              // Geen bewerkbare editor vóór het laden: een leeg plan zou het bewaarde overschrijven.
+              <p className="loading" role="status">Plan laden…</p>
+            ) : readOnly ? (
               <ReadOnlyPanel onClose={closeReadOnly} ownPlanKept={!autosaveBlocked} />
             ) : mode === 'overview' ? (
               <OverviewView onLoadExample={loadExample} />
             ) : (
-              <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={saveFile} />
+              <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={() => saveFile()} />
             )}
             <footer className="legal">
               <button type="button" className="link-btn inline muted" onClick={() => setInfo('privacy')}>Privacy</button>

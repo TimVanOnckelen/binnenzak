@@ -1,0 +1,329 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { IDBFactory } from 'fake-indexeddb'
+import { createIndexedDbConnector, createMemoryConnector, type LocalStore } from '@binnenzak/connectors'
+import { fixture } from '../../../../packages/core/src/testkit'
+import { serializePlan, type OpenedPlan } from './gezinsplan'
+import {
+  errorName,
+  CURRENT_KEY,
+  DOCUMENT_KEY,
+  LEGACY_KEY,
+  MIGRATED_KEY,
+  startFromStores,
+  type StorageLike,
+} from './storageMigration'
+
+// Spec docs/specs/bestandsformaat.md §5.1 en §11.11, sinds #11 met IndexedDB als bestemming.
+
+const serialize = (o: OpenedPlan) => serializePlan(o.plan, o.meta, { sanitize: false })
+const LEGACY = fixture('import/autosave.json').text
+const PLAN_V2 = fixture('geldig/plan-v2.binnenzak').text
+const SECRET = 'Geheime voornaam'
+
+/** Een Storage in het geheugen, die bijhoudt wat er gelezen en geschreven wordt. */
+class MemoryStorage implements StorageLike {
+  data = new Map<string, string>()
+  reads: string[] = []
+  writes: string[] = []
+  getItem(k: string) {
+    this.reads.push(k)
+    return this.data.has(k) ? this.data.get(k)! : null
+  }
+  removeItem(k: string) {
+    this.data.delete(k)
+  }
+  setItem(k: string, v: string) {
+    this.writes.push(k)
+    this.data.set(k, v)
+  }
+}
+
+let log: ReturnType<typeof vi.spyOn>
+beforeEach(() => {
+  log = vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => vi.restoreAllMocks())
+
+const opts = { serialize }
+
+/** Draai elke test tegen beide lokale stores: memory en (nep-)IndexedDB. */
+const stores: [string, () => LocalStore][] = [
+  ['memory', () => createMemoryConnector()],
+  ['indexeddb', () => createIndexedDbConnector({ app: 'gezinsplan', indexedDB: new IDBFactory() })],
+]
+
+async function currentText(store: LocalStore): Promise<string | undefined> {
+  const id = await store.getMeta(CURRENT_KEY)
+  if (typeof id !== 'string') return undefined
+  return (await store.open({ connector: store.id, id, name: '', etag: '' })).text
+}
+
+describe.each(stores)('§11.11 eenmalige migratie van localStorage naar %s', (_label, make) => {
+  it('(a) alleen de oude sleutel: plan in IDB, localStorage leeg', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    const state = await startFromStores(storage, store, opts)
+    expect(state).toMatchObject({ kind: 'loaded' })
+    expect(state.kind === 'loaded' && state.opened.plan.familyMember.name).toBe('Sam')
+    expect(storage.data.size).toBe(0)
+    const doc = JSON.parse((await currentText(store))!)
+    expect(doc).toMatchObject({ formatVersion: 1, app: 'gezinsplan', schemaVersion: 2 })
+    expect(doc.payload.familyMember.name).toBe('Sam')
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+    // De ref wijst naar het record met het id van het plan.
+    expect(state.kind === 'loaded' && state.ref.id).toBe(doc.id)
+  })
+
+  it('(a) alleen gezinsplan_document: byte-gelijk naar IDB, localStorage leeg', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    const state = await startFromStores(storage, store, opts)
+    expect(state.kind).toBe('loaded')
+    expect(await currentText(store)).toBe(PLAN_V2)
+    expect(storage.data.size).toBe(0)
+  })
+
+  it('(b) beide sleutels: het document wint, de oude sleutel wordt een back-up', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    const state = await startFromStores(storage, store, opts)
+    expect(state.kind).toBe('loaded')
+    expect(await currentText(store)).toBe(PLAN_V2)
+    expect((await store.listBackups()).map((b) => b.text)).toEqual([LEGACY])
+    // Geen stille kopie (review #11): de gebruiker ziet het restant en kan het verwijderen.
+    expect(state.recovered).toEqual([expect.objectContaining({ text: LEGACY, reason: 'oude-sleutel', id: expect.any(Number) })])
+    expect(storage.data.size).toBe(0)
+  })
+
+  it('back-ups van een vorige sessie komen bij elke start terug, met hun id, tot ze verwijderd zijn', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    await startFromStores(storage, store, opts)
+    const again = await startFromStores(new MemoryStorage(), store, opts)
+    expect(again.kind).toBe('loaded')
+    expect(again.recovered).toHaveLength(1)
+    const [r] = again.recovered
+    expect(r).toMatchObject({ text: LEGACY, reason: 'oude-sleutel' })
+    await store.deleteBackup(r.id!)
+    expect((await startFromStores(new MemoryStorage(), store, opts)).recovered).toEqual([])
+  })
+
+  it('(c) IDB-schrijven faalt: localStorage onaangeroerd, plan in het geheugen, de volgende start probeert opnieuw', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    const spy = vi.spyOn(store, 'saveAtomic').mockRejectedValueOnce(new DOMException(`vol: ${SECRET}`, 'QuotaExceededError'))
+    const state = await startFromStores(storage, store, opts)
+    expect(state).toMatchObject({ kind: 'unavailable', name: 'QuotaExceededError' })
+    expect(state.kind === 'unavailable' && state.opened?.plan.familyMember.name).toBe('Sam')
+    expect(storage.data.get(LEGACY_KEY)).toBe(LEGACY)
+    expect(await store.getMeta(MIGRATED_KEY)).toBeUndefined()
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+    expect(JSON.stringify(log.mock.calls)).toContain('QuotaExceededError')
+    spy.mockRestore()
+    const again = await startFromStores(storage, store, opts)
+    expect(again.kind).toBe('loaded')
+    expect(storage.data.size).toBe(0)
+  })
+
+  it('(c) teruglezen geeft iets anders: alles teruggedraaid, localStorage onaangeroerd', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    vi.spyOn(store, 'open').mockResolvedValueOnce({ ref: { connector: store.id, id: 'x', name: '', etag: 'x' }, text: 'anders' })
+    const state = await startFromStores(storage, store, opts)
+    expect(state.kind).toBe('unavailable')
+    expect(storage.data.get(DOCUMENT_KEY)).toBe(PLAN_V2)
+    expect(await store.getMeta(MIGRATED_KEY)).toBeUndefined()
+    expect(await store.getMeta(CURRENT_KEY)).toBeUndefined()
+    expect(await store.list()).toEqual([])
+  })
+
+  it('(d) onleesbare oude inhoud: als back-up in IDB bewaard (ongewijzigd), leeg plan, alleen het fouttype in de log', async () => {
+    const storage = new MemoryStorage()
+    const broken = `{"naam": "${SECRET}"`
+    storage.setItem(LEGACY_KEY, broken)
+    const store = make()
+    const state = await startFromStores(storage, store, opts)
+    expect(state).toMatchObject({ kind: 'empty' })
+    expect(state.recovered.map((r) => r.text)).toEqual([broken])
+    expect((await store.listBackups()).map((b) => b.text)).toEqual([broken])
+    expect(storage.data.size).toBe(0)
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+  })
+
+  it('(e) een tweede start doet niets meer met localStorage', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    const first = await startFromStores(storage, store, opts)
+    const stored = await currentText(store)
+    storage.reads = []
+    const second = await startFromStores(storage, store, opts)
+    expect(storage.reads).toEqual([])
+    expect(await currentText(store)).toBe(stored)
+    expect(second.kind === 'loaded' && second.opened.plan).toEqual(first.kind === 'loaded' && first.opened.plan)
+  })
+
+  it('marker gezet en toch restanten (oude versie of ander tabblad): gewist, niet gelezen', async () => {
+    const storage = new MemoryStorage()
+    const store = make()
+    await store.setMeta({ [MIGRATED_KEY]: true })
+    storage.setItem(LEGACY_KEY, `{"naam": "${SECRET}"}`)
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    storage.reads = []
+    const state = await startFromStores(storage, store, opts)
+    expect(state.kind).toBe('empty')
+    expect(storage.reads).toEqual([])
+    expect(storage.data.size).toBe(0)
+    expect(await store.listBackups()).toEqual([])
+  })
+
+  it('niets bewaard: leeg, en de marker staat', async () => {
+    const store = make()
+    expect(await startFromStores(new MemoryStorage(), store, opts)).toEqual({ kind: 'empty', recovered: [] })
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+  })
+
+  it('een nieuwer document in localStorage wordt ongewijzigd gemigreerd en blijft geblokkeerd', async () => {
+    for (const [name, code] of [
+      ['toekomst/schema-99.binnenzak', 'nieuwere-payload'],
+      ['toekomst/format-2.binnenzak', 'nieuwere-envelop'],
+      ['geldig/versleuteld.binnenzak', 'versleuteld'],
+    ] as const) {
+      const storage = new MemoryStorage()
+      const text = fixture(name).text
+      storage.setItem(DOCUMENT_KEY, text)
+      const store = make()
+      const state = await startFromStores(storage, store, opts)
+      expect(state, name).toMatchObject({ kind: 'blocked', code })
+      expect(await currentText(store), name).toBe(text)
+      expect(await store.listBackups(), name).toEqual([])
+    }
+  })
+
+  it('een kapot document en een geldige oude sleutel: de oude sleutel wordt het plan, het kapotte document een back-up', async () => {
+    const storage = new MemoryStorage()
+    const broken = `{"kapot": "${SECRET}"`
+    storage.setItem(DOCUMENT_KEY, broken)
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    const state = await startFromStores(storage, store, opts)
+    expect(state.kind === 'loaded' && state.opened.plan.familyMember.name).toBe('Sam')
+    expect((await store.listBackups()).map((b) => b.text)).toEqual([broken])
+    expect(storage.data.size).toBe(0)
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+  })
+
+  it('twee tabbladen die tegelijk migreren: één plan, geen fout, localStorage leeg', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    const [a, b] = await Promise.all([startFromStores(storage, store, opts), startFromStores(storage, store, opts)])
+    expect(a.kind).toBe('loaded')
+    expect(b.kind).toBe('loaded')
+    expect(await store.list()).toHaveLength(1)
+    expect(storage.data.size).toBe(0)
+  })
+})
+
+describe.each(stores)('start: het bewaarde document in %s (opvolgpunt #10/PR #72)', (_label, make) => {
+  async function withCurrent(text: string) {
+    const store = make()
+    await store.saveAtomic(text, { id: 'doc', name: 'gezinsplan' }, { meta: { [CURRENT_KEY]: 'doc', [MIGRATED_KEY]: true } })
+    return store
+  }
+
+  it('geldig: geladen, met de ref (etag) van het record', async () => {
+    const store = await withCurrent(PLAN_V2)
+    const state = await startFromStores(new MemoryStorage(), store, opts)
+    expect(state.kind).toBe('loaded')
+    const listed = (await store.list())[0]
+    expect(state.kind === 'loaded' && state.ref.etag).toBe(listed.etag)
+  })
+
+  for (const [what, text, code] of [
+    ['geen JSON', `{"kapot": "${SECRET}"`, 'geen-json'],
+    ['geen envelop', '[1,2]', 'geen-envelop'],
+    ['ongeldig', fixture('ongeldig/kind-onbekend.binnenzak').text, 'ongeldig'],
+    ['andere app', fixture('geldig/andere-app.binnenzak').text, 'andere-app'],
+  ] as const) {
+    it(`kapot (${what}): naar de back-ups, leeg plan, en het origineel wordt nooit overschreven`, async () => {
+      const store = await withCurrent(text)
+      const state = await startFromStores(new MemoryStorage(), store, opts)
+      expect(state).toMatchObject({ kind: 'empty' })
+      expect(state.recovered).toEqual([expect.objectContaining({ text, reason: code })])
+      const backups = await store.listBackups()
+      expect(backups).toEqual([expect.objectContaining({ text, reason: code })])
+      // Het record is weg uit documents en `current` wijst nergens meer naar: de volgende
+      // autosave maakt een nieuw record en kan de back-up niet raken.
+      expect(await store.list()).toEqual([])
+      expect(await store.getMeta(CURRENT_KEY)).toBeUndefined()
+      expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+    })
+  }
+
+  it('kapot en verplaatsen mislukt: blocked (ongeldig), het document blijft staan', async () => {
+    const broken = `{"kapot": "${SECRET}"`
+    const store = await withCurrent(broken)
+    vi.spyOn(store, 'moveToBackup').mockRejectedValueOnce(new DOMException('x', 'QuotaExceededError'))
+    const state = await startFromStores(new MemoryStorage(), store, opts)
+    expect(state).toMatchObject({ kind: 'blocked', code: 'ongeldig' })
+    expect(await currentText(store)).toBe(broken)
+  })
+
+  it('nieuwere payload: blocked met het plan om te tonen; nieuwere envelop: blocked zonder', async () => {
+    const s99 = await withCurrent(fixture('toekomst/schema-99.binnenzak').text)
+    const a = await startFromStores(new MemoryStorage(), s99, opts)
+    expect(a).toMatchObject({ kind: 'blocked', code: 'nieuwere-payload' })
+    expect(a.kind === 'blocked' && a.opened?.readOnly).toBe(true)
+    const f2 = await withCurrent(fixture('toekomst/format-2.binnenzak').text)
+    const b = await startFromStores(new MemoryStorage(), f2, opts)
+    expect(b).toMatchObject({ kind: 'blocked', code: 'nieuwere-envelop' })
+    expect(b.kind === 'blocked' && b.opened).toBeUndefined()
+  })
+
+  it('current ontbreekt maar er staat een document: dat wordt geladen in plaats van een leeg plan', async () => {
+    const store = make()
+    await store.setMeta({ [MIGRATED_KEY]: true })
+    await store.save(PLAN_V2, { id: 'los', name: 'gezinsplan' })
+    const state = await startFromStores(new MemoryStorage(), store, opts)
+    expect(state.kind).toBe('loaded')
+    expect(await store.getMeta(CURRENT_KEY)).toBe('los')
+  })
+
+  it('current wijst naar een verdwenen document: leeg plan', async () => {
+    const store = make()
+    await store.setMeta({ [MIGRATED_KEY]: true, [CURRENT_KEY]: 'weg' })
+    const state = await startFromStores(new MemoryStorage(), store, opts)
+    expect(state.kind).toBe('empty')
+  })
+})
+
+describe('start zonder bruikbare IndexedDB (privémodus)', () => {
+  it('unavailable met alleen de foutnaam; een plan uit localStorage wordt getoond maar niet gewist', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const broken = { open() { throw new DOMException(SECRET, 'InvalidStateError') } } as unknown as IDBFactory
+    const store = createIndexedDbConnector({ app: 'gezinsplan', indexedDB: broken })
+    const state = await startFromStores(storage, store, opts)
+    expect(state).toMatchObject({ kind: 'unavailable', name: 'InvalidStateError' })
+    expect(state.kind === 'unavailable' && state.opened?.plan.familyMember.name).toBe('Sam')
+    expect(storage.data.get(LEGACY_KEY)).toBe(LEGACY)
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+  })
+})
+
+describe('errorName (allowlist)', () => {
+  it('laat alleen letters door, nooit inhoud', () => {
+    expect(errorName(Object.assign(new Error('x'), { name: 'QuotaExceededError' }))).toBe('QuotaExceededError')
+    expect(errorName({ name: 'Sam Janssens heeft…' })).toBe('onbekende fout')
+    expect(errorName({ name: 'a'.repeat(65) })).toBe('onbekende fout')
+  })
+})

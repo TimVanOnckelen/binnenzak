@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { NoticeProvider } from './Notice'
@@ -234,5 +234,79 @@ describe('Notice', () => {
     } finally {
       console.error = orig
     }
+  })
+
+  it('een actieknop (#11): bedienbaar met het toetsenbord, vóór de sluitknop, en sluit de melding niet zelf', () => {
+    const api = mount()
+    const onSelect = vi.fn()
+    act(() => api.notify({ id: 'x', tone: 'error', text: 'Conflict', action: { label: 'Bewaar als nieuw bestand', onSelect } }))
+    const buttons = [...notices()[0].querySelectorAll('button')]
+    expect(buttons.map((b) => b.textContent)).toEqual(['Bewaar als nieuw bestand', '×'])
+    expect(buttons[0].getAttribute('type')).toBe('button')
+    act(() => buttons[0].click())
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(notices()).toHaveLength(1)
+  })
+
+  it('meerdere actieknoppen (#11): in volgorde, vóór de sluitknop', () => {
+    const api = mount()
+    const save = vi.fn()
+    const remove = vi.fn()
+    act(() => api.notify({ id: 'x', tone: 'warning', text: 'Kopie', action: { label: 'Bewaren', onSelect: save }, actions: [{ label: 'Verwijderen', onSelect: remove }] }))
+    const buttons = [...notices()[0].querySelectorAll('button')]
+    expect(buttons.map((b) => b.textContent)).toEqual(['Bewaren', 'Verwijderen', '×'])
+    act(() => buttons[1].click())
+    expect(remove).toHaveBeenCalledTimes(1)
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  it('close(id) na een actie: de focus gaat terug waar de gebruiker vandaan kwam, niet naar <body> (WCAG 2.4.3)', async () => {
+    const api = mount()
+    const origin = outsideButton()
+    origin.focus()
+    act(() => api.notify({ id: 'kopie', tone: 'warning', text: 'Kopie', action: { label: 'Bewaren', onSelect: () => {} } }))
+    const action = notices()[0].querySelector('button')!
+    action.focus()
+    act(() => api.close('kopie'))
+    await nextFrame()
+    expect(notices()).toHaveLength(0)
+    expect(document.activeElement).toBe(origin)
+  })
+
+  it('close(id) zet de focus op de volgende melding als die er is', async () => {
+    const api = mount()
+    act(() => {
+      api.notify({ id: 'a', tone: 'warning', text: 'Een', action: { label: 'Doe', onSelect: () => {} } })
+      api.notify({ id: 'b', tone: 'warning', text: 'Twee' })
+    })
+    notices()[0].querySelector('button')!.focus()
+    act(() => api.close('a'))
+    await nextFrame()
+    expect(document.activeElement).toBe(notices()[0].querySelector('button'))
+  })
+
+  it('close(id) steelt de focus niet als die niet in de meldingen stond', async () => {
+    const api = mount()
+    const origin = outsideButton()
+    origin.focus()
+    act(() => api.notify({ id: 'x', tone: 'info', text: 'Weg' }))
+    const elsewhere = outsideButton('Elders')
+    elsewhere.focus()
+    act(() => api.close('x'))
+    await nextFrame()
+    expect(document.activeElement).toBe(elsewhere)
+  })
+
+  it('een nieuwe tekst voor dezelfde melding laat de focus op de knop staan (zelfde plek, zelfde element)', () => {
+    const api = mount()
+    act(() => {
+      api.notify({ id: 'kopie', tone: 'warning', text: 'Kopie', action: { label: 'Bewaren', onSelect: () => {} } })
+      api.notify({ id: 'ander', tone: 'warning', text: 'Ander' })
+    })
+    const action = notices()[0].querySelector('button')!
+    action.focus()
+    act(() => api.notify({ id: 'kopie', tone: 'warning', text: 'Kopie bewaard', action: { label: 'Bewaren', onSelect: () => {} } }))
+    expect(notices().map((n) => n.textContent)).toEqual([expect.stringContaining('Kopie bewaard'), expect.stringContaining('Ander')])
+    expect(document.activeElement).toBe(action)
   })
 })

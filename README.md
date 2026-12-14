@@ -9,7 +9,7 @@ Een hulpmiddel voor hulpverleners om samen met een jongere of gezin snel een ove
 Gezinsplan slaat **geen** gegevens op. Alles draait in de browser:
 
 - geen account, geen server-database, geen analytics of tracking, geen externe lettertypen of scripts;
-- het plan wordt enkel in de lokale opslag (`localStorage`) van het toestel bewaard: `gezinsplan_document`, `gezinsplan_page_size`, `gezinsplan_page_orientation`;
+- het plan wordt enkel in de lokale opslag van het toestel bewaard: in IndexedDB (database `binnenzak-gezinsplan`); in `localStorage` staan alleen de pagina-instellingen `gezinsplan_page_size` en `gezinsplan_page_orientation`;
 - exporteren (PNG/SVG), afdrukken en bewaren als `.binnenzak`-bestand gebeuren lokaal (oudere `.gpl`-bestanden openen nog);
 - via *Bestand › Gegevens van dit toestel wissen* verdwijnt alles.
 
