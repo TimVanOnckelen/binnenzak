@@ -1,0 +1,164 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/*
+ * #13, ADR-0007, B-01: de modus "gedeeld toestel". Draait tegen de tweede build met
+ * e2e/fixtures/config.gedeeld.json (project gedeeld-toestel in playwright.config.ts), in Chrome,
+ * met de CSP aan. Alleen fictieve gegevens.
+ *
+ * Er is nog geen service worker; Cache Storage wordt hier zelf gevuld, zodat de test bewijst
+ * dat ook een cache (van een toekomstige service worker of van elders) gewist wordt.
+ */
+
+const NAAM = 'Testkind Fictief'
+
+test.beforeEach(async ({ page }) => {
+  // Bevestigingen (afmelden, beforeunload) aanvaarden.
+  page.on('dialog', (d) => d.accept())
+})
+
+const naamVeld = (page: Page) => page.locator('#member-name')
+
+/** Alles wat deze origin blijvend (of per tabblad) kan bewaren. */
+const opslag = (page: Page) =>
+  page.evaluate(async () => ({
+    databases: (await indexedDB.databases()).map((d) => d.name),
+    local: Object.keys(localStorage),
+    session: Object.keys(sessionStorage),
+    caches: await caches.keys(),
+  }))
+
+const LEEG = { databases: [], local: [], session: [], caches: [] }
+
+/** Restanten zoals een oudere versie, de modus personal of een service worker ze zou achterlaten. */
+const maakRestanten = (page: Page, naam: string) =>
+  page.evaluate(async (naam) => {
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('binnenzak-gezinsplan', 1)
+      req.onupgradeneeded = () => req.result.createObjectStore('documents').put(naam, 'restant')
+      req.onsuccess = () => {
+        req.result.close()
+        resolve()
+      }
+      req.onerror = () => reject(req.error)
+    })
+    localStorage.setItem('gezinsplan_autosave', naam)
+    sessionStorage.setItem('restant', naam)
+    const cache = await caches.open('restant')
+    await cache.put('/restant', new Response(naam))
+  }, naam)
+
+async function menu(page: Page, item: string) {
+  await page.getByRole('button', { name: 'Bestand', exact: true }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+test('(a) de badge is zichtbaar en er is niets om de modus uit te zetten', async ({ page }) => {
+  // Ook niet via een URL-parameter.
+  await page.goto('/?deviceMode=personal')
+  await expect(naamVeld(page)).toBeVisible()
+  const badge = page.getByRole('button', { name: 'Gedeeld toestel' })
+  await expect(badge).toBeVisible()
+  await badge.click()
+  await expect(page.getByText('Je organisatie heeft dit toestel ingesteld als gedeeld toestel')).toBeVisible()
+  await expect(page.locator('.storage-badge')).toContainText('Alleen in dit tabblad')
+  await expect(page.locator('.storage-badge')).not.toContainText('bewaard om')
+
+  await expect(page.getByRole('switch')).toHaveCount(0)
+  await expect(page.getByRole('checkbox', { name: /gedeeld|toestel|modus/i })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Bestand', exact: true }).click()
+  const items = await page.getByRole('menuitem').allTextContents()
+  expect(items).toContain('Afmelden en wissen')
+  expect(items).not.toContain('Gegevens van dit toestel wissen')
+  expect(items.filter((i) => /gedeeld|persoonlijk|modus/i.test(i))).toEqual([])
+})
+
+test('(b) tijdens het werken staat er niets in IndexedDB of localStorage', async ({ page }) => {
+  await page.goto('/')
+  await menu(page, 'Voorbeeldplan laden')
+  await naamVeld(page).fill(NAAM)
+  await page.getByLabel('Papierformaat').selectOption('A3')
+  // Langer dan de debounce van de autosave (600 ms): die schrijft in shared alleen naar het geheugen.
+  await page.waitForTimeout(1_500)
+  const nu = await opslag(page)
+  expect(nu.databases).toEqual([])
+  expect(nu.local).toEqual([])
+  expect(nu.caches).toEqual([])
+})
+
+test('(c) restanten worden bij de start gewist, zonder ze in te lezen', async ({ page }) => {
+  await page.goto('/')
+  await expect(naamVeld(page)).toBeVisible()
+  await maakRestanten(page, NAAM)
+  await page.reload()
+  await expect(naamVeld(page)).toBeVisible()
+  // Geen migratie uit localStorage: het restant mag niet als plan verschijnen.
+  await expect(naamVeld(page)).toHaveValue('')
+  const nu = await opslag(page)
+  expect(nu.databases).toEqual([])
+  expect(nu.local).toEqual([])
+  expect(nu.caches).toEqual([])
+  expect(await page.content()).not.toContain(NAAM)
+})
+
+test('(d) na "Afmelden en wissen" is alles leeg, ook na Vorige (ADR-0007, acceptatiecriterium 1)', async ({ page }) => {
+  await page.goto('/')
+  await naamVeld(page).fill(NAAM)
+  await maakRestanten(page, NAAM)
+  await menu(page, 'Afmelden en wissen')
+  await expect(page.getByRole('heading', { name: 'Je sessie is beëindigd' })).toBeVisible()
+  expect(await opslag(page)).toEqual(LEEG)
+  expect(await page.content()).not.toContain(NAAM)
+
+  // Vorige en Volgende brengen het plan niet terug: de pagina met het plan bestaat niet meer.
+  await page.goBack()
+  expect(await page.content()).not.toContain(NAAM)
+  await page.goForward()
+  await expect(page.getByRole('heading', { name: 'Je sessie is beëindigd' })).toBeVisible()
+  expect(await page.content()).not.toContain(NAAM)
+  expect(await opslag(page)).toEqual(LEEG)
+
+  // Een nieuwe sessie start leeg.
+  await page.getByRole('button', { name: 'Nieuwe sessie starten' }).click()
+  await expect(naamVeld(page)).toHaveValue('')
+})
+
+test('(e) na 14 minuten een waarschuwing, verder werken kan, na 15 minuten zonder activiteit is alles gewist', async ({ page }) => {
+  await page.clock.install()
+  await page.goto('/')
+  await naamVeld(page).fill(NAAM)
+  await maakRestanten(page, NAAM)
+
+  const waarschuwing = page.getByRole('alertdialog', { name: 'Werk je nog verder?' })
+  await page.clock.runFor('13:50')
+  await expect(waarschuwing).toBeHidden()
+  await page.clock.runFor('00:15')
+  await expect(waarschuwing).toBeVisible()
+  // De focus staat op "Ik werk verder" (WCAG 2.2.1): Enter volstaat.
+  await expect(page.getByRole('button', { name: 'Ik werk verder' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(waarschuwing).toBeHidden()
+
+  // De timer is teruggezet: 14 minuten later is er nog niets gewist.
+  await page.clock.runFor('13:50')
+  await expect(waarschuwing).toBeHidden()
+  await expect(naamVeld(page)).toHaveValue(NAAM)
+
+  // Nu niets meer doen: waarschuwing, en daarna wissen.
+  await page.clock.runFor('00:20')
+  await expect(waarschuwing).toBeVisible()
+  await page.clock.runFor('01:00')
+  await expect(page.getByRole('heading', { name: 'Je sessie is beëindigd' })).toBeVisible()
+  expect(await page.content()).not.toContain(NAAM)
+  expect(await opslag(page)).toEqual(LEEG)
+})
+
+test('(f) een nieuw tabblad toont een leeg plan', async ({ page, context }) => {
+  await page.goto('/')
+  await naamVeld(page).fill(NAAM)
+  await page.waitForTimeout(1_000)
+  const tweede = await context.newPage()
+  await tweede.goto('/')
+  await expect(naamVeld(tweede)).toHaveValue('')
+  expect(await tweede.content()).not.toContain(NAAM)
+  await tweede.close()
+})
