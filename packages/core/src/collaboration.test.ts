@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { HISTORY_LIMIT, newEnvelope, writeEnvelope, type Comment, type HistoryEntry } from './envelope'
 import {
   appendHistory,
+  assertNoPlaintextCollaboration,
   mergeComments,
   mergeHistory,
   newComment,
@@ -96,5 +97,31 @@ describe('withoutCollaboration (export zonder opmerkingen)', () => {
     const text = writeEnvelope(out)
     expect(text).not.toContain('opmerking 1')
     expect(text).not.toContain('An')
+  })
+})
+
+describe('assertNoPlaintextCollaboration (spec §8 punt 7, voorstel ADR-0012)', () => {
+  const base = newEnvelope({ app: 'gezinsplan', schemaVersion: 2, id: id(1), createdAt: at(0), updatedAt: at(0), payload: {} })
+  const encryption = { alg: 'AES-GCM', kdf: 'none', params: {}, iv: 'x', keyRef: 'k' }
+  it('laat een onversleutelde envelop met opmerkingen door', () => {
+    expect(() => assertNoPlaintextCollaboration({ ...base, history: [h('An', 1)], comments: [c(1)] })).not.toThrow()
+  })
+  it('laat een versleutelde envelop zonder opmerkingen, geschiedenis of lock door', () => {
+    expect(() => assertNoPlaintextCollaboration({ ...base, encryption })).not.toThrow()
+  })
+  it.each([
+    ['opmerkingen', { comments: [c(1)] }],
+    ['geschiedenis', { history: [h('An', 1)] }],
+    ['lock', { lock: { by: 'An', at: at(1), expiresAt: at(2) } }],
+  ])('weigert %s leesbaar naast een versleutelde payload, zonder inhoud in de fout', (_, extra) => {
+    let error: unknown
+    try {
+      assertNoPlaintextCollaboration({ ...base, encryption, ...extra })
+    } catch (e) {
+      error = e
+    }
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).name).toBe('PlaintextCollaborationError')
+    expect(String((error as Error).message)).not.toMatch(/An|opmerking 1/)
   })
 })

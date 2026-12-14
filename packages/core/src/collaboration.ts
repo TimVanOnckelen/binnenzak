@@ -5,9 +5,15 @@
  * `comments[]` en `history[]` aan te vullen, samen te voegen en weg te laten bij een export.
  *
  * Privacy (ADR-0001): een geschiedenisregel bevat een korte, vaste omschrijving van wat er
- * gebeurde, nooit inhoud uit de payload. Opmerkingen zijn wel inhoud: ze leven alleen in het
- * bestand en in het geheugen. Spec §8.7: bij een versleuteld bestand staan ze leesbaar in de
- * envelop; zolang #12 er niet is, opent de lezer zo'n bestand niet.
+ * gebeurde, nooit inhoud uit de payload. De naam in `by` en de tekst van een opmerking zijn wel
+ * persoonsgegevens en inhoud. Ze staan overal waar het document staat: in het bestand, in het
+ * geheugen en (behalve op een gedeeld toestel, ADR-0007) in de lokale opslag van de browser
+ * (IndexedDB). Zolang de toestelsleutel van ADR-0004 er niet is, staan ze daar onversleuteld,
+ * net als de rest van het plan. Ze gaan nooit naar een server van ons.
+ *
+ * Spec §8 punt 7 (open, voorstel ADR-0012): de vorm van ADR-0003 zet `history`, `comments` en
+ * `lock` naast de payload, dus leesbaar als alleen de payload versleuteld is. Tot een mens daarover
+ * beslist, weigert de schrijver zo'n combinatie (assertNoPlaintextCollaboration).
  */
 import { HISTORY_LIMIT, capHistory, type Comment, type Envelope, type HistoryEntry } from './envelope'
 
@@ -111,3 +117,25 @@ export const orphanComments = (comments: readonly Comment[], nodeIds: ReadonlySe
  * anders blijft, ook onbekende velden. De originele envelop verandert niet.
  */
 export const withoutCollaboration = <T extends Envelope>(env: T): T => ({ ...env, history: [], comments: [] })
+
+/**
+ * Waarom: een gebruiker die een versleuteld bestand krijgt, mag erop rekenen dat niemand zonder
+ * sleutel de opmerkingen of de namen van begeleiders leest. ADR-0003 zet `history`, `comments` en
+ * `lock` buiten de payload, dus die zouden als platte tekst naast de ciphertext staan. Zolang er
+ * geen beslissing is over spec §8 punt 7 (voorstel ADR-0012), schrijven we die combinatie niet:
+ * liever een fout dan een bestand dat versleuteld lijkt en het niet is. Vandaag kan dit niet
+ * voorkomen (de lezer weigert versleutelde bestanden en de app versleutelt niet); de controle is er
+ * zodat #12 niet kan landen zonder die beslissing.
+ *
+ * De fout bevat geen inhoud, namen of aantallen (ADR-0001, spec §7).
+ */
+export function assertNoPlaintextCollaboration(env: Pick<Envelope, 'encryption' | 'history' | 'comments' | 'lock'>): void {
+  if (env.encryption === null || env.encryption === undefined) return
+  const hasHistory = Array.isArray(env.history) && env.history.length > 0
+  const hasComments = Array.isArray(env.comments) && env.comments.length > 0
+  const hasLock = env.lock !== null && env.lock !== undefined
+  if (!hasHistory && !hasComments && !hasLock) return
+  const error = new Error('Opmerkingen, geschiedenis of lock zouden leesbaar naast een versleutelde payload staan.')
+  error.name = 'PlaintextCollaborationError'
+  throw error
+}

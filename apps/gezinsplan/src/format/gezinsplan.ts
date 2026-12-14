@@ -22,6 +22,7 @@ import {
   orderKeys,
   parseJsonText,
   randomId,
+  assertNoPlaintextCollaboration,
   mergeCollaboration,
   readEnvelope,
   runMigrations,
@@ -251,6 +252,8 @@ export function serializePlan(plan: FamilyPlan, meta: DocumentMeta, opts: Serial
   const env = opts.withoutCollaboration ? withoutCollaboration(full) : full
   // Liever een melding dan een bestand dat we zelf niet meer openen.
   if (!isValidPayloadV2(env.payload)) throw new FormatError('ongeldig')
+  // Nooit opmerkingen of namen leesbaar naast een versleutelde payload (spec §8 punt 7).
+  assertNoPlaintextCollaboration(env)
   return writeEnvelope(env)
 }
 
@@ -271,6 +274,7 @@ export const withCollaboration = (meta: DocumentMeta, history: HistoryEntry[], c
  * Voegt de opmerkingen en de geschiedenis van twee versies van hetzelfde bestand samen (laag 1
  * van architectuur §6.4). De rest van `ours` blijft; het scherm waarin de gebruiker de
  * inhoud kiest, hoort bij het samenvoegen zelf en komt niet uit dit issue.
+ * In de app: usePlanStore.replace, als een bestand van hetzelfde document opent.
  */
 export const mergeDocumentMeta = (ours: DocumentMeta, theirs: DocumentMeta): DocumentMeta => {
   const merged = mergeCollaboration(

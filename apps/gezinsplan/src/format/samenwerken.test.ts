@@ -69,3 +69,13 @@ describe('#24 export zonder opmerkingen', () => {
     expect(() => writeEnvelope(JSON.parse(text) as Envelope)).not.toThrow()
   })
 })
+
+describe('#24 opmerkingen nooit leesbaar naast een versleutelde payload (spec §8 punt 7)', () => {
+  it('weigert te schrijven, zonder inhoud in de fout', () => {
+    const plan = emptyPlan()
+    const base = withCollaboration(newDocumentMeta(), [], [comment(1, plan.familyMember.id)])
+    const meta = { ...base, envelope: { ...base.envelope, encryption: { alg: 'AES-GCM', kdf: null, params: {}, iv: 'x', keyRef: null } } }
+    expect(() => serializePlan(plan, meta)).toThrow(expect.objectContaining({ name: 'PlaintextCollaborationError' }))
+    expect(() => serializePlan(plan, meta)).not.toThrow(SECRET)
+  })
+})
