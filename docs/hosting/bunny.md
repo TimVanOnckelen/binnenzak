@@ -8,14 +8,23 @@ Dit document is de handleiding voor wie de Pull Zone instelt of nakijkt. De **he
 
 **Tweede laag:** de build zet dezelfde CSP ook als `<meta http-equiv="Content-Security-Policy">` in `index.html`, meteen na `<meta charset>` (`vite.config.ts`, `cspMeta`). Ontbreekt of verschilt een Edge Rule, dan blijven `connect-src`, `script-src`, `style-src`, `object-src`, `base-uri` en de rest toch gelden. Alleen `frame-ancestors` werkt niet in een meta-tag; daarvoor blijven de header en `X-Frame-Options` (Edge Rules 1 en 4) nodig. CI en de deploy controleren de meta-tag vóór de upload (`npm run headers:build`), en Playwright test dat een fetch zonder CSP-header nog altijd geblokkeerd wordt.
 
-## 0. Voorwaarden vóór de livegang (CNAME naar Bunny)
+## 0. Voorwaarden vóór de livegang
 
-Zet de CNAME van `app.binnenzak.be` pas naar Bunny als **alles** hieronder afgevinkt is:
+Een upload naar de Storage Zone staat meteen publiek op `https://binnenzak.b-cdn.net`, ook zonder CNAME. Daarom zijn er twee poorten.
+
+**Poort 1: vóór de eerste upload.** De deploy uploadt niets zolang de repo-variabele `BUNNY_LIVEGANG_KLAAR` niet exact `ja` is (`deploy.yml`, job `build-and-deploy`; `src/deployWorkflow.test.ts` bewaakt dat). Een merge op `main` geeft dan alleen een waarschuwing in de job `poort-livegang`. Zet de variabele pas als **alles** hieronder afgevinkt is, met datum en initialen in de PR of het issue:
 
 - [ ] Environment `production` bestaat, is beperkt tot de branch `main` en bevat het secret `BUNNY_STORAGE_PASSWORD` als environment-secret (§4).
-- [ ] Edge Rules 1 tot en met 10 aangemaakt (§2), en na de eerste deploy is `npm run headers:controleer -- https://binnenzak.b-cdn.net --pad /vite.svg` groen.
+- [ ] Edge Rules 1 tot en met 10 aangemaakt (§2).
 - [ ] Routingfilter alleen EU/EER, met screenshot (§3).
-- [ ] Logging **uit**, met screenshot (§3, §6).
+- [ ] Logging **uit** (niet *geanonimiseerd*) en permanente logopslag uit, met screenshot (§3, §6).
+- [ ] Daarna: repo-variabele `BUNNY_LIVEGANG_KLAAR` = `ja` (§4), en *Run workflow* op `main`.
+
+**Poort 2: vóór de CNAME van `app.binnenzak.be` naar Bunny.**
+
+- [ ] Na de eerste upload is `npm run headers:controleer -- https://binnenzak.b-cdn.net --pad /vite.svg` groen.
+
+Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert de routingfilter, zet `BUNNY_LIVEGANG_KLAAR` dan meteen terug op `nee`. Dat stopt nieuwe uploads; wat al online staat, blijft staan tot de instelling hersteld is.
 
 ### Voorwaarden om #2 af te sluiten
 
@@ -30,7 +39,7 @@ Zet de CNAME van `app.binnenzak.be` pas naar Bunny als **alles** hieronder afgev
 | Upload-host | `storage.bunnycdn.com` (hoort bij Falkenstein) | ✅ |
 | Pull Zone | `binnenzak.b-cdn.net`, origin = Storage Zone `binnenzak` | ✅ ingesteld door de PO (2026-12-14) |
 | Routingfilter | Alleen EU/EER (zie §3) | ⏳ screenshot **vóór** de livegang (§0) |
-| Logging | **Uit** tot Bunny Q-03 vraag 4 beantwoordt (zie §6). Nu staat ze op *geanonimiseerd* (2026-12-14): eerst omzetten | ⏳ PO zet ze uit, screenshot **vóór** de livegang (§0) |
+| Logging | **Uit** tot Bunny Q-03 vraag 4 beantwoordt (zie §6). Nu staat ze op *geanonimiseerd* (2026-12-14): eerst omzetten | ⏳ PO zet ze uit, screenshot **vóór** de eerste upload (§0, poort 1). Tot dan uploadt de deploy niets. |
 | Domein | `app.binnenzak.be` → CNAME bij Vimexx naar `binnenzak.b-cdn.net` | ⏳ menselijke stap |
 | Certificaat | Gratis certificaat (Let's Encrypt) via Bunny voor `app.binnenzak.be`, **Force SSL** aan | ⏳ menselijke stap |
 
@@ -121,6 +130,7 @@ Na het instellen en na elke wijziging van de Pull Zone, met een screenshot hiero
 |---|---|---|
 | Variabele | `BUNNY_STORAGE_ZONE` | `binnenzak` |
 | Variabele | `BUNNY_STORAGE_HOST` | `storage.bunnycdn.com` |
+| Variabele | `BUNNY_LIVEGANG_KLAAR` | `ja`, **pas** als poort 1 van §0 volledig afgevinkt is. Zolang ze ontbreekt of iets anders is, uploadt de deploy niets. Een repo-variabele, geen environment-variabele: GitHub leest de `if` van de job voordat de environment geladen is. |
 | Secret | `BUNNY_STORAGE_PASSWORD` | Het wachtwoord van de Storage Zone (*Storage Zone → FTP & API Access → Password*). **Nooit** de API-sleutel van het account. |
 
 **Verplicht vóór de eerste deploy:** maak de environment `production` aan (*Settings → Environments → New environment*), zet bij *Deployment branches and tags* **Selected branches** met alleen `main`, en zet het secret daar als **environment-secret**, niet als repository-secret. Waarom: de workflow slaat andere branches over (`if: github.ref == 'refs/heads/main'`), maar bij *Run workflow* leest GitHub de workflow van de gekozen branch, en die branch kan de controle weghalen. Alleen de beperking van de environment houdt dan het wachtwoord, en dus de upload, bij `main`. Bestaat de environment niet, dan maakt GitHub ze bij de eerste run aan **zonder** beperking.
@@ -131,7 +141,7 @@ De secrets `VERCEL_*` verdwijnen met de uitfasering van Vercel (§8).
 
 ## 5. Deploy
 
-[`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml), bij elke push op `main` en manueel (*workflow_dispatch*, alleen op `main`; een andere branch of tag wordt overgeslagen):
+[`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml), bij elke push op `main` en manueel (*workflow_dispatch*, alleen op `main`; een andere branch of tag wordt overgeslagen), en alleen als `BUNNY_LIVEGANG_KLAAR` = `ja` (§0, poort 1). Anders draait alleen de job `poort-livegang`, die een waarschuwing geeft en niets uploadt:
 
 1. Dezelfde controles als CI: audit, lint, tests, privacy-guard op de bron, de CSP-test in Chrome (Playwright), build, privacy-guard op de build, en de meta-CSP in de build (`npm run headers:build`).
 2. Upload met `curl` naar de Storage API (`PUT https://storage.bunnycdn.com/binnenzak/<pad>`), met de SHA-256 in de header `Checksum`. Eerst alle bestanden behalve `index.html`, daarna `index.html`. Zo verwijst de live index nooit naar assets die er nog niet staan.
@@ -147,7 +157,7 @@ De app zelf logt niets naar een server en stuurt geen inhoud naar Bunny (ADR-000
 
 | Vraag | Antwoord | Stand |
 |---|---|---|
-| Worden er CDN-logs bijgehouden? | **Nee**: logging van de Pull Zone uit (zie hierboven). | ⏳ screenshot (§3), vóór de livegang |
+| Worden er CDN-logs bijgehouden? | **Nee**: logging van de Pull Zone uit (zie hierboven). De deploy uploadt pas als dat met een screenshot aangetoond is (§0, poort 1), zodat er geen bezoekers zijn zolang ze nog aan staat. | ⏳ screenshot (§3), vóór de eerste upload |
 | Wat zou er in een CDN-log staan als ze aan stond? | Per request: tijdstip, URL-pad, status, bytes, cache-status, edge-locatie, user-agent, referer, landcode en het IP-adres van de bezoeker. | ⏳ exacte velden bevestigen (Q-03 vraag 4) |
 | Staat er inhoud van plannen in? | **Nee.** De app heeft geen routes of querystrings met inhoud: elke URL is een vast bestand (`/`, `/index.html`, `/assets/…`). Het plan blijft in de browser. | ✅ volgt uit de code |
 | Staan er namen of e-mailadressen in? | Nee: de app heeft geen account en stuurt geen formulieren (`form-action 'none'`). | ✅ volgt uit de code |

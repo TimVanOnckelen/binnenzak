@@ -40,7 +40,7 @@ Vraag schriftelijk na, bij voorkeur als bijlage bij de verwerkersovereenkomst:
 | Onderdeel | Instelling |
 |---|---|
 | Storage Zone | `binnenzak`, hoofdregio Falkenstein (DE), geen replicatie buiten de EU, upload via `storage.bunnycdn.com` |
-| Pull Zone | `binnenzak.b-cdn.net`, origin = Storage Zone, **routingfilter EU/EER**. Logging **uit** tot Bunny vraag 4 beantwoordt (nu nog geanonimiseerd: om te zetten vóór de livegang, [`bunny.md` §0](../hosting/bunny.md)) |
+| Pull Zone | `binnenzak.b-cdn.net`, origin = Storage Zone, **routingfilter EU/EER**. Logging **uit** tot Bunny vraag 4 beantwoordt (nu nog geanonimiseerd: om te zetten vóór de eerste upload; de deploy uploadt pas als `BUNNY_LIVEGANG_KLAAR` = `ja`, [`bunny.md` §0](../hosting/bunny.md)) |
 | Domein | `app.binnenzak.be` → CNAME bij Vimexx |
 | Toegang vanuit CI | Alleen het wachtwoord van de Storage Zone (secret `BUNNY_STORAGE_PASSWORD`), **geen** API-sleutel van het account |
 | Headers | CSP en security-headers als **Edge Rules** in de Pull Zone, manueel aangemaakt volgens [`docs/hosting/bunny.md`](../hosting/bunny.md). Enige bron: `hosting/security-headers.json`. Na elke deploy vergelijkt CI de live headers ermee. De build zet dezelfde CSP (zonder `frame-ancestors`) ook als meta-tag, als tweede laag als een Edge Rule ontbreekt ([#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2)) |

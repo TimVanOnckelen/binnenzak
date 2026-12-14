@@ -44,7 +44,17 @@ jobs:
     # branch kan deze regel dus weghalen. De afdwingbare grens is de environment "production",
     # beperkt tot main, met het secret als environment-secret (docs/hosting/bunny.md §4,
     # verplicht vóór de eerste deploy). Deze regel vangt de vergissing op, niet de kwade wil.
-    if: github.ref == 'refs/heads/main'
+    #
+    # Poort voor de livegang: de upload zet de app meteen publiek op binnenzak.b-cdn.net, ook
+    # zonder CNAME. Zolang de logging van de Pull Zone niet aantoonbaar uit staat en de
+    # routingfilter niet bevestigd is, zou elke bezoeker (een tester, een begeleider die de link
+    # volgt) bij Bunny een log achterlaten met een onbekende bewaartermijn en locatie (ADR-0010,
+    # E3; bunny.md §6). Daarom uploadt deze job pas als de PO de repo-variabele
+    # BUNNY_LIVEGANG_KLAAR op exact 'ja' zet, nadat §0 van bunny.md volledig afgevinkt is.
+    # Een repo-variabele en geen environment-variabele: die van de environment bestaan nog niet
+    # wanneer GitHub deze if evalueert. Een exacte waarde en niet "ingevuld": een per vergissing
+    # aangemaakte lege of andere waarde opent de poort niet.
+    if: github.ref == 'refs/heads/main' && vars.BUNNY_LIVEGANG_KLAAR == 'ja'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # Waarom een environment: zet het secret BUNNY_STORAGE_PASSWORD als environment-secret van
@@ -184,6 +194,24 @@ jobs:
             upload "${f#dist/}"
           done < <(find dist -type f ! -path dist/index.html -print0 | LC_ALL=C sort -z)
           upload index.html
+
+  poort-livegang:
+    # Waarom een aparte job: een overgeslagen job is in de Actions-lijst nauwelijks zichtbaar.
+    # Zo ziet wie merget meteen dat er niets online ging en waarom. Deze job raakt geen
+    # secrets en geen Bunny.
+    if: github.ref == 'refs/heads/main' && vars.BUNNY_LIVEGANG_KLAAR != 'ja'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Geen upload, de poort voor de livegang is dicht
+        run: |
+          echo "::warning::Niets geüpload: BUNNY_LIVEGANG_KLAAR staat niet op 'ja'. Vink eerst docs/hosting/bunny.md §0 af (logging uit, routingfilter EU/EER, Edge Rules, environment) en zet dan de repo-variabele."
+          {
+            echo "## Geen deploy"
+            echo
+            echo "De poort voor de livegang is dicht (\`BUNNY_LIVEGANG_KLAAR\` is niet \`ja\`)."
+            echo "Zie docs/hosting/bunny.md §0."
+          } >> "$GITHUB_STEP_SUMMARY"
 
   controle-live:
     # Apart van de upload: de deploy is gelukt, maar deze job wordt rood als de live headers
