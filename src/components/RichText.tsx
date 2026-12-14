@@ -8,6 +8,7 @@ import { TableCell } from '@tiptap/extension-table-cell'
 import { Image } from '@tiptap/extension-image'
 import qrcode from 'qrcode-generator'
 import { isEmptyHtml } from '../model'
+import { sanitizeHtml } from '../sanitize'
 
 interface RichTextProps {
   value: string
@@ -46,7 +47,7 @@ export function RichText({ value, onChange, placeholder, autoFocus, onDone, onEn
             setEditing(true)
           }
         }}
-        {...(empty ? { children: placeholder } : { dangerouslySetInnerHTML: { __html: value } })}
+        {...(empty ? { children: placeholder } : { dangerouslySetInnerHTML: { __html: sanitizeHtml(value) } })}
       />
     )
   }
@@ -98,7 +99,9 @@ function ActiveEditor({
       TableCell,
       Image.configure({ allowBase64: true }),
     ],
-    content: value,
+    // Sanitize before tiptap parses it: its schema drops event handlers, but the Image
+    // extension would keep an external src (privacy leak).
+    content: sanitizeHtml(value),
     autofocus: 'end',
     editorProps: {
       attributes: { 'aria-label': placeholder ?? 'Tekst', class: 'rt' },
@@ -125,7 +128,7 @@ function ActiveEditor({
         return false
       },
     },
-    onUpdate: ({ editor }) => onChange(editor.isEmpty ? '' : editor.getHTML()),
+    onUpdate: ({ editor }) => onChange(editor.isEmpty ? '' : sanitizeHtml(editor.getHTML())),
     onBlur: ({ event }) => {
       const next = (event as FocusEvent).relatedTarget as Node | null
       if (busyRef.current || (next && wrapRef.current?.contains(next))) return
