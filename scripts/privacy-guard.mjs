@@ -6,7 +6,7 @@
 // een URL die pas in runtime wordt opgebouwd, ziet een tekstscan niet. De echte garantie is
 // de CSP in de hosting-headers (#2, B-05).
 //
-//   node scripts/privacy-guard.mjs          bronbestanden (src/, packages/, public/, index.html, docs/*.html)
+//   node scripts/privacy-guard.mjs          bronbestanden (apps/, packages/, services/, docs/*.html)
 //   node scripts/privacy-guard.mjs --dist   build-output (dist/), na `npm run build`
 //
 // Exitcodes: 0 = geen overtredingen, 1 = overtreding(en), 2 = configuratiefout of niets gescand.
@@ -319,7 +319,7 @@ export function bronPaden(root = REPO_ROOT) {
   try {
     uitvoer = execFileSync(
       'git',
-      ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'src', 'packages', 'public', 'index.html', 'docs'],
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'apps', 'packages', 'services', 'docs'],
       { cwd: root, encoding: 'utf8' },
     )
   } catch {
@@ -333,7 +333,9 @@ export function bronPaden(root = REPO_ROOT) {
       if (p.startsWith('docs/')) return p.endsWith('.html')
       // Tests bevatten bewust kwaadaardige URL's en komen niet in de build.
       if (/(^|\/)[^/]*\.test\.[^/]+$/.test(p)) return false
-      if (p.startsWith('src/test/')) return false
+      if (/(^|\/)src\/test\//.test(p)) return false
+      // Build- en testconfiguratie en e2e-tests draaien in Node, niet in de browser (stonden vroeger in de root, buiten het bereik).
+      if (/(^|\/)(vite|vitest|playwright)\.config\.[^/]+$/.test(p) || /^apps\/[^/]+\/e2e\//.test(p)) return false
       return true
     })
     .sort()

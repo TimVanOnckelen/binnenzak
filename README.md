@@ -13,7 +13,7 @@ Gezinsplan slaat **geen** gegevens op. Alles draait in de browser:
 - exporteren (PNG/SVG), afdrukken en bewaren als `.binnenzak`-bestand gebeuren lokaal (oudere `.gpl`-bestanden openen nog);
 - via *Bestand › Gegevens van dit toestel wissen* verdwijnt alles.
 
-De privacy- en cookieverklaring staan in de app (`src/components/InfoDialog.tsx`). Voeg je ooit een externe dienst toe, werk die teksten dan bij. De gegevens van de aanbieder staan in `PUBLISHER` in hetzelfde bestand.
+De privacy- en cookieverklaring staan in de app (`apps/gezinsplan/src/components/InfoDialog.tsx`). Voeg je ooit een externe dienst toe, werk die teksten dan bij. De gegevens van de aanbieder staan in `PUBLISHER` in hetzelfde bestand.
 
 ## Werken met de app
 
@@ -44,7 +44,7 @@ CI (`.github/workflows/ci.yml`) draait dit allemaal bij elke PR, plus `npm audit
 
 ### End-to-end-tests (CSP)
 
-`npm run e2e` bouwt de app, start `vite preview` met de headers uit `hosting/security-headers.json` en draait `e2e/csp.spec.ts` in Chrome. De tests controleren onder meer dat een request naar een niet-toegelaten domein geblokkeerd wordt en dat exporteren en afdrukken werken met de CSP aan.
+`npm run e2e` bouwt de app, start `vite preview` met de headers uit `hosting/security-headers.json` en draait `apps/gezinsplan/e2e/csp.spec.ts` in Chrome. De tests controleren onder meer dat een request naar een niet-toegelaten domein geblokkeerd wordt en dat exporteren en afdrukken werken met de CSP aan.
 
 Playwright gebruikt de **Chrome die al op je toestel staat** (`channel: 'chrome'`). Installeer met `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci` en voer geen `npx playwright install` uit: dat downloadt browsers van een CDN van Microsoft, een leverancier die niet in het [register](docs/specs/leveranciers.md) staat (ADR-0010).
 
@@ -54,11 +54,11 @@ De dev-server (`npm run dev`) stuurt de headers bewust niet: HMR heeft inline sc
 
 De app draait op Bunny.net (EU). Elke push op `main` deployt via `.github/workflows/deploy.yml`. De headers (CSP, HSTS en co.) staan in `hosting/security-headers.json` en worden als Edge Rules ingesteld. Setup, Edge Rules, webserverlogs en rollback: [`docs/hosting/bunny.md`](docs/hosting/bunny.md). Een wijziging aan de headers vraagt ook een manuele aanpassing van de Edge Rules; de job `controle-live` meldt het als die afwijken.
 
-De app gebruikt geen inline `<style>` en geen `style`-attributen in HTML, want de CSP (`style-src 'self'`) blokkeert die. Stijlen horen in `src/app.css` of `src/index.css`; `style`-props van React mogen wel (die gaan via CSSOM).
+De app gebruikt geen inline `<style>` en geen `style`-attributen in HTML, want de CSP (`style-src 'self'`) blokkeert die. Stijlen horen in `apps/gezinsplan/src/app.css` of `apps/gezinsplan/src/index.css`; `style`-props van React mogen wel (die gaan via CSSOM).
 
 ## Privacy-guard
 
-`scripts/privacy-guard.mjs` zoekt in `src/`, `public/`, `index.html`, `docs/*.html` en in de build (`dist/`) naar externe domeinen: absolute URL's (`http`, `https`, `ws`, `wss`, `ftp`) en protocol-relatieve URL's (`//host`, maar ook `///host`, `\\host` en `/\host`, die de browser net zo laadt) in `url()`, `@import`, attributen als `src`, `href` en `srcset`, en aan het begin van elke string (`fetch('//host')`, `import("//host")`, `navigator.sendBeacon('//host')`). Ook een ander schema zonder slashes (`wss:host`) en een numeriek IPv4-adres (`//1572395042`, `//0x5db8d822`) tellen mee. Elk domein dat niet exact op `scripts/privacy-allowlist.json` staat, doet de check falen ([ADR-0001](docs/adr/0001-local-first-geen-inhoud-op-onze-servers.md), architectuur §8.6). Toegestaan zonder allowlist zijn alleen de gereserveerde namen `.example`, `.test`, `.invalid` en `.localhost`. Testbestanden (`*.test.*`) worden niet gescand.
+`scripts/privacy-guard.mjs` zoekt in `apps/`, `packages/`, `services/`, `docs/*.html` en in de build (`dist/`) naar externe domeinen: absolute URL's (`http`, `https`, `ws`, `wss`, `ftp`) en protocol-relatieve URL's (`//host`, maar ook `///host`, `\\host` en `/\host`, die de browser net zo laadt) in `url()`, `@import`, attributen als `src`, `href` en `srcset`, en aan het begin van elke string (`fetch('//host')`, `import("//host")`, `navigator.sendBeacon('//host')`). Ook een ander schema zonder slashes (`wss:host`) en een numeriek IPv4-adres (`//1572395042`, `//0x5db8d822`) tellen mee. Elk domein dat niet exact op `scripts/privacy-allowlist.json` staat, doet de check falen ([ADR-0001](docs/adr/0001-local-first-geen-inhoud-op-onze-servers.md), architectuur §8.6). Toegestaan zonder allowlist zijn alleen de gereserveerde namen `.example`, `.test`, `.invalid` en `.localhost`. Testbestanden (`*.test.*`) worden niet gescand.
 
 De guard is een **vangnet, geen garantie**. Een URL die pas in runtime wordt opgebouwd (`'https://' + host`, `'/' + '/host'`) of gecodeerd in de code staat (`'\x2f\x2fhost'`, tabs of regeleinden midden in de URL, die de browser weglaat), ziet hij niet. De garantie in de browser is de Content-Security-Policy in de hosting-headers ([#2](https://github.com/TimVanOnckelen/binnenzak/issues/2), B-05).
 
@@ -102,9 +102,13 @@ Beperkingen: CI toont alleen aan dat twee builds **op dezelfde runner** identiek
 
 ## Structuur
 
-- `src/model.ts`: datamodel-hulpfuncties, standaarddomeinen, hulpvragen, voorbeeldplan
-- `src/usePlanStore.ts`: plan-state met geschiedenis (ongedaan maken) en automatisch bewaren
-- `src/components/Views.tsx`: overzicht, stappen, nakijken
-- `src/components/DomainEditor.tsx`, `RichText.tsx`: bewerken van domeinen en punten
-- `src/components/PlanPreview.tsx`: afdrukvoorbeeld, automatische schikking, export
-- `src/types/planDSL.ts`: DSL-parser, alleen om oude plannen als tekstcode (.txt) te importeren via Bestand › Openen; de code-editor is uit de interface
+- `apps/gezinsplan/src/model.ts`: datamodel-hulpfuncties, standaarddomeinen, hulpvragen, voorbeeldplan
+- `apps/gezinsplan/src/usePlanStore.ts`: plan-state met geschiedenis (ongedaan maken) en automatisch bewaren
+- `apps/gezinsplan/src/components/Views.tsx`: overzicht, stappen, nakijken
+- `apps/gezinsplan/src/components/DomainEditor.tsx`, `RichText.tsx`: bewerken van domeinen en punten
+- `apps/gezinsplan/src/components/PlanPreview.tsx`: afdrukvoorbeeld, automatische schikking, export
+- `apps/gezinsplan/src/types/planDSL.ts`: DSL-parser, alleen om oude plannen als tekstcode (.txt) te importeren via Bestand › Openen; de code-editor is uit de interface
+
+## Monorepo
+
+Het project is een npm-workspaces-monorepo (architectuur §5.1, #9): `apps/` (gezinsplan, shell), `packages/` (core, connectors, ui, license, export, privacy-guard) en `services/` (license-api). Alleen `apps/gezinsplan` en `packages/core` hebben inhoud; de rest is een lege placeholder. `npm run build` en `npm test` draaien vanaf de root voor alle workspaces; de build van Gezinsplan landt in `dist/` in de root. Gedeelde TypeScript-opties staan in `tsconfig.base.json`, de gedeelde lint in `eslint.config.js` en de gedeelde Vitest-opzet in `vitest.config.ts`.

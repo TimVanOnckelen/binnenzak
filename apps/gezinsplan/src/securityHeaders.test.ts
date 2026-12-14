@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import headersRaw from '../hosting/security-headers.json?raw'
-import allowlistRaw from '../scripts/privacy-allowlist.json?raw'
-import bunnyMd from '../docs/hosting/bunny.md?raw'
+import headersRaw from '../../../hosting/security-headers.json?raw'
+import allowlistRaw from '../../../scripts/privacy-allowlist.json?raw'
+import bunnyMd from '../../../docs/hosting/bunny.md?raw'
 import indexHtml from '../index.html?raw'
-import { metaCsp, parseCsp, valideerSecurityHeaders } from '../scripts/security-headers.mjs'
+import { metaCsp, parseCsp, valideerSecurityHeaders } from '../../../scripts/security-headers.mjs'
 
 // Bewaakt #2, ADR-0001 en architectuur §8.1: de CSP is de garantie in de browser dat er geen
 // inhoud naar een niet-toegelaten adres vertrekt, ook niet bij een bug of een gecompromitteerde

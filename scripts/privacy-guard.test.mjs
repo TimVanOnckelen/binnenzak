@@ -325,10 +325,10 @@ describe('integratie: de echte repo', () => {
   it('scanBronnen vindt bestanden en nul overtredingen', () => {
     const { bestanden, overtredingen } = scanBronnen()
     expect(bestanden.length).toBeGreaterThan(20)
-    expect(bestanden).toContain('index.html')
+    expect(bestanden).toContain('apps/gezinsplan/index.html')
     expect(bestanden).toContain('docs/seats.html')
-    expect(bestanden).toContain('public/vite.svg')
-    expect(bestanden).toContain('src/app.css')
+    expect(bestanden).toContain('apps/gezinsplan/public/vite.svg')
+    expect(bestanden).toContain('apps/gezinsplan/src/app.css')
     expect(bestanden.some((p) => /\.test\./.test(p))).toBe(false)
     expect(overtredingen).toEqual([])
   })

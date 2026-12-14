@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FormatError, isValidEnvelope, writeEnvelope, type Envelope } from '@binnenzak/core'
-import { ajvPayloadValid, ajvValidate, fixture, fixtures, fixturesIn } from '../../packages/core/src/testkit'
+import { ajvPayloadValid, ajvValidate, fixture, fixtures, fixturesIn } from '../../../../packages/core/src/testkit'
 import {
   CURRENT_SCHEMA_VERSION,
   FORMAT_ERROR_TEXT,

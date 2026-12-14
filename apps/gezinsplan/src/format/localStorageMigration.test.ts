@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fixture } from '../../packages/core/src/testkit'
+import { fixture } from '../../../../packages/core/src/testkit'
 import { serializePlan, type OpenedPlan } from './gezinsplan'
 import { DOCUMENT_KEY, LEGACY_KEY, persistDocument, startFromStorage, type StorageLike } from './localStorageMigration'
 

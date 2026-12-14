@@ -9,7 +9,7 @@ Gedeelde bouwstenen voor de binnenzak-apps. Voorlopig alleen het bestandsformaat
 
 De spec staat in [`docs/specs/bestandsformaat.md`](../../docs/specs/bestandsformaat.md), de beslissing in [ADR-0003](../../docs/adr/0003-bestandsformaat-binnenzak-envelop.md).
 
-Tot #9 de monorepo opzet, is dit geen eigen pakket: de app importeert het via de alias `@binnenzak/core` (`tsconfig.app.json`, `vite.config.ts`).
+Sinds #9 een echt workspace-pakket (`@binnenzak/core`): de apps importeren het via `node_modules`, zonder alias. De testkit (`src/testkit.ts`) zit bewust niet in de publieke export, omdat die Ajv laadt.
 
 ## Licentie
 

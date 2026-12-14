@@ -23,7 +23,7 @@ export default defineConfig([
   {
     // Ajv compileert schema's met `new Function`; de CSP laat geen unsafe-eval toe. Ajv en de
     // testkit (die Ajv laadt) mogen dus alleen in tests (#10, spec bestandsformaat §8.2).
-    files: ['src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts'],
+    files: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts', 'services/*/src/**/*.ts'],
     ignores: ['**/*.test.{ts,tsx}', 'packages/core/src/testkit.ts'],
     rules: {
       'no-restricted-imports': [

@@ -7,7 +7,7 @@ import { expect, test, type Page } from '@playwright/test'
  * met de CSP aan (vite preview geeft de headers van Bunny mee). Alleen fictieve gegevens.
  */
 
-const fixture = (naam: string) => fileURLToPath(new URL(`../packages/core/fixtures/${naam}`, import.meta.url))
+const fixture = (naam: string) => fileURLToPath(new URL(`../../../packages/core/fixtures/${naam}`, import.meta.url))
 
 async function violations(page: Page) {
   return page.evaluate(() => (window as unknown as { __violations: unknown[] }).__violations)
