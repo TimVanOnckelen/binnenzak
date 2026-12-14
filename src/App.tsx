@@ -9,7 +9,6 @@ import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
-import { dslToPlan } from './types/planDSL'
 
 type Mode = 'overview' | 'steps'
 
@@ -101,26 +100,20 @@ function App() {
     if (!confirmDiscard('Een plan openen?')) return
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = '.gpl,.txt'
+    input.accept = '.gpl'
     input.onchange = () => {
       const file = input.files?.[0]
       if (!file) return
       const reader = new FileReader()
       reader.onload = () => {
-        const text = String(reader.result).trim()
         try {
-          const json = decodeURIComponent(escape(atob(text)))
+          const json = decodeURIComponent(escape(atob(String(reader.result).trim())))
           replace(normalizePlan(JSON.parse(json)))
-        } catch {
-          // Geen .gpl-bestand: oude plannen als platte tekstcode (DSL) importeren.
-          const { plan: imported, errors } = dslToPlan(text)
-          if (errors.length > 0 || imported.aspects.length === 0) {
-            window.alert('Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan of een plan als tekstcode?')
-            return
-          }
-          replace(normalizePlan(imported))
+          setStep(0)
+        } catch (error) {
+          console.error(error)
+          window.alert('Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?')
         }
-        setStep(0)
       }
       reader.readAsText(file)
     }

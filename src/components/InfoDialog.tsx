@@ -149,7 +149,7 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
           pagina te kunnen leveren. De inhoud van je plan zit daar nooit bij.
         </li>
         <li>
-          Voeg je zelf een afbeelding toe via een internetadres (bv. in de tekstcode), dan haalt je browser die op bij de
+          Voeg je zelf een afbeelding toe via een internetadres, dan haalt je browser die op bij de
           betreffende website.
         </li>
       </ul>
