@@ -314,6 +314,26 @@ function leesTekstbestanden(root, paden) {
  * Via git, zodat node_modules en dist vanzelf wegvallen; met --others zodat een nieuw,
  * nog niet toegevoegd bestand lokaal ook gescand wordt.
  */
+// Een workspace is apps/<naam>, packages/<naam> of services/<naam>. Uitzonderingen gelden alleen
+// op het root-niveau van een workspace (of van de repo), nooit dieper: zo kan een configbestand of
+// een map test/ diep in een src/ niet ongemerkt aan de scan ontsnappen (ADR-0001).
+const WS = '(?:(?:apps|packages|services)/[^/]+/)?'
+const CONFIG = new RegExp(`^${WS}(?:vite|vitest|playwright)\\.config\\.[^/]+$`)
+const SRC_TEST = new RegExp(`^${WS}src/test/`)
+
+/** Hoort dit pad (relatief t.o.v. de repo) bij de bronscan? */
+export function isBronPad(p) {
+  // docs/ bevat markdown met links naar GitHub en leveranciers; die wordt niet uitgeleverd.
+  // Alleen de HTML-pagina's (docs/seats.html) kunnen in een browser terechtkomen.
+  if (p.startsWith('docs/')) return p.endsWith('.html')
+  // Tests bevatten bewust kwaadaardige URL's en komen niet in de build.
+  if (/(^|\/)[^/]*\.test\.[^/]+$/.test(p)) return false
+  if (SRC_TEST.test(p)) return false
+  // Build- en testconfiguratie en e2e-tests draaien in Node, niet in de browser.
+  if (CONFIG.test(p) || /^apps\/[^/]+\/e2e\//.test(p)) return false
+  return true
+}
+
 export function bronPaden(root = REPO_ROOT) {
   let uitvoer
   try {
@@ -326,18 +346,7 @@ export function bronPaden(root = REPO_ROOT) {
     throw new ConfigFout('git ls-files lukt niet; draai de guard in een git-checkout')
   }
   const paden = [...new Set(uitvoer.split('\0').filter(Boolean))]
-  return paden
-    .filter((p) => {
-      // docs/ bevat markdown met links naar GitHub en leveranciers; die wordt niet uitgeleverd.
-      // Alleen de HTML-pagina's (docs/seats.html) kunnen in een browser terechtkomen.
-      if (p.startsWith('docs/')) return p.endsWith('.html')
-      // Tests bevatten bewust kwaadaardige URL's en komen niet in de build.
-      if (/(^|\/)[^/]*\.test\.[^/]+$/.test(p)) return false
-      if (/(^|\/)src\/test\//.test(p)) return false
-      // Build- en testconfiguratie en e2e-tests draaien in Node, niet in de browser (stonden vroeger in de root, buiten het bereik).
-      if (/(^|\/)(vite|vitest|playwright)\.config\.[^/]+$/.test(p) || /^apps\/[^/]+\/e2e\//.test(p)) return false
-      return true
-    })
+  return paden.filter(isBronPad)
     .sort()
 }
 

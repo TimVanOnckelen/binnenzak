@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   ConfigFout,
   formatteer,
+  isBronPad,
   isToegestaan,
   laadAllowlist,
   run,
@@ -183,6 +184,26 @@ describe('privacy-guard: moet slagen', () => {
     ['hetzelfde schema met één slash is een pad', 'src/a.ts', "'https:/pad'"],
   ])('%s', (_naam, pad, inhoud) => {
     expect(overtredingen(pad, inhoud)).toEqual([])
+  })
+})
+
+describe('isBronPad', () => {
+  it.each([
+    ['apps/gezinsplan/vite.config.ts', false],
+    ['vitest.config.ts', false],
+    ['packages/core/vitest.config.ts', false],
+    ['apps/gezinsplan/src/test/setup.ts', false],
+    ['apps/gezinsplan/e2e/csp.spec.ts', false],
+    ['apps/gezinsplan/src/App.test.tsx', false],
+    ['docs/architectuur.md', false],
+    ['docs/seats.html', true],
+    // Dieper dan het root-niveau van een workspace telt de uitzondering niet.
+    ['apps/gezinsplan/src/vite.config.ts', true],
+    ['packages/core/src/lib/vite.config.ts', true],
+    ['packages/core/src/x/src/test/a.ts', true],
+    ['apps/gezinsplan/src/App.tsx', true],
+  ])('%s → %s', (pad, verwacht) => {
+    expect(isBronPad(pad)).toBe(verwacht)
   })
 })
 
