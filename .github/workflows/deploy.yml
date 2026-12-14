@@ -9,6 +9,10 @@ name: Build and Deploy to Bunny
 # voordat iemand de rode check in ci.yml ziet (ADR-0001, #6).
 #
 # Geen preview-deploys per PR: Bunny heeft die niet, en ci.yml controleert de PR's.
+#
+# workflow_dispatch dient om main opnieuw te deployen (bv. na het aanmaken van de Edge Rules).
+# Een andere branch of tag wordt overgeslagen (zie de if van build-and-deploy). Rollback gaat
+# via een revert op main (docs/hosting/bunny.md §7).
 
 on:
   push:
@@ -33,6 +37,14 @@ env:
 
 jobs:
   build-and-deploy:
+    # Alleen main gaat naar productie (#2), ook bij workflow_dispatch: anders kan iemand met
+    # schrijfrechten een branch die nog niet gereviewd is (een versoepelde privacy-guard, een
+    # ruimere connect-src, een dependency met telemetry) meteen live zetten (ADR-0001, ADR-0009).
+    # Opgelet: bij workflow_dispatch leest GitHub dit bestand van de gekozen branch, en een
+    # branch kan deze regel dus weghalen. De afdwingbare grens is de environment "production",
+    # beperkt tot main, met het secret als environment-secret (docs/hosting/bunny.md §4,
+    # verplicht vóór de eerste deploy). Deze regel vangt de vergissing op, niet de kwade wil.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     # Waarom een environment: zet het secret BUNNY_STORAGE_PASSWORD als environment-secret van
@@ -89,6 +101,12 @@ jobs:
         # De bundel bevat ook de code van dependencies; daar kan een nieuw domein in zitten dat
         # in onze eigen bron niet staat.
         run: npm run guard:dist
+
+      - name: Meta-CSP in de build (tweede laag)
+        # Zonder deze meta-tag hangt connect-src volledig af van de manuele Edge Rules: een
+        # vergeten of verkeerd overgetypte regel liet dan elk domein toe, en controle-live ziet
+        # dat pas als de build al online staat (ADR-0001, architectuur §8.1).
+        run: npm run headers:build
 
       - name: Manifest
         id: manifest
