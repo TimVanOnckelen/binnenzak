@@ -1,10 +1,13 @@
 import { t } from '../i18n'
-import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { FiMinimize, FiZoomIn, FiZoomOut } from 'react-icons/fi'
 import { toPng, toSvg } from 'html-to-image'
 import { fontEmbedCSS } from '@binnenzak/ui'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
 import { pageSizeMm } from '../model'
+import { useIsPhone } from '../useIsPhone'
+import { ZOOM_MAX, ZOOM_STEP, clampZoom, pinchZoom, scrollForFocus, touchDistance } from '../zoom'
 
 /*
  * The printable plan. Cards are real HTML so their size is measured, not guessed;
@@ -37,7 +40,7 @@ const mixWithWhite = (hex: string, ratio: number): string => {
  * plans with large embedded images each time makes typing sluggish (#4). A component per
  * detail gives one memo each without calling hooks in a loop.
  */
-function SafeHtml({ html }: { html: string }) {
+export function SafeHtml({ html }: { html: string }) {
   const clean = useMemo(() => sanitizeHtml(html), [html])
   return <div className="pv-html" dangerouslySetInnerHTML={{ __html: clean }} />
 }
@@ -183,10 +186,15 @@ export const PlanPreview = forwardRef<
   PlanPreviewHandle,
   { plan: FamilyPlan; pageSize: PageSize; orientation: PageOrientation; onSelect?: (aspectId: string) => void; activeId?: string | null; fit?: 'width' | 'contain' }
 >(({ plan, pageSize, orientation, onSelect, activeId, fit = 'contain' }, ref) => {
+  const isPhone = useIsPhone()
   const sheetRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({})
   const [scale, setScale] = useState(1)
+  // Extra zoom bovenop "past in het venster" (1). Boven 1 scrolt het venster, en slepen met een
+  // vinger is dan gewoon scrollen (B-06, #16).
+  const [zoom, setZoom] = useState(1)
+  const focus = useRef<{ fx: number; fy: number; ox: number; oy: number } | null>(null)
   const page = pageSizeMm(pageSize, orientation)
   const layout = computeLayout(plan, sizes, page.w / page.h)
 
@@ -220,6 +228,75 @@ export const PlanPreview = forwardRef<
     return () => ro.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the sheet size matters
   }, [layout?.width, layout?.height, fit])
+
+  /** Zoom naar `next`, met het punt (clientX, clientY) of anders het midden van het venster op zijn plaats. */
+  const zoomTo = (next: number, at?: { x: number; y: number }) => {
+    const vp = viewportRef.current
+    const z = clampZoom(next)
+    if (vp && layout) {
+      const r = vp.getBoundingClientRect()
+      const ox = at ? at.x - r.left : vp.clientWidth / 2
+      const oy = at ? at.y - r.top : vp.clientHeight / 2
+      const w = layout.width * scale * zoom
+      const h = layout.height * scale * zoom
+      // Het scaler-element ligt in het venster met een marge van 16 px.
+      focus.current = { fx: w ? (vp.scrollLeft + ox - 16) / w : 0.5, fy: h ? (vp.scrollTop + oy - 16) / h : 0.5, ox, oy }
+    }
+    setZoom(z)
+  }
+  const zoomRef = useRef(zoomTo)
+  zoomRef.current = zoomTo
+  const zoomNow = useRef(zoom)
+  zoomNow.current = zoom
+
+  // Na een zoom: houd het punt onder de vingers op zijn plaats.
+  useLayoutEffect(() => {
+    const vp = viewportRef.current
+    const f = focus.current
+    focus.current = null
+    if (!vp || !f || !layout) return
+    vp.scrollLeft = scrollForFocus(f.fx, layout.width * scale * zoom, f.ox - 16)
+    vp.scrollTop = scrollForFocus(f.fy, layout.height * scale * zoom, f.oy - 16)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- alleen na een zoomwijziging
+  }, [zoom])
+
+  // Knijpen met twee vingers. Eén vinger blijft gewoon scrollen (de browser doet dat zelf);
+  // pas bij twee vingers nemen we het over. Een eigen luisteraar, niet via React: die is passief
+  // en kan het scrollen van de pagina niet tegenhouden.
+  useEffect(() => {
+    const vp = viewportRef.current
+    if (!vp) return
+    let start: { d: number; z: number } | null = null
+    const pts = (e: TouchEvent) => [...e.touches].map((x) => ({ x: x.clientX, y: x.clientY }))
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return (start = null)
+      const [a, b] = pts(e)
+      start = { d: touchDistance(a, b), z: zoomNow.current }
+    }
+    const onMove = (e: TouchEvent) => {
+      if (!start || e.touches.length !== 2) return
+      e.preventDefault()
+      const [a, b] = pts(e)
+      zoomRef.current(pinchZoom(start.z, start.d, touchDistance(a, b)), { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+    }
+    const onEnd = () => (start = null)
+    vp.addEventListener('touchstart', onStart, { passive: true })
+    vp.addEventListener('touchmove', onMove, { passive: false })
+    vp.addEventListener('touchend', onEnd, { passive: true })
+    vp.addEventListener('touchcancel', onEnd, { passive: true })
+    return () => {
+      vp.removeEventListener('touchstart', onStart)
+      vp.removeEventListener('touchmove', onMove)
+      vp.removeEventListener('touchend', onEnd)
+      vp.removeEventListener('touchcancel', onEnd)
+    }
+  }, [])
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === '+' || e.key === '=') zoomTo(zoom * ZOOM_STEP)
+    else if (e.key === '-') zoomTo(zoom / ZOOM_STEP)
+    else if (e.key === '0') zoomTo(1)
+  }
 
   const fileBase = `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan`
   const pixelRatio = () => {
@@ -261,13 +338,33 @@ export const PlanPreview = forwardRef<
     return b ? { left: b.x, top: b.y } : { left: 0, top: 0, visibility: 'hidden' }
   }
 
-  const card = (a: LifeAspect, sub: boolean) => (
+  // Op een smartphone zijn onderdeelkaarten in de verkleinde mindmap te klein als tikdoel (< 44 px).
+  // Daar gaan onderdelen via de leesweergave (gelijkwaardige bediening, WCAG 2.5.8); alleen de
+  // domeinkaarten blijven aantikbaar.
+  const selectFor = (sub: boolean) => (sub && isPhone ? undefined : onSelect)
+  const card = (a: LifeAspect, sub: boolean) => {
+    const onSelect = selectFor(sub)
+    return (
     <div
       key={a.id}
       data-measure={a.id}
       className={`pv-card ${sub ? 'pv-sub' : ''} ${activeId === a.id ? 'pv-active' : ''}`}
       style={{ ...pos(a.id), width: sub ? SUB_W : CARD_W, background: mixWithWhite(a.color, 0.62) }}
       onClick={onSelect ? () => onSelect(a.id) : undefined}
+      {...(onSelect
+        ? {
+            role: 'button',
+            tabIndex: 0,
+            'aria-label': a.title || (sub ? 'Onderdeel' : 'Domein'),
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (e.target !== e.currentTarget) return
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                onSelect(a.id)
+              }
+            },
+          }
+        : {})}
     >
       <div className="pv-title">{a.title || (sub ? 'Onderdeel' : 'Domein')}</div>
       {groupRows(a.details).map((row) => (
@@ -291,16 +388,25 @@ export const PlanPreview = forwardRef<
       ))}
     </div>
   )
+  }
 
   const name = plan.familyMember.name || 'Naam'
 
   return (
-    <div className="pv-viewport" ref={viewportRef}>
-      <div className="pv-scaler" style={{ width: (layout?.width ?? 0) * scale, height: (layout?.height ?? 0) * scale }}>
+    <div className="pv-frame">
+    <div
+      className="pv-viewport"
+      ref={viewportRef}
+      role="group"
+      aria-label={t('planPreview.mindmap')}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+    >
+      <div className="pv-scaler" style={{ width: (layout?.width ?? 0) * scale * zoom, height: (layout?.height ?? 0) * scale * zoom }}>
         <div
           ref={sheetRef}
           className="pv-sheet"
-          style={{ width: layout?.width, height: layout?.height, transform: `scale(${scale})` }}
+          style={{ width: layout?.width, height: layout?.height, transform: `scale(${scale * zoom})` }}
         >
           {layout && (
             <svg className="pv-links" width={layout.width} height={layout.height} aria-hidden="true">
@@ -336,6 +442,18 @@ export const PlanPreview = forwardRef<
           {plan.aspects.map((a) => [card(a, false), ...(a.subAspects ?? []).map((s) => card(s, true))])}
         </div>
       </div>
+    </div>
+    <div className="pv-zoom">
+      <button type="button" className="icon-btn" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} aria-disabled={zoom <= 1} onClick={() => zoom > 1 && zoomTo(zoom / ZOOM_STEP)}>
+        <FiZoomOut aria-hidden />
+      </button>
+      <button type="button" className="icon-btn" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1} onClick={() => zoom !== 1 && zoomTo(1)}>
+        <FiMinimize aria-hidden />
+      </button>
+      <button type="button" className="icon-btn" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} aria-disabled={zoom >= ZOOM_MAX} onClick={() => zoom < ZOOM_MAX && zoomTo(zoom * ZOOM_STEP)}>
+        <FiZoomIn aria-hidden />
+      </button>
+    </div>
     </div>
   )
 })

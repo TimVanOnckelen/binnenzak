@@ -190,7 +190,7 @@
   "app.liggend": "Liggend",
   "app.staand": "Staand",
   "app.mm": "mm",
-  "app.klikOpEenKaartOm": "Klik op een kaart om ernaartoe te gaan.",
+  "app.klikOpEenKaartOm": "Klik of tik op een kaart om ernaartoe te gaan. Knijp met twee vingers of gebruik de knoppen om te zoomen.",
   "app.ongedaanMaken": "Ongedaan maken",
   "app.meldingSluiten": "Melding sluiten",
   "app.alleenLezen": "Alleen lezen",
@@ -284,5 +284,17 @@
   "model.domeinVragen7.3": "Budgetbegeleiding",
   "model.domeinVragen8.1": "Betrokken diensten",
   "model.domeinVragen8.2": "Contactpersonen",
-  "model.domeinVragen8.3": "Steunfiguren"
+  "model.domeinVragen8.3": "Steunfiguren",
+  "planPreview.inzoomen": "Inzoomen",
+  "planPreview.uitzoomen": "Uitzoomen",
+  "planPreview.pasInVenster": "Hele mindmap tonen",
+  "planPreview.mindmap": "Mindmap van het plan, scrollbaar en te zoomen",
+  "reading.bewerken": "Bewerken",
+  "reading.bewerkenVan": "{titel} bewerken",
+  "reading.klaar": "Klaar",
+  "reading.klaarVan": "Klaar met bewerken van {titel}",
+  "reading.leeg": "Nog niets ingevuld.",
+  "reading.naamloos": "Naamloos domein",
+  "reading.alles": "Alles bewerken",
+  "reading.lezen": "Terug naar lezen"
 }

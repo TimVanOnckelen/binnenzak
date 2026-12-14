@@ -76,3 +76,6 @@
 @media (pointer: coarse) {
   .btn, .icon-btn, .link-btn { min-height: 44px; min-width: 44px; }
 }
+
+/* Uitgeschakeld via aria-disabled: blijft focusbaar, zodat de focus niet wegvalt (WCAG 2.4.3). */
+.icon-btn[aria-disabled="true"], .btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }

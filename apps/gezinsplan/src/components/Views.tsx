@@ -11,6 +11,9 @@ import { TEXT_IMAGE_TOO_LARGE } from './texts'
 import { useNotice } from './useNotice'
 import { DomainEditor, ColorSwatches } from './DomainEditor'
 import { useAddPoint } from './useAddPoint'
+import { ReadingList } from './ReadingView'
+import { useState } from 'react'
+import { useIsPhone } from '../useIsPhone'
 
 /* ---------- Person (name + photo) ---------- */
 
@@ -122,6 +125,10 @@ export function AddDomainButton({ label = '+ Eigen domein' }: { label?: string }
 
 export function OverviewView({ onLoadExample }: { onLoadExample: () => void }) {
   const { plan } = usePlan()
+  // Smartphone (B-06, #16): standaard lezen, bewerken per domein. `editAll` zet de volledige editor aan.
+  const phone = useIsPhone()
+  const [editAll, setEditAll] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null)
   // Keep the domain checklist visible until something has been written,
   // so several domains can be picked in one go.
   const untouched = plan.aspects.every((a) => a.details.every((d) => isEmptyHtml(d.content)) && !a.subAspects?.length)
@@ -143,9 +150,16 @@ export function OverviewView({ onLoadExample }: { onLoadExample: () => void }) {
           )}
         </div>
       )}
-      {plan.aspects.map((a, i) => (
-        <DomainEditor key={a.id} aspect={a} index={i} count={plan.aspects.length} />
-      ))}
+      {phone && !editAll && plan.aspects.length > 0 ? (
+        <ReadingList editing={editing} onEdit={setEditing} onDone={() => setEditing(null)} />
+      ) : (
+        plan.aspects.map((a, i) => <DomainEditor key={a.id} aspect={a} index={i} count={plan.aspects.length} />)
+      )}
+      {phone && plan.aspects.length > 0 && (
+        <button type="button" className="btn read-toggle" onClick={() => { setEditAll((v) => !v); setEditing(null) }}>
+          {editAll ? t('reading.lezen') : t('reading.alles')}
+        </button>
+      )}
       {!untouched && (
         <div className="doc-foot">
           <AddDomainButton label={t('views.domeinToevoegen')} />
