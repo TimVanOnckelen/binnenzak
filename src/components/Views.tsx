@@ -4,6 +4,7 @@ import { COLORS } from '../constants'
 import { type Step, STANDARD_DOMAINS, findAspect, isEmptyHtml, newAspect, nextColor, questionsFor, stripHtml } from '../model'
 import { usePlan } from './PlanContext'
 import { pickedImageToDataUrl } from '../imageUpload'
+import { isSafeImageDataUrl } from '../sanitize'
 import { useNotice } from './useNotice'
 import { DomainEditor, ColorSwatches } from './DomainEditor'
 import { useAddPoint } from './useAddPoint'
@@ -28,10 +29,13 @@ export function PersonFields() {
     }
     input.click()
   }
+  // Checked again at render time, not only in normalizePlan: an external URL here would be
+  // fetched on every render and leak IP and time to a third party (#4, ADR-0001).
+  const photo = isSafeImageDataUrl(plan.familyMember.photo) ? plan.familyMember.photo : undefined
   return (
     <div className="person">
-      <button type="button" className="photo" onClick={pickPhoto} aria-label={plan.familyMember.photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
-        {plan.familyMember.photo ? <img src={plan.familyMember.photo} alt="" /> : <span>Foto</span>}
+      <button type="button" className="photo" onClick={pickPhoto} aria-label={photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
+        {photo ? <img src={photo} alt="" /> : <span>Foto</span>}
       </button>
       <div className="person-name">
         <label htmlFor="member-name">Plan voor</label>
@@ -45,7 +49,7 @@ export function PersonFields() {
           }}
         />
       </div>
-      {plan.familyMember.photo && (
+      {photo && (
         <button type="button" className="link-btn muted" onClick={() => update((d) => { d.familyMember.photo = undefined })}>
           Foto weg
         </button>
