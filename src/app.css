@@ -207,6 +207,11 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 
 /* Empty state & domain picker */
 .empty { padding: 20px 0; }
+
+/* Alleen-lezen (spec §4): blijvende melding in plaats van de editors. Kleuren uit de tokens. */
+.read-only { margin: 24px 32px; padding: 16px 20px; border: 1px solid var(--line-2); border-left: 4px solid var(--accent); border-radius: 4px; background: var(--paper); }
+.read-only h2 { margin: 0 0 8px; font-size: 18px; }
+.read-only p { margin: 0 0 12px; color: var(--ink-2); }
 .empty > p:first-child { margin-top: 0; color: var(--ink-2); }
 .picker { border: 0; padding: 0; margin: 0 0 16px; }
 .picker legend { font-weight: 700; font-size: 16px; margin-bottom: 10px; padding: 0; }
