@@ -46,6 +46,7 @@ export function PersonFields() {
         <label htmlFor="member-name">Plan voor</label>
         <input
           id="member-name"
+          autoComplete="off"
           value={plan.familyMember.name}
           placeholder="Naam van de jongere"
           onChange={(e) => {
@@ -257,6 +258,7 @@ function DomainStep({ id }: { id: string }) {
         <input
           id={`title-${aspect.id}`}
           className="step-title-input"
+          autoComplete="off"
           value={aspect.title}
           placeholder="Naam van domein"
           aria-label="Naam van domein"

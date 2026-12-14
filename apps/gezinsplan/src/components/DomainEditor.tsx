@@ -69,6 +69,7 @@ export function DomainEditor({
           <input
             id={`title-${aspect.id}`}
             className="domain-title"
+            autoComplete="off"
             value={aspect.title}
             placeholder={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
             aria-label={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
@@ -150,6 +151,7 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
                 <div className="column-head">
                   <input
                     className="column-title"
+                    autoComplete="off"
                     value={section.title}
                     aria-label="Titel van kolom"
                     onChange={(e) => {
