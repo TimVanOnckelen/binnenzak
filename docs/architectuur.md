@@ -1,6 +1,6 @@
 # binnenzak: architectuur voor een suite van privacy-first zorgtools
 
-> Werkdocument, versie 0.4 (december 2026). Nieuw: naam binnenzak (§2); samenwerken in lagen (§6.4); lichtgewicht SaaS-laag voor SSO en licenties (§7); positionering en meerwaarde (§15)
+> Werkdocument, versie 0.5 (december 2026). Beslissingen uit de specs-quiz: zie [`specs/beslissingen.md`](specs/beslissingen.md). Nieuw: naam binnenzak (§2); samenwerken in lagen (§6.4); lichtgewicht SaaS-laag voor SSO en licenties (§7); positionering en meerwaarde (§15)
 > Vertrekpunt: de bestaande app **Gezinsplan**
 
 ---
@@ -70,7 +70,7 @@ flowchart LR
         Core --> Local
     end
 
-    Static["Statische hosting<br/>(Vercel / Cloudflare / eigen server)<br/>alleen code, geen data"]
+    Static["Statische hosting<br/>(EU-provider, bv. Scaleway / OVH / Bunny)<br/>alleen code, geen data"]
     M365["Microsoft 365 van de organisatie<br/>OneDrive · SharePoint"]
     GWS["Google Workspace van de organisatie<br/>Drive"]
     File["Bestand op schijf<br/>.binnenzak"]
@@ -134,7 +134,11 @@ Eén gemeenschappelijke "envelop" voor alle apps. Het huidige `.gpl`-bestand wor
 ```
 
 - **Migraties:** elke app levert `migrate(fromVersion, payload)`. Oude bestanden blijven dus altijd te openen.
-- **Optionele versleuteling met een wachtwoordzin** (WebCrypto, AES-GCM). Nuttig voor bestanden op een USB-stick of in een mailbijlage. Wij kennen het wachtwoord niet en kunnen het dus ook niet herstellen. Dat moet duidelijk in de UI staan.
+- **Versleuteling zonder drempel** (WebCrypto, AES-GCM, B-04):
+  - **Lokaal standaard:** een niet-exporteerbare toestelsleutel. De gebruiker merkt er niets van, maar wie de bestanden van de schijf kopieert, kan ze niet lezen.
+  - **Optioneel:** ontgrendelen met een passkey (Windows Hello, Touch ID of Face ID via de PRF-extensie van WebAuthn), dus zonder wachtwoord om te onthouden.
+  - **Losse bestanden** die je doorstuurt (USB-stick, mailbijlage) kunnen met een wachtwoordzin. Wij kennen die niet en kunnen ze niet herstellen. Dat staat duidelijk in de UI.
+  - **Gedeelde toestellen** (B-01): daar blijft niets lokaal. De organisatie stelt dat in.
 - **Afbeeldingen ingebed** als data-URL, niet als externe link (zie §9).
 
 ### 5.3 Opslag-API (connectors)
@@ -278,7 +282,7 @@ flowchart LR
         API["Licentie-API<br/>(serverless)"]
         DB[("Licentie-DB<br/>tenants · seats · abonnementen")]
         Admin["Beheerportaal<br/>(voor IT/coördinator)"]
-        Billing["Facturatie<br/>(Mollie/Stripe of factuur)"]
+        Billing["Facturatie<br/>(v1: manuele factuur)"]
     end
 
     App -- "1. SSO-login (OIDC + PKCE)" --> IdP
@@ -292,7 +296,7 @@ flowchart LR
 
 - **Licentie-API:** een handvol endpoints, serverless (bv. Cloudflare Workers met D1, of Azure Functions met PostgreSQL, in een EU-regio). Geen eigen wachtwoorden; alleen tokens van Microsoft of Google.
 - **Beheerportaal:** een aparte, kleine app waarin de beheerder van de organisatie seats toewijst, het verbruik ziet en facturen downloadt. Ook dit portaal is een statische app tegen dezelfde API.
-- **Facturatie:** online betalen (Mollie is gangbaar in Benelux, Stripe kan ook) én handmatig activeren voor organisaties die met een bestelbon en factuur werken. In de zorg komt dat laatste vaak voor.
+- **Facturatie:** in v1 manueel, met een factuur en een overschrijving en daarna activatie in de API (B-13). Online betalen via Mollie (gangbaar in de Benelux) of Stripe komt pas als het aantal klanten het rechtvaardigt.
 
 ### 7.3 Single sign-on
 
@@ -341,10 +345,10 @@ flowchart LR
 | 30 dagen geen aanmelding | Seat komt automatisch vrij |
 | Beheerder klikt "Vrijgeven" | Seat komt meteen vrij |
 
-Zo hoeft de licentie-API nooit zelf in de groepen van de organisatie te kijken (geen extra Graph-rechten aan serverkant). Facturatie gebeurt op het aantal gekochte seats, niet op het werkelijke gebruik.
+Zo hoeft de licentie-API nooit zelf in de groepen van de organisatie te kijken (geen extra Graph-rechten aan serverkant). Facturatie gebeurt met een **vast bedrag per voorziening, in staffels** volgens het aantal actieve gebruikers (B-11). Het seat-mechanisme dient om te tellen en te signaleren: bij overschrijding van de staffel krijgt de beheerder een melding, en de staffel wordt pas bij de volgende verlenging aangepast.
 
 **Zacht afdwingen, nooit midden in het werk blokkeren.** In de zorg mag een begeleider niet tijdens een crisisgesprek buitengesloten worden. Daarom:
-- Een verlopen abonnement of te veel seats geeft eerst meldingen aan de beheerder, daarna een melding aan de gebruikers. Pas na de grace-periode volgt alleen-lezen.
+- Een verlopen abonnement of te veel seats geeft eerst meldingen aan de beheerder, daarna een melding aan de gebruikers. Na **14 dagen gratie** volgt alleen-lezen (B-15). Openen en exporteren blijft altijd mogelijk.
 - **De eigen data blijft altijd toegankelijk en exporteerbaar.** Een licentie schakelt functies en apps in, maar sluit nooit iemands gegevens op. Dat volgt rechtstreeks uit principe 5.
 
 **Eerlijk over de grenzen:** een app die volledig in de browser draait, kan iemand met genoeg technische kennis altijd omzeilen. Licentie-afdwinging is hier een **drempel en een contractuele afspraak**, geen kopieerbeveiliging. Voor B2B-klanten (organisaties) is dat voldoende; zij betalen voor gemak, integraties, beheer, support en zekerheid.
@@ -379,13 +383,14 @@ Zo hoeft de licentie-API nooit zelf in de groepen van de organisatie te kijken (
 - De API weigert elk token met een Graph- of Drive-audience. Als zo'n token toch binnenkomt, wordt het niet gelogd.
 - Er wordt geen request-body gelogd, alleen methode, endpoint, status en een pseudonieme tenant-ID.
 
-### 7.7 Open source en licenties: hoe gaat dat samen?
+### 7.7 Source-available en licenties: hoe gaat dat samen?
 
-Open broncode en betaalde licenties sluiten elkaar niet uit:
-- **De apps** blijven open source, zodat iedereen kan controleren dat er geen inhoud weglekt.
-- **De betaalde dienst** is wat de organisatie koopt: SSO, het beheerportaal, de M365/Google-integratie met onze app-registratie, updates, support en een verwerkersovereenkomst.
-- Wie zelf host en de licentiecontrole uitschakelt, doet dat zonder support. Voor zorgorganisaties is dat zelden aantrekkelijk.
-- Eventueel een **gratis niveau** voor individuele zorgverleners: lokaal gebruik zonder login, zonder cloudintegraties.
+Gekozen (B-12): **Functional Source License (FSL)**, die na 2 jaar automatisch Apache-2.0 of MIT wordt.
+- **De code is publiek**, zodat IT en de DPO kunnen controleren dat er geen inhoud weglekt. Intern gebruik en audits zijn toegelaten.
+- **Een concurrerende dienst** mag er niet mee gebouwd worden. Zo kan iemand binnenzak niet integraal kopiëren en als eigen SaaS verkopen.
+- **De betaalde dienst** is wat de organisatie koopt: SSO, het beheer, de M365-integratie met onze app-registratie, updates, support en een verwerkersovereenkomst.
+- **Een gratis niveau** voor individuele zorgverleners (B-10): lokaal gebruik zonder login en zonder cloud-connectors.
+- Laat de licentie juridisch nakijken voor de publieke lancering, in het bijzonder voor gebruik door een vzw (Q-05).
 
 ---
 
@@ -405,7 +410,7 @@ Dit maakt het verschil tussen *"wij beloven het"* en *"je kan het zelf controler
    ```
    De browser blokkeert zo elke poging om data naar een ander adres te sturen, ook bij een bug of een gecompromitteerde dependency. De licentie-API is wel bereikbaar, maar weigert alles wat niet in haar strikte schema past (§7.6).
 2. **Geen trackers, geen analytics met inhoud.** Hooguit tellen we anonieme paginabezoeken zonder cookies, of we laten het helemaal weg.
-3. **Open source** (bv. EUPL-1.2 of AGPL), zodat een DPO of IT-afdeling de code kan nakijken.
+3. **Source-available** (FSL, §7.7), zodat een DPO of IT-afdeling de code kan nakijken.
 4. **Reproduceerbare, ondertekende releases** met vastgezette dependencies (`npm ci`, lockfile) en automatische dependency-audits in CI.
 5. **Een "Privacy"-scherm in de app** dat live toont waar de data staat en met welke diensten de app verbonden is.
 6. **Lint-regel en CI-check:** een build faalt als er een nieuw extern domein in de code opduikt dat niet op de allowlist staat.
@@ -421,7 +426,7 @@ Uit een korte review van de huidige code:
 | 1 | De SVG-export laadt het lettertype via `fonts.googleapis.com` (`MindmapVisualization.tsx`) | Wie de SVG opent, maakt contact met Google, en daarmee lekt het IP-adres | Lettertype zelf hosten en in de SVG inbedden |
 | 2 | De DSL staat afbeeldingen via externe URL toe (`![alt](https://...)`) | Het laden van die afbeelding verraadt aan een derde partij dat het plan geopend wordt | Afbeeldingen bij invoer omzetten naar een data-URL; externe URL's blokkeren via CSP |
 | 3 | Het plan staat onversleuteld in `localStorage` | Op een gedeelde pc (bureau, leefgroep) kan de volgende gebruiker het zien | Naar IndexedDB verhuizen, met een optie "versleuteld lokaal bewaren" en een "sessiemodus" die alles wist bij afsluiten |
-| 4 | Geen CSP of security-headers in de Vercel-config | Er is geen technische garantie dat data niet weglekt | `vercel.json` met de headers uit §8 |
+| 4 | Geen CSP of security-headers in de hostingconfig | Er is geen technische garantie dat data niet weglekt | headers uit §8 in de config van de EU-host (B-05) |
 | 5 | De QR-code bevat vrije tekst of een URL | Prima, maar gebruikers kunnen er persoonsgegevens in zetten | Korte hint in de UI |
 | 6 | CI draait op Node 18 (end-of-life) | Onderhoud en security | Naar Node 22 LTS |
 
@@ -469,11 +474,11 @@ Ideeën die passen bij hetzelfde patroon (visueel, één taak, gevoelige inhoud)
 
 | Fase | Inhoud | Resultaat |
 |---|---|---|
-| **0. Opruimen** | Punten 1 tot 4 en 6 uit §9 oplossen, `vercel.json` met CSP | Gezinsplan wordt aantoonbaar privacy-proof |
+| **0. Opruimen** | Punten 1 tot 4 en 6 uit §9 oplossen, CSP-headers, verhuis naar een EU-host, code-editor uit de UI (B-17) | Gezinsplan wordt aantoonbaar privacy-proof |
 | **1. Kern uittrekken** | Monorepo, `@binnenzak/core` (envelop, migraties, IndexedDB, crypto), `.gpl` wordt `.binnenzak` met import van oude bestanden | Herbruikbare basis |
 | **2. Tweede app + shell** | Bijvoorbeeld de netwerkkaart; launcher-PWA; gedeelde UI | De suite bewijst zichzelf |
 | **3. Microsoft 365 + SaaS-basis** | MSAL met SSO, `Files.ReadWrite.AppFolder`; licentie-API (token-endpoint, JWKS, tenant-onboarding), handmatige activatie van abonnementen; IT-handleiding; pilot met één organisatie | Eerste betalende organisatie |
-| **3b. Beheerportaal + facturatie** | Seats beheren, app-rollen in Entra, Mollie/Stripe-koppeling, facturen, audit-log | Organisaties kunnen zelf beheren en betalen |
+| **3b. Beheerportaal + facturatie** | Seats beheren, app-rollen in Entra, manuele facturen (geen Mollie/Stripe in v1, B-13), audit-log | Organisaties kunnen zelf beheren en betalen |
 | **4. Google Workspace** | GIS met `drive.file` en de Picker | Tweede ecosysteem |
 | **5. Organisatiemodus** | Zelf hosten (statische zip of container), `config.json` per organisatie, `Sites.Selected` voor teamdossiers | Klaar voor grotere voorzieningen |
 
@@ -481,14 +486,15 @@ Ideeën die passen bij hetzelfde patroon (visueel, één taak, gevoelige inhoud)
 
 ## 14. Open vragen
 
-1. **Doelpubliek:** eerst individuele begeleiders (gratis, laagdrempelig) of meteen organisaties (IT en DPO overtuigen)? Dat bepaalt of M365 vroeg of laat in de roadmap komt.
-2. **Licentie en verdienmodel:** prijs per seat, per organisatie of per app? Is er een gratis niveau voor individuele begeleiders (lokaal, zonder login)? En blijft de code volledig open source (EUPL/AGPL), of wordt ze *source-available*?
-3. **Seat-toewijzing:** laten we de organisatie dat in Entra of Google regelen (aanbevolen), in ons beheerportaal, of automatisch?
-4. **Hoe streng afdwingen:** hoe lang is de grace-periode, en wat gebeurt er na afloop (alleen-lezen of beperkte functies)?
-5. **Merk:** binnenzak is gekozen. Domeinen en merkregistratie vastleggen voor je publiek lanceert.
-6. **Versleuteling standaard aan of uit** voor lokale opslag? Veiliger, maar met het risico dat iemand de wachtwoordzin vergeet.
-7. **Sector-afstemming:** is er interesse bij een koepel of een voorziening (bv. in jeugdhulp of VAPH-context) om als pilotpartner mee te denken?
-8. **Samenwerken:** wat bedoelen gebruikers concreet met "samenwerken"? Toets dat in de pilot voor we laag 3 (real-time) bouwen.
+De meeste vragen uit vorige versies zijn beantwoord in [`specs/beslissingen.md`](specs/beslissingen.md): het doelpubliek, het verdienmodel, de licentie, de seats, de afdwinging, de versleuteling en de pilotpartner. Nog open:
+
+1. **Prijzen en grenzen van de staffels** (Q-01).
+2. **Contactpersonen in de pilot:** de beheerder voor Entra en de DPO (Q-02).
+3. **Keuze van de EU-host** (Q-03).
+4. **Startsjablonen** en het gebruik van de namen van methodieken (Q-04).
+5. **De FSL en vzw's** juridisch laten nakijken (Q-05).
+6. **Merk:** domeinen en merkregistratie vastleggen voor de publieke lancering.
+7. **Samenwerken:** toets in de pilot wat gebruikers echt bedoelen, voor we laag 3 (real-time) bouwen.
 
 ---
 
