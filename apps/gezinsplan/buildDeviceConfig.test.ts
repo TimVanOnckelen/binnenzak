@@ -36,7 +36,7 @@ describe('loadDeviceConfig', () => {
   })
 
   it('verdraagt een BOM (Kladblok op Windows)', () => {
-    write('config.json', '﻿{ "deviceMode": "shared" }')
+    write('config.json', '\uFEFF{ "deviceMode": "shared" }')
     expect(loadDeviceConfig({ repoRoot: root, env: {} }).policy.mode).toBe('shared')
   })
 

@@ -42,7 +42,7 @@ export function loadDeviceConfig(opts: { repoRoot: string; env: Env; cwd?: strin
 
   let json: unknown
   try {
-    json = JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, ''))
+    json = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''))
   } catch {
     // De boodschap van JSON.parse citeert de inhoud; die zetten we niet in het build-log.
     throw new Error(`${path} is geen geldige JSON.`)
