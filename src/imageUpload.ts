@@ -25,6 +25,9 @@ export class ImageUploadError extends Error {}
 export const IMAGE_UPLOAD_MESSAGE =
   'Deze afbeelding kan niet gelezen worden. Kies een foto in PNG-, JPEG-, GIF- of WebP-formaat.'
 
+export const IMAGE_NO_SIZE_MESSAGE =
+  'Deze afbeelding heeft geen vaste breedte en hoogte (bijvoorbeeld een SVG). Bewaar ze eerst als PNG of JPEG en probeer opnieuw.'
+
 export interface DecodedImage {
   width: number
   height: number
@@ -94,6 +97,17 @@ export async function fileToSafeImageDataUrl(file: File, codec: ImageCodec = bro
   } catch {
     // E.g. HEIC outside Safari: the browser has no decoder. Tell the user instead of storing it.
     throw new ImageUploadError(IMAGE_UPLOAD_MESSAGE)
+  }
+
+  /*
+   * An SVG without width/height decodes with naturalWidth/Height = 0 in Firefox. scaledSize
+   * would turn that into a 1x1 px image: the user thinks the image was added, but it is lost.
+   * We refuse instead of guessing a default size, because the aspect ratio is unknown and a
+   * guessed box would distort the image. `!(x >= 1)` also catches NaN.
+   */
+  if (!(decoded.width >= 1) || !(decoded.height >= 1)) {
+    decoded.release()
+    throw new ImageUploadError(IMAGE_NO_SIZE_MESSAGE)
   }
 
   let result: string

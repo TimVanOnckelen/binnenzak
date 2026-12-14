@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  IMAGE_NO_SIZE_MESSAGE,
   IMAGE_UPLOAD_MESSAGE,
   ImageUploadError,
   MAX_IMAGE_EDGE,
@@ -74,6 +75,27 @@ describe('fileToSafeImageDataUrl', () => {
     const c = codec(10, 10)
     await expect(fileToSafeImageDataUrl(file('text/html'), c)).rejects.toBeInstanceOf(ImageUploadError)
     expect(c.decode).not.toHaveBeenCalled()
+  })
+})
+
+describe('afbeelding zonder afmetingen (SVG zonder width/height, Firefox: naturalWidth = 0)', () => {
+  it.each([
+    [0, 0],
+    [0, 300],
+    [300, 0],
+    [Number.NaN, 10],
+  ])('weigert %sx%s in plaats van een afbeelding van 1×1 px te bewaren', async (w, h) => {
+    const release = vi.fn()
+    const c = codec(w, h, {
+      decode: vi.fn(async () => ({ width: w, height: h, source: {} as CanvasImageSource, release })),
+    })
+    const err = await fileToSafeImageDataUrl(file('image/svg+xml'), c).catch((e) => e)
+    expect(err).toBeInstanceOf(ImageUploadError)
+    expect(err.message).toBe(IMAGE_NO_SIZE_MESSAGE)
+    expect(c.encode).not.toHaveBeenCalled()
+    expect(c.readOriginal).not.toHaveBeenCalled()
+    // De gedecodeerde afbeelding (blob:-URL) wordt ook bij weigering vrijgegeven.
+    expect(release).toHaveBeenCalledOnce()
   })
 })
 
