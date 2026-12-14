@@ -1,6 +1,7 @@
 import qrcode from 'qrcode-generator'
 import type { FamilyPlan, LifeAspect, Detail, DetailSection, PageOrientation, PageSize } from './types'
 import { COLORS } from './constants'
+import { isSafeImageDataUrl, sanitizeHtml } from './sanitize'
 
 export const newId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -18,7 +19,9 @@ export function qrImage(text: string): string {
   qr.addData(text)
   qr.make()
   const src = qr.createDataURL(6, 4)
-  return `<img src="${src}" alt="QR-code: ${text}" />`
+  // Escape the text: it ends up inside an attribute of HTML that is rendered as markup.
+  const alt = `QR-code: ${text}`.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  return `<img src="${src}" alt="${alt}" />`
 }
 
 export function emptyPlan(): FamilyPlan {
@@ -120,13 +123,27 @@ export const moveItem = <T,>(list: T[], index: number, delta: number) => {
   list.splice(target, 0, item)
 }
 
-/** Normalizes plans from localStorage/.gpl files (old string details, missing ids, dates). */
+const HEX_COLOR = /^#[0-9a-f]{6}$/i
+const asArray = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
+
+/**
+ * Normalizes plans from localStorage/.gpl files (old string details, missing ids, dates).
+ * Input is untrusted (a .gpl file can be crafted), so every field that ends up as
+ * markup, URL or CSS is validated here. Rendering sanitizes again (defence in depth).
+ */
 export function normalizePlan(raw: FamilyPlan): FamilyPlan {
   const fixDetails = (details: (Detail | string)[]): Detail[] =>
     details.map((d) =>
       typeof d === 'string'
-        ? { id: newId(), content: d }
-        : { ...d, id: d.id || newId(), sections: d.sections?.map((s) => ({ ...s, id: s.id || newId() })) },
+        ? { id: newId(), content: sanitizeHtml(d) }
+        : {
+            ...d,
+            id: d.id || newId(),
+            content: sanitizeHtml(d.content),
+            sections: d.sections
+              ? asArray<DetailSection>(d.sections).map((s) => ({ ...s, id: s.id || newId(), content: sanitizeHtml(s.content) }))
+              : undefined,
+          },
     )
   // Older versions reused ids like "detail-1"; make every id unique so editing targets one item.
   const seen = new Set<string>()
@@ -138,16 +155,35 @@ export function normalizePlan(raw: FamilyPlan): FamilyPlan {
   const fixAspect = (a: LifeAspect): LifeAspect => ({
     ...a,
     id: unique(a.id),
-    details: fixDetails(a.details).map((d) => ({ ...d, id: unique(d.id) })),
-    subAspects: a.subAspects?.map(fixAspect),
+    // The colour goes into inline styles; anything but a hex code could be CSS like url(...)
+    // that makes the browser contact an external host.
+    color: typeof a.color === 'string' && HEX_COLOR.test(a.color) ? a.color : COLORS[0],
+    details: fixDetails(asArray(a.details)).map((d) => ({ ...d, id: unique(d.id) })),
+    subAspects: a.subAspects ? asArray<LifeAspect>(a.subAspects).map(fixAspect) : undefined,
   })
+  const member = raw.familyMember ?? { id: 'member-1', name: '' }
   return {
     ...raw,
-    familyMember: raw.familyMember ?? { id: 'member-1', name: '' },
-    aspects: (raw.aspects ?? []).map(fixAspect),
+    familyMember: {
+      ...member,
+      // The photo is used as <img src>; an external URL would leak that the plan is opened.
+      photo: isSafeImageDataUrl(member.photo) ? member.photo : undefined,
+    },
+    aspects: asArray<LifeAspect>(raw.aspects).map(fixAspect),
     createdAt: new Date(raw.createdAt ?? Date.now()),
     updatedAt: new Date(raw.updatedAt ?? Date.now()),
   }
+}
+
+/** Serializes a plan to the .gpl file format (base64 of UTF-8 JSON). */
+export const encodeGpl = (plan: FamilyPlan): string => btoa(unescape(encodeURIComponent(JSON.stringify(plan))))
+
+/** Parses and normalizes (= sanitizes) the contents of a .gpl file. Throws on invalid input. */
+export function parseGpl(text: string): FamilyPlan {
+  const json = decodeURIComponent(escape(atob(text.trim())))
+  const data: unknown = JSON.parse(json)
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Geen geldig plan')
+  return normalizePlan(data as FamilyPlan)
 }
 
 export function examplePlan(): FamilyPlan {

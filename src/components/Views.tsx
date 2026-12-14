@@ -3,6 +3,7 @@ import type { FamilyPlan } from '../types'
 import { COLORS } from '../constants'
 import { type Step, STANDARD_DOMAINS, findAspect, isEmptyHtml, newAspect, nextColor, questionsFor, stripHtml } from '../model'
 import { usePlan } from './PlanContext'
+import { pickedImageToDataUrl } from '../imageUpload'
 import { DomainEditor, ColorSwatches } from './DomainEditor'
 import { useAddPoint } from './useAddPoint'
 
@@ -17,9 +18,10 @@ export function PersonFields() {
     input.onchange = () => {
       const file = input.files?.[0]
       if (!file) return
-      const reader = new FileReader()
-      reader.onload = () => update((d) => { d.familyMember.photo = reader.result as string })
-      reader.readAsDataURL(file)
+      // Same format/size rules as normalizePlan, so the photo is not dropped on reload.
+      void pickedImageToDataUrl(file).then((src) => {
+        if (src) update((d) => { d.familyMember.photo = src })
+      })
     }
     input.click()
   }

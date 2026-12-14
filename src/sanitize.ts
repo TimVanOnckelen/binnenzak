@@ -1,0 +1,104 @@
+import DOMPurify, { type Config } from 'dompurify'
+
+/*
+ * HTML sanitizing for rich text in a plan (issue #51).
+ *
+ * Plan content can come from an untrusted .gpl file, so it is treated as hostile HTML.
+ * We rely on DOMPurify (audited, runs locally, no network traffic: ADR-0001) instead
+ * of our own parser, and configure it as a strict allowlist that matches what the
+ * tiptap editor in RichText.tsx produces. Anything else is removed.
+ *
+ * This runs both on import (normalizePlan) and at render time (PlanPreview, RichText):
+ * defence in depth against mXSS / parser differences and against code paths that
+ * bypass normalizePlan.
+ */
+
+// Own instance so our hooks never affect another DOMPurify user in the bundle.
+const purify = DOMPurify(window)
+
+/*
+ * Only embedded raster images (ADR-0003 punt 6). Any URL that is not a data-URL would
+ * make the browser contact a third party when the plan is opened, revealing that it is
+ * being viewed (privacy leak, #4). SVG is excluded because it can carry script and
+ * external references; base64 is required so no markup can hide in the payload.
+ */
+const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i
+
+export const isSafeImageDataUrl = (src: unknown): src is string =>
+  typeof src === 'string' && SAFE_IMAGE_DATA_URL.test(src)
+
+/*
+ * Links: only web, mail and phone. Relative URLs make no sense in a local-first file
+ * and every other scheme (javascript:, vbscript:, data:, file:, ...) is refused.
+ * DOMPurify strips whitespace/control characters before testing this regexp.
+ */
+const ALLOWED_URI_REGEXP = /^(?:https?:|mailto:|tel:)/i
+
+/*
+ * tiptap tables write `style="min-width: 25px;"` / `width: 100px;` on <table> and <col>.
+ * Styles are otherwise banned because CSS url()/image-set() can load external resources,
+ * so we only keep style there when it consists solely of pixel widths.
+ */
+const SAFE_TABLE_STYLE = /^\s*(?:(?:min-)?width:\s*\d{1,5}(?:\.\d+)?px;?\s*)+$/i
+const STYLE_TAGS = new Set(['table', 'col'])
+const NUMERIC_ATTRS = new Set(['colspan', 'rowspan'])
+// tiptap writes one width per spanned column, comma separated.
+const COLWIDTH = /^\d{1,5}(?:,\d{1,5})*$/
+
+const CONFIG: Config & { RETURN_TRUSTED_TYPE: false } = {
+  ALLOWED_TAGS: [
+    'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's',
+    'ul', 'ol', 'li',
+    'h1', 'h2', 'h3',
+    'blockquote', 'code', 'pre', 'hr',
+    'a', 'img',
+    'table', 'thead', 'tbody', 'tr', 'th', 'td', 'colgroup', 'col',
+  ],
+  ALLOWED_ATTR: ['href', 'src', 'alt', 'title', 'colspan', 'rowspan', 'colwidth', 'target', 'rel', 'style'],
+  ALLOWED_URI_REGEXP,
+  // DOMPurify tests every allowed attribute that is not marked "URI safe" against
+  // ALLOWED_URI_REGEXP. These are not URLs, so mark them safe; their values are
+  // validated in the hook below instead.
+  ADD_URI_SAFE_ATTR: ['colspan', 'rowspan', 'colwidth', 'target', 'rel'],
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false,
+  // Unknown wrappers (div, span, font, ...) are unwrapped so their text survives.
+  // Content of script/style/template etc. is still dropped (DOMPurify FORBID_CONTENTS).
+  KEEP_CONTENT: true,
+  RETURN_TRUSTED_TYPE: false,
+}
+
+purify.addHook('uponSanitizeAttribute', (node, data) => {
+  const tag = node.nodeName.toLowerCase()
+  if (data.attrName === 'style') {
+    data.keepAttr = STYLE_TAGS.has(tag) && SAFE_TABLE_STYLE.test(data.attrValue)
+  } else if (data.attrName === 'src') {
+    data.keepAttr = tag === 'img' && isSafeImageDataUrl(data.attrValue)
+  } else if (NUMERIC_ATTRS.has(data.attrName)) {
+    data.keepAttr = /^\d{1,4}$/.test(data.attrValue)
+  } else if (data.attrName === 'colwidth') {
+    data.keepAttr = COLWIDTH.test(data.attrValue)
+  } else if (data.attrName === 'target') {
+    // Other targets could address a named window/frame of another page.
+    data.keepAttr = tag === 'a' && data.attrValue === '_blank'
+  }
+})
+
+purify.addHook('afterSanitizeAttributes', (node) => {
+  const tag = node.nodeName.toLowerCase()
+  if (tag === 'img' && !node.hasAttribute('src')) {
+    // An image without an allowed source is removed entirely instead of left as a broken box.
+    node.remove()
+  } else if (tag === 'a') {
+    // Never give the opened page a handle to this window nor leak where the link was clicked.
+    // Same value as tiptap writes, so editor output round-trips unchanged.
+    node.setAttribute('rel', 'noopener noreferrer nofollow')
+  }
+})
+
+/** Returns `html` reduced to the safe subset the editor uses. Non-strings yield ''. */
+export function sanitizeHtml(html: unknown): string {
+  // Deliberately no String(html): an object's toString() could smuggle in markup.
+  if (typeof html !== 'string' || html === '') return ''
+  return purify.sanitize(html, CONFIG)
+}

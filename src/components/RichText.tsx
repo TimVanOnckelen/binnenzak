@@ -1,13 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEditor, EditorContent, type Editor } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
-import { Table } from '@tiptap/extension-table'
-import { TableRow } from '@tiptap/extension-table-row'
-import { TableHeader } from '@tiptap/extension-table-header'
-import { TableCell } from '@tiptap/extension-table-cell'
-import { Image } from '@tiptap/extension-image'
 import qrcode from 'qrcode-generator'
 import { isEmptyHtml } from '../model'
+import { sanitizeHtml } from '../sanitize'
+import { pickedImageToDataUrl } from '../imageUpload'
+import { richTextEditorProps, richTextExtensions } from './richTextExtensions'
 
 interface RichTextProps {
   value: string
@@ -46,7 +43,7 @@ export function RichText({ value, onChange, placeholder, autoFocus, onDone, onEn
             setEditing(true)
           }
         }}
-        {...(empty ? { children: placeholder } : { dangerouslySetInnerHTML: { __html: value } })}
+        {...(empty ? { children: placeholder } : { dangerouslySetInnerHTML: { __html: sanitizeHtml(value) } })}
       />
     )
   }
@@ -90,17 +87,15 @@ function ActiveEditor({
   }, [onEnterAtEnd])
 
   const editor = useEditor({
-    extensions: [
-      StarterKit,
-      Table.configure({ resizable: false }),
-      TableRow,
-      TableHeader,
-      TableCell,
-      Image.configure({ allowBase64: true }),
-    ],
-    content: value,
+    // The image node only accepts data-URLs (see richTextExtensions.ts).
+    extensions: richTextExtensions,
+    // Sanitize before tiptap parses it: defence in depth on top of the schema.
+    content: sanitizeHtml(value),
     autofocus: 'end',
     editorProps: {
+      // Pasted/dropped HTML is sanitized before it is parsed, so external images and
+      // script vectors never reach the live editor DOM.
+      ...richTextEditorProps,
       attributes: { 'aria-label': placeholder ?? 'Tekst', class: 'rt' },
       handleKeyDown: (view, event) => {
         if (event.key === 'Escape') {
@@ -125,7 +120,7 @@ function ActiveEditor({
         return false
       },
     },
-    onUpdate: ({ editor }) => onChange(editor.isEmpty ? '' : editor.getHTML()),
+    onUpdate: ({ editor }) => onChange(editor.isEmpty ? '' : sanitizeHtml(editor.getHTML())),
     onBlur: ({ event }) => {
       const next = (event as FocusEvent).relatedTarget as Node | null
       if (busyRef.current || (next && wrapRef.current?.contains(next))) return
@@ -161,9 +156,12 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
       const file = input.files?.[0]
       busyRef.current = false
       if (!file) return
-      const reader = new FileReader()
-      reader.onload = () => editor.chain().focus().setImage({ src: reader.result as string }).run()
-      reader.readAsDataURL(file)
+      // Converts/downscales to a format the sanitizer keeps, or tells the user why not,
+      // instead of showing an image that silently disappears on the next save.
+      void pickedImageToDataUrl(file).then((src) => {
+        if (src) editor.chain().focus().setImage({ src }).run()
+        else editor.commands.focus()
+      })
     }
     input.oncancel = () => {
       busyRef.current = false
