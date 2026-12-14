@@ -3,10 +3,13 @@
   <head>
     <meta charset="UTF-8" />
     <!--
-      Afbeeldingen alleen van de eigen origin, data: (ingebedde afbeeldingen, ADR-0003 punt 6)
-      en blob: (bestandskiezer, export). Een externe afbeelding zou het IP-adres en het tijdstip
-      van openen lekken naar een derde (ADR-0001, #4); dit is de vangnet-laag naast de sanitizer.
-      Bewust alleen img-src: een volledige CSP is een apart issue.
+      Vangnet naast de volledige CSP in de HTTP-header (hosting/security-headers.json, #2).
+      Waarom ook hier: de header zet Bunny via manuele Edge Rules; ontbreekt die door een fout,
+      dan houdt deze regel externe afbeeldingen nog altijd tegen. Een externe afbeelding zou het
+      IP-adres en het tijdstip van openen lekken naar een derde (ADR-0001, #4).
+      img-src moet gelijk zijn aan die van de header (src/securityHeaders.test.ts); de browser
+      past beide policies toe: een afbeelding laadt alleen als beide ze toelaten.
+      Bewust alleen img-src: frame-ancestors werkt niet in een meta-tag, en de rest staat in de header.
     -->
     <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />

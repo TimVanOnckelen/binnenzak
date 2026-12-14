@@ -1,0 +1,152 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest'
+import {
+  ConfigFout,
+  cacheControlVoor,
+  controleerLive,
+  laadSecurityHeaders,
+  parseCsp,
+  valideerSecurityHeaders,
+  vergelijkHeaders,
+} from './security-headers.mjs'
+
+// Bewaakt #2: de headers in hosting/security-headers.json zijn de enige bron voor vite preview,
+// voor de Edge Rules van Bunny en voor de controle na elke deploy. Het bestand is onze eigen
+// configuratie, maar het belandt in HTTP-headers: een fout (een regeleinde, een lege waarde)
+// mag niet stil doorgaan.
+
+const GELDIG = {
+  headers: { 'Content-Security-Policy': "default-src 'self'", 'X-Frame-Options': 'DENY' },
+  cache: [
+    { patroon: '/', cacheControl: 'no-cache' },
+    { patroon: '/assets/*', cacheControl: 'public, max-age=31536000, immutable' },
+    { patroon: '*', cacheControl: 'public, max-age=300' },
+  ],
+}
+
+describe('valideerSecurityHeaders', () => {
+  it('aanvaardt een geldige configuratie', () => {
+    expect(valideerSecurityHeaders(GELDIG).headers['X-Frame-Options']).toBe('DENY')
+  })
+
+  it.each([
+    ['geen object', null],
+    ['een array', []],
+    ['geen headers', { cache: GELDIG.cache }],
+    ['geen cache', { headers: GELDIG.headers }],
+    ['lege headers', { ...GELDIG, headers: {} }],
+    ['een waarde die geen string is', { ...GELDIG, headers: { 'X-Frame-Options': 1 } }],
+    ['een lege waarde', { ...GELDIG, headers: { 'X-Frame-Options': '  ' } }],
+    // Header-injectie: een regeleinde zou een extra header of een gesplitst antwoord geven.
+    ['een regeleinde in een waarde', { ...GELDIG, headers: { 'X-Frame-Options': 'DENY\r\nSet-Cookie: a=b' } }],
+    ['een controleteken in een waarde', { ...GELDIG, headers: { 'X-Frame-Options': 'DE\u0000NY' } }],
+    ['een ongeldige headernaam', { ...GELDIG, headers: { 'X Frame': 'DENY' } }],
+    ['een dubbele headernaam (hoofdletters)', { ...GELDIG, headers: { 'x-frame-options': 'DENY', 'X-Frame-Options': 'DENY' } }],
+    ['Cache-Control bij de headers', { ...GELDIG, headers: { 'Cache-Control': 'no-store' } }],
+    ['een cacheregel zonder patroon', { ...GELDIG, cache: [{ cacheControl: 'no-cache' }, ...GELDIG.cache] }],
+    ['een patroon zonder slash', { ...GELDIG, cache: [{ patroon: 'assets/*', cacheControl: 'x' }, ...GELDIG.cache] }],
+    ['een wildcard midden in een patroon', { ...GELDIG, cache: [{ patroon: '/a*b', cacheControl: 'x' }, ...GELDIG.cache] }],
+    ['een regeleinde in cacheControl', { ...GELDIG, cache: [{ patroon: '/', cacheControl: 'no-cache\nX: y' }, { patroon: '*', cacheControl: 'x' }] }],
+    ['geen vangregel * als laatste', { ...GELDIG, cache: GELDIG.cache.slice(0, 2) }],
+    ['onbekende sleutels', { ...GELDIG, extra: true }],
+  ])('weigert %s', (_naam, json) => {
+    expect(() => valideerSecurityHeaders(json)).toThrow(ConfigFout)
+  })
+})
+
+describe('laadSecurityHeaders', () => {
+  it('laadt het echte bestand zonder fouten', () => {
+    const { headers, cache } = laadSecurityHeaders()
+    expect(headers['Content-Security-Policy']).toContain("default-src 'self'")
+    expect(cache.at(-1).patroon).toBe('*')
+  })
+})
+
+describe('parseCsp', () => {
+  it('splitst directives en bronnen, ongevoelig voor witruimte en hoofdletters van de directive', () => {
+    const csp = parseCsp("  Default-Src 'self' ;img-src 'self'  data: ;; ")
+    expect([...csp.keys()]).toEqual(['default-src', 'img-src'])
+    expect(csp.get('img-src')).toEqual(["'self'", 'data:'])
+  })
+
+  it('weigert een directive die twee keer voorkomt (de browser negeert de tweede stil)', () => {
+    expect(() => parseCsp("img-src 'self'; img-src *")).toThrow(ConfigFout)
+  })
+})
+
+describe('cacheControlVoor', () => {
+  const cache = GELDIG.cache
+  it.each([
+    ['/', 'no-cache'],
+    ['/assets/index-abc.js', 'public, max-age=31536000, immutable'],
+    ['/assets/sub/x.css', 'public, max-age=31536000, immutable'],
+    ['/vite.svg', 'public, max-age=300'],
+    ['/assetsx.js', 'public, max-age=300'],
+    ['/index.html', 'public, max-age=300'],
+  ])('%s → %s', (pad, verwacht) => {
+    expect(cacheControlVoor(pad, cache)).toBe(verwacht)
+  })
+
+  it('negeert de querystring', () => {
+    expect(cacheControlVoor('/?x=1', cache)).toBe('no-cache')
+  })
+})
+
+describe('vergelijkHeaders', () => {
+  it('vindt niets bij gelijke headers, ongeacht hoofdletters en extra witruimte', () => {
+    const ontvangen = new Headers({ 'content-security-policy': "default-src  'self'", 'x-frame-options': 'DENY' })
+    expect(vergelijkHeaders(GELDIG.headers, ontvangen)).toEqual([])
+  })
+
+  it('meldt een ontbrekende en een afwijkende header, zonder de ontvangen waarde te tonen', () => {
+    const ontvangen = new Headers({ 'x-frame-options': 'SAMEORIGIN' })
+    const afwijkingen = vergelijkHeaders(GELDIG.headers, ontvangen)
+    expect(afwijkingen).toHaveLength(2)
+    expect(afwijkingen.join('\n')).toMatch(/Content-Security-Policy.*ontbreekt/)
+    expect(afwijkingen.join('\n')).toMatch(/X-Frame-Options.*wijkt af/)
+  })
+
+  it('meldt een header die twee keer gezet is (twee Edge Rules voor dezelfde header)', () => {
+    const ontvangen = new Headers()
+    ontvangen.append('x-frame-options', 'DENY')
+    ontvangen.append('x-frame-options', 'DENY')
+    ontvangen.set('content-security-policy', "default-src 'self'")
+    expect(vergelijkHeaders(GELDIG.headers, ontvangen)).toHaveLength(1)
+  })
+})
+
+describe('controleerLive', () => {
+  const config = valideerSecurityHeaders(GELDIG)
+  const antwoord = (pad) =>
+    new Response('', {
+      status: 200,
+      headers: { ...config.headers, 'Cache-Control': cacheControlVoor(pad, config.cache) },
+    })
+
+  it('is groen als alle paden de verwachte headers en cache geven', async () => {
+    const fetchStub = async (url) => antwoord(new URL(url).pathname)
+    const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/', '/assets/a.js'], fetch: fetchStub })
+    expect(fouten).toEqual([])
+  })
+
+  it('meldt een verkeerde Cache-Control en een foute status', async () => {
+    const fetchStub = async (url) => {
+      const pad = new URL(url).pathname
+      if (pad === '/') return new Response('', { status: 200, headers: { ...config.headers, 'Cache-Control': 'max-age=86400' } })
+      return new Response('', { status: 404, headers: config.headers })
+    }
+    const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/', '/assets/a.js'], fetch: fetchStub })
+    expect(fouten.join('\n')).toMatch(/\/ .*Cache-Control/)
+    expect(fouten.join('\n')).toMatch(/\/assets\/a\.js.*404/)
+  })
+
+  it('weigert een adres zonder https', async () => {
+    await expect(controleerLive('http://app.binnenzak.example', { config, paden: ['/'], fetch: async () => antwoord('/') })).rejects.toThrow(ConfigFout)
+  })
+
+  it('volgt geen redirect naar een andere host', async () => {
+    const fetchStub = async () => new Response('', { status: 301, headers: { Location: 'https://elders.example/' } })
+    const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/'], fetch: fetchStub })
+    expect(fouten.join('\n')).toMatch(/301/)
+  })
+})
