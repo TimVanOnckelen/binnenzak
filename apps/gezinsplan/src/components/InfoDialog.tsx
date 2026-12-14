@@ -1,6 +1,7 @@
 import { t, formatDate } from '../i18n'
 import { useEffect, useRef } from 'react'
-import { IDB_DATABASES } from '../usePlanStore'
+import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
+import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
 import { TEXT_SHARED_LOGOUT } from './texts'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
@@ -226,20 +227,20 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
           <tbody>
             <tr>
               <td><code>{IDB_DATABASES[0]}</code></td>
-              <td>{t('infoDialog.indexeddb')}</td>
+              <td>{'IndexedDB'}</td>
               <td>
                 {t('infoDialog.hetPlanWaaraanJeWerkt')}</td>
               <td>{t('infoDialog.hetPlanTotJeHet')}</td>
             </tr>
             <tr>
-              <td><code>{t('infoDialog.gezinsplanPageSize')}</code></td>
-              <td>{t('infoDialog.localstorage')}</td>
+              <td><code>{LOCAL_STORAGE_KEYS[0]}</code></td>
+              <td>{'localStorage'}</td>
               <td>{t('infoDialog.jeGekozenPapierformaatA4Of')}</td>
               <td>{t('infoDialog.totJeHetWist')}</td>
             </tr>
             <tr>
-              <td><code>{t('infoDialog.gezinsplanPageOrientation')}</code></td>
-              <td>{t('infoDialog.localstorage')}</td>
+              <td><code>{LOCAL_STORAGE_KEYS[1]}</code></td>
+              <td>{'localStorage'}</td>
               <td>{t('infoDialog.jeGekozenOrientatieLiggendOf')}</td>
               <td>{t('infoDialog.totJeHetWist')}</td>
             </tr>
@@ -248,8 +249,8 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
       </div>
 
       <p>
-        {t('infoDialog.eenOudereVersieVanGezinsplan')} <em>{t('infoDialog.localstorage')}</em>{t('infoDialog.onder')} <code>{t('infoDialog.gezinsplanDocument')}</code>{' '}
-        {t('infoDialog.of')} <code>{t('infoDialog.gezinsplanAutosave')}</code>{t('infoDialog.bijDeEersteStartZet')}</p>
+        {t('infoDialog.eenOudereVersieVanGezinsplan')} <em>{'localStorage'}</em>{t('infoDialog.onder')} <code>{DOCUMENT_KEY}</code>{' '}
+        {t('infoDialog.of')} <code>{LEGACY_KEY}</code>{t('infoDialog.bijDeEersteStartZet')}</p>
 
       <h2>{t('infoDialog.wissen')}</h2>
       <p>

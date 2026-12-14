@@ -4,7 +4,7 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
-import { usePlanStore } from './usePlanStore'
+import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
 import { FILE_EXTENSION } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import { FORMAT_ERROR_TEXT, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
@@ -171,9 +171,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [busy, setBusy] = useState(false)
   // In de modus `shared` leven de pagina-instellingen alleen in deze state (pageStorage bewaart niets).
   const { pageStorage } = stores
-  const [pageSize, setPageSize] = useState<PageSize>(() => (pageStorage.getItem('gezinsplan_page_size') === 'A3' ? 'A3' : 'A4'))
+  const [pageSize, setPageSize] = useState<PageSize>(() => (pageStorage.getItem(LOCAL_STORAGE_KEYS[0]) === 'A3' ? 'A3' : 'A4'))
   const [orientation, setOrientation] = useState<PageOrientation>(() =>
-    pageStorage.getItem('gezinsplan_page_orientation') === 'portrait' ? 'portrait' : 'landscape',
+    pageStorage.getItem(LOCAL_STORAGE_KEYS[1]) === 'portrait' ? 'portrait' : 'landscape',
   )
   // Eén bestandsconnector per tabblad: de handles van geopende bestanden leven alleen hier.
   const [files] = useState(createGezinsplanFileConnector)
@@ -186,8 +186,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     setPageSize(size)
     setOrientation(o)
     try {
-      pageStorage.setItem('gezinsplan_page_size', size)
-      pageStorage.setItem('gezinsplan_page_orientation', o)
+      pageStorage.setItem(LOCAL_STORAGE_KEYS[0], size)
+      pageStorage.setItem(LOCAL_STORAGE_KEYS[1], o)
     } catch {
       // Een instelling die niet bewaard kan worden, is geen reden om het formaat niet te wijzigen.
     }
