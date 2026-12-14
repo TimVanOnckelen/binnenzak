@@ -4,3 +4,4 @@
 export * from './types'
 export * from './errors'
 export { createMemoryConnector, type MemoryData } from './memory'
+export { createIndexedDbConnector, databaseName, type IndexedDbOptions } from './indexeddb'
