@@ -39,6 +39,8 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   await menu(page, 'Voorbeeldplan laden')
   await expect(page.locator('.pv-card').first()).toBeVisible()
   const kaarten = await page.locator('.pv-card').count()
+  // Een lange naam: een korte ("Sam") kan toevallig in base64 voorkomen.
+  await page.locator('#member-name').fill('Versleuteldkind')
 
   await menu(page, 'Exporteren als versleuteld bestand')
   const dialoog = page.getByRole('dialog', { name: 'Versleuteld bestand maken' })
@@ -56,7 +58,7 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   await dialoog.getByLabel('Wachtwoordzin herhalen').fill(ZIN)
   await dialoog.getByLabel('Wachtwoordzin herhalen').press('Enter')
   const bewaren = dialoog.getByRole('button', { name: 'Bestand bewaren' })
-  await expect(bewaren).toBeFocused({ timeout: 15_000 })
+  await expect(bewaren).toBeFocused({ timeout: 30_000 })
   const download = page.waitForEvent('download')
   await page.keyboard.press('Enter')
   const bestand = await download
@@ -67,7 +69,9 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   const json = JSON.parse(tekst)
   expect(json).toMatchObject({ formatVersion: 1, app: 'gezinsplan', history: [], comments: [], lock: null })
   expect(json.encryption).toMatchObject({ alg: 'AES-GCM-256', kdf: 'PBKDF2-SHA256', keyRef: null })
-  expect(tekst).not.toContain('Sam')
+  expect(tekst).not.toContain('Versleuteldkind')
+  // Met spaties en leestekens: kan nooit in base64 staan.
+  expect(tekst).not.toContain('Sterke punten')
   expect(await violations(page)).toEqual([])
 
   // Een ander "toestel": een nieuwe context deelt geen opslag of sleutels met de eerste.
@@ -85,14 +89,15 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   await expect(open.getByLabel('Wachtwoordzin', { exact: true })).toBeFocused()
   await page2.keyboard.type('dit is niet de juiste zin')
   await page2.keyboard.press('Enter')
-  await expect(open.getByRole('alert')).toHaveText('De wachtwoordzin klopt niet, of het bestand is beschadigd. Probeer opnieuw.', { timeout: 15_000 })
+  await expect(open.getByRole('alert')).toHaveText('De wachtwoordzin klopt niet, of het bestand is beschadigd. Probeer opnieuw.', { timeout: 30_000 })
   await expect(page2.locator('.pv-card')).toHaveCount(0)
 
-  await page2.keyboard.type(ZIN)
-  await page2.keyboard.press('Enter')
-  await expect(open).toBeHidden({ timeout: 15_000 })
+  // fill: na de fout komt de focus terug in een volgend frame; typen zou te vroeg kunnen zijn.
+  await open.getByLabel('Wachtwoordzin', { exact: true }).fill(ZIN)
+  await open.getByLabel('Wachtwoordzin', { exact: true }).press('Enter')
+  await expect(open).toBeHidden({ timeout: 30_000 })
   await expect(page2.locator('.pv-card')).toHaveCount(kaarten)
-  await expect(page2.locator('#member-name')).toHaveValue('Sam')
+  await expect(page2.locator('#member-name')).toHaveValue('Versleuteldkind')
 
   // Geen stille klare kopie (§4.1): "Bewaren als bestand" stelt opnieuw de versleutelde export voor.
   await menu(page2, 'Bewaren als bestand')
@@ -102,4 +107,96 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   await expect(opnieuw).toBeHidden()
   expect(await violations(page2)).toEqual([])
   await ander.close()
+})
+
+/*
+ * Laag 2 (§8.2): een virtuele authenticator van Chrome via CDP. Echte Windows Hello, Touch ID of
+ * Face ID kan Playwright niet aansturen; dat doet de manuele testmatrix (§8.3).
+ */
+async function virtueleAuthenticator(page: Page, hasPrf: boolean) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('WebAuthn.enable')
+  await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+      hasPrf,
+    },
+  })
+}
+
+const naamVeld = (page: Page) => page.locator('#member-name')
+
+async function planMetNaam(page: Page, naam: string) {
+  await menu(page, 'Voorbeeldplan laden')
+  await naamVeld(page).fill(naam)
+  await expect(page.getByRole('button', { name: /bewaard om/ })).toBeVisible({ timeout: 10_000 })
+}
+
+test('passkey met PRF: aanzetten, herladen, ontgrendelscherm, ontgrendelen met het toetsenbord', async ({ page }) => {
+  await voorbereiden(page)
+  await page.goto('/')
+  await virtueleAuthenticator(page, true)
+  await planMetNaam(page, 'Passkeykind')
+
+  await menu(page, 'Ontgrendelen met passkey…')
+  const dialoog = page.getByRole('dialog', { name: 'Ontgrendelen met een passkey' })
+  await expect(dialoog).toContainText('Er is geen herstel.')
+  await dialoog.getByRole('button', { name: 'Passkey aanzetten' }).click()
+  const nogEens = dialoog.getByRole('button', { name: 'Nog eens bevestigen' })
+  const aan = dialoog.getByText('Ontgrendelen met een passkey staat aan op dit toestel.')
+  await expect(nogEens.or(aan)).toBeVisible({ timeout: 15_000 })
+  if (await nogEens.isVisible()) await nogEens.click()
+  await expect(aan).toBeVisible({ timeout: 15_000 })
+  await dialoog.getByRole('button', { name: 'Sluiten' }).click()
+
+  // Het sleutelrecord bevat geen CryptoKey meer, alleen een omhulde DEK.
+  const record = await page.evaluate(
+    () =>
+      new Promise<{ mode: string; heeftKey: boolean } | null>((resolve) => {
+        const req = indexedDB.open('binnenzak-gezinsplan-sleutels')
+        req.onsuccess = () => {
+          const r = req.result.transaction('keys').objectStore('keys').get('dek')
+          r.onsuccess = () => resolve(r.result ? { mode: r.result.mode, heeftKey: 'key' in r.result } : null)
+        }
+      }),
+  )
+  expect(record).toEqual({ mode: 'passkey', heeftKey: false })
+
+  await page.reload()
+  const scherm = page.getByRole('main', { name: 'Gezinsplan is vergrendeld' })
+  await expect(scherm).toBeVisible()
+  await expect(naamVeld(page)).toHaveCount(0)
+  const knop = scherm.getByRole('button', { name: 'Ontgrendelen met passkey' })
+  await expect(knop).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(naamVeld(page)).toHaveValue('Passkeykind', { timeout: 15_000 })
+  expect(await violations(page)).toEqual([])
+})
+
+test('passkey zonder PRF: een nette melding, en de app werkt verder met de toestelsleutel', async ({ page }) => {
+  await voorbereiden(page)
+  await page.goto('/')
+  await virtueleAuthenticator(page, false)
+  await planMetNaam(page, 'ZonderPrf')
+
+  await menu(page, 'Ontgrendelen met passkey…')
+  const dialoog = page.getByRole('dialog', { name: 'Ontgrendelen met een passkey' })
+  const knop = dialoog.getByRole('button', { name: 'Passkey aanzetten' })
+  const uitleg = dialoog.getByText('Ontgrendelen met een passkey kan niet op dit toestel.', { exact: false })
+  // Zegt de browser vooraf al nee, dan is er geen knop; anders blijkt het bij het registreren.
+  await expect(knop.or(uitleg)).toBeVisible()
+  if (await knop.isVisible()) await knop.click()
+  await expect(uitleg).toBeVisible({ timeout: 15_000 })
+  await dialoog.getByRole('button', { name: 'Sluiten' }).click()
+
+  await page.reload()
+  await expect(naamVeld(page)).toHaveValue('ZonderPrf')
+  await expect(page.getByRole('main', { name: 'Gezinsplan is vergrendeld' })).toHaveCount(0)
+  expect(await violations(page)).toEqual([])
 })

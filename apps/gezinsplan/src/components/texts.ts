@@ -90,3 +90,40 @@ export const TEXT_PASSPHRASE_OPEN = 'Openen'
 export const TEXT_PASSPHRASE_OPENING = 'Bezig met openen…'
 export const TEXT_ENCRYPTED_SAVED = 'Versleuteld bestand bewaard'
 export const TEXT_ENCRYPTED_SAVED_DOWNLOADS = 'Versleuteld bestand bewaard in je downloads'
+
+// Ontgrendelen met een passkey (#12, laag 2, spec versleuteling.md §3.3 en §3.4).
+export const TEXT_PASSKEY_MENU = 'Ontgrendelen met passkey…'
+export const TEXT_UNLOCK_TITLE = 'Gezinsplan is vergrendeld'
+export const TEXT_UNLOCK_INTRO =
+  'Je plan op dit toestel is beveiligd met een passkey. Ontgrendel met Windows Hello, Touch ID, Face ID of de pincode van je toestel.'
+export const TEXT_UNLOCK_BUTTON = 'Ontgrendelen met passkey'
+export const TEXT_UNLOCK_BUSY = 'Wacht op je passkey…'
+export const TEXT_UNLOCK_LOST = 'Passkey kwijt?'
+export const TEXT_UNLOCK_LOST_INTRO =
+  'Zonder de passkey kan niemand het plan op dit toestel nog openen, ook wij niet. Heb je een bestand van je plan, dan kun je opnieuw beginnen en dat bestand openen.'
+export const TEXT_UNLOCK_START_OVER = 'Opnieuw beginnen'
+export const TEXT_UNLOCK_START_OVER_CONFIRM =
+  'Opnieuw beginnen? Het plan en de kopieën op dit toestel worden gewist. Dit kan niet ongedaan gemaakt worden.'
+export const TEXT_PASSKEY_TITLE = 'Ontgrendelen met een passkey'
+export const TEXT_PASSKEY_EXPLAIN =
+  'Je plan staat altijd versleuteld op dit toestel. Met een passkey opent Gezinsplan het pas na Windows Hello, Touch ID, Face ID of de pincode van je toestel. Zo kan iemand anders op dit toestel het niet zomaar openen.'
+/** Verplichte melding van §3.3 stap 1. */
+export const TEXT_PASSKEY_NO_RECOVERY =
+  'Er is geen herstel. Verdwijnt de passkey (een nieuw toestel, een gewiste sleutelhanger), dan kan niemand het plan op dit toestel nog openen, ook wij niet. Bewaar daarom eerst een back-up als bestand.'
+export const TEXT_PASSKEY_BACKUP = 'Eerst een back-up bewaren'
+export const TEXT_PASSKEY_TWICE = 'Je toestel vraagt je misschien twee keer om te bevestigen. Dat is normaal.'
+export const TEXT_PASSKEY_ENABLE = 'Passkey aanzetten'
+export const TEXT_PASSKEY_CONFIRM_AGAIN = 'Nog eens bevestigen'
+export const TEXT_PASSKEY_CONFIRM_AGAIN_INTRO = 'De passkey is gemaakt. Bevestig nog één keer, zodat Gezinsplan ze kan gebruiken.'
+export const TEXT_PASSKEY_BUSY = 'Bezig met beveiligen…'
+export const TEXT_PASSKEY_ON = 'Ontgrendelen met een passkey staat aan op dit toestel.'
+export const TEXT_PASSKEY_DISABLE = 'Passkey uitzetten'
+export const TEXT_PASSKEY_DISABLE_CONFIRM =
+  'Passkey uitzetten? Je plan blijft versleuteld met de sleutel van dit toestel, maar Gezinsplan opent het dan zonder passkey.'
+export const TEXT_PASSKEY_DISABLED_NOTE =
+  'De passkey zelf blijft in de sleutelhanger van je toestel staan. Je kunt ze daar verwijderen (zoek naar "Gezinsplan op dit toestel").'
+export const TEXT_PASSKEY_ORPHAN =
+  'Er kan nu een passkey "Gezinsplan op dit toestel" in je sleutelhanger staan die niets doet. Je kunt ze daar verwijderen.'
+export const TEXT_PASSKEY_CLOSE = 'Sluiten'
+export const TEXT_PASSKEY_ENABLED_NOTICE = 'Ontgrendelen met een passkey staat aan'
+export const TEXT_PASSKEY_DISABLED_NOTICE = 'Ontgrendelen met een passkey staat uit'

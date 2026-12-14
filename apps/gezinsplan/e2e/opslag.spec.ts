@@ -67,7 +67,8 @@ const bewaardeNaam = (page: Page) =>
       bytes(rec.ct),
     )
     const name = JSON.parse(new TextDecoder().decode(plain)).payload.familyMember.name as string
-    if (doc.text.includes(name)) throw new Error('naam leesbaar in IndexedDB')
+    // Korte namen (zoals "Sam") kunnen toevallig in base64 voorkomen; vanaf 6 tekens niet meer.
+    if (name.length >= 6 && doc.text.includes(name)) throw new Error('naam leesbaar in IndexedDB')
     return name
   })
 

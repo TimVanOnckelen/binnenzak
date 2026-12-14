@@ -400,3 +400,6 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 .passphrase-warning { border-left: 4px solid var(--accent); padding: 6px 10px; }
 .passphrase-error { color: var(--danger); font-weight: 600; border-left: 4px solid var(--danger); padding: 4px 10px; }
 .dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.unlock-screen { max-width: 560px; margin: 15vh auto; padding: 0 16px; }
+.unlock-screen h1 { font-size: 22px; font-weight: 700; }
+.unlock-screen h2 { font-size: 15px; margin-top: 28px; }

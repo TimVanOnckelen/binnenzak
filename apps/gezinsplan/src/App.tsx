@@ -16,6 +16,20 @@ import {
   type OpenedPlan,
 } from './format/gezinsplan'
 import { PassphraseDialog, type PassphraseRequest } from './components/PassphraseDialog'
+import { PasskeySettings, type PasskeyActions } from './components/PasskeySettings'
+import { UnlockScreen } from './components/UnlockScreen'
+import {
+  canUsePasskey,
+  confirmPasskey,
+  forgetEverything,
+  getKeyring,
+  isLocked,
+  passkeyIsOn,
+  registerForUnlock,
+  turnOffPasskey,
+  turnOnPasskey,
+  unlock,
+} from './keyring'
 import { OLD_KEY_REASON, errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
@@ -59,6 +73,9 @@ import {
   TEXT_ENCRYPTED_SAVED_DOWNLOADS,
   TEXT_EXPORT_ENCRYPTED,
   TEXT_PASSPHRASE_SAVE_PLAIN_CONFIRM,
+  TEXT_PASSKEY_DISABLED_NOTICE,
+  TEXT_PASSKEY_ENABLED_NOTICE,
+  TEXT_PASSKEY_MENU,
   TEXT_SAVE_AS_NEW,
   TEXT_SAVE_FILE_FAILED,
   TEXT_SESSION_ENDING,
@@ -127,11 +144,39 @@ function App() {
   if (policy.mode === 'shared' && sessionEnded)
     return <SessionEnded reason={endReason ?? 'afgemeld'} wipeIncomplete={startWipe?.ok === false} />
   if (ending) return <p className="loading" role="status">{TEXT_SESSION_ENDING}</p>
-  return (
-    <NoticeProvider>
-      <PlanApp onEndSession={endSession} />
-    </NoticeProvider>
-  )
+  const app = <PlanApp onEndSession={endSession} />
+  return <NoticeProvider>{policy.mode === 'shared' ? app : <KeyGate>{app}</KeyGate>}</NoticeProvider>
+}
+
+/**
+ * #12 (versleuteling.md §3.3, toestand `vergrendeld`): staat er een passkey op dit toestel, dan
+ * eerst ontgrendelen, en pas daarna de app (die records leest en bewaart). Niet in de modus
+ * `shared`: daar is er geen sleutelopslag (#13).
+ */
+function KeyGate({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<'bezig' | 'vergrendeld' | 'open'>('bezig')
+  useEffect(() => {
+    let cancelled = false
+    isLocked(getKeyring()).then((locked) => {
+      if (!cancelled) setState(locked ? 'vergrendeld' : 'open')
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  if (state === 'bezig') return <p className="loading" role="status">Plan laden…</p>
+  if (state === 'vergrendeld') {
+    return (
+      <UnlockScreen
+        onUnlock={async () => {
+          await unlock(getKeyring())
+          setState('open')
+        }}
+        onStartOver={() => forgetEverything(getKeyring())}
+      />
+    )
+  }
+  return children
 }
 
 function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) => void }) {
@@ -232,6 +277,19 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [passphrase, setPassphrase] = useState<{ request: PassphraseRequest; fileText?: string } | null>(null)
   const [encryptedDocId, setEncryptedDocId] = useState<string | null>(null)
   const encryptingPlan = useRef<FamilyPlan | null>(null)
+  // Laag 2 (#12): de instellingen voor de passkey. Alleen in de persoonlijke modus.
+  const [passkeyOpen, setPasskeyOpen] = useState(false)
+  const passkeyActions = useMemo<PasskeyActions>(() => {
+    const k = () => getKeyring()
+    return {
+      isOn: () => passkeyIsOn(k()),
+      canUse: () => canUsePasskey(k()),
+      register: () => registerForUnlock(k()),
+      confirm: (reg) => confirmPasskey(k(), reg),
+      turnOn: (reg) => turnOnPasskey(k(), reg),
+      turnOff: () => turnOffPasskey(k()),
+    }
+  }, [])
   const previewRef = useRef<PlanPreviewHandle>(null)
   const [printSrc, setPrintSrc] = useState<string | null>(null)
 
@@ -669,6 +727,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true, disabled: loading },
               { label: 'Exporteren als PNG', onSelect: exportPng, separatorBefore: true },
               { label: 'Exporteren als SVG', onSelect: exportSvg },
+              ...(shared
+                ? []
+                : [{ label: TEXT_PASSKEY_MENU, onSelect: () => setPasskeyOpen(true), separatorBefore: true, disabled: loading || !!storageUnavailable }]),
               { label: 'Over Gezinsplan', onSelect: () => setInfo('over'), separatorBefore: true },
               { label: 'Privacyverklaring', onSelect: () => setInfo('privacy') },
               { label: 'Cookieverklaring', onSelect: () => setInfo('cookies') },
@@ -763,6 +824,17 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           shared={shared ? { idleMinutes: Math.round(device.policy.idleTimeoutMs / 60_000) } : null}
         />
         <IdleWarning msLeft={idle.warningMsLeft} onContinue={idle.extend} />
+        {passkeyOpen && !shared && (
+          <PasskeySettings
+            actions={passkeyActions}
+            onBackup={() => {
+              setPasskeyOpen(false)
+              saveFile()
+            }}
+            onChanged={(on) => notify(on ? TEXT_PASSKEY_ENABLED_NOTICE : TEXT_PASSKEY_DISABLED_NOTICE)}
+            onClose={() => setPasskeyOpen(false)}
+          />
+        )}
         {passphrase && (
           <PassphraseDialog
             request={passphrase.request}

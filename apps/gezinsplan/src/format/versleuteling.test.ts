@@ -22,8 +22,9 @@ describe('versleuteld exporteren en openen (laag 3)', () => {
     const plain = openText(PLAN)
     const text = await encryptPlanText(serializePlan(plain.plan, plain.meta), ZIN)
     expect(ajvValidate.envelope(JSON.parse(text))).toBe(true)
-    expect(text).not.toContain('Sam')
-    expect(text).not.toContain('wiskunde')
+    // Met spaties en leestekens: kan nooit toevallig in base64 staan (een korte naam als "Sam" wel).
+    expect(text).not.toContain('Sterke punten')
+    expect(text).not.toContain('wiskunde, techniek')
     // Het synchrone pad herkent het en vraagt de zin (spec §5.5).
     let error: unknown
     try {

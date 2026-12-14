@@ -1,0 +1,188 @@
+/*
+ * Ontgrendelen met een passkey aan- of uitzetten (#12, laag 2, spec versleuteling.md §3.3, §3.4).
+ *
+ * Volgorde bij aanzetten (§3.3): eerst de melding dat er geen herstel is, met een knop om een
+ * back-up te bewaren. Dan registreren binnen de klik (gebruikersgebaar). Geeft het toestel de
+ * PRF-uitvoer pas bij een tweede bevestiging, dan vragen we die met een eigen knop: zonder
+ * nieuwe klik kan Safari de tweede vraag weigeren.
+ *
+ * Waar PRF ontbreekt (`getClientCapabilities` zegt nee), tonen we de knop niet maar een uitleg.
+ * Blijkt het pas bij het registreren, dan zeggen we dat, en hoe de nutteloze passkey weg kan.
+ *
+ * Privacy: geen naam van de gebruiker in de passkey; niets van de passkey in logs (alleen codes).
+ */
+import { useEffect, useRef, useState } from 'react'
+import { isCryptoError, type CryptoErrorCode, type Registration } from '@binnenzak/core'
+import { CRYPTO_ERROR_TEXT } from '../format/gezinsplan'
+import {
+  TEXT_PASSKEY_BACKUP,
+  TEXT_PASSKEY_BUSY,
+  TEXT_PASSKEY_CLOSE,
+  TEXT_PASSKEY_CONFIRM_AGAIN,
+  TEXT_PASSKEY_CONFIRM_AGAIN_INTRO,
+  TEXT_PASSKEY_DISABLE,
+  TEXT_PASSKEY_DISABLE_CONFIRM,
+  TEXT_PASSKEY_DISABLED_NOTE,
+  TEXT_PASSKEY_ENABLE,
+  TEXT_PASSKEY_EXPLAIN,
+  TEXT_PASSKEY_NO_RECOVERY,
+  TEXT_PASSKEY_ON,
+  TEXT_PASSKEY_ORPHAN,
+  TEXT_PASSKEY_TITLE,
+  TEXT_PASSKEY_TWICE,
+} from './texts'
+
+/** Wat de instellingen van de app nodig hebben (keyring.ts), injecteerbaar voor tests. */
+export interface PasskeyActions {
+  isOn(): Promise<boolean>
+  /** false: zeker niet op dit toestel; null: onbekend. */
+  canUse(): Promise<boolean | null>
+  register(): Promise<Registration>
+  confirm(reg: Registration): Promise<Registration & { prf: Uint8Array<ArrayBuffer> }>
+  turnOn(reg: Registration & { prf: Uint8Array<ArrayBuffer> }): Promise<void>
+  turnOff(): Promise<void>
+}
+
+export interface PasskeySettingsProps {
+  actions: PasskeyActions
+  onBackup: () => void
+  onChanged: (on: boolean) => void
+  onClose: () => void
+}
+
+type View = 'laden' | 'uit' | 'aan' | 'niet-mogelijk' | 'bevestig' | 'bezig'
+
+export function PasskeySettings({ actions, onBackup, onChanged, onClose }: PasskeySettingsProps) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
+  const pending = useRef<Registration | null>(null)
+  const [view, setView] = useState<View>('laden')
+  const [error, setError] = useState<CryptoErrorCode | null>(null)
+  const [orphan, setOrphan] = useState(false)
+
+  useEffect(() => {
+    const d = ref.current
+    if (d && !d.open) {
+      if (typeof d.showModal === 'function') d.showModal()
+      else d.setAttribute('open', '')
+    }
+    heading.current?.focus()
+    let cancelled = false
+    Promise.all([actions.isOn(), actions.canUse()]).then(
+      ([on, can]) => {
+        if (!cancelled) setView(on ? 'aan' : can === false ? 'niet-mogelijk' : 'uit')
+      },
+      () => {
+        if (!cancelled) setView('niet-mogelijk')
+      },
+    )
+    return () => {
+      cancelled = true
+      pending.current = null
+    }
+  }, [actions])
+
+  const fail = (e: unknown, back: View) => {
+    const code = isCryptoError(e) ? e.code : 'passkey-geannuleerd'
+    console.error('Passkey mislukt:', code)
+    setError(code)
+    if (code === 'prf-niet-beschikbaar') {
+      setOrphan(true)
+      setView('niet-mogelijk')
+    } else setView(back)
+  }
+
+  const finish = (reg: Registration & { prf: Uint8Array<ArrayBuffer> }) => {
+    setView('bezig')
+    actions.turnOn(reg).then(
+      () => {
+        pending.current = null
+        setError(null)
+        setView('aan')
+        onChanged(true)
+      },
+      (e: unknown) => fail(e, 'uit'),
+    )
+  }
+
+  // Binnen de klik: geen await vóór register (gebruikersgebaar voor WebAuthn).
+  const enable = () => {
+    setError(null)
+    setView('bezig')
+    actions.register().then((reg) => {
+      if (reg.prf) return finish({ ...reg, prf: reg.prf })
+      pending.current = reg
+      setView('bevestig')
+    }, (e: unknown) => fail(e, 'uit'))
+  }
+
+  const confirmAgain = () => {
+    const reg = pending.current
+    if (!reg) return
+    setError(null)
+    setView('bezig')
+    actions.confirm(reg).then(finish, (e: unknown) => fail(e, 'bevestig'))
+  }
+
+  const disable = () => {
+    if (!window.confirm(TEXT_PASSKEY_DISABLE_CONFIRM)) return
+    setView('bezig')
+    actions.turnOff().then(
+      () => {
+        setView('uit')
+        onChanged(false)
+      },
+      (e: unknown) => fail(e, 'aan'),
+    )
+  }
+
+  return (
+    <dialog ref={ref} className="info passphrase-dialog" aria-labelledby="passkey-title" onClose={onClose}
+      onCancel={(e) => {
+        if (view === 'bezig') e.preventDefault()
+      }}
+    >
+      <div className="info-body">
+        <h2 id="passkey-title" ref={heading} tabIndex={-1}>{TEXT_PASSKEY_TITLE}</h2>
+        <p>{TEXT_PASSKEY_EXPLAIN}</p>
+
+        {view === 'aan' && (
+          <>
+            <p><strong>{TEXT_PASSKEY_ON}</strong></p>
+            <p className="small">{TEXT_PASSKEY_DISABLED_NOTE}</p>
+          </>
+        )}
+        {view === 'niet-mogelijk' && <p>{CRYPTO_ERROR_TEXT['prf-niet-beschikbaar']}</p>}
+        {view === 'niet-mogelijk' && orphan && <p className="small">{TEXT_PASSKEY_ORPHAN}</p>}
+        {(view === 'uit' || view === 'bevestig') && (
+          <>
+            <p className="passphrase-warning"><strong>{TEXT_PASSKEY_NO_RECOVERY}</strong></p>
+            <p className="small">{TEXT_PASSKEY_TWICE}</p>
+          </>
+        )}
+        {view === 'bevestig' && <p>{TEXT_PASSKEY_CONFIRM_AGAIN_INTRO}</p>}
+
+        {error && error !== 'prf-niet-beschikbaar' && (
+          <p role="alert" className="passphrase-error">{CRYPTO_ERROR_TEXT[error]}</p>
+        )}
+        <p role="status" aria-live="polite" className="small">{view === 'bezig' || view === 'laden' ? TEXT_PASSKEY_BUSY : ''}</p>
+
+        <div className="dialog-actions">
+          {view === 'uit' && (
+            <>
+              <button type="button" className="btn" onClick={onBackup}>{TEXT_PASSKEY_BACKUP}</button>
+              <button type="button" className="btn btn-ink" onClick={enable}>{TEXT_PASSKEY_ENABLE}</button>
+            </>
+          )}
+          {view === 'bevestig' && (
+            <button type="button" className="btn btn-ink" onClick={confirmAgain}>{TEXT_PASSKEY_CONFIRM_AGAIN}</button>
+          )}
+          {view === 'aan' && (
+            <button type="button" className="btn btn-danger" onClick={disable}>{TEXT_PASSKEY_DISABLE}</button>
+          )}
+          <button type="button" className="btn" onClick={onClose} disabled={view === 'bezig'}>{TEXT_PASSKEY_CLOSE}</button>
+        </div>
+      </div>
+    </dialog>
+  )
+}

@@ -1,13 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createKeyStore, createKeySource, isFormatError, keyDatabaseName, type FormatErrorCode } from '@binnenzak/core'
-import {
-  ConflictError,
-  createEncryptedStore,
-  createIndexedDbConnector,
-  databaseName,
-  type DocumentRef,
-  type LocalStore,
-} from '@binnenzak/connectors'
+import { isFormatError, keyDatabaseName, type FormatErrorCode } from '@binnenzak/core'
+import { ConflictError, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
+import { getKeyring } from './keyring'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
 import { planBytes } from './planSize'
@@ -73,18 +67,14 @@ export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orie
  */
 export const IDB_DATABASES = [databaseName(APP_ID), keyDatabaseName(APP_ID)]
 
-let defaultStore: LocalStore | null = null
 /**
- * One connection per tab, created on first use (not at import: tests inject their own).
- * Waarom versleuteld (#12, ADR-0004 laag 1, B-04): een kopie van de schijf, een back-up of de
+ * The default store: encrypted IndexedDB (#12, keyring.ts). Created on first use, not at import:
+ * tests inject their own.
+ * Waarom versleuteld (ADR-0004 laag 1, B-04): een kopie van de schijf, een back-up of de
  * profielmap mag het plan niet leesbaar bevatten. De gebruiker merkt er niets van. Niet in de
  * modus `shared` (#13): daar is er geen IndexedDB, alleen geheugen (deviceMode.storesFor).
  */
-const getDefaultStore = (): LocalStore =>
-  (defaultStore ??= createEncryptedStore(createIndexedDbConnector({ app: APP_ID }), {
-    app: APP_ID,
-    keys: createKeySource(createKeyStore({ app: APP_ID })),
-  }))
+const getDefaultStore = (): LocalStore => getKeyring().store
 
 /**
  * Opslag die niets bewaart. Ook voor de modus `shared` (#13): geen migratie uit localStorage en
