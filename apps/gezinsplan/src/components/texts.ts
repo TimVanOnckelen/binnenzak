@@ -1,63 +1,52 @@
-// Gedeelde teksten voor meldingen, als constanten zodat ze later makkelijk naar i18n verhuizen.
+import { t, formatTime } from '../i18n'
 
-export const TEXT_IMAGE_TOO_LARGE =
-  'Deze afbeelding past niet meer in het plan: een plan mag hoogstens 10 MB groot zijn. Verwijder eerst andere afbeeldingen of kies een kleinere.'
+// Gedeelde teksten (de tekst zelf staat in i18n/nl-BE.json, B-07) voor meldingen, als constanten zodat ze later makkelijk naar i18n verhuizen.
+
+export const TEXT_IMAGE_TOO_LARGE = t('melding.imageTooLarge')
 
 // Bestanden openen en bewaren (#11). Nooit een bestandsnaam of inhoud in een melding.
-export const TEXT_SAVE_FILE_FAILED = 'Bewaren als bestand is mislukt. Probeer het opnieuw, of exporteer het plan als PNG.'
-export const TEXT_FILE_CONFLICT = 'Het bestand is intussen elders gewijzigd. Bewaar je plan als nieuw bestand, zodat er niets verloren gaat.'
-export const TEXT_FILE_GONE = 'Het bestand werd niet meer gevonden. Bewaar je plan als nieuw bestand.'
-export const TEXT_FILE_NO_PERMISSION = 'Gezinsplan kreeg geen toestemming om in het bestand te schrijven. Bewaar je plan als nieuw bestand.'
-export const TEXT_SAVE_AS_NEW = 'Bewaar als nieuw bestand'
-export const TEXT_OPEN_FAILED = 'Openen is mislukt. Probeer het opnieuw.'
+export const TEXT_SAVE_FILE_FAILED = t('melding.saveFileFailed')
+export const TEXT_FILE_CONFLICT = t('melding.fileConflict')
+export const TEXT_FILE_GONE = t('melding.fileGone')
+export const TEXT_FILE_NO_PERMISSION = t('melding.fileNoPermission')
+export const TEXT_SAVE_AS_NEW = t('melding.saveAsNew')
+export const TEXT_OPEN_FAILED = t('melding.openFailed')
 // Een kopie in de back-ups (#11). Bewust bij elke start opnieuw getoond, tot de gebruiker ze
 // verwijdert: anders blijft een kopie van persoonsgegevens onzichtbaar op het toestel staan.
-export const TEXT_RECOVERED =
-  'Een bewaard plan kon niet geopend worden. Er staat een kopie van op dit toestel, zodat er niets verloren gaat. Bewaar ze als bestand als je ze nog nodig hebt, en verwijder ze daarna van dit toestel.'
-export const TEXT_RECOVERED_OLD =
-  'Op dit toestel stond nog een ouder plan van een vorige versie van Gezinsplan. Er staat een kopie van op dit toestel. Bewaar ze als bestand als je ze nog nodig hebt, en verwijder ze daarna van dit toestel.'
-export const TEXT_RECOVERED_SAVED = 'De kopie is bewaard als bestand. Verwijder ze nu van dit toestel als je ze hier niet meer nodig hebt.'
-export const textRecoveredMore = (n: number) => (n === 1 ? ' Daarna volgt nog 1 kopie.' : ` Daarna volgen nog ${n} kopieën.`)
-export const TEXT_RECOVERED_SAVE = 'Kopie bewaren als bestand'
-export const TEXT_RECOVERED_DELETE = 'Kopie verwijderen'
-export const TEXT_RECOVERED_DELETE_CONFIRM =
-  'Deze kopie van dit toestel verwijderen? Bewaar ze eerst als bestand als je ze nog nodig hebt. Dit kan niet ongedaan gemaakt worden.'
-export const TEXT_RECOVERED_DELETE_FAILED = 'Verwijderen van de kopie is mislukt. Probeer het opnieuw, of wis alle gegevens van dit toestel.'
+export const TEXT_RECOVERED = t('melding.recovered')
+export const TEXT_RECOVERED_OLD = t('melding.recoveredOld')
+export const TEXT_RECOVERED_SAVED = t('melding.recoveredSaved')
+export const textRecoveredMore = (n: number) => t('melding.recoveredMore', { n })
+export const TEXT_RECOVERED_SAVE = t('melding.recoveredSave')
+export const TEXT_RECOVERED_DELETE = t('melding.recoveredDelete')
+export const TEXT_RECOVERED_DELETE_CONFIRM = t('melding.recoveredDeleteConfirm')
+export const TEXT_RECOVERED_DELETE_FAILED = t('melding.recoveredDeleteFailed')
 
 // StorageBadge (#11).
-export const TEXT_BADGE_DEVICE = 'Op dit toestel'
-export const TEXT_BADGE_NOT_SAVED = 'niets online'
-export const TEXT_BADGE_FAILED = 'bewaren mislukt'
-export const TEXT_BADGE_OFF = 'automatisch bewaren staat uit'
-export const textBadgeSavedAt = (d: Date) =>
-  `bewaard om ${d.toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit', hour12: false })}`
-export const textBadgeFile = (name: string) => `Ook als bestand: ${name}`
+export const TEXT_BADGE_DEVICE = t('melding.badgeDevice')
+export const TEXT_BADGE_NOT_SAVED = t('melding.badgeNotSaved')
+export const TEXT_BADGE_FAILED = t('melding.badgeFailed')
+export const TEXT_BADGE_OFF = t('melding.badgeOff')
+export const textBadgeSavedAt = (d: Date) => t('melding.badgeSavedAt', { tijd: formatTime(d) })
+export const textBadgeFile = (name: string) => t('melding.badgeFile', { naam: name })
 
 // Modus "gedeeld toestel" (#13, ADR-0007). Opgelegd door de organisatie; de gebruiker kan hem niet uitzetten.
-export const TEXT_SHARED_BADGE = 'Gedeeld toestel'
-const minutes = (n: number) => (n === 1 ? '1 minuut' : `${n} minuten`)
-export const textSharedExplain = (idleMinutes: number) =>
-  `Je organisatie heeft dit toestel ingesteld als gedeeld toestel. Gezinsplan bewaart hier niets: je plan blijft alleen in dit tabblad. Alles wordt gewist als je afmeldt, na ${minutes(idleMinutes)} zonder activiteit, of als je het tabblad sluit. Bewaar je plan als bestand als je het later nog nodig hebt.`
-export const TEXT_BADGE_TAB_ONLY = 'Alleen in dit tabblad'
-export const TEXT_BADGE_SHARED_STATUS = 'wordt gewist bij afmelden'
-export const TEXT_SHARED_LOGOUT = 'Afmelden en wissen'
-export const TEXT_SHARED_LOGOUT_CONFIRM =
-  'Afmelden en alles van Gezinsplan op dit toestel wissen? Ook andere open tabbladen van Gezinsplan worden gesloten en gewist.'
-export const TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED =
-  'Afmelden en alles van Gezinsplan op dit toestel wissen? Ook andere open tabbladen van Gezinsplan worden gesloten en gewist.\n\nJe plan is nog niet als bestand bewaard en gaat dan verloren. Kies Annuleren en bewaar het eerst als bestand (Bestand > Bewaren als bestand) als je het nog nodig hebt.'
-export const TEXT_SHARED_WIPE_INCOMPLETE = 'Niet alles kon gewist worden. Sluit de andere tabbladen van binnenzak.'
-export const TEXT_SHARED_LEGAL_NOTE = 'Gedeeld toestel: je plan blijft alleen in dit tabblad. Wij bewaren niets.'
-export const TEXT_SESSION_ENDED_TITLE = 'Je sessie is beëindigd'
-export const TEXT_SESSION_ENDED =
-  'Alles wat je in Gezinsplan deed, is van dit toestel gewist, ook in de andere open tabbladen van Gezinsplan in deze browser. Een plan dat je als bestand bewaarde, staat nog waar je het bewaard hebt.'
-export const TEXT_SESSION_ENDED_TAB =
-  'Wat in dit tabblad stond, is gewist. Staat Gezinsplan nog in een ander tabblad open, dan wordt dat apart gewist na een tijd zonder activiteit. Kies daar "Afmelden en wissen" om meteen alles te wissen. Een plan dat je als bestand bewaarde, staat nog waar je het bewaard hebt.'
-export const TEXT_SESSION_RESTART = 'Nieuwe sessie starten'
-export const TEXT_SESSION_ENDING = 'Alles wordt gewist…'
-export const TEXT_IDLE_TITLE = 'Werk je nog verder?'
+export const TEXT_SHARED_BADGE = t('melding.sharedBadge')
+export const textSharedExplain = (idleMinutes: number) => t('melding.sharedExplain', { duur: t('melding.minuten', { n: idleMinutes }) })
+export const TEXT_BADGE_TAB_ONLY = t('melding.badgeTabOnly')
+export const TEXT_BADGE_SHARED_STATUS = t('melding.badgeSharedStatus')
+export const TEXT_SHARED_LOGOUT = t('melding.sharedLogout')
+export const TEXT_SHARED_LOGOUT_CONFIRM = t('melding.sharedLogoutConfirm')
+export const TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED = t('melding.sharedLogoutConfirmUnsaved')
+export const TEXT_SHARED_WIPE_INCOMPLETE = t('melding.sharedWipeIncomplete')
+export const TEXT_SHARED_LEGAL_NOTE = t('melding.sharedLegalNote')
+export const TEXT_SESSION_ENDED_TITLE = t('melding.sessionEndedTitle')
+export const TEXT_SESSION_ENDED = t('melding.sessionEnded')
+export const TEXT_SESSION_ENDED_TAB = t('melding.sessionEndedTab')
+export const TEXT_SESSION_RESTART = t('melding.sessionRestart')
+export const TEXT_SESSION_ENDING = t('melding.sessionEnding')
+export const TEXT_IDLE_TITLE = t('melding.idleTitle')
 // Geen aftellende seconden: de tekst wordt één keer gezet en zou anders een verkeerde resterende tijd tonen (WCAG 2.2.1).
 // De waarschuwing komt hoogstens 60 s vooraf (warningLeadMs), dus "binnen een minuut" klopt altijd.
-export const textIdleWarning = () => {
-  return `Je was een tijd niet actief. Binnen een minuut wordt alles gewist, omdat dit een gedeeld toestel is. Werk je nog verder, kies dan "Ik werk verder". Niet bewaard werk gaat anders verloren.`
-}
-export const TEXT_IDLE_CONTINUE = 'Ik werk verder'
+export const textIdleWarning = () => t('melding.idleWarning')
+export const TEXT_IDLE_CONTINUE = t('melding.idleContinue')

@@ -8,6 +8,7 @@
  *
  * Privacy (ADR-0001): fouten zijn een FormatError met alleen een code. Niets hier logt.
  */
+import { t } from '../i18n'
 import {
   FormatError,
   decodeFileBytes,
@@ -376,7 +377,7 @@ export const openBytes = (bytes: Uint8Array, opts: ReadOptions = {}): OpenedPlan
 
 /* ---------- meldingen (spec §7) ---------- */
 
-const TEXT_NOT_OPENED = 'Dit bestand kon niet geopend worden. Is het een .binnenzak- of .gpl-bestand?'
+const TEXT_NOT_OPENED = t('melding.fileNotOpened')
 
 /**
  * Vaste tekst per foutcode. Bewust nooit iets uit het bestand of uit de fout zelf: een

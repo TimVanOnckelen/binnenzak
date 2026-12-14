@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { FiMoreHorizontal } from 'react-icons/fi'
 import type { Detail, LifeAspect } from '../types'
 import { COLORS } from '../constants'
@@ -49,7 +50,7 @@ export function DomainEditor({
       const f = findAspect(d, aspect.id)
       if (f) f.list.splice(f.list.indexOf(f.aspect), 1)
     })
-    notify(`“${aspect.title || 'Domein'}” verwijderd`)
+    notify(t('domainEditor.domeinVerwijderd', { titel: aspect.title || t('domainEditor.domein') }))
   }
 
   const addSub = () => {
@@ -86,9 +87,9 @@ export function DomainEditor({
             className="icon-btn"
             label={<FiMoreHorizontal aria-hidden />}
             items={[
-              { label: 'Naar boven', disabled: index === 0, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, -1) }) },
-              { label: 'Naar beneden', disabled: index === count - 1, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, 1) }) },
-              ...(isSub ? [] : [{ label: 'Onderdeel toevoegen', onSelect: addSub }]),
+              { label: t('domainEditor.naarBoven'), disabled: index === 0, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, -1) }) },
+              { label: t('domainEditor.naarBeneden'), disabled: index === count - 1, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, 1) }) },
+              ...(isSub ? [] : [{ label: t('domainEditor.onderdeelToevoegen'), onSelect: addSub }]),
               { label: isSub ? 'Onderdeel verwijderen' : 'Domein verwijderen', danger: true, separatorBefore: true, onSelect: remove },
             ]}
           />
@@ -105,12 +106,10 @@ export function DomainEditor({
 
       <div className="domain-actions">
         <button type="button" className="link-btn" onClick={() => addPoint(aspect.id)}>
-          + Punt
-        </button>
+          {t('domainEditor.punt')}</button>
         {!isSub && (
           <button type="button" className="link-btn muted" onClick={addSub}>
-            + Onderdeel
-          </button>
+            {t('domainEditor.onderdeel')}</button>
         )}
       </div>
 
@@ -138,7 +137,7 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
       <div className="point-body">
         <RichText
           value={detail.content}
-          placeholder="Typ hier… (Enter voor een volgend punt)"
+          placeholder={t('domainEditor.typHierEnterVoorEen')}
           autoFocus={focusId === detail.id}
           onDone={() => focusId === detail.id && setFocusId(null)}
           onEnterAtEnd={() => addPoint(aspectId, '', index)}
@@ -153,7 +152,7 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
                     className="column-title"
                     autoComplete="off"
                     value={section.title}
-                    aria-label="Titel van kolom"
+                    aria-label={t('domainEditor.titelVanKolom')}
                     onChange={(e) => {
                       const title = e.target.value
                       edit((d) => { const s = d.sections?.find((x) => x.id === section.id); if (s) s.title = title }, `col-${section.id}`)
@@ -162,7 +161,7 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
                   <button
                     type="button"
                     className="icon-btn small"
-                    aria-label={`Kolom ${section.title} verwijderen`}
+                    aria-label={t('domainEditor.kolomVerwijderen', { titel: section.title })}
                     onClick={() => edit((d) => { d.sections = d.sections?.filter((x) => x.id !== section.id) })}
                   >
                     ×
@@ -170,7 +169,7 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
                 </div>
                 <RichText
                   value={section.content}
-                  placeholder="Inhoud…"
+                  placeholder={t('domainEditor.inhoud')}
                   onChange={(html) => edit((d) => { const s = d.sections?.find((x) => x.id === section.id); if (s) s.content = html }, `colc-${section.id}`)}
                 />
               </div>
@@ -186,11 +185,11 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
           ...(index > 0
             ? [{ label: sameRow ? 'Op een eigen rij zetten' : 'Naast vorige punt zetten', onSelect: () => edit((d) => { d.startNewRow = sameRow ? true : false }) }]
             : []),
-          { label: 'Kolom toevoegen', onSelect: () => edit((d) => { d.sections = [...(d.sections ?? []), newSection()] }) },
-          { label: 'Naar boven', disabled: index === 0, separatorBefore: true, onSelect: () => update((dr) => { const f = findAspect(dr, aspectId); if (f) moveItem(f.aspect.details, index, -1) }) },
-          { label: 'Naar beneden', disabled: index === count - 1, onSelect: () => update((dr) => { const f = findAspect(dr, aspectId); if (f) moveItem(f.aspect.details, index, 1) }) },
+          { label: t('domainEditor.kolomToevoegen'), onSelect: () => edit((d) => { d.sections = [...(d.sections ?? []), newSection()] }) },
+          { label: t('domainEditor.naarBoven'), disabled: index === 0, separatorBefore: true, onSelect: () => update((dr) => { const f = findAspect(dr, aspectId); if (f) moveItem(f.aspect.details, index, -1) }) },
+          { label: t('domainEditor.naarBeneden'), disabled: index === count - 1, onSelect: () => update((dr) => { const f = findAspect(dr, aspectId); if (f) moveItem(f.aspect.details, index, 1) }) },
           {
-            label: 'Verwijderen',
+            label: t('domainEditor.verwijderen'),
             danger: true,
             separatorBefore: true,
             onSelect: () => {

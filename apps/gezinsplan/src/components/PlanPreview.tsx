@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toPng, toSvg } from 'html-to-image'
 import { fontEmbedCSS } from '@binnenzak/ui'
@@ -331,7 +332,7 @@ export const PlanPreview = forwardRef<
             {isSafeImageDataUrl(plan.familyMember.photo) && <img src={plan.familyMember.photo} alt="" className="pv-photo" />}
             <div className="pv-name" style={{ color: NAME_COLOR }}>{name}</div>
           </div>
-          {plan.aspects.length === 0 && <div className="pv-empty">Het plan verschijnt hier zodra je een domein kiest.</div>}
+          {plan.aspects.length === 0 && <div className="pv-empty">{t('planPreview.hetPlanVerschijntHierZodra')}</div>}
           {plan.aspects.map((a) => [card(a, false), ...(a.subAspects ?? []).map((s) => card(s, true))])}
         </div>
       </div>

@@ -10,6 +10,7 @@
  * Privacy (ADR-0001): de bestandsnaam kan de naam van een kind bevatten. Ze staat alleen op het
  * scherm, zoals de rest van het plan, en komt nooit in een log.
  */
+import { t } from '../i18n'
 import { StorageBadge as UiStorageBadge } from '@binnenzak/ui'
 import {
   TEXT_BADGE_DEVICE,
@@ -50,7 +51,7 @@ export function StorageBadge({ savedAt, saveError, autosaveOff, fileName, onClic
       status={status}
       state={shared ? 'shared' : state}
       file={fileName ? textBadgeFile(fileName) : null}
-      title="Er wordt niets online bewaard. Meer in de privacyverklaring."
+      title={t('storageBadge.erWordtNietsOnlineBewaard')}
       onClick={onClick}
     />
   )

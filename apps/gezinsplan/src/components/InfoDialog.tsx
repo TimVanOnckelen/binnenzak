@@ -1,5 +1,7 @@
+import { t, formatDate } from '../i18n'
 import { useEffect, useRef } from 'react'
-import { IDB_DATABASES } from '../usePlanStore'
+import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
+import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
 import { TEXT_SHARED_LOGOUT } from './texts'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
@@ -17,7 +19,7 @@ const PUBLISHER = {
   city: '2100 Deurne',
   companyNumber: 'BE 0672.654.319',
 }
-const LAST_UPDATED = '14 december 2026'
+const LAST_UPDATED = formatDate(new Date(2026, 11, 14))
 
 export function InfoDialog({
   tab,
@@ -44,12 +46,12 @@ export function InfoDialog({
   return (
     <dialog ref={ref} className="info" onClose={onClose} aria-labelledby="info-title">
       <div className="info-head">
-        <div role="tablist" aria-label="Informatie">
+        <div role="tablist" aria-label={t('infoDialog.informatie')}>
           {(
             [
-              ['over', 'Over'],
-              ['privacy', 'Privacyverklaring'],
-              ['cookies', 'Cookieverklaring'],
+              ['over', t('infoDialog.tabOver')],
+              ['privacy', t('infoDialog.tabPrivacy')],
+              ['cookies', t('infoDialog.tabCookies')],
             ] as const
           ).map(([key, label]) => (
             <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => onTab(key)}>
@@ -57,7 +59,7 @@ export function InfoDialog({
             </button>
           ))}
         </div>
-        <button type="button" className="icon-btn" aria-label="Sluiten" onClick={onClose}>
+        <button type="button" className="icon-btn" aria-label={t('infoDialog.sluiten')} onClick={onClose}>
           ×
         </button>
       </div>
@@ -73,24 +75,20 @@ export function InfoDialog({
 function About() {
   return (
     <article>
-      <h1 id="info-title">Over Gezinsplan</h1>
+      <h1 id="info-title">{t('infoDialog.overGezinsplan')}</h1>
       <p>
-        Gezinsplan helpt hulpverleners (jeugd- en gezinscoaches, maatschappelijk werkers, …) om samen met een jongere of
-        gezin snel een overzichtelijk plan te maken per levensdomein, en dat af te drukken of als afbeelding te bewaren.
-      </p>
-      <h2>Zo werkt het</h2>
+        {t('infoDialog.gezinsplanHelptHulpverlenersJeugdEn')}</p>
+      <h2>{t('infoDialog.zoWerktHet')}</h2>
       <ul>
-        <li><strong>Overzicht</strong> toont het hele plan als één document. Klik op een tekst om hem te bewerken.</li>
-        <li><strong>Stap voor stap</strong> loopt domein per domein door, met hulpvragen. Handig tijdens een gesprek.</li>
-        <li>Rechts zie je altijd hoe het plan op papier komt. De kaarten schikken zich vanzelf.</li>
-        <li>Ctrl+Z maakt ongedaan, Ctrl+Shift+Z doet opnieuw.</li>
-        <li>Alt+Shift+M springt naar de nieuwste melding. Sluit je ze, dan ga je terug naar waar je was.</li>
+        <li><strong>{t('infoDialog.overzicht')}</strong> {t('infoDialog.toontHetHelePlanAls')}</li>
+        <li><strong>{t('infoDialog.stapVoorStap')}</strong> {t('infoDialog.looptDomeinPerDomeinDoor')}</li>
+        <li>{t('infoDialog.rechtsZieJeAltijdHoe')}</li>
+        <li>{t('infoDialog.ctrlZMaaktOngedaanCtrl')}</li>
+        <li>{t('infoDialog.altShiftMSpringtNaar')}</li>
       </ul>
-      <h2>Wie maakt dit?</h2>
+      <h2>{t('infoDialog.wieMaaktDit')}</h2>
       <p>
-        Gezinsplan is een hobbyproject van Tim Van Onckelen (XeWeb). Het is gratis te gebruiken, zonder formele
-        ondersteuning en op eigen risico.
-      </p>
+        {t('infoDialog.gezinsplanIsEenHobbyprojectVan')}</p>
       <PublisherAddress />
     </article>
   )
@@ -103,7 +101,7 @@ function PublisherAddress() {
       <br />
       {PUBLISHER.street}, {PUBLISHER.city}
       <br />
-      Ondernemingsnummer {PUBLISHER.companyNumber}
+      {t('infoDialog.ondernemingsnummer')} {PUBLISHER.companyNumber}
       <br />
       <a href={PUBLISHER.website} target="_blank" rel="noopener noreferrer">
         {PUBLISHER.websiteLabel}
@@ -115,9 +113,9 @@ function PublisherAddress() {
 function Contact() {
   return (
     <>
-      <h2>Wie biedt Gezinsplan aan?</h2>
+      <h2>{t('infoDialog.wieBiedtGezinsplanAan')}</h2>
       <PublisherAddress />
-      <p>Vragen over deze verklaring? Neem contact op via de website hierboven.</p>
+      <p>{t('infoDialog.vragenOverDezeVerklaringNeem')}</p>
     </>
   )
 }
@@ -128,23 +126,15 @@ const minutes = (n: number) => (n === 1 ? '1 minuut' : `${n} minuten`)
 function SharedDeviceSection({ shared }: { shared: SharedInfo }) {
   return (
     <>
-      <h2>Gedeelde toestellen</h2>
+      <h2>{t('infoDialog.gedeeldeToestellen')}</h2>
       <p>
-        Een organisatie kan Gezinsplan instellen als <strong>gedeeld toestel</strong>, bijvoorbeeld voor een pc in een
-        leefgroep of teamlokaal. Gezinsplan bewaart dan niets op het toestel: het plan blijft alleen in het geheugen
-        van het tabblad. Bij de start wordt alles gewist wat er nog van Gezinsplan stond. Bij afmelden wordt alles
-        gewist, ook in de andere open tabbladen van Gezinsplan. Na een tijd zonder activiteit en bij het sluiten wordt
-        het tabblad gewist. De gebruiker kan dat niet uitzetten.
-      </p>
+        {t('infoDialog.eenOrganisatieKanGezinsplanInstellen')} <strong>{t('infoDialog.gedeeldToestel')}</strong>{t('infoDialog.bijvoorbeeldVoorEenPcIn')}</p>
       {shared ? (
         <p>
-          <strong>Dit toestel is door je organisatie ingesteld als gedeeld toestel.</strong> Na{' '}
-          {minutes(shared.idleMinutes)} zonder activiteit wordt alles gewist, met een waarschuwing vooraf. Bewaar je
-          plan als bestand als je het later nog nodig hebt. Een bestand of afdruk die je maakt, blijft wel staan waar
-          je die bewaarde (bijvoorbeeld in Downloads).
-        </p>
+          <strong>{t('infoDialog.ditToestelIsDoorJe')}</strong> {t('infoDialog.na')}{' '}
+          {minutes(shared.idleMinutes)} {t('infoDialog.zonderActiviteitWordtAllesGewist')}</p>
       ) : (
-        <p>Dit toestel is niet ingesteld als gedeeld toestel.</p>
+        <p>{t('infoDialog.ditToestelIsNietIngesteld')}</p>
       )}
     </>
   )
@@ -153,71 +143,52 @@ function SharedDeviceSection({ shared }: { shared: SharedInfo }) {
 function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo }) {
   return (
     <article>
-      <h1 id="info-title">Privacyverklaring</h1>
-      <p className="muted">Laatst bijgewerkt: {LAST_UPDATED}</p>
+      <h1 id="info-title">{t('infoDialog.privacyverklaring')}</h1>
+      <p className="muted">{t('infoDialog.laatstBijgewerkt')} {LAST_UPDATED}</p>
 
       <p className="lead">
-        <strong>Kort gezegd: wij slaan geen gegevens op.</strong> Wat je in een plan schrijft, blijft op jouw toestel.
-        De gegevens zijn van jou; Gezinsplan is enkel het hulpmiddel om ze vorm te geven.
-      </p>
+        <strong>{t('infoDialog.kortGezegdWijSlaanGeen')}</strong> {t('infoDialog.watJeInEenPlan')}</p>
 
-      <h2>Wat er met je plan gebeurt</h2>
+      <h2>{t('infoDialog.watErMetJePlan')}</h2>
       <ul>
-        <li>Gezinsplan draait volledig in je browser. Er is geen account, geen server-database en geen opslag in de cloud.</li>
-        <li>De inhoud van je plan (namen, foto’s, notities) wordt <strong>nooit naar ons of naar derden verstuurd</strong>.</li>
+        <li>{t('infoDialog.gezinsplanDraaitVolledigInJe')}</li>
+        <li>{t('infoDialog.deInhoudVanJePlan')} <strong>{t('infoDialog.nooitNaarOnsOfNaar')}</strong>.</li>
         {shared ? (
           <li>
-            Op dit gedeelde toestel blijft het plan alleen in het geheugen van dit tabblad. Er wordt niets in de lokale
-            opslag van het toestel bewaard. Zie hieronder bij <em>Gedeelde toestellen</em>.
+            {t('infoDialog.opDitGedeeldeToestelBlijft')} <em>{t('infoDialog.gedeeldeToestellen')}</em>.
           </li>
         ) : (
           <li>
-            Om je werk niet kwijt te raken, bewaart je browser het plan in de <em>lokale opslag</em> (IndexedDB) van dit
-            toestel. Alleen jij (of wie dit toestel met hetzelfde browserprofiel gebruikt) kan daarbij. Zie de
-            cookieverklaring voor de details.
-          </li>
+            {t('infoDialog.omJeWerkNietKwijt')} <em>{t('infoDialog.lokaleOpslag')}</em> {t('infoDialog.indexeddbVanDitToestelAlleen')}</li>
         )}
         <li>
-          Afdrukken, exporteren (PNG, SVG) en bewaren als <code>.binnenzak</code>-bestand gebeuren lokaal. Het bestand
-          komt terecht waar jij het opslaat. Oudere <code>.gpl</code>-bestanden kun je nog openen.
-        </li>
+          {t('infoDialog.afdrukkenExporterenPngSvgEn')} <code>{t('infoDialog.binnenzak')}</code>{t('infoDialog.bestandGebeurenLokaalHetBestand')} <code>{t('infoDialog.gpl')}</code>{t('infoDialog.bestandenKunJeNogOpenen')}</li>
       </ul>
 
-      <h2>Wat wij wel en niet doen</h2>
+      <h2>{t('infoDialog.watWijWelEnNiet')}</h2>
       <ul>
-        <li>Geen analytics, geen tracking, geen advertenties, geen profilering.</li>
-        <li>Geen lettertypen, scripts of andere onderdelen van externe diensten: alles wordt van deze website zelf geladen.</li>
+        <li>{t('infoDialog.geenAnalyticsGeenTrackingGeen')}</li>
+        <li>{t('infoDialog.geenLettertypenScriptsOfAndere')}</li>
         <li>
-          Zoals bij elke website wordt de app aangeboden via een hostingdienst: Bunny.net (BunnyWay d.o.o., Slovenië),
-          met servers in de Europese Unie. Bij het openen van de pagina verwerkt die de technische gegevens die elk
-          websitebezoek meebrengt, zoals je IP-adres en browsertype, om de pagina te kunnen leveren. De inhoud van je
-          plan zit daar nooit bij.
-        </li>
+          {t('infoDialog.zoalsBijElkeWebsiteWordt')}</li>
         <li>
-          Afbeeldingen van een internetadres worden niet geladen. Een afbeelding die je toevoegt, wordt in het plan
-          zelf bewaard.
-        </li>
+          {t('infoDialog.afbeeldingenVanEenInternetadresWorden')}</li>
       </ul>
 
-      <h2>Jouw verantwoordelijkheid</h2>
+      <h2>{t('infoDialog.jouwVerantwoordelijkheid')}</h2>
       <p>
-        Omdat de gegevens niet naar ons gaan, verwerken wij geen persoonsgegevens uit je plannen. Jij, of de organisatie
-        waarvoor je werkt, beslist wat je invult, met wie je het deelt en hoe lang je het bewaart. Plannen bevatten vaak
-        gevoelige informatie over minderjarigen. Een paar tips:
-      </p>
+        {t('infoDialog.omdatDeGegevensNietNaar')}</p>
       <ul>
-        <li>Werk je op een gedeelde computer? Wis de gegevens van dit toestel als je klaar bent.</li>
+        <li>{t('infoDialog.werkJeOpEenGedeelde')}</li>
         <li>
-          Een <code>.binnenzak</code>-bestand (en een ouder <code>.gpl</code>-bestand) is <strong>niet versleuteld</strong>.
-          Wie het bestand heeft, kan het lezen. Bewaar het op een veilige plek, volgens de afspraken van je organisatie.
-        </li>
-        <li>Volg de regels van je organisatie over het delen van afdrukken en afbeeldingen.</li>
+          {t('infoDialog.een')} <code>{t('infoDialog.binnenzak')}</code>{t('infoDialog.bestandEnEenOuder')} <code>{t('infoDialog.gpl')}</code>{t('infoDialog.bestandIs')} <strong>{t('infoDialog.nietVersleuteld')}</strong>{t('infoDialog.wieHetBestandHeeftKan')}</li>
+        <li>{t('infoDialog.volgDeRegelsVanJe')}</li>
       </ul>
 
       <SharedDeviceSection shared={shared} />
 
-      <h2>Je gegevens wissen</h2>
-      <p>Je kunt alles wat Gezinsplan op dit toestel bewaart in één keer wissen. Dit kan niet ongedaan gemaakt worden.</p>
+      <h2>{t('infoDialog.jeGegevensWissen')}</h2>
+      <p>{t('infoDialog.jeKuntAllesWatGezinsplan')}</p>
       <button type="button" className="btn btn-danger" onClick={onWipe}>
         {shared ? TEXT_SHARED_LOGOUT : 'Gegevens van dit toestel wissen'}
       </button>
@@ -230,75 +201,60 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
 function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo }) {
   return (
     <article>
-      <h1 id="info-title">Cookieverklaring</h1>
-      <p className="muted">Laatst bijgewerkt: {LAST_UPDATED}</p>
+      <h1 id="info-title">{t('infoDialog.cookieverklaring')}</h1>
+      <p className="muted">{t('infoDialog.laatstBijgewerkt')} {LAST_UPDATED}</p>
 
       <p className="lead">
-        <strong>Gezinsplan gebruikt geen cookies.</strong> Niet van onszelf en niet van anderen: geen analytische,
-        tracking- of advertentiecookies.
-      </p>
+        <strong>{t('infoDialog.gezinsplanGebruiktGeenCookies')}</strong> {t('infoDialog.nietVanOnszelfEnNiet')}</p>
 
-      <h2>Lokale opslag</h2>
+      <h2>{t('infoDialog.lokaleOpslag2')}</h2>
       {shared && (
         <p>
-          <strong>Op dit gedeelde toestel bewaart Gezinsplan niets van wat hieronder staat.</strong> Het plan en de
-          instellingen blijven alleen in het geheugen van het tabblad, en worden gewist bij afmelden, na een tijd zonder
-          activiteit en bij het sluiten.
-        </p>
+          <strong>{t('infoDialog.opDitGedeeldeToestelBewaart')}</strong> {t('infoDialog.hetPlanEnDeInstellingen')}</p>
       )}
       <p>
-        Wel bewaart je browser een paar gegevens in de lokale opslag van dit toestel. Die worden nooit verstuurd, ook
-        niet naar ons. Ze zijn strikt nodig om de app te laten doen wat je vraagt, namelijk je werk bewaren. Daarom
-        vragen we geen toestemming en tonen we geen cookiebanner.
-      </p>
+        {t('infoDialog.welBewaartJeBrowserEen')}</p>
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Naam</th>
-              <th>Waar</th>
-              <th>Wat</th>
-              <th>Hoe lang</th>
+              <th>{t('infoDialog.naam')}</th>
+              <th>{t('infoDialog.waar')}</th>
+              <th>{t('infoDialog.wat')}</th>
+              <th>{t('infoDialog.hoeLang')}</th>
             </tr>
           </thead>
           <tbody>
             <tr>
               <td><code>{IDB_DATABASES[0]}</code></td>
-              <td>IndexedDB</td>
+              <td>{'IndexedDB'}</td>
               <td>
-                Het plan waaraan je werkt, zodat het er nog is als je de pagina opnieuw opent. Kon een bewaard plan niet
-                geopend worden, of stond er nog een ouder plan van een vorige versie, dan staat hier ook een kopie ervan,
-                zodat er niets verloren gaat. Gezinsplan meldt zo'n kopie bij elke start, tot je ze verwijdert.
-              </td>
-              <td>Het plan: tot je het wist. Een kopie: tot je ze verwijdert of alles wist.</td>
+                {t('infoDialog.hetPlanWaaraanJeWerkt')}</td>
+              <td>{t('infoDialog.hetPlanTotJeHet')}</td>
             </tr>
             <tr>
-              <td><code>gezinsplan_page_size</code></td>
-              <td>localStorage</td>
-              <td>Je gekozen papierformaat (A4 of A3).</td>
-              <td>Tot je het wist</td>
+              <td><code>{LOCAL_STORAGE_KEYS[0]}</code></td>
+              <td>{'localStorage'}</td>
+              <td>{t('infoDialog.jeGekozenPapierformaatA4Of')}</td>
+              <td>{t('infoDialog.totJeHetWist')}</td>
             </tr>
             <tr>
-              <td><code>gezinsplan_page_orientation</code></td>
-              <td>localStorage</td>
-              <td>Je gekozen oriëntatie (liggend of staand).</td>
-              <td>Tot je het wist</td>
+              <td><code>{LOCAL_STORAGE_KEYS[1]}</code></td>
+              <td>{'localStorage'}</td>
+              <td>{t('infoDialog.jeGekozenOrientatieLiggendOf')}</td>
+              <td>{t('infoDialog.totJeHetWist')}</td>
             </tr>
           </tbody>
         </table>
       </div>
 
       <p>
-        Een oudere versie van Gezinsplan bewaarde het plan in <em>localStorage</em>, onder <code>gezinsplan_document</code>{' '}
-        of <code>gezinsplan_autosave</code>. Bij de eerste start zet Gezinsplan dat eenmalig over naar IndexedDB en wist het
-        die sleutels. Wissen hieronder verwijdert alles.
-      </p>
+        {t('infoDialog.eenOudereVersieVanGezinsplan')} <em>{'localStorage'}</em>{t('infoDialog.onder')} <code>{DOCUMENT_KEY}</code>{' '}
+        {t('infoDialog.of')} <code>{LEGACY_KEY}</code>{t('infoDialog.bijDeEersteStartZet')}</p>
 
-      <h2>Wissen</h2>
+      <h2>{t('infoDialog.wissen')}</h2>
       <p>
-        Gebruik de knop hieronder, of wis de sitegegevens via de instellingen van je browser. Een privévenster bewaart
-        niets meer nadat je het sluit.
-      </p>
+        {t('infoDialog.gebruikDeKnopHieronderOf')}</p>
       <button type="button" className="btn btn-danger" onClick={onWipe}>
         {shared ? TEXT_SHARED_LOGOUT : 'Gegevens van dit toestel wissen'}
       </button>

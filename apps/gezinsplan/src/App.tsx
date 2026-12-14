@@ -1,9 +1,10 @@
+import { t } from './i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react-icons/fi'
 import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
-import { usePlanStore } from './usePlanStore'
+import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
 import { FILE_EXTENSION } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import { FORMAT_ERROR_TEXT, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
@@ -68,25 +69,22 @@ const isTyping = (el: EventTarget | null) =>
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
 const TEXT_READ_ONLY = FORMAT_ERROR_TEXT['nieuwere-payload']
 const TEXT_STORAGE_BLOCKED =
-  'Op dit toestel staat een plan van een nieuwere versie van Gezinsplan. Automatisch bewaren staat uit, zodat dat plan niet overschreven wordt. Werk de app bij, of bewaar je werk als bestand.'
+  t('app.storageBlocked')
 const TEXT_STORAGE_BLOCKED_BROKEN =
-  'Je bewaarde plan kon niet geopend worden, en we konden er geen kopie van maken. Automatisch bewaren staat uit, zodat het niet overschreven wordt. Bewaar je werk als bestand.'
+  t('app.storageBlockedBroken')
 const TEXT_CONFLICT =
-  'Dit plan is in een ander tabblad gewijzigd. Automatisch bewaren staat uit, zodat dat werk niet overschreven wordt. Herlaad de pagina om verder te werken.'
+  t('app.conflict')
 const TEXT_STORAGE_UNAVAILABLE =
-  'Automatisch bewaren op dit toestel lukt niet in deze browser (bijvoorbeeld in een privévenster). Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
-const TEXT_WIPE_FAILED = 'Wissen is niet helemaal gelukt. Probeer het opnieuw, of wis de sitegegevens via de instellingen van je browser.'
-const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
+  t('app.storageUnavailable')
+const TEXT_WIPE_FAILED = t('app.wipeFailed')
+const TEXT_EXPORT_FAILED = t('app.exportFailed')
 const TEXT_SAVE_FAILED =
-  'Automatisch bewaren op dit toestel is mislukt, waarschijnlijk omdat het plan te groot is. Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
+  t('app.saveFailed')
 const TEXT_SIZE: Record<Exclude<PlanSizeLevel, 'ok'>, string> = {
-  warn: 'Dit plan is groter dan 5 MB, vooral door afbeeldingen. Bewaar het als bestand en gebruik waar het kan kleinere afbeeldingen.',
-  over: 'Dit plan is groter dan 10 MB. Er kunnen geen afbeeldingen meer bij. Verwijder eerst enkele afbeeldingen.',
+  warn: t('app.sizeWarn'),
+  over: t('app.sizeOver'),
 }
-const textImagesRemoved = (n: number) =>
-  n === 1
-    ? '1 afbeelding van een externe website werd verwijderd. Voeg ze opnieuw toe als bestand.'
-    : `${n} afbeeldingen van een externe website werden verwijderd. Voeg ze opnieuw toe als bestand.`
+const textImagesRemoved = (n: number) => t('app.imagesRemoved', { n })
 
 function App() {
   const { policy, sessionEnded, endReason, startWipe } = useDeviceSession()
@@ -173,9 +171,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [busy, setBusy] = useState(false)
   // In de modus `shared` leven de pagina-instellingen alleen in deze state (pageStorage bewaart niets).
   const { pageStorage } = stores
-  const [pageSize, setPageSize] = useState<PageSize>(() => (pageStorage.getItem('gezinsplan_page_size') === 'A3' ? 'A3' : 'A4'))
+  const [pageSize, setPageSize] = useState<PageSize>(() => (pageStorage.getItem(LOCAL_STORAGE_KEYS[0]) === 'A3' ? 'A3' : 'A4'))
   const [orientation, setOrientation] = useState<PageOrientation>(() =>
-    pageStorage.getItem('gezinsplan_page_orientation') === 'portrait' ? 'portrait' : 'landscape',
+    pageStorage.getItem(LOCAL_STORAGE_KEYS[1]) === 'portrait' ? 'portrait' : 'landscape',
   )
   // Eén bestandsconnector per tabblad: de handles van geopende bestanden leven alleen hier.
   const [files] = useState(createGezinsplanFileConnector)
@@ -188,8 +186,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     setPageSize(size)
     setOrientation(o)
     try {
-      pageStorage.setItem('gezinsplan_page_size', size)
-      pageStorage.setItem('gezinsplan_page_orientation', o)
+      pageStorage.setItem(LOCAL_STORAGE_KEYS[0], size)
+      pageStorage.setItem(LOCAL_STORAGE_KEYS[1], o)
     } catch {
       // Een instelling die niet bewaard kan worden, is geen reden om het formaat niet te wijzigen.
     }
@@ -283,7 +281,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             // niet op <body> vallen (WCAG 2.4.3).
             closeNotice(id)
             hideNotice('recovered-delete')
-            notify('De kopie is van dit toestel gewist')
+            notify(t('app.deKopieIsVanDit'))
           }, (error: unknown) => {
             shownRecovered.current = id
             console.error('Kopie verwijderen mislukt:', errorName(error))
@@ -317,17 +315,17 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
   // Kijkt naar het eigen plan, ook als er een alleen-lezenplan getoond wordt: dat eigen plan wordt vervangen.
   const confirmDiscard = (what: string) =>
-    !hasContent(store.documentPlan) || window.confirm(`${what}\n\nHet huidige plan wordt vervangen. Bewaar het eerst als bestand als je het wilt houden. (Ongedaan maken kan met Ctrl+Z.)`)
+    !hasContent(store.documentPlan) || window.confirm(t('app.confirmDiscard', { what }))
 
   const newPlan = () => {
-    if (!confirmDiscard('Een nieuw, leeg plan starten?')) return
+    if (!confirmDiscard(t('app.eenNieuwLeegPlanStarten'))) return
     replace(emptyPlan())
     setStep(0)
     setMode('overview')
   }
 
   const loadExample = () => {
-    if (!confirmDiscard('Het voorbeeldplan laden?')) return
+    if (!confirmDiscard(t('app.hetVoorbeeldplanLaden'))) return
     replace(examplePlan())
   }
 
@@ -377,9 +375,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         setFileSavedPlan(savedPlan)
         if (files.hasHandle(ref)) {
           setFileLink({ ref, docId })
-          notify('Bewaard als bestand')
+          notify(t('app.bewaardAlsBestand'))
         } else {
-          notify('Bewaard als bestand in je downloads')
+          notify(t('app.bewaardAlsBestandInJe'))
         }
       },
       showFileSaveError,
@@ -427,7 +425,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }
 
   const openFile = () => {
-    if (!confirmDiscard('Een plan openen?')) return
+    if (!confirmDiscard(t('app.eenPlanOpenen'))) return
     // Groottecontrole en UTF-8 gebeuren in de connector, vóór het inlezen (spec §6 en §7).
     files.open().then(
       async ({ ref, text }) => {
@@ -480,7 +478,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }, [printSrc, pageSize, orientation])
 
   const wipe = async () => {
-    if (!window.confirm('Alles wat Gezinsplan op dit toestel bewaart wissen? Bewaar het plan eerst als bestand als je het nog nodig hebt. Dit kan niet ongedaan gemaakt worden.')) return
+    if (!window.confirm(t('app.allesWatGezinsplanOpDit'))) return
     setPageSize('A4')
     setOrientation('landscape')
     setStep(0)
@@ -489,7 +487,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     try {
       // Wist ook de pagina-instellingen uit localStorage.
       await store.wipe()
-      notify('Alle gegevens op dit toestel zijn gewist')
+      notify(t('app.alleGegevensOpDitToestel'))
     } catch (error) {
       console.error('Wissen mislukt:', errorName(error))
       notice.notify({ id: 'wipe', tone: 'error', text: TEXT_WIPE_FAILED, focus: true })
@@ -520,15 +518,15 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     <PlanContext.Provider value={ctx}>
       <div className="app">
         <AppHeader name="Gezinsplan">
-          <nav className="tabs" aria-label="Weergave">
-            <button type="button" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>Overzicht</button>
-            <button type="button" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>Stap voor stap</button>
+          <nav className="tabs" aria-label={t('app.weergave')}>
+            <button type="button" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>{t('app.overzicht')}</button>
+            <button type="button" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>{t('app.stapVoorStap')}</button>
           </nav>
           <AppHeaderFill />
-          <Button variant="icon" aria-label="Ongedaan maken (Ctrl+Z)" title="Ongedaan maken (Ctrl+Z)" disabled={!store.canUndo} onClick={undo}>
+          <Button variant="icon" aria-label={t('app.ongedaanMakenCtrlZ')} title={t('app.ongedaanMakenCtrlZ')} disabled={!store.canUndo} onClick={undo}>
             <AppIcon icon={FiCornerUpLeft} size={16} />
           </Button>
-          <Button variant="icon" aria-label="Opnieuw (Ctrl+Shift+Z)" title="Opnieuw (Ctrl+Shift+Z)" disabled={!store.canRedo} onClick={redo}>
+          <Button variant="icon" aria-label={t('app.opnieuwCtrlShiftZ')} title={t('app.opnieuwCtrlShiftZ')} disabled={!store.canRedo} onClick={redo}>
             <AppIcon icon={FiCornerUpRight} size={16} />
           </Button>
           {shared && <SharedDeviceBadge idleMinutes={Math.round(device.policy.idleTimeoutMs / 60_000)} />}
@@ -541,37 +539,36 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             onClick={() => setInfo('privacy')}
           />
           <Menu
-            label="Bestand"
+            label={t('app.bestand')}
             className="btn"
             items={[
-              { label: 'Nieuw plan', onSelect: newPlan, disabled: loading },
-              { label: 'Openen…', onSelect: openFile, disabled: loading },
-              { label: 'Bewaren als bestand', onSelect: () => saveFile(), disabled: readOnly || loading },
-              { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true, disabled: loading },
-              { label: 'Exporteren als PNG', onSelect: exportPng, separatorBefore: true },
-              { label: 'Exporteren als SVG', onSelect: exportSvg },
-              { label: 'Over Gezinsplan', onSelect: () => setInfo('over'), separatorBefore: true },
-              { label: 'Privacyverklaring', onSelect: () => setInfo('privacy') },
-              { label: 'Cookieverklaring', onSelect: () => setInfo('cookies') },
+              { label: t('app.nieuwPlan'), onSelect: newPlan, disabled: loading },
+              { label: t('app.openen'), onSelect: openFile, disabled: loading },
+              { label: t('app.bewarenAlsBestand'), onSelect: () => saveFile(), disabled: readOnly || loading },
+              { label: t('app.voorbeeldplanLaden'), onSelect: loadExample, separatorBefore: true, disabled: loading },
+              { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
+              { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
+              { label: t('app.overGezinsplan'), onSelect: () => setInfo('over'), separatorBefore: true },
+              { label: t('app.privacyverklaring'), onSelect: () => setInfo('privacy') },
+              { label: t('app.cookieverklaring'), onSelect: () => setInfo('cookies') },
               // In de modus `shared` vervangt "Afmelden en wissen" het gewone wissen (#13): dat wist
               // alles van de origin en beëindigt de sessie, in plaats van alleen het plan.
               shared
                 ? { label: TEXT_SHARED_LOGOUT, onSelect: logout, danger: true, separatorBefore: true }
-                : { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
+                : { label: t('app.gegevensVanDitToestelWissen'), onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
           <Button variant="primary" onClick={print} disabled={busy}>
-            Afdrukken
-          </Button>
+            {t('app.afdrukken')}</Button>
         </AppHeader>
 
         {mode === 'steps' && !readOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 
         <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
-          <section className="editor-pane" aria-label="Plan bewerken" ref={editorPaneRef} tabIndex={-1}>
+          <section className="editor-pane" aria-label={t('app.planBewerken')} ref={editorPaneRef} tabIndex={-1}>
             {loading ? (
               // Geen bewerkbare editor vóór het laden: een leeg plan zou het bewaarde overschrijven.
-              <p className="loading" role="status">Plan laden…</p>
+              <p className="loading" role="status">{t('app.planLaden')}</p>
             ) : readOnly ? (
               <ReadOnlyPanel onClose={closeReadOnly} ownPlanKept={!autosaveBlocked} />
             ) : mode === 'overview' ? (
@@ -580,33 +577,33 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={() => saveFile()} />
             )}
             <footer className="legal">
-              <button type="button" className="link-btn inline muted" onClick={() => setInfo('privacy')}>Privacy</button>
+              <button type="button" className="link-btn inline muted" onClick={() => setInfo('privacy')}>{t('app.privacy')}</button>
               <span aria-hidden>·</span>
-              <button type="button" className="link-btn inline muted" onClick={() => setInfo('cookies')}>Cookies</button>
+              <button type="button" className="link-btn inline muted" onClick={() => setInfo('cookies')}>{t('app.cookies')}</button>
               <span aria-hidden>·</span>
-              <button type="button" className="link-btn inline muted" onClick={() => setInfo('over')}>Over</button>
+              <button type="button" className="link-btn inline muted" onClick={() => setInfo('over')}>{t('app.over')}</button>
               <span className="legal-note">{shared ? TEXT_SHARED_LEGAL_NOTE : 'Je plan blijft op dit toestel. Wij bewaren niets.'}</span>
             </footer>
           </section>
 
-          <section className="preview-pane" aria-label="Afdrukvoorbeeld">
+          <section className="preview-pane" aria-label={t('app.afdrukvoorbeeld')}>
             <div className="preview-bar">
-              <span className="preview-label">Afdruk</span>
+              <span className="preview-label">{t('app.afdruk')}</span>
               <label className="select">
-                <span className="sr-only">Papierformaat</span>
+                <span className="sr-only">{t('app.papierformaat')}</span>
                 <select value={pageSize} onChange={(e) => setPage(e.target.value as PageSize, orientation)}>
                   <option value="A4">A4</option>
                   <option value="A3">A3</option>
                 </select>
               </label>
               <label className="select">
-                <span className="sr-only">Oriëntatie</span>
+                <span className="sr-only">{t('app.orientatie')}</span>
                 <select value={orientation} onChange={(e) => setPage(pageSize, e.target.value as PageOrientation)}>
-                  <option value="landscape">Liggend</option>
-                  <option value="portrait">Staand</option>
+                  <option value="landscape">{t('app.liggend')}</option>
+                  <option value="portrait">{t('app.staand')}</option>
                 </select>
               </label>
-              <span className="muted small">{page.w} × {page.h} mm</span>
+              <span className="muted small">{page.w} × {page.h} {t('app.mm')}</span>
               <div className="topbar-fill" />
               <button type="button" className="icon-btn" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? 'Voorbeeld verkleinen' : 'Voorbeeld vergroten'} title={bigPreview ? 'Verkleinen' : 'Vergroten'}>
                 {bigPreview ? <FiMinimize2 aria-hidden /> : <FiMaximize2 aria-hidden />}
@@ -620,7 +617,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               onSelect={selectFromPreview}
               activeId={mode === 'steps' && activeStep?.kind === 'domain' ? activeStep.id : null}
             />
-            <p className="preview-hint muted small">Klik op een kaart om ernaartoe te gaan.</p>
+            <p className="preview-hint muted small">{t('app.klikOpEenKaartOm')}</p>
           </section>
         </main>
 
@@ -629,10 +626,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             <span>{toast}</span>
             {store.canUndo && toast.includes('verwijderd') && (
               <Button variant="link" inline onClick={() => { undo(); setToast(null) }}>
-                Ongedaan maken
-              </Button>
+                {t('app.ongedaanMaken')}</Button>
             )}
-            <Button variant="icon" small aria-label="Melding sluiten" onClick={() => setToast(null)}>×</Button>
+            <Button variant="icon" small aria-label={t('app.meldingSluiten')} onClick={() => setToast(null)}>×</Button>
           </div>
         )}
 
@@ -663,12 +659,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 function ReadOnlyPanel({ onClose, ownPlanKept }: { onClose: () => void; ownPlanKept: boolean }) {
   return (
     <div className="read-only" role="region" aria-labelledby="read-only-title">
-      <h2 id="read-only-title">Alleen lezen</h2>
+      <h2 id="read-only-title">{t('app.alleenLezen')}</h2>
       <p>{TEXT_READ_ONLY}</p>
-      {ownPlanKept && <p>Je eigen plan op dit toestel is niet gewijzigd.</p>}
+      {ownPlanKept && <p>{t('app.jeEigenPlanOpDit')}</p>}
       <Button onClick={onClose}>
-        Terug naar mijn plan
-      </Button>
+        {t('app.terugNaarMijnPlan')}</Button>
     </div>
   )
 }
