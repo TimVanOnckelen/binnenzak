@@ -30,7 +30,7 @@
     "@tiptap/starter-kit": "^3.19.0",
     "@types/qrcode-generator": "^0.0.16",
     "dompurify": "~3.5.1",
-    "framer-motion": "^12.34.0",
+    "framer-motion": "^15.0.2",
     "html-to-image": "^1.11.13",
     "qrcode-generator": "^2.0.4",
     "react": "^19.2.0",
