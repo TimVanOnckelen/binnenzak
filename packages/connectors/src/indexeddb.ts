@@ -190,6 +190,32 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
     }
   }
 
+  /** Verwijderen (met etag-controle), back-ups en meta, binnen de transactie van de oproeper. */
+  function applyExtra(tx: IDBTransaction, extra: AtomicExtra, fail: (e: unknown) => void, keepId?: string) {
+    const meta = tx.objectStore(META)
+    for (const k of extra.metaAbsent ?? []) {
+      const r = meta.getKey(k)
+      r.onsuccess = () => {
+        if (r.result !== undefined) fail(new ConflictError())
+      }
+    }
+    const docs = tx.objectStore(DOCUMENTS)
+    for (const r of extra.remove ?? []) {
+      if (r.id === keepId) continue
+      const get = docs.get(r.id)
+      get.onsuccess = () => {
+        const d = get.result as StoredDoc | undefined
+        if (!d) return
+        if (d.etag !== r.etag) return fail(new ConflictError())
+        docs.delete(r.id)
+      }
+    }
+    const backups = tx.objectStore(BACKUPS)
+    const at = new Date().toISOString()
+    for (const b of extra.backups ?? []) backups.add({ text: b.text, reason: b.reason, at })
+    putMeta(tx, extra.meta ?? {})
+  }
+
   const connector: LocalStore = {
     id: 'indexeddb',
     capabilities: () => ({ ...CAPABILITIES }),
@@ -251,16 +277,14 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
       withDb((db) =>
         transact<DocumentRef>(db, ALL_STORES, 'readwrite', (tx, fail, result) => {
           putChecked(tx, text, o, fail, (d) => {
-            const docs = tx.objectStore(DOCUMENTS)
-            for (const id of extra.remove ?? []) if (id !== d.id) docs.delete(id)
-            const backups = tx.objectStore(BACKUPS)
-            const at = new Date().toISOString()
-            for (const b of extra.backups ?? []) backups.add({ text: b.text, reason: b.reason, at })
-            putMeta(tx, extra.meta ?? {})
+            applyExtra(tx, extra, fail, d.id)
             result(toRef(d))
           })
         }),
       ),
+
+    commit: (extra) =>
+      withDb((db) => transact<void>(db, ALL_STORES, 'readwrite', (tx, fail) => applyExtra(tx, extra, fail))),
 
     moveToBackup: (ref, reason, clearMeta = []) =>
       withDb((db) =>

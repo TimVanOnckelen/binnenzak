@@ -1,15 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { isFormatError, type FormatErrorCode } from '@binnenzak/core'
+import { ConflictError, createIndexedDbConnector, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
 import { planBytes } from './planSize'
-import { newDocumentMeta, serializePlan, type DocumentMeta, type OpenedPlan } from './format/gezinsplan'
-import { DOCUMENT_KEY, LEGACY_KEY, errorName, persistDocument, startFromStorage } from './format/localStorageMigration'
+import { APP_ID, newDocumentMeta, serializePlan, type DocumentMeta, type OpenedPlan } from './format/gezinsplan'
+import {
+  CURRENT_KEY,
+  DOCUMENT_KEY,
+  LEGACY_KEY,
+  RECORD_NAME,
+  errorName,
+  startFromStores,
+  type Recovered,
+  type StartState,
+  type StorageLike,
+} from './format/storageMigration'
 
 const HISTORY_LIMIT = 100
 // Consecutive updates with the same key within this window form one undo step
 // (e.g. typing in one field), instead of one step per keystroke.
 const COALESCE_MS = 1500
+const AUTOSAVE_MS = 600
 
 /** A plan plus what the file format keeps around it (envelope fields, unknown fields). */
 interface Doc {
@@ -20,14 +32,6 @@ interface Doc {
 /** Read-only view of a file from a newer version (spec §4). Never in the undo history, never saved. */
 interface ReadOnlyDoc {
   plan: FamilyPlan
-}
-
-interface Initial {
-  doc: Doc
-  readOnly: ReadOnlyDoc | null
-  removedImages: number
-  /** Why autosave must stay off this session: the stored document may not be overwritten. */
-  blocked: FormatErrorCode | null
 }
 
 const freshDoc = (plan: FamilyPlan = emptyPlan()): Doc => ({ plan, meta: newDocumentMeta() })
@@ -45,62 +49,135 @@ function serializeForStorage(doc: Doc): string {
   }
 }
 
-function loadInitial(): Initial {
-  const state = startFromStorage(localStorage, {
-    serialize: (o: OpenedPlan) => serializeForStorage({ plan: o.plan, meta: o.meta }),
-  })
-  switch (state.kind) {
-    case 'empty':
-      return { doc: freshDoc(), readOnly: null, removedImages: 0, blocked: null }
-    case 'loaded':
-      // Autosaves from before #51 can still hold external images; the report lets the UI say so.
-      return {
-        doc: { plan: state.opened.plan, meta: state.opened.meta },
-        readOnly: null,
-        removedImages: state.opened.removedImages,
-        blocked: null,
-      }
-    case 'blocked':
-      return {
-        doc: freshDoc(),
-        readOnly: state.opened ? { plan: state.opened.plan } : null,
-        removedImages: 0,
-        blocked: state.code,
-      }
-  }
-}
-
 interface History {
   past: Doc[]
   present: Doc
   future: Doc[]
 }
 
-/** Every key this app writes to the browser's local storage. Listed in the privacy statement. */
-export const STORAGE_KEYS = [DOCUMENT_KEY, 'gezinsplan_page_size', 'gezinsplan_page_orientation']
+/**
+ * Every key this app still writes to localStorage: only settings, never content (#11). Listed in
+ * the cookie statement.
+ */
+export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation']
+/** IndexedDB databases of this app (the plan itself). Listed in the cookie statement. */
+export const IDB_DATABASES = [databaseName(APP_ID)]
 
-export function usePlanStore() {
-  const [initial] = useState(loadInitial)
-  const [history, setHistory] = useState<History>(() => ({ past: [], present: initial.doc, future: [] }))
-  const [readOnly, setReadOnly] = useState<ReadOnlyDoc | null>(initial.readOnly)
-  // Blocking lasts the whole session (until a wipe): the newer document is still in storage.
-  const [blocked, setBlocked] = useState<FormatErrorCode | null>(initial.blocked)
+let defaultStore: LocalStore | null = null
+/** One connection per tab, created on first use (not at import: tests inject their own). */
+const getDefaultStore = (): LocalStore => (defaultStore ??= createIndexedDbConnector({ app: APP_ID }))
+
+const NO_STORAGE: StorageLike = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+/** localStorage can itself throw (blocked cookies in some browsers); then there is nothing to migrate. */
+function getLocalStorage(): StorageLike {
+  try {
+    return window.localStorage
+  } catch {
+    return NO_STORAGE
+  }
+}
+
+/** Size of a doc as it would be stored, for the size warning right after loading. */
+function measure(doc: Doc): number {
+  try {
+    return planBytes(serializeForStorage(doc))
+  } catch {
+    return 0
+  }
+}
+
+export type StoreStatus = 'loading' | 'ready'
+
+export function usePlanStore(store: LocalStore = getDefaultStore(), storage: StorageLike = getLocalStorage()) {
+  // Waarom eerst 'loading': de start is asynchroon. Een bewerkbare editor vóór het laden zou een
+  // leeg plan laten bewaren dat het bewaarde plan overschrijft. Tot 'ready' weigert de store elke
+  // wijziging en staat de autosave uit.
+  const [status, setStatus] = useState<StoreStatus>('loading')
+  const statusRef = useRef<StoreStatus>('loading')
+  const [history, setHistory] = useState<History>(() => ({ past: [], present: freshDoc(), future: [] }))
+  const [readOnly, setReadOnly] = useState<ReadOnlyDoc | null>(null)
+  // Blocking lasts the whole session (until a wipe): the protected document is still in storage.
+  const [blocked, setBlocked] = useState<FormatErrorCode | null>(null)
+  // Another tab saved this plan: autosave stops for this session, the user reloads (no auto-merge, ADR-0006).
+  const [conflict, setConflict] = useState(false)
+  // IndexedDB cannot be used at all (private mode, …): autosave is impossible this session.
+  const [unavailable, setUnavailable] = useState<string | null>(null)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   const [bytes, setBytes] = useState(0)
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [removedImages, setRemovedImages] = useState(0)
+  const [recovered, setRecovered] = useState<Recovered[]>([])
   const lastKey = useRef<{ key: string; at: number } | null>(null)
-  const skipSave = useRef(false)
+
+  /** The stored record of the current document (with the etag of the last open or save). */
+  const currentRef = useRef<DocumentRef | null>(null)
+  /** The Doc that is in storage now: no autosave until the present differs (opvolgpunt #10). */
+  const persisted = useRef<Doc | null>(null)
+  /** One storage operation at a time: a second save waits and uses the new etag. */
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const pending = useRef<Doc | null>(null)
+  const stopped = useRef(false)
+
   // Mirrors `readOnly` synchronously, so a change sent right after opening is already refused.
-  const readOnlyRef = useRef(initial.readOnly)
+  const readOnlyRef = useRef<ReadOnlyDoc | null>(null)
   const setReadOnlyBoth = useCallback((next: ReadOnlyDoc | null) => {
     readOnlyRef.current = next
     setReadOnly(next)
   }, [])
 
-  /** Applies `recipe` to a deep copy of the plan. Never mutates the current state. No-op while read-only. */
+  // Asynchronous start: migrate from localStorage once, then open the current document.
+  useEffect(() => {
+    let cancelled = false
+    const apply = (state: StartState) => {
+      if (cancelled) return
+      let doc = freshDoc()
+      currentRef.current = null
+      switch (state.kind) {
+        case 'loaded':
+          doc = { plan: state.opened.plan, meta: state.opened.meta }
+          currentRef.current = state.ref
+          setRemovedImages(state.opened.removedImages)
+          setSavedAt(state.ref.updatedAt ? new Date(state.ref.updatedAt) : null)
+          break
+        case 'blocked':
+          currentRef.current = state.ref ?? null
+          setBlocked(state.code)
+          if (state.opened) setReadOnlyBoth({ plan: state.opened.plan })
+          break
+        case 'unavailable':
+          if (state.opened) {
+            doc = { plan: state.opened.plan, meta: state.opened.meta }
+            setRemovedImages(state.opened.removedImages)
+          }
+          setUnavailable(state.name)
+          setSaveError(state.name)
+          break
+        case 'empty':
+          break
+      }
+      setRecovered(state.recovered)
+      setBytes(state.kind === 'empty' ? 0 : measure(doc))
+      persisted.current = doc
+      setHistory({ past: [], present: doc, future: [] })
+      statusRef.current = 'ready'
+      setStatus('ready')
+    }
+    startFromStores(storage, store, {
+      serialize: (o: OpenedPlan) => serializeForStorage({ plan: o.plan, meta: o.meta }),
+    }).then(apply, (error: unknown) => {
+      // startFromStores vangt zelf alles op; dit is een vangnet tegen een eeuwige laadtoestand.
+      console.error('Starten mislukt:', errorName(error))
+      apply({ kind: 'unavailable', name: errorName(error), recovered: [] })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [store, storage, setReadOnlyBoth])
+
+  /** Applies `recipe` to a deep copy of the plan. Never mutates the current state. No-op while read-only or loading. */
   const update = useCallback((recipe: (draft: FamilyPlan) => void, key?: string) => {
     // Read-only means read-only: also when an editor would still send a change (spec §4).
-    if (readOnlyRef.current) return
+    if (readOnlyRef.current || statusRef.current !== 'ready') return
     setHistory((h) => {
       const draft = structuredClone(h.present.plan)
       recipe(draft)
@@ -119,9 +196,10 @@ export function usePlanStore() {
   /**
    * Replaces the whole plan (open file, new plan, example). Undoable. Without `meta` it is a new
    * document; with `meta` (from an opened file) its envelope fields and unknown fields are kept.
-   * Leaves read-only mode.
+   * Leaves read-only mode. Ignored while loading: the loaded plan would overwrite it.
    */
   const replace = useCallback((plan: FamilyPlan, meta?: DocumentMeta) => {
+    if (statusRef.current !== 'ready') return
     lastKey.current = null
     setReadOnlyBoth(null)
     setHistory((h) => ({
@@ -140,23 +218,103 @@ export function usePlanStore() {
   /** Back to the own plan (which was never touched while read-only). */
   const closeReadOnly = useCallback(() => setReadOnlyBoth(null), [setReadOnlyBoth])
 
-  /** Forgets everything: storage (also the old key), undo history and the current plan. */
-  const wipe = useCallback(() => {
-    ;[...STORAGE_KEYS, LEGACY_KEY].forEach((k) => localStorage.removeItem(k))
+  /** One autosave. Runs inside the queue, so never two at the same time. */
+  const saveOne = useCallback(async (doc: Doc) => {
+    let json: string
+    try {
+      // One serialization for both saving and measuring (ADR-0003 punt 6 size limits).
+      json = serializeForStorage(doc)
+    } catch (error) {
+      console.error('Automatisch bewaren mislukt:', errorName(error))
+      setSaveError(errorName(error))
+      setSavedAt(null)
+      return
+    }
+    setBytes(planBytes(json))
+    const cur = currentRef.current
+    try {
+      let ref: DocumentRef
+      if (cur && cur.id === doc.plan.id) {
+        ref = await store.save(json, { ref: cur, ifMatch: cur.etag })
+      } else {
+        // Een ander document (bestand geopend, nieuw plan, voorbeeld): het nieuwe record
+        // aanmaken, `current` verzetten en het vorige verwijderen, in één transactie. Zo blijven
+        // er geen verborgen kopieën van persoonsgegevens achter, en is er nooit een moment
+        // zonder bewaard plan. Het vorige alleen als niemand het intussen wijzigde (etag).
+        ref = await store.saveAtomic(
+          json,
+          { id: doc.plan.id, name: RECORD_NAME },
+          { meta: { [CURRENT_KEY]: doc.plan.id }, remove: cur ? [{ id: cur.id, etag: cur.etag }] : [] },
+        )
+      }
+      currentRef.current = ref
+      persisted.current = doc
+      setSavedAt(new Date())
+      setSaveError(null)
+    } catch (error) {
+      // Only the type is logged: messages may quote data (ADR-0001).
+      const name = errorName(error)
+      console.error('Automatisch bewaren mislukt:', name)
+      if (error instanceof ConflictError) {
+        // Een ander tabblad bewaarde dit plan (of verving het). Overschrijven zou zijn werk
+        // wissen; zelf samenvoegen doen we niet (ADR-0006). Herladen beslist de gebruiker.
+        stopped.current = true
+        pending.current = null
+        setConflict(true)
+      } else {
+        // Usually QuotaExceededError. The UI shows a Notice, and no longer claims the plan is stored.
+        setSaveError(name)
+      }
+      setSavedAt(null)
+    }
+  }, [store])
+
+  const scheduleSave = useCallback((doc: Doc) => {
+    const queued = pending.current !== null
+    pending.current = doc
+    // A task that has not started yet will pick up the newest doc.
+    if (queued) return
+    queue.current = queue.current.then(async () => {
+      const next = pending.current
+      pending.current = null
+      if (next && !stopped.current) await saveOne(next)
+    })
+  }, [saveOne])
+
+  /** Forgets everything: IndexedDB, localStorage leftovers, undo history and the current plan. */
+  const wipe = useCallback(async (): Promise<void> => {
+    for (const k of [DOCUMENT_KEY, LEGACY_KEY, ...LOCAL_STORAGE_KEYS]) {
+      try {
+        storage.removeItem(k)
+      } catch {
+        // Niets te wissen als localStorage niet bereikbaar is.
+      }
+    }
+    const fresh = freshDoc()
     lastKey.current = null
-    skipSave.current = true
-    setHistory({ past: [], present: freshDoc(), future: [] })
+    pending.current = null
+    persisted.current = fresh
+    currentRef.current = null
+    stopped.current = false
+    setHistory({ past: [], present: fresh, future: [] })
     setReadOnlyBoth(null)
-    // The newer document is gone, so autosave may write again.
+    // The protected document is gone, so autosave may write again; also after a conflict.
     setBlocked(null)
+    setConflict(false)
     setSavedAt(null)
     // No autosave follows a wipe, so reset what the last one measured.
     setBytes(0)
     setSaveError(null)
-  }, [setReadOnlyBoth])
+    setRecovered([])
+    setRemovedImages(0)
+    // After a save that may still be running: otherwise it would write the plan back.
+    const run = queue.current.then(() => store.clear())
+    queue.current = run.catch(() => {})
+    await run
+  }, [store, storage, setReadOnlyBoth])
 
   const undo = useCallback(() => {
-    if (readOnlyRef.current) return
+    if (readOnlyRef.current || statusRef.current !== 'ready') return
     lastKey.current = null
     setHistory((h) =>
       h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h,
@@ -164,7 +322,7 @@ export function usePlanStore() {
   }, [])
 
   const redo = useCallback(() => {
-    if (readOnlyRef.current) return
+    if (readOnlyRef.current || statusRef.current !== 'ready') return
     lastKey.current = null
     setHistory((h) =>
       h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h,
@@ -174,44 +332,34 @@ export function usePlanStore() {
   /** The current plan as a `.binnenzak` file (sanitized). Throws a FormatError when it cannot. */
   const fileText = useCallback(() => serializePlan(history.present.plan, history.present.meta), [history.present])
 
-  // Autosave shortly after the last change.
+  const dismissRecovered = useCallback(() => setRecovered([]), [])
+
+  // Autosave shortly after the last change. Only to IndexedDB, never to a file.
   useEffect(() => {
-    if (skipSave.current) {
-      // Right after wiping: don't write an empty plan back to storage.
-      skipSave.current = false
-      return
-    }
-    // A document from a newer version is in storage: overwriting it would lose data (spec §4).
-    if (blocked) return
-    const timer = setTimeout(() => {
-      try {
-        // One serialization for both saving and measuring (ADR-0003 punt 6 size limits).
-        const json = serializeForStorage(history.present)
-        setBytes(planBytes(json))
-        persistDocument(localStorage, json)
-        setSavedAt(new Date())
-        setSaveError(null)
-      } catch (error) {
-        // Usually QuotaExceededError (~5 million characters per origin). Only the type is
-        // logged: messages may quote data (ADR-0001). The UI shows a Notice, and no longer
-        // claims the plan is stored on this device.
-        const name = errorName(error)
-        console.error('Automatisch bewaren mislukt:', name)
-        setSaveError(name)
-        setSavedAt(null)
-      }
-    }, 600)
+    if (status !== 'ready' || blocked || conflict || unavailable) return
+    // Nothing changed since loading or the last save: do not rewrite what is stored.
+    if (history.present === persisted.current) return
+    const doc = history.present
+    const timer = setTimeout(() => scheduleSave(doc), AUTOSAVE_MS)
     return () => clearTimeout(timer)
-  }, [history.present, blocked])
+  }, [history.present, status, blocked, conflict, unavailable, scheduleSave])
 
   return {
+    /** 'loading' until the stored plan is known; nothing is editable or saved before that. */
+    status,
     /** What the app shows: the read-only plan when one is open, otherwise the own plan. */
     plan: readOnly?.plan ?? history.present.plan,
     /** The own, editable plan (also while a read-only plan is shown). */
     documentPlan: history.present.plan,
+    /** Id of the own document (the envelope id). */
+    documentId: history.present.plan.id,
     readOnly: readOnly !== null,
     /** Set when autosave is off for this session, with the reason (a FormatError code). */
     autosaveBlocked: blocked,
+    /** Another tab changed this plan: autosave is off until the user reloads. */
+    autosaveConflict: conflict,
+    /** IndexedDB cannot be used (error name): autosave is off this session. */
+    storageUnavailable: unavailable,
     update,
     replace,
     openReadOnly,
@@ -224,10 +372,13 @@ export function usePlanStore() {
     canRedo: !readOnly && history.future.length > 0,
     savedAt,
     /** Images removed from the stored plan while loading it (external URLs), for a one-time notice. */
-    loadRemovedImages: initial.removedImages,
+    loadRemovedImages: removedImages,
     /** Size of the plan as UTF-8 `.binnenzak` JSON at the last autosave (0 before the first one). */
     planBytes: bytes,
     /** Error type of the last failed autosave, or null when the last one succeeded. */
     saveError,
+    /** Copies of stored content that could not be opened (kept in IndexedDB backups). */
+    recovered,
+    dismissRecovered,
   }
 }

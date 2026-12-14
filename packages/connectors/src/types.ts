@@ -93,6 +93,8 @@ export interface LocalStore extends StorageConnector {
    * transactie. Faalt de save (bv. ConflictError), dan gebeurt er niets.
    */
   saveAtomic(text: string, opts: SaveOptions, extra: AtomicExtra): Promise<DocumentRef>
+  /** Alleen `extra` (meta, verwijderen, back-ups), zonder document, in één transactie. */
+  commit(extra: AtomicExtra): Promise<void>
   /** Verplaatst een document naar de back-ups (en wist de meta-sleutels in `clearMeta`), in één transactie. */
   moveToBackup(ref: DocumentRef, reason: string, clearMeta?: string[]): Promise<number>
   listBackups(): Promise<BackupRecord[]>
@@ -104,8 +106,19 @@ export interface LocalStore extends StorageConnector {
 
 export interface AtomicExtra {
   meta?: Record<string, unknown>
-  /** Ids van documenten die in dezelfde transactie verdwijnen. */
-  remove?: string[]
+  /**
+   * Documenten die in dezelfde transactie verdwijnen, met de etag die de app het laatst zag.
+   * Waarom met etag: een ander tabblad kan dat document intussen bewaard hebben; dan is
+   * verwijderen gegevensverlies en faalt alles met een ConflictError. Een document dat al weg
+   * is, telt niet als conflict.
+   */
+  remove?: { id: string; etag: string }[]
+  /**
+   * ConflictError (en niets gebeurt) als één van deze meta-sleutels al gezet is. Zo kan een
+   * eenmalige stap (de migratie uit localStorage) niet twee keer gebeuren, ook niet als twee
+   * tabbladen tegelijk starten.
+   */
+  metaAbsent?: string[]
   /** Ruwe teksten die als back-up bewaard worden, met een foutcode als reden. */
   backups?: { text: string; reason: string }[]
 }

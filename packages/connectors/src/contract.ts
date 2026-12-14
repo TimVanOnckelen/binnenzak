@@ -256,7 +256,7 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       const old = await store.save(doc('oud'), { id: 'oud', name: 'oud' })
       const ref = await store.saveAtomic(doc('nieuw'), { id: 'nieuw', name: 'n' }, {
         meta: { current: 'nieuw' },
-        remove: ['oud'],
+        remove: [{ id: 'oud', etag: old.etag }],
         backups: [{ text: `{kapot ${MARKER_TEXT}`, reason: 'geen-json' }],
       })
       expect((await store.open(ref)).text).toBe(doc('nieuw'))
@@ -272,13 +272,58 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       const keep = await store.save(doc('b'), { id: 'b', name: 'b' })
       const e = await caught(store.saveAtomic(doc('x'), { id: 'a', name: 'a' }, {
         meta: { current: 'a' },
-        remove: ['b'],
+        remove: [{ id: 'b', etag: keep.etag }],
         backups: [{ text: 'x', reason: 'r' }],
       }))
       expect(e).toBeInstanceOf(ConflictError)
       expect(await store.getMeta('current')).toBeUndefined()
       expect((await store.open(keep)).text).toBe(doc('b'))
       expect(await store.listBackups()).toEqual([])
+    }))
+
+    it('saveAtomic weigert een document te verwijderen dat een ander tabblad intussen bewaarde', withStore(async ({ store, second }) => {
+      const other = await second()
+      const old = await store.save(doc('oud'), { id: 'oud', name: 'oud' })
+      const newer = await other.save(doc('oud, elders gewijzigd'), { ref: old, ifMatch: old.etag })
+      const e = await caught(store.saveAtomic(doc('nieuw'), { id: 'nieuw', name: 'n' }, {
+        meta: { current: 'nieuw' },
+        remove: [{ id: 'oud', etag: old.etag }],
+      }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect((await store.open(newer)).text).toBe(doc('oud, elders gewijzigd'))
+      expect(await caught(store.open({ ...newer, id: 'nieuw' }))).toBeInstanceOf(NotFoundError)
+      expect(await store.getMeta('current')).toBeUndefined()
+    }))
+
+    it('saveAtomic: een document dat al weg is, verwijderen is geen conflict', withStore(async ({ store }) => {
+      const ref = await store.saveAtomic(doc(1), { id: 'n', name: 'n' }, { remove: [{ id: 'weg', etag: 'x' }] })
+      expect((await store.open(ref)).text).toBe(doc(1))
+    }))
+
+    it('metaAbsent: een gezette sleutel laat de hele stap mislukken', withStore(async ({ store, second }) => {
+      const other = await second()
+      await other.setMeta({ eenmalig: true })
+      const e = await caught(store.saveAtomic(doc(1), { id: 'x', name: 'x' }, { metaAbsent: ['eenmalig'], meta: { current: 'x' }, backups: [{ text: 't', reason: 'r' }] }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect(await store.list()).toEqual([])
+      expect(await store.getMeta('current')).toBeUndefined()
+      expect(await store.listBackups()).toEqual([])
+      await expect(store.commit({ metaAbsent: ['eenmalig'], meta: { a: 1 } })).rejects.toBeInstanceOf(ConflictError)
+      expect(await store.getMeta('a')).toBeUndefined()
+      await store.commit({ metaAbsent: ['ander'], meta: { a: 1 } })
+      expect(await store.getMeta('a')).toBe(1)
+    }))
+
+    it('commit: back-ups en meta zonder document, atomair', withStore(async ({ store }) => {
+      const keep = await store.save(doc('b'), { id: 'b', name: 'b' })
+      await store.commit({ meta: { marker: true }, backups: [{ text: 'ruw', reason: 'geen-json' }] })
+      expect(await store.getMeta('marker')).toBe(true)
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['ruw'])
+      const e = await caught(store.commit({ meta: { marker: false }, remove: [{ id: 'b', etag: 'oud' }], backups: [{ text: 'x', reason: 'r' }] }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect(await store.getMeta('marker')).toBe(true)
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['ruw'])
+      expect((await store.open(keep)).text).toBe(doc('b'))
     }))
 
     it('moveToBackup bewaart de ruwe tekst ongewijzigd en haalt het document weg', withStore(async ({ store }) => {

@@ -6,6 +6,7 @@ import { usePlanStore } from './usePlanStore'
 import { FILE_EXTENSION, FormatError, MIME_TYPE, READ_MAX_BYTES } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import { FORMAT_ERROR_TEXT, errorCode, openBytes, type OpenedPlan } from './format/gezinsplan'
+import { errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
@@ -29,6 +30,13 @@ const TEXT_SAVE_FILE_FAILED = 'Bewaren als bestand is mislukt. Probeer het opnie
 const TEXT_READ_ONLY = FORMAT_ERROR_TEXT['nieuwere-payload']
 const TEXT_STORAGE_BLOCKED =
   'Op dit toestel staat een plan van een nieuwere versie van Gezinsplan. Automatisch bewaren staat uit, zodat dat plan niet overschreven wordt. Werk de app bij, of bewaar je werk als bestand.'
+const TEXT_STORAGE_BLOCKED_BROKEN =
+  'Je bewaarde plan kon niet geopend worden, en we konden er geen kopie van maken. Automatisch bewaren staat uit, zodat het niet overschreven wordt. Bewaar je werk als bestand.'
+const TEXT_CONFLICT =
+  'Dit plan is in een ander tabblad gewijzigd. Automatisch bewaren staat uit, zodat dat werk niet overschreven wordt. Herlaad de pagina om verder te werken.'
+const TEXT_STORAGE_UNAVAILABLE =
+  'Automatisch bewaren op dit toestel lukt niet in deze browser (bijvoorbeeld in een privévenster). Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
+const TEXT_WIPE_FAILED = 'Wissen is niet helemaal gelukt. Probeer het opnieuw, of wis de sitegegevens via de instellingen van je browser.'
 const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
 const TEXT_SAVE_FAILED =
   'Automatisch bewaren op dit toestel is mislukt, waarschijnlijk omdat het plan te groot is. Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
@@ -52,7 +60,8 @@ function App() {
 function PlanApp() {
   const notice = useNotice()
   const store = usePlanStore()
-  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked } = store
+  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable } = store
+  const loading = store.status === 'loading'
   const { notify: showNotice, dismiss: hideNotice } = notice
 
   // Stable getter on the latest plan: editors capture it once (see PlanContext.planBytes).
@@ -71,15 +80,23 @@ function PlanApp() {
 
   // A failed autosave must not go unnoticed: the user would think the plan is kept.
   useEffect(() => {
-    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: TEXT_SAVE_FAILED })
+    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: storageUnavailable ? TEXT_STORAGE_UNAVAILABLE : TEXT_SAVE_FAILED })
     else hideNotice('autosave')
-  }, [saveError, showNotice, hideNotice])
+  }, [saveError, storageUnavailable, showNotice, hideNotice])
 
-  // Autosave staat uit omdat er een plan van een nieuwere versie bewaard is (spec §4).
+  // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {
-    if (autosaveBlocked) showNotice({ id: 'autosave-blocked', tone: 'warning', text: TEXT_STORAGE_BLOCKED })
-    else hideNotice('autosave-blocked')
+    if (autosaveBlocked) {
+      const text = autosaveBlocked === 'ongeldig' ? TEXT_STORAGE_BLOCKED_BROKEN : TEXT_STORAGE_BLOCKED
+      showNotice({ id: 'autosave-blocked', tone: 'warning', text })
+    } else hideNotice('autosave-blocked')
   }, [autosaveBlocked, showNotice, hideNotice])
+
+  // Een ander tabblad bewaarde dit plan: niet stil verder overschrijven (#11, ADR-0006).
+  useEffect(() => {
+    if (autosaveConflict) showNotice({ id: 'autosave-conflict', tone: 'error', text: TEXT_CONFLICT })
+    else hideNotice('autosave-conflict')
+  }, [autosaveConflict, showNotice, hideNotice])
 
   // Images that were dropped from the autosave (#4): say so once instead of losing them silently.
   useEffect(() => {
@@ -271,16 +288,21 @@ function PlanApp() {
     }
   }, [printSrc, pageSize, orientation])
 
-  const wipe = () => {
+  const wipe = async () => {
     if (!window.confirm('Alles wat Gezinsplan op dit toestel bewaart wissen? Bewaar het plan eerst als bestand als je het nog nodig hebt. Dit kan niet ongedaan gemaakt worden.')) return
-    store.wipe()
-    setPage('A4', 'landscape')
-    localStorage.removeItem('gezinsplan_page_size')
-    localStorage.removeItem('gezinsplan_page_orientation')
+    setPageSize('A4')
+    setOrientation('landscape')
     setStep(0)
     setMode('overview')
     setInfo(null)
-    notify('Alle gegevens op dit toestel zijn gewist')
+    try {
+      // Wist ook de pagina-instellingen uit localStorage.
+      await store.wipe()
+      notify('Alle gegevens op dit toestel zijn gewist')
+    } catch (error) {
+      console.error('Wissen mislukt:', errorName(error))
+      notice.notify({ id: 'wipe', tone: 'error', text: TEXT_WIPE_FAILED, focus: true })
+    }
   }
 
   const selectFromPreview = (aspectId: string) => {
@@ -327,16 +349,16 @@ function PlanApp() {
             label="Bestand"
             className="btn"
             items={[
-              { label: 'Nieuw plan', onSelect: newPlan },
-              { label: 'Openen…', onSelect: openFile },
-              { label: 'Bewaren als bestand', onSelect: saveFile, disabled: readOnly },
-              { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true },
+              { label: 'Nieuw plan', onSelect: newPlan, disabled: loading },
+              { label: 'Openen…', onSelect: openFile, disabled: loading },
+              { label: 'Bewaren als bestand', onSelect: saveFile, disabled: readOnly || loading },
+              { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true, disabled: loading },
               { label: 'Exporteren als PNG', onSelect: exportPng, separatorBefore: true },
               { label: 'Exporteren als SVG', onSelect: exportSvg },
               { label: 'Over Gezinsplan', onSelect: () => setInfo('over'), separatorBefore: true },
               { label: 'Privacyverklaring', onSelect: () => setInfo('privacy') },
               { label: 'Cookieverklaring', onSelect: () => setInfo('cookies') },
-              { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true },
+              { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
           <button type="button" className="btn btn-ink" onClick={print} disabled={busy}>
@@ -348,7 +370,10 @@ function PlanApp() {
 
         <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
           <section className="editor-pane" aria-label="Plan bewerken" ref={editorPaneRef} tabIndex={-1}>
-            {readOnly ? (
+            {loading ? (
+              // Geen bewerkbare editor vóór het laden: een leeg plan zou het bewaarde overschrijven.
+              <p className="loading" role="status" aria-busy="true">Plan laden…</p>
+            ) : readOnly ? (
               <ReadOnlyPanel onClose={closeReadOnly} ownPlanKept={!autosaveBlocked} />
             ) : mode === 'overview' ? (
               <OverviewView onLoadExample={loadExample} />

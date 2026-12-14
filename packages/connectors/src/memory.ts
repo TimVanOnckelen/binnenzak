@@ -49,6 +49,20 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
     }
   }
 
+  function checkRemove(extra: AtomicExtra, keepId?: string) {
+    for (const k of extra.metaAbsent ?? []) if (data.meta.has(k)) throw new ConflictError()
+    for (const r of extra.remove ?? []) {
+      const d = data.documents.get(r.id)
+      if (r.id !== keepId && d && d.etag !== r.etag) throw new ConflictError()
+    }
+  }
+
+  function applyExtra(extra: AtomicExtra, keepId?: string) {
+    for (const r of extra.remove ?? []) if (r.id !== keepId) data.documents.delete(r.id)
+    for (const b of extra.backups ?? []) data.backups.push({ id: nextBackup++, text: b.text, reason: b.reason, at: new Date().toISOString() })
+    setMetaSync(extra.meta ?? {})
+  }
+
   function setMetaSync(entries: Record<string, unknown>) {
     for (const [k, v] of Object.entries(entries)) {
       if (v === undefined) data.meta.delete(k)
@@ -91,11 +105,15 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
     async saveAtomic(text, opts, extra: AtomicExtra) {
       // Alles eerst voorbereiden; pas daarna wijzigen. Zo is een fout altijd "niets gebeurd".
       const d = prepare(text, opts)
+      checkRemove(extra, d.id)
       data.documents.set(d.id, d)
-      for (const id of extra.remove ?? []) if (id !== d.id) data.documents.delete(id)
-      for (const b of extra.backups ?? []) data.backups.push({ id: nextBackup++, text: b.text, reason: b.reason, at: new Date().toISOString() })
-      setMetaSync(extra.meta ?? {})
+      applyExtra(extra, d.id)
       return toRef(d)
+    },
+
+    async commit(extra) {
+      checkRemove(extra)
+      applyExtra(extra)
     },
 
     async moveToBackup(ref, reason, clearMeta = []) {
