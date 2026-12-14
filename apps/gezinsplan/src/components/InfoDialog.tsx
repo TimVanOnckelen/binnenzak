@@ -1,5 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { IDB_DATABASES } from '../usePlanStore'
+import { TEXT_SHARED_LOGOUT } from './texts'
+
+/** Modus "gedeeld toestel" (#13): null in de gewone modus. */
+type SharedInfo = { idleMinutes: number } | null
 
 export type InfoTab = 'over' | 'privacy' | 'cookies'
 
@@ -20,11 +24,13 @@ export function InfoDialog({
   onTab,
   onClose,
   onWipe,
+  shared = null,
 }: {
   tab: InfoTab | null
   onTab: (tab: InfoTab) => void
   onClose: () => void
   onWipe: () => void
+  shared?: SharedInfo
 }) {
   const ref = useRef<HTMLDialogElement>(null)
 
@@ -57,8 +63,8 @@ export function InfoDialog({
       </div>
       <div className="info-body">
         {tab === 'over' && <About />}
-        {tab === 'privacy' && <Privacy onWipe={onWipe} />}
-        {tab === 'cookies' && <Cookies onWipe={onWipe} />}
+        {tab === 'privacy' && <Privacy onWipe={onWipe} shared={shared} />}
+        {tab === 'cookies' && <Cookies onWipe={onWipe} shared={shared} />}
       </div>
     </dialog>
   )
@@ -116,7 +122,35 @@ function Contact() {
   )
 }
 
-function Privacy({ onWipe }: { onWipe: () => void }) {
+const minutes = (n: number) => (n === 1 ? '1 minuut' : `${n} minuten`)
+
+/** Uitleg over de modus "gedeeld toestel". Altijd in de verklaring, met de stand van dit toestel. */
+function SharedDeviceSection({ shared }: { shared: SharedInfo }) {
+  return (
+    <>
+      <h2>Gedeelde toestellen</h2>
+      <p>
+        Een organisatie kan Gezinsplan instellen als <strong>gedeeld toestel</strong>, bijvoorbeeld voor een pc in een
+        leefgroep of teamlokaal. Gezinsplan bewaart dan niets op het toestel: het plan blijft alleen in het geheugen
+        van het tabblad. Bij de start wordt alles gewist wat er nog van Gezinsplan stond. Bij afmelden wordt alles
+        gewist, ook in de andere open tabbladen van Gezinsplan. Na een tijd zonder activiteit en bij het sluiten wordt
+        het tabblad gewist. De gebruiker kan dat niet uitzetten.
+      </p>
+      {shared ? (
+        <p>
+          <strong>Dit toestel is door je organisatie ingesteld als gedeeld toestel.</strong> Na{' '}
+          {minutes(shared.idleMinutes)} zonder activiteit wordt alles gewist, met een waarschuwing vooraf. Bewaar je
+          plan als bestand als je het later nog nodig hebt. Een bestand of afdruk die je maakt, blijft wel staan waar
+          je die bewaarde (bijvoorbeeld in Downloads).
+        </p>
+      ) : (
+        <p>Dit toestel is niet ingesteld als gedeeld toestel.</p>
+      )}
+    </>
+  )
+}
+
+function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo }) {
   return (
     <article>
       <h1 id="info-title">Privacyverklaring</h1>
@@ -131,11 +165,18 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
       <ul>
         <li>Gezinsplan draait volledig in je browser. Er is geen account, geen server-database en geen opslag in de cloud.</li>
         <li>De inhoud van je plan (namen, foto’s, notities) wordt <strong>nooit naar ons of naar derden verstuurd</strong>.</li>
-        <li>
-          Om je werk niet kwijt te raken, bewaart je browser het plan in de <em>lokale opslag</em> (IndexedDB) van dit
-          toestel. Alleen jij (of wie dit toestel met hetzelfde browserprofiel gebruikt) kan daarbij. Zie de
-          cookieverklaring voor de details.
-        </li>
+        {shared ? (
+          <li>
+            Op dit gedeelde toestel blijft het plan alleen in het geheugen van dit tabblad. Er wordt niets in de lokale
+            opslag van het toestel bewaard. Zie hieronder bij <em>Gedeelde toestellen</em>.
+          </li>
+        ) : (
+          <li>
+            Om je werk niet kwijt te raken, bewaart je browser het plan in de <em>lokale opslag</em> (IndexedDB) van dit
+            toestel. Alleen jij (of wie dit toestel met hetzelfde browserprofiel gebruikt) kan daarbij. Zie de
+            cookieverklaring voor de details.
+          </li>
+        )}
         <li>
           Afdrukken, exporteren (PNG, SVG) en bewaren als <code>.binnenzak</code>-bestand gebeuren lokaal. Het bestand
           komt terecht waar jij het opslaat. Oudere <code>.gpl</code>-bestanden kun je nog openen.
@@ -173,10 +214,12 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
         <li>Volg de regels van je organisatie over het delen van afdrukken en afbeeldingen.</li>
       </ul>
 
+      <SharedDeviceSection shared={shared} />
+
       <h2>Je gegevens wissen</h2>
       <p>Je kunt alles wat Gezinsplan op dit toestel bewaart in één keer wissen. Dit kan niet ongedaan gemaakt worden.</p>
       <button type="button" className="btn btn-danger" onClick={onWipe}>
-        Gegevens van dit toestel wissen
+        {shared ? TEXT_SHARED_LOGOUT : 'Gegevens van dit toestel wissen'}
       </button>
 
       <Contact />
@@ -184,7 +227,7 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
   )
 }
 
-function Cookies({ onWipe }: { onWipe: () => void }) {
+function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo }) {
   return (
     <article>
       <h1 id="info-title">Cookieverklaring</h1>
@@ -196,6 +239,13 @@ function Cookies({ onWipe }: { onWipe: () => void }) {
       </p>
 
       <h2>Lokale opslag</h2>
+      {shared && (
+        <p>
+          <strong>Op dit gedeelde toestel bewaart Gezinsplan niets van wat hieronder staat.</strong> Het plan en de
+          instellingen blijven alleen in het geheugen van het tabblad, en worden gewist bij afmelden, na een tijd zonder
+          activiteit en bij het sluiten.
+        </p>
+      )}
       <p>
         Wel bewaart je browser een paar gegevens in de lokale opslag van dit toestel. Die worden nooit verstuurd, ook
         niet naar ons. Ze zijn strikt nodig om de app te laten doen wat je vraagt, namelijk je werk bewaren. Daarom
@@ -250,7 +300,7 @@ function Cookies({ onWipe }: { onWipe: () => void }) {
         niets meer nadat je het sluit.
       </p>
       <button type="button" className="btn btn-danger" onClick={onWipe}>
-        Gegevens van dit toestel wissen
+        {shared ? TEXT_SHARED_LOGOUT : 'Gegevens van dit toestel wissen'}
       </button>
 
       <Contact />

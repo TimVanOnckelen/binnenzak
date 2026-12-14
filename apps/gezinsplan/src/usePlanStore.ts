@@ -67,9 +67,13 @@ let defaultStore: LocalStore | null = null
 /** One connection per tab, created on first use (not at import: tests inject their own). */
 const getDefaultStore = (): LocalStore => (defaultStore ??= createIndexedDbConnector({ app: APP_ID }))
 
-const NO_STORAGE: StorageLike = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+/**
+ * Opslag die niets bewaart. Ook voor de modus `shared` (#13): geen migratie uit localStorage en
+ * geen pagina-instellingen op het toestel.
+ */
+export const NO_STORAGE: StorageLike = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
 /** localStorage can itself throw (blocked cookies in some browsers); then there is nothing to migrate. */
-function getLocalStorage(): StorageLike {
+export function getLocalStorage(): StorageLike {
   try {
     return window.localStorage
   } catch {

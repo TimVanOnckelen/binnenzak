@@ -32,3 +32,32 @@ export const TEXT_BADGE_OFF = 'automatisch bewaren staat uit'
 export const textBadgeSavedAt = (d: Date) =>
   `bewaard om ${d.toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit', hour12: false })}`
 export const textBadgeFile = (name: string) => `Ook als bestand: ${name}`
+
+// Modus "gedeeld toestel" (#13, ADR-0007). Opgelegd door de organisatie; de gebruiker kan hem niet uitzetten.
+export const TEXT_SHARED_BADGE = 'Gedeeld toestel'
+const minutes = (n: number) => (n === 1 ? '1 minuut' : `${n} minuten`)
+export const textSharedExplain = (idleMinutes: number) =>
+  `Je organisatie heeft dit toestel ingesteld als gedeeld toestel. Gezinsplan bewaart hier niets: je plan blijft alleen in dit tabblad. Alles wordt gewist als je afmeldt, na ${minutes(idleMinutes)} zonder activiteit, of als je het tabblad sluit. Bewaar je plan als bestand als je het later nog nodig hebt.`
+export const TEXT_BADGE_TAB_ONLY = 'Alleen in dit tabblad'
+export const TEXT_BADGE_SHARED_STATUS = 'wordt gewist bij afmelden'
+export const TEXT_SHARED_LOGOUT = 'Afmelden en wissen'
+export const TEXT_SHARED_LOGOUT_CONFIRM =
+  'Afmelden en alles van Gezinsplan op dit toestel wissen? Ook andere open tabbladen van Gezinsplan worden gesloten en gewist.'
+export const TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED =
+  'Afmelden en alles van Gezinsplan op dit toestel wissen? Ook andere open tabbladen van Gezinsplan worden gesloten en gewist.\n\nJe plan is nog niet als bestand bewaard en gaat dan verloren. Kies Annuleren en bewaar het eerst als bestand (Bestand > Bewaren als bestand) als je het nog nodig hebt.'
+export const TEXT_SHARED_WIPE_INCOMPLETE = 'Niet alles kon gewist worden. Sluit de andere tabbladen van binnenzak.'
+export const TEXT_SHARED_LEGAL_NOTE = 'Gedeeld toestel: je plan blijft alleen in dit tabblad. Wij bewaren niets.'
+export const TEXT_SESSION_ENDED_TITLE = 'Je sessie is beëindigd'
+export const TEXT_SESSION_ENDED =
+  'Alles wat je in Gezinsplan deed, is van dit toestel gewist, ook in de andere open tabbladen van Gezinsplan in deze browser. Een plan dat je als bestand bewaarde, staat nog waar je het bewaard hebt.'
+export const TEXT_SESSION_ENDED_TAB =
+  'Wat in dit tabblad stond, is gewist. Staat Gezinsplan nog in een ander tabblad open, dan wordt dat apart gewist na een tijd zonder activiteit. Kies daar "Afmelden en wissen" om meteen alles te wissen. Een plan dat je als bestand bewaarde, staat nog waar je het bewaard hebt.'
+export const TEXT_SESSION_RESTART = 'Nieuwe sessie starten'
+export const TEXT_SESSION_ENDING = 'Alles wordt gewist…'
+export const TEXT_IDLE_TITLE = 'Werk je nog verder?'
+// Geen aftellende seconden: de tekst wordt één keer gezet en zou anders een verkeerde resterende tijd tonen (WCAG 2.2.1).
+// De waarschuwing komt hoogstens 60 s vooraf (warningLeadMs), dus "binnen een minuut" klopt altijd.
+export const textIdleWarning = () => {
+  return `Je was een tijd niet actief. Binnen een minuut wordt alles gewist, omdat dit een gedeeld toestel is. Werk je nog verder, kies dan "Ik werk verder". Niet bewaard werk gaat anders verloren.`
+}
+export const TEXT_IDLE_CONTINUE = 'Ik werk verder'

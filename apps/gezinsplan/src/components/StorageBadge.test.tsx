@@ -48,3 +48,14 @@ describe('StorageBadge (#11)', () => {
     expect(onClick).toHaveBeenCalled()
   })
 })
+
+describe('StorageBadge in de modus gedeeld toestel (#13)', () => {
+  it('zegt "Alleen in dit tabblad" en nooit "bewaard om" of "Op dit toestel"', () => {
+    const b = render({ shared: true, savedAt: new Date(2026, 11, 14, 14, 32) })
+    expect(b.textContent).toContain('Alleen in dit tabblad')
+    expect(b.textContent).toContain('wordt gewist bij afmelden')
+    expect(b.textContent).not.toContain('bewaard om')
+    expect(b.textContent).not.toContain('Op dit toestel')
+    expect(b.dataset.state).toBe('shared')
+  })
+})
