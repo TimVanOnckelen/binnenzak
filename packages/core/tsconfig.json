@@ -1,0 +1,12 @@
+{
+  // Eigen typecheck per pakket (#9/PR #74): `npm run build` in de root draait `build` in elke
+  // workspace, zodat CI dit pakket controleert, los van wat een app toevallig importeert.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "types": ["vite/client"]
+  },
+  "include": ["src"]
+}
