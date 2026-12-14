@@ -38,4 +38,4 @@ npm run build
 - `src/components/Views.tsx`: overzicht, stappen, nakijken
 - `src/components/DomainEditor.tsx`, `RichText.tsx`: bewerken van domeinen en punten
 - `src/components/PlanPreview.tsx`: afdrukvoorbeeld, automatische schikking, export
-- `src/types/planDSL.ts`: DSL-parser (alleen nog om oude tekstcode te importeren; de code-editor is uit de interface)
+- `src/types/planDSL.ts`: DSL-parser, alleen om oude plannen als tekstcode (.txt) te importeren via Bestand › Openen; de code-editor is uit de interface
