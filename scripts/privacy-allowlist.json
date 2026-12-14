@@ -1,0 +1,60 @@
+{
+  "$comment": "Allowlist van de privacy-guard (ADR-0001, architectuur §8.6, #6). Alleen exacte hostnamen, geen wildcards: elk subdomein apart. soort 'verbinding' = de app maakt er contact mee en het domein staat in de CSP en is getoetst in docs/specs/leveranciers.md (ADR-0010). soort 'tekst' = komt alleen als tekst voor (namespace, link, foutmelding) en mag nooit geladen worden; de CSP (#2) bewaakt dat. Een nieuw domein vraagt een motivatie in de PR. Zie README, 'Een domein toevoegen aan de allowlist'.",
+  "domeinen": [
+    {
+      "domein": "www.w3.org",
+      "soort": "tekst",
+      "reden": "XML-namespaces in SVG en in de DOM-code van React en ProseMirror (bv. http://www.w3.org/2000/svg). Een namespace is een identifier, de browser laadt er niets van."
+    },
+    {
+      "domein": "react.dev",
+      "soort": "tekst",
+      "reden": "Links in de foutmeldingen van React in de productiebuild (react.dev/errors/...). Alleen tekst."
+    },
+    {
+      "domein": "prosemirror.net",
+      "soort": "tekst",
+      "reden": "Link in een foutmelding van ProseMirror (editor van Tiptap). Alleen tekst."
+    },
+    {
+      "domein": "xeweb.be",
+      "soort": "tekst",
+      "reden": "Website van de uitgever, als gewone link in het info-venster (src/components/InfoDialog.tsx). De gebruiker opent die zelf; de app laadt er niets van."
+    },
+    {
+      "domein": "api.binnenzak.be",
+      "soort": "verbinding",
+      "reden": "Eigen licentie-API, nooit met inhoud (ADR-0001, ADR-0005). Staat in de CSP van architectuur §8.1."
+    },
+    {
+      "domein": "graph.microsoft.com",
+      "soort": "verbinding",
+      "reden": "Microsoft Graph, de opslag van de klantorganisatie zelf (ADR-0002). Staat in de CSP van architectuur §8.1."
+    },
+    {
+      "domein": "login.microsoftonline.com",
+      "soort": "verbinding",
+      "reden": "Aanmelden bij Microsoft Entra ID van de klantorganisatie (ADR-0002). Staat in de CSP van architectuur §8.1."
+    },
+    {
+      "domein": "www.googleapis.com",
+      "soort": "verbinding",
+      "reden": "Google Drive van de klantorganisatie (ADR-0002). Staat in de CSP van architectuur §8.1."
+    },
+    {
+      "domein": "oauth2.googleapis.com",
+      "soort": "verbinding",
+      "reden": "Aanmelden bij Google Workspace van de klantorganisatie (ADR-0002). Staat in de CSP van architectuur §8.1."
+    },
+    {
+      "domein": "accounts.google.com",
+      "soort": "verbinding",
+      "reden": "Aanmelden bij Google Workspace van de klantorganisatie (ADR-0002). Staat in de CSP van architectuur §8.1."
+    },
+    {
+      "domein": "docs.google.com",
+      "soort": "verbinding",
+      "reden": "Google Picker voor de Drive van de klantorganisatie (ADR-0002). Staat in de CSP van architectuur §8.1."
+    }
+  ]
+}

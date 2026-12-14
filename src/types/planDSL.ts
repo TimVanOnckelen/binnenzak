@@ -12,7 +12,7 @@ export interface DSLParseError {
  *
  * ## School/Werk (#FF6B6B)
  * - Studeert **informatica** en *programmeren*
- * - ![Code](https://example.com/code.jpg)
+ * - ![Code](https://voorbeeld.example/code.jpg)
  *
  * ### Vakken (#FF8C8C)
  * - Wiskunde: zeer goed
@@ -521,7 +521,7 @@ Een aparte, ingesprongen regel met markdown afbeeldingsyntax:
 ## QR-code toevoegen aan een detail
 \`\`\`
 - Hoofdtitel van detail
-  [qr: https://example.com]
+  [qr: https://voorbeeld.example]
 \`\`\`
 De QR-code wordt automatisch gegenereerd zodra je de code toepast.
 
@@ -577,6 +577,6 @@ Details kunnen subsecties hebben die horizontaal naast elkaar worden weergegeven
   * Moeder: lerares
   * Broer: 8 jaar oud
 - Contactkaart
-  [qr: https://example.com/contact]
+  [qr: https://voorbeeld.example/contact]
 \`\`\`
 `;

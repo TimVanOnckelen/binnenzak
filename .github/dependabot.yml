@@ -1,0 +1,39 @@
+# Automatische dependency-updates als PR (#6).
+# Dependabot draait binnen GitHub, dat als gedocumenteerde uitzondering in
+# docs/specs/leveranciers.md staat (ADR-0010). Renovate (Mend) is bewust niet gekozen:
+# dat is een nieuwe leverancier buiten de EU zonder toets.
+#
+# Elke update-PR doorloopt ci.yml, dus ook de privacy-guard: brengt een nieuwe versie een
+# nieuw extern domein mee, dan wordt de PR rood en beslist een mens.
+#
+# Door een mens aan te zetten in de repo-instellingen: "Dependabot security updates".
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Brussels
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+    groups:
+      productie:
+        dependency-type: production
+        update-types: [minor, patch]
+      ontwikkeling:
+        dependency-type: development
+        update-types: [minor, patch]
+    # Major-versies vallen buiten de groepen en komen elk als aparte PR binnen.
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Europe/Brussels
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: ci

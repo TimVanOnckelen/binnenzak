@@ -50,7 +50,7 @@ Alleen voor leveranciers die **geen klantgegevens, metadata van eindgebruikers o
 
 | Leverancier | Rol | Waarom een uitzondering | Maatregelen | Herzien |
 |---|---|---|---|---|
-| **GitHub** (Microsoft, VS) | Code, issues, CI en releases | Alleen broncode (die is publiek onder de FSL) en issues. Geen klantdata | De issue-formulieren waarschuwen voor cliëntgegevens. Reproduceerbare builds met gepubliceerde checksums ([#6](https://github.com/TimVanOnckelen/gezinsplan/issues/6)), zodat iedereen kan nagaan dat de uitgeleverde code overeenkomt met de bron. De deploy-secrets zijn beperkt tot de upload | 2027-12 |
+| **GitHub** (Microsoft, VS) | Code, issues, CI, releases en dependency-updates (Dependabot) | Alleen broncode (die is publiek onder de FSL) en issues. Geen klantdata | De issue-formulieren waarschuwen voor cliëntgegevens. Reproduceerbare builds met gepubliceerde checksums ([#6](https://github.com/TimVanOnckelen/gezinsplan/issues/6)), zodat iedereen kan nagaan dat de uitgeleverde code overeenkomt met de bron. Dependabot draait binnen GitHub en ziet alleen de manifesten en lockfile. De deploy-secrets zijn beperkt tot de upload | 2027-12 |
 | **Anthropic** (VS) | Claude-agents en de code-review in CI | Ziet alleen code, issues en PR's. Geen klantdata | `CLAUDE.md` verbiedt klantdata in de repo. Er komt nooit data van gebruikers in prompts | 2027-12 |
 | **npm-registry** (GitHub/Microsoft, VS) | Dependencies bij de build | Alleen bij het bouwen. Gebruikers maken geen contact | Lockfile, `npm ci` en een dependency-audit in CI. Niets laden vanaf een CDN in productie | 2027-12 |
 

@@ -428,7 +428,7 @@ Uit een korte review van de huidige code:
 | 3 | Het plan staat onversleuteld in `localStorage` | Op een gedeelde pc (bureau, leefgroep) kan de volgende gebruiker het zien | Naar IndexedDB verhuizen, met een optie "versleuteld lokaal bewaren" en een "sessiemodus" die alles wist bij afsluiten |
 | 4 | Geen CSP of security-headers in de hostingconfig | Er is geen technische garantie dat data niet weglekt | headers uit §8 in de config van de EU-host (B-05) |
 | 5 | De QR-code bevat vrije tekst of een URL | Prima, maar gebruikers kunnen er persoonsgegevens in zetten | Korte hint in de UI |
-| 6 | CI draait op Node 18 (end-of-life) | Onderhoud en security | Naar Node 22 LTS |
+| 6 | CI draait op Node 18 (end-of-life) | Onderhoud en security | Naar Node 22 LTS. Stand issue #6: CI op Node 22 (`.nvmrc`), met privacy-guard op bron en build (§8.6), `npm audit` en een controle op reproduceerbare builds; releases krijgen gepubliceerde SHA-256-checksums (nog niet ondertekend) |
 
 ---
 
