@@ -11,7 +11,7 @@ Gezinsplan slaat **geen** gegevens op. Alles draait in de browser:
 - exporteren (PNG/SVG), afdrukken en bewaren als `.gpl`-bestand gebeuren lokaal;
 - via *Bestand › Gegevens van dit toestel wissen* verdwijnt alles.
 
-De privacy- en cookieverklaring staan in de app (`src/components/InfoDialog.tsx`). Voeg je ooit een externe dienst toe, werk die teksten dan bij. Een contactadres kan je invullen in `PRIVACY_CONTACT` in hetzelfde bestand.
+De privacy- en cookieverklaring staan in de app (`src/components/InfoDialog.tsx`). Voeg je ooit een externe dienst toe, werk die teksten dan bij. De gegevens van de aanbieder staan in `PUBLISHER` in hetzelfde bestand.
 
 ## Werken met de app
 

@@ -2,11 +2,16 @@ import { useEffect, useRef } from 'react'
 
 export type InfoTab = 'over' | 'privacy' | 'cookies'
 
-/**
- * Contact for privacy questions. Left empty on purpose: fill in an address
- * (e.g. 'mailto:…' or a web page) to show a contact line in the statements.
- */
-const PRIVACY_CONTACT = ''
+/** Who offers Gezinsplan; shown in the statements and on the About tab. */
+const PUBLISHER = {
+  name: 'Tim Van Onckelen',
+  company: 'XeWeb',
+  website: 'https://xeweb.be',
+  websiteLabel: 'xeweb.be',
+  street: 'Seraphin De Grootestraat 97',
+  city: '2100 Deurne',
+  companyNumber: 'BE 0672.654.319',
+}
 const LAST_UPDATED = '14 december 2026'
 
 export function InfoDialog({
@@ -76,21 +81,36 @@ function About() {
       </ul>
       <h2>Wie maakt dit?</h2>
       <p>
-        Gezinsplan is een hobbyproject van Tim Van Onckelen. Het is gratis te gebruiken, zonder formele ondersteuning
-        en op eigen risico.
+        Gezinsplan is een hobbyproject van Tim Van Onckelen (XeWeb). Het is gratis te gebruiken, zonder formele
+        ondersteuning en op eigen risico.
       </p>
+      <PublisherAddress />
     </article>
   )
 }
 
+function PublisherAddress() {
+  return (
+    <address className="publisher">
+      {PUBLISHER.name} – {PUBLISHER.company}
+      <br />
+      {PUBLISHER.street}, {PUBLISHER.city}
+      <br />
+      Ondernemingsnummer {PUBLISHER.companyNumber}
+      <br />
+      <a href={PUBLISHER.website} target="_blank" rel="noopener noreferrer">
+        {PUBLISHER.websiteLabel}
+      </a>
+    </address>
+  )
+}
+
 function Contact() {
-  if (!PRIVACY_CONTACT) return null
   return (
     <>
-      <h2>Vragen</h2>
-      <p>
-        Vragen over deze verklaring? <a href={PRIVACY_CONTACT}>Neem contact op</a>.
-      </p>
+      <h2>Wie biedt Gezinsplan aan?</h2>
+      <PublisherAddress />
+      <p>Vragen over deze verklaring? Neem contact op via de website hierboven.</p>
     </>
   )
 }
