@@ -28,7 +28,7 @@ export function qrImage(text: string): string {
   qr.make()
   const src = qr.createDataURL(6, 4)
   // Escape the text: it ends up inside an attribute of HTML that is rendered as markup.
-  const alt = `QR-code: ${text}`.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const alt = t('richText.qrAlt', { tekst: text }).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   return `<img src="${src}" alt="${alt}" />`
 }
 

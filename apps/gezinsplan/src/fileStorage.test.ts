@@ -4,7 +4,7 @@ import { FormatError } from '@binnenzak/core'
 import { fixture } from '../../../packages/core/src/testkit'
 import { openText } from './format/gezinsplan'
 import { activeLink, canLinkOpenedFile, openFileErrorText, saveFileErrorNotice } from './fileStorage'
-import { TEXT_FILE_CONFLICT, TEXT_OPEN_FAILED, TEXT_SAVE_FILE_FAILED } from './components/texts'
+import { textFileConflict, textOpenFailed, textSaveFileFailed } from './components/texts'
 
 describe('bestanden openen en bewaren (#11)', () => {
   it('annuleren van een kiezer is geen fout', () => {
@@ -13,15 +13,15 @@ describe('bestanden openen en bewaren (#11)', () => {
   })
 
   it('conflict, verdwenen bestand of geen toestemming: aanbieden om als nieuw bestand te bewaren', () => {
-    expect(saveFileErrorNotice(new ConflictError())).toEqual({ text: TEXT_FILE_CONFLICT, offerSaveAsNew: true })
+    expect(saveFileErrorNotice(new ConflictError())).toEqual({ text: textFileConflict(), offerSaveAsNew: true })
     expect(saveFileErrorNotice(new NotFoundError())?.offerSaveAsNew).toBe(true)
     expect(saveFileErrorNotice(new PermissionError())?.offerSaveAsNew).toBe(true)
-    expect(saveFileErrorNotice(new StorageError('QuotaExceededError'))).toEqual({ text: TEXT_SAVE_FILE_FAILED, offerSaveAsNew: false })
+    expect(saveFileErrorNotice(new StorageError('QuotaExceededError'))).toEqual({ text: textSaveFileFailed(), offerSaveAsNew: false })
   })
 
   it('een FormatError bij openen krijgt de vaste tekst per code, anders een algemene tekst', () => {
     expect(openFileErrorText(new FormatError('te-groot'))).toBe('Dit bestand is te groot om te openen.')
-    expect(openFileErrorText(new PermissionError())).toBe(TEXT_OPEN_FAILED)
+    expect(openFileErrorText(new PermissionError())).toBe(textOpenFailed())
   })
 
   it('alleen een .binnenzak-document van deze versie wordt aan zijn bestand gekoppeld', () => {

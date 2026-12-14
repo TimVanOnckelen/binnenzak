@@ -1,4 +1,4 @@
-import { t } from './i18n'
+import { t, useLocale } from './i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react-icons/fi'
 import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
@@ -8,7 +8,7 @@ import { useTheme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
 import { FILE_EXTENSION } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
-import { FORMAT_ERROR_TEXT, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
+import { formatErrorText, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
 import { OLD_KEY_REASON, errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
@@ -42,23 +42,23 @@ import {
   type FileLink,
 } from './fileStorage'
 import {
-  TEXT_BACKUP_REMINDER,
-  TEXT_BACKUP_REMINDER_ACTION,
-  TEXT_RECOVERED,
-  TEXT_RECOVERED_DELETE,
-  TEXT_RECOVERED_DELETE_CONFIRM,
-  TEXT_RECOVERED_DELETE_FAILED,
-  TEXT_RECOVERED_OLD,
-  TEXT_RECOVERED_SAVE,
-  TEXT_RECOVERED_SAVED,
-  TEXT_SAVE_AS_NEW,
-  TEXT_SAVE_FILE_FAILED,
-  TEXT_SESSION_ENDING,
-  TEXT_SHARED_LEGAL_NOTE,
-  TEXT_SHARED_LOGOUT,
-  TEXT_SHARED_LOGOUT_CONFIRM,
-  TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED,
-  TEXT_SHARED_WIPE_INCOMPLETE,
+  textBackupReminder,
+  textBackupReminderAction,
+  textRecovered,
+  textRecoveredDelete,
+  textRecoveredDeleteConfirm,
+  textRecoveredDeleteFailed,
+  textRecoveredOld,
+  textRecoveredSave,
+  textRecoveredSaved,
+  textSaveAsNew,
+  textSaveFileFailed,
+  textSessionEnding,
+  textSharedLegalNote,
+  textSharedLogout,
+  textSharedLogoutConfirm,
+  textSharedLogoutConfirmUnsaved,
+  textSharedWipeIncomplete,
   textRecoveredMore,
 } from './components/texts'
 
@@ -71,26 +71,22 @@ const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
-const TEXT_READ_ONLY = FORMAT_ERROR_TEXT['nieuwere-payload']
-const TEXT_STORAGE_BLOCKED =
-  t('app.storageBlocked')
-const TEXT_STORAGE_BLOCKED_BROKEN =
-  t('app.storageBlockedBroken')
-const TEXT_CONFLICT =
-  t('app.conflict')
-const TEXT_STORAGE_UNAVAILABLE =
-  t('app.storageUnavailable')
-const TEXT_WIPE_FAILED = t('app.wipeFailed')
-const TEXT_EXPORT_FAILED = t('app.exportFailed')
-const TEXT_SAVE_FAILED =
-  t('app.saveFailed')
-const TEXT_SIZE: Record<Exclude<PlanSizeLevel, 'ok'>, string> = {
+const textReadOnly = () => formatErrorText('nieuwere-payload')
+const textStorageBlocked = () => t('app.storageBlocked')
+const textStorageBlockedBroken = () => t('app.storageBlockedBroken')
+const textConflict = () => t('app.conflict')
+const textStorageUnavailable = () => t('app.storageUnavailable')
+const textWipeFailed = () => t('app.wipeFailed')
+const textExportFailed = () => t('app.exportFailed')
+const textSaveFailed = () => t('app.saveFailed')
+const textSize = (): Record<Exclude<PlanSizeLevel, 'ok'>, string> => ({
   warn: t('app.sizeWarn'),
   over: t('app.sizeOver'),
-}
+})
 const textImagesRemoved = (n: number) => t('app.imagesRemoved', { n })
 
 function App() {
+  useLocale() // een taalwissel zonder herladen tekent de hele app opnieuw (#83)
   const { policy, sessionEnded, endReason, startWipe } = useDeviceSession()
   const [ending, setEnding] = useState(false)
   // Modus "gedeeld toestel" (#13): afmelden of inactiviteit. Het plan verdwijnt meteen van het
@@ -110,7 +106,7 @@ function App() {
   useSessionEndedBroadcast(policy.mode === 'shared' && !sessionEnded && !ending, endFromOtherTab)
   if (policy.mode === 'shared' && sessionEnded)
     return <SessionEnded reason={endReason ?? 'afgemeld'} wipeIncomplete={startWipe?.ok === false} />
-  if (ending) return <p className="loading" role="status">{TEXT_SESSION_ENDING}</p>
+  if (ending) return <p className="loading" role="status">{textSessionEnding()}</p>
   return (
     <NoticeProvider>
       <PlanApp onEndSession={endSession} />
@@ -139,26 +135,26 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const sizeLevel = planSizeLevel(store.planBytes)
   useEffect(() => {
     if (sizeLevel === 'ok') hideNotice('plan-size')
-    else showNotice({ id: 'plan-size', tone: sizeLevel === 'over' ? 'error' : 'warning', text: TEXT_SIZE[sizeLevel] })
+    else showNotice({ id: 'plan-size', tone: sizeLevel === 'over' ? 'error' : 'warning', text: textSize()[sizeLevel] })
   }, [sizeLevel, showNotice, hideNotice])
 
   // A failed autosave must not go unnoticed: the user would think the plan is kept.
   useEffect(() => {
-    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: storageUnavailable ? TEXT_STORAGE_UNAVAILABLE : TEXT_SAVE_FAILED })
+    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: storageUnavailable ? textStorageUnavailable() : textSaveFailed() })
     else hideNotice('autosave')
   }, [saveError, storageUnavailable, showNotice, hideNotice])
 
   // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {
     if (autosaveBlocked) {
-      const text = autosaveBlocked === 'ongeldig' ? TEXT_STORAGE_BLOCKED_BROKEN : TEXT_STORAGE_BLOCKED
+      const text = autosaveBlocked === 'ongeldig' ? textStorageBlockedBroken() : textStorageBlocked()
       showNotice({ id: 'autosave-blocked', tone: 'warning', text })
     } else hideNotice('autosave-blocked')
   }, [autosaveBlocked, showNotice, hideNotice])
 
   // Een ander tabblad bewaarde dit plan: niet stil verder overschrijven (#11, ADR-0006).
   useEffect(() => {
-    if (autosaveConflict) showNotice({ id: 'autosave-conflict', tone: 'error', text: TEXT_CONFLICT })
+    if (autosaveConflict) showNotice({ id: 'autosave-conflict', tone: 'error', text: textConflict() })
     else hideNotice('autosave-conflict')
   }, [autosaveConflict, showNotice, hideNotice])
 
@@ -201,7 +197,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // Modus "gedeeld toestel" (#13): restanten die bij de start niet gewist konden worden.
   const startWipeFailed = device.startWipe?.ok === false
   useEffect(() => {
-    if (startWipeFailed) showNotice({ id: 'start-wipe', tone: 'error', text: TEXT_SHARED_WIPE_INCOMPLETE })
+    if (startWipeFailed) showNotice({ id: 'start-wipe', tone: 'error', text: textSharedWipeIncomplete() })
   }, [startWipeFailed, showNotice])
 
   // Welk plan het laatst als bestand bewaard werd. Waarom: in de modus `shared` gaat al de rest
@@ -223,7 +219,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const endIdle = useCallback(() => endSession('tabblad'), [endSession])
   const idle = useIdleWipe(shared, device.policy.idleTimeoutMs, endIdle)
   const logout = () => {
-    if (!window.confirm(unsavedWork ? TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED : TEXT_SHARED_LOGOUT_CONFIRM)) return
+    if (!window.confirm(unsavedWork ? textSharedLogoutConfirmUnsaved() : textSharedLogoutConfirm())) return
     endSession('afgemeld')
   }
 
@@ -262,13 +258,13 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     shownRecovered.current = id
     if (!recoveredCopy || !id) return
     const saved = savedCopy === recoveredCopy
-    const base = saved ? TEXT_RECOVERED_SAVED : recoveredCopy.reason === OLD_KEY_REASON ? TEXT_RECOVERED_OLD : TEXT_RECOVERED
+    const base = saved ? textRecoveredSaved() : recoveredCopy.reason === OLD_KEY_REASON ? textRecoveredOld() : textRecovered()
     showNotice({
       id,
       tone: 'warning',
       text: recoveredMore > 0 ? base + textRecoveredMore(recoveredMore) : base,
       action: {
-        label: TEXT_RECOVERED_SAVE,
+        label: textRecoveredSave(),
         onSelect: () => {
           files.save(recoveredCopy.text, { name: `gezinsplan-kopie${FILE_EXTENSION}` }).then(() => {
             // De melding blijft staan (met de focus op dezelfde knop) en zegt dat het gelukt is;
@@ -278,16 +274,16 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           }, (error: unknown) => {
             if (!saveFileErrorNotice(error)) return
             console.error('Kopie bewaren mislukt:', errorName(error))
-            showNotice({ id: 'save-file', tone: 'error', text: TEXT_SAVE_FILE_FAILED, focus: true })
+            showNotice({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
           })
         },
       },
       // Zonder id (back-ups niet leesbaar) kunnen we ze niet gericht verwijderen; dan blijft
       // alleen 'Gegevens van dit toestel wissen'.
       actions: recoveredCopy.id === undefined ? [] : [{
-        label: TEXT_RECOVERED_DELETE,
+        label: textRecoveredDelete(),
         onSelect: () => {
-          if (!window.confirm(TEXT_RECOVERED_DELETE_CONFIRM)) return
+          if (!window.confirm(textRecoveredDeleteConfirm())) return
           // Vooraf loslaten: zo haalt de effect deze melding niet weg via hideNotice (zonder
           // focusherstel) als ze vóór de `then` hieronder opnieuw loopt.
           shownRecovered.current = null
@@ -300,7 +296,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           }, (error: unknown) => {
             shownRecovered.current = id
             console.error('Kopie verwijderen mislukt:', errorName(error))
-            showNotice({ id: 'recovered-delete', tone: 'error', text: TEXT_RECOVERED_DELETE_FAILED, focus: true })
+            showNotice({ id: 'recovered-delete', tone: 'error', text: textRecoveredDeleteFailed(), focus: true })
           })
         },
       }],
@@ -357,7 +353,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       tone: 'error',
       text: shown.text,
       focus: true,
-      action: shown.offerSaveAsNew ? { label: TEXT_SAVE_AS_NEW, onSelect: () => saveFile(true) } : undefined,
+      action: shown.offerSaveAsNew ? { label: textSaveAsNew(), onSelect: () => saveFile(true) } : undefined,
     })
   }
 
@@ -373,7 +369,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       text = store.fileText()
     } catch (error) {
       console.error('Bewaren als bestand mislukt:', errorCode(error))
-      notice.notify({ id: 'save-file', tone: 'error', text: TEXT_SAVE_FILE_FAILED, focus: true })
+      notice.notify({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
       return
     }
     const docId = store.documentId
@@ -416,8 +412,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     showNotice({
       id: 'backup-reminder',
       tone: 'info',
-      text: TEXT_BACKUP_REMINDER,
-      action: { label: TEXT_BACKUP_REMINDER_ACTION, onSelect: () => saveFileRef.current() },
+      text: textBackupReminder(),
+      action: { label: textBackupReminderAction(), onSelect: () => saveFileRef.current() },
     })
   }, [backupDue, showNotice, hideNotice])
 
@@ -440,7 +436,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const openOpened = async (opened: OpenedPlan) => {
     if (opened.readOnly) {
       store.openReadOnly(opened.plan)
-      notice.notify({ id: 'read-only', tone: 'warning', text: TEXT_READ_ONLY, focus: true })
+      notice.notify({ id: 'read-only', tone: 'warning', text: textReadOnly(), focus: true })
     } else {
       setBusy(true)
       try {
@@ -486,7 +482,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       await fn()
     } catch (error) {
       console.error('Exporteren mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-      notice.notify({ id: 'export', tone: 'error', text: TEXT_EXPORT_FAILED, focus: true })
+      notice.notify({ id: 'export', tone: 'error', text: textExportFailed(), focus: true })
     } finally {
       setBusy(false)
     }
@@ -530,7 +526,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       notify(t('app.alleGegevensOpDitToestel'))
     } catch (error) {
       console.error('Wissen mislukt:', errorName(error))
-      notice.notify({ id: 'wipe', tone: 'error', text: TEXT_WIPE_FAILED, focus: true })
+      notice.notify({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })
     }
   }
 
@@ -595,7 +591,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               // In de modus `shared` vervangt "Afmelden en wissen" het gewone wissen (#13): dat wist
               // alles van de origin en beëindigt de sessie, in plaats van alleen het plan.
               shared
-                ? { label: TEXT_SHARED_LOGOUT, onSelect: logout, danger: true, separatorBefore: true }
+                ? { label: textSharedLogout(), onSelect: logout, danger: true, separatorBefore: true }
                 : { label: t('app.gegevensVanDitToestelWissen'), onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
@@ -623,7 +619,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               <Button variant="link-muted" inline onClick={() => setInfo('cookies')}>{t('app.cookies')}</Button>
               <span aria-hidden>·</span>
               <Button variant="link-muted" inline onClick={() => setInfo('over')}>{t('app.over')}</Button>
-              <span className="legal-note">{shared ? TEXT_SHARED_LEGAL_NOTE : 'Je plan blijft op dit toestel. Wij bewaren niets.'}</span>
+              <span className="legal-note">{shared ? textSharedLegalNote() : t('app.plansBlijftOpToestel')}</span>
             </footer>
           </section>
 
@@ -646,7 +642,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               </label>
               <span className="muted small">{page.w} × {page.h} {t('app.mm')}</span>
               <div className="topbar-fill" />
-              <Button variant="icon" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? 'Voorbeeld verkleinen' : 'Voorbeeld vergroten'} title={bigPreview ? 'Verkleinen' : 'Vergroten'}>
+              <Button variant="icon" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? t('app.voorbeeldVerkleinen') : t('app.voorbeeldVergroten')} title={bigPreview ? t('app.verkleinen') : t('app.vergroten')}>
                 {bigPreview ? <FiMinimize2 aria-hidden /> : <FiMaximize2 aria-hidden />}
               </Button>
             </div>
@@ -701,7 +697,7 @@ function ReadOnlyPanel({ onClose, ownPlanKept }: { onClose: () => void; ownPlanK
   return (
     <div className="read-only" role="region" aria-labelledby="read-only-title">
       <h2 id="read-only-title">{t('app.alleenLezen')}</h2>
-      <p>{TEXT_READ_ONLY}</p>
+      <p>{textReadOnly()}</p>
       {ownPlanKept && <p>{t('app.jeEigenPlanOpDit')}</p>}
       <Button onClick={onClose}>
         {t('app.terugNaarMijnPlan')}</Button>

@@ -8,7 +8,7 @@ import { usePlan } from './PlanContext'
 import { pickedImageToDataUrl } from '../imageUpload'
 import { isSafeImageDataUrl } from '../sanitize'
 import { fitsInPlan, jsonBytes } from '../planSize'
-import { TEXT_IMAGE_TOO_LARGE } from './texts'
+import { textImageTooLarge } from './texts'
 import { useNotice } from './useNotice'
 import { DomainEditor, ColorSwatches } from './DomainEditor'
 import { useAddPoint } from './useAddPoint'
@@ -33,7 +33,7 @@ export function PersonFields() {
         if (!r.ok) return notify({ tone: 'error', text: r.message, focus: true })
         // Hard limit of 10 MB per plan (ADR-0003 punt 6); the old photo is replaced, so it no longer counts.
         const old = isSafeImageDataUrl(plan.familyMember.photo) ? jsonBytes(plan.familyMember.photo) : 0
-        if (!fitsInPlan(planBytes() - old, jsonBytes(r.src))) return notify({ tone: 'error', text: TEXT_IMAGE_TOO_LARGE, focus: true })
+        if (!fitsInPlan(planBytes() - old, jsonBytes(r.src))) return notify({ tone: 'error', text: textImageTooLarge(), focus: true })
         update((d) => { d.familyMember.photo = r.src })
       })
     }
@@ -44,7 +44,7 @@ export function PersonFields() {
   const photo = isSafeImageDataUrl(plan.familyMember.photo) ? plan.familyMember.photo : undefined
   return (
     <div className="person">
-      <Button variant="bare" className="photo" onClick={pickPhoto} aria-label={photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
+      <Button variant="bare" className="photo" onClick={pickPhoto} aria-label={photo ? t('views.fotoWijzigen') : t('views.fotoToevoegen')}>
         {photo ? <img src={photo} alt="" /> : <span>{t('views.foto')}</span>}
       </Button>
       <div className="person-name">
@@ -184,7 +184,7 @@ export function Stepper({ steps, current, onGo }: { steps: Step[]; current: numb
       <ol>
         {steps.map((s, i) => {
           const title =
-            s.kind === 'person' ? 'Jongere' : s.kind === 'review' ? 'Nakijken' : findAspect(plan, s.id)?.aspect.title || 'Naamloos'
+            s.kind === 'person' ? t('views.jongere') : s.kind === 'review' ? t('views.nakijken') : findAspect(plan, s.id)?.aspect.title || t('views.naamloos')
           const done = s.kind === 'domain' && filled(plan, s.id)
           return (
             <li key={s.kind === 'domain' ? s.id : s.kind}>
@@ -221,7 +221,7 @@ export function StepView({
   const next = current < steps.length - 1 ? current + 1 : null
   const label = (i: number) => {
     const s = steps[i]
-    return s.kind === 'person' ? 'Jongere' : s.kind === 'review' ? 'Nakijken' : findAspect(plan, s.id)?.aspect.title || 'Naamloos'
+    return s.kind === 'person' ? t('views.jongere') : s.kind === 'review' ? t('views.nakijken') : findAspect(plan, s.id)?.aspect.title || t('views.naamloos')
   }
 
   return (

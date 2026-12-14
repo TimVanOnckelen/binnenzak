@@ -7,7 +7,7 @@
  */
 import { Button } from '@binnenzak/ui'
 import { useEffect, useRef } from 'react'
-import { TEXT_IDLE_CONTINUE, TEXT_IDLE_TITLE, textIdleWarning } from './texts'
+import { textIdleContinue, textIdleTitle, textIdleWarning } from './texts'
 
 export function IdleWarning({ msLeft, onContinue }: { msLeft: number | null; onContinue: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -47,10 +47,10 @@ export function IdleWarning({ msLeft, onContinue }: { msLeft: number | null; onC
       }}
     >
       <div className="info-body">
-        <h2 id="idle-warning-title">{TEXT_IDLE_TITLE}</h2>
+        <h2 id="idle-warning-title">{textIdleTitle()}</h2>
         <p id="idle-warning-text">{open ? textIdleWarning() : ''}</p>
         <Button ref={button} variant="primary" onClick={onContinue}>
-          {TEXT_IDLE_CONTINUE}
+          {textIdleContinue()}
         </Button>
       </div>
     </dialog>

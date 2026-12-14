@@ -6,13 +6,13 @@ import { AbortError, ConflictError, NotFoundError, PermissionError, createFileCo
 import { FormatError, stripBom } from '@binnenzak/core'
 import type { OpenedPlan } from './format/gezinsplan'
 import {
-  TEXT_FILE_CONFLICT,
-  TEXT_FILE_GONE,
-  TEXT_FILE_NO_PERMISSION,
-  TEXT_OPEN_FAILED,
-  TEXT_SAVE_FILE_FAILED,
+  textFileConflict,
+  textFileGone,
+  textFileNoPermission,
+  textOpenFailed,
+  textSaveFileFailed,
 } from './components/texts'
-import { FORMAT_ERROR_TEXT } from './format/gezinsplan'
+import { formatErrorText } from './format/gezinsplan'
 
 /** Oude .gpl-bestanden blijven te openen; bewaren gebeurt altijd als .binnenzak (spec §5). */
 export const createGezinsplanFileConnector = (): FileConnector =>
@@ -49,15 +49,15 @@ export type FileErrorNotice = null | { text: string; offerSaveAsNew: boolean }
  */
 export function saveFileErrorNotice(error: unknown): FileErrorNotice {
   if (error instanceof AbortError) return null
-  if (error instanceof ConflictError) return { text: TEXT_FILE_CONFLICT, offerSaveAsNew: true }
-  if (error instanceof NotFoundError) return { text: TEXT_FILE_GONE, offerSaveAsNew: true }
-  if (error instanceof PermissionError) return { text: TEXT_FILE_NO_PERMISSION, offerSaveAsNew: true }
-  return { text: TEXT_SAVE_FILE_FAILED, offerSaveAsNew: false }
+  if (error instanceof ConflictError) return { text: textFileConflict(), offerSaveAsNew: true }
+  if (error instanceof NotFoundError) return { text: textFileGone(), offerSaveAsNew: true }
+  if (error instanceof PermissionError) return { text: textFileNoPermission(), offerSaveAsNew: true }
+  return { text: textSaveFileFailed(), offerSaveAsNew: false }
 }
 
 /** Wat de gebruiker ziet na een mislukte open. Een FormatError krijgt de vaste tekst per code. */
 export function openFileErrorText(error: unknown): string | null {
   if (error instanceof AbortError) return null
-  if (error instanceof FormatError) return FORMAT_ERROR_TEXT[error.code]
-  return TEXT_OPEN_FAILED
+  if (error instanceof FormatError) return formatErrorText(error.code)
+  return textOpenFailed()
 }

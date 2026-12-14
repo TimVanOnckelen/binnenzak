@@ -64,7 +64,7 @@ export function DomainEditor({
   }
 
   return (
-    <section className={isSub ? 'domain domain-sub' : 'domain'} id={`domain-${aspect.id}`} aria-label={aspect.title || 'Domein'}>
+    <section className={isSub ? 'domain domain-sub' : 'domain'} id={`domain-${aspect.id}`} aria-label={aspect.title || t('domainEditor.domeinFallback')}>
       {showTitle && (
         <header className="domain-head">
           <ColorSwatches aspect={aspect} palette={isSub ? SUB_COLORS : COLORS} />

@@ -13,12 +13,12 @@
 import { t } from '../i18n'
 import { StorageBadge as UiStorageBadge } from '@binnenzak/ui'
 import {
-  TEXT_BADGE_DEVICE,
-  TEXT_BADGE_FAILED,
-  TEXT_BADGE_NOT_SAVED,
-  TEXT_BADGE_OFF,
-  TEXT_BADGE_SHARED_STATUS,
-  TEXT_BADGE_TAB_ONLY,
+  textBadgeDevice,
+  textBadgeFailed,
+  textBadgeNotSaved,
+  textBadgeOff,
+  textBadgeSharedStatus,
+  textBadgeTabOnly,
   textBadgeFile,
   textBadgeSavedAt,
 } from './texts'
@@ -43,11 +43,11 @@ type BadgeState = 'ok' | 'pending' | 'error' | 'off'
 export function StorageBadge({ savedAt, saveError, autosaveOff, fileName, onClick, shared = false }: StorageBadgeProps) {
   const state: BadgeState = autosaveOff ? 'off' : saveError ? 'error' : savedAt ? 'ok' : 'pending'
   const status = shared
-    ? TEXT_BADGE_SHARED_STATUS
-    : state === 'off' ? TEXT_BADGE_OFF : state === 'error' ? TEXT_BADGE_FAILED : state === 'ok' ? textBadgeSavedAt(savedAt!) : TEXT_BADGE_NOT_SAVED
+    ? textBadgeSharedStatus()
+    : state === 'off' ? textBadgeOff() : state === 'error' ? textBadgeFailed() : state === 'ok' ? textBadgeSavedAt(savedAt!) : textBadgeNotSaved()
   return (
     <UiStorageBadge
-      place={shared ? TEXT_BADGE_TAB_ONLY : TEXT_BADGE_DEVICE}
+      place={shared ? textBadgeTabOnly() : textBadgeDevice()}
       status={status}
       state={shared ? 'shared' : state}
       file={fileName ? textBadgeFile(fileName) : null}

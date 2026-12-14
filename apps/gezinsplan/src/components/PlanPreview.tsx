@@ -356,7 +356,7 @@ export const PlanPreview = forwardRef<
         ? {
             role: 'button',
             tabIndex: 0,
-            'aria-label': a.title || (sub ? 'Onderdeel' : 'Domein'),
+            'aria-label': a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback')),
             onKeyDown: (e: React.KeyboardEvent) => {
               if (e.target !== e.currentTarget) return
               if (e.key === 'Enter' || e.key === ' ') {
@@ -367,7 +367,7 @@ export const PlanPreview = forwardRef<
           }
         : {})}
     >
-      <div className="pv-title">{a.title || (sub ? 'Onderdeel' : 'Domein')}</div>
+      <div className="pv-title">{a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback'))}</div>
       {groupRows(a.details).map((row) => (
         <div className="pv-row" key={row[0].id}>
           {row.map((d) => (
@@ -391,7 +391,7 @@ export const PlanPreview = forwardRef<
   )
   }
 
-  const name = plan.familyMember.name || 'Naam'
+  const name = plan.familyMember.name || t('preview.naam')
 
   return (
     <div className="pv-frame">
