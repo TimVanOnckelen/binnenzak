@@ -1,6 +1,6 @@
 import { Button } from '@binnenzak/ui'
 import { t, useLocale } from '../i18n'
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FiMinimize, FiZoomIn, FiZoomOut } from 'react-icons/fi'
 import { toPng, toSvg } from 'html-to-image'
 import { fontEmbedCSS } from '@binnenzak/ui'
@@ -347,9 +347,11 @@ export const PlanPreview = forwardRef<
   // Op een smartphone zijn onderdeelkaarten in de verkleinde mindmap te klein als tikdoel (< 44 px).
   // Daar gaan onderdelen via de leesweergave (gelijkwaardige bediening, WCAG 2.5.8); alleen de
   // domeinkaarten blijven aantikbaar.
+  const uid = useId()
   const selectFor = (sub: boolean) => (sub && isPhone ? undefined : onSelect)
   const card = (a: LifeAspect, sub: boolean) => {
     const onSelect = selectFor(sub)
+    const titleId = `${uid}-titel-${a.id}`
     return (
     <div
       key={a.id}
@@ -360,6 +362,7 @@ export const PlanPreview = forwardRef<
       {...(onSelect
         ? {
             role: 'button',
+            'aria-labelledby': titleId,
             tabIndex: 0,
             onKeyDown: (e: React.KeyboardEvent) => {
               if (e.target !== e.currentTarget) return
@@ -371,7 +374,7 @@ export const PlanPreview = forwardRef<
           }
         : {})}
     >
-      <div className="pv-title">{a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback'))}</div>
+      <div className="pv-title" id={titleId}>{a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback'))}</div>
       {groupRows(a.details).map((row) => (
         <div className="pv-row" key={row[0].id}>
           {row.map((d) => (

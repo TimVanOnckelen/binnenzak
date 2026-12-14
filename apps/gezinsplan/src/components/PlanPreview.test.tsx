@@ -22,4 +22,11 @@ describe('PlanPreview', () => {
     expect(html).not.toMatch(/javascript:/i)
     expect(html).not.toMatch(/evil\.example/)
   })
+
+  it('geeft een kaart met role=button de titel als naam via aria-labelledby', () => {
+    const html = renderToStaticMarkup(<PlanPreview plan={raw} pageSize="A4" orientation="landscape" onSelect={() => {}} />)
+    const m = html.match(/role="button"[^>]*aria-labelledby="([^"]+)"/) ?? html.match(/aria-labelledby="([^"]+)"[^>]*role="button"/)
+    expect(m).not.toBeNull()
+    expect(html).toContain(`id="${m![1]}">School<`)
+  })
 })
