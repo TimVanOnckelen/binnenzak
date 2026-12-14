@@ -2,7 +2,18 @@ import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { endSharedSession, isSessionEndedUrl, readBuildPolicy, storesFor, useIdleWipe } from './deviceMode'
+import {
+  SESSION_CHANNEL,
+  endSharedSession,
+  isSessionEndedMessage,
+  isSessionEndedUrl,
+  readBuildPolicy,
+  sessionEndReason,
+  storesFor,
+  useIdleWipe,
+  useSessionEndedBroadcast,
+  type SessionChannel,
+} from './deviceMode'
 import { usePlanStore } from './usePlanStore'
 import { LEGACY_KEY } from './format/storageMigration'
 
@@ -51,6 +62,90 @@ describe('isSessionEndedUrl', () => {
     expect(isSessionEndedUrl('?sessie=beeindigd')).toBe(true)
     expect(isSessionEndedUrl('')).toBe(false)
     expect(isSessionEndedUrl('?sessie=iets')).toBe(false)
+  })
+
+  it('onderscheidt afmelden (alle tabbladen) van wissen in alleen dit tabblad', () => {
+    expect(sessionEndReason('?sessie=beeindigd')).toBe('afgemeld')
+    expect(sessionEndReason('?sessie=tabblad')).toBe('tabblad')
+    expect(isSessionEndedUrl('?sessie=tabblad')).toBe(true)
+    expect(sessionEndReason('?sessie=Beeindigd')).toBeNull()
+    expect(sessionEndReason('')).toBeNull()
+  })
+})
+
+/** Een nep-kanaal dat bijhoudt wat er gebeurt, in volgorde. */
+function fakeChannel(log: string[]) {
+  const ch: SessionChannel & { posted: unknown[]; closed: boolean } = {
+    posted: [],
+    closed: false,
+    onmessage: null,
+    postMessage(m: unknown) {
+      log.push('post')
+      ch.posted.push(m)
+    },
+    close() {
+      ch.closed = true
+    },
+  }
+  return ch
+}
+
+describe('isSessionEndedMessage', () => {
+  it('aanvaardt alleen exact het eigen bericht', () => {
+    expect(isSessionEndedMessage({ type: 'beeindigd' })).toBe(true)
+    expect(isSessionEndedMessage({ type: 'beeindigd', extra: 1 })).toBe(false)
+    expect(isSessionEndedMessage({ type: 'Beeindigd' })).toBe(false)
+    expect(isSessionEndedMessage('beeindigd')).toBe(false)
+    expect(isSessionEndedMessage(null)).toBe(false)
+    expect(isSessionEndedMessage([])).toBe(false)
+    expect(isSessionEndedMessage(Object.create({ type: 'beeindigd' }))).toBe(false)
+  })
+})
+
+describe('useSessionEndedBroadcast', () => {
+  function mount(enabled: boolean, onEnded: () => void, open: () => SessionChannel | undefined) {
+    function Probe() {
+      useSessionEndedBroadcast(enabled, onEnded, open)
+      return null
+    }
+    root = createRoot(document.createElement('div'))
+    act(() => root!.render(<Probe />))
+  }
+
+  it('beëindigt dit tabblad bij een geldig bericht van een ander tabblad', () => {
+    const ch = fakeChannel([])
+    const onEnded = vi.fn()
+    mount(true, onEnded, () => ch)
+    ch.onmessage!({ data: { type: 'beeindigd' } } as MessageEvent)
+    expect(onEnded).toHaveBeenCalledTimes(1)
+  })
+
+  it('negeert andere berichten', () => {
+    const ch = fakeChannel([])
+    const onEnded = vi.fn()
+    mount(true, onEnded, () => ch)
+    for (const data of [null, 'beeindigd', { type: 'iets' }, { type: 'beeindigd', naam: 'x' }]) {
+      ch.onmessage!({ data } as MessageEvent)
+    }
+    expect(onEnded).not.toHaveBeenCalled()
+  })
+
+  it('in personal opent het geen kanaal, en bij afbreken sluit het kanaal', () => {
+    const open = vi.fn(() => fakeChannel([]))
+    mount(false, vi.fn(), open)
+    expect(open).not.toHaveBeenCalled()
+    act(() => root!.unmount())
+    root = undefined
+
+    const ch = fakeChannel([])
+    mount(true, vi.fn(), () => ch)
+    act(() => root!.unmount())
+    root = undefined
+    expect(ch.closed).toBe(true)
+  })
+
+  it('zonder BroadcastChannel start de app gewoon', () => {
+    expect(() => mount(true, vi.fn(), () => undefined)).not.toThrow()
   })
 })
 
@@ -112,9 +207,15 @@ describe('endSharedSession', () => {
     vi.stubGlobal('indexedDB', factory)
     localStorage.setItem('gezinsplan_page_size', 'A3')
     sessionStorage.setItem('msal.token', 'x')
-    const navigate = vi.fn()
-    const result = await endSharedSession(navigate)
+    const log: string[] = []
+    const ch = fakeChannel(log)
+    const navigate = vi.fn(() => log.push('navigate'))
+    const result = await endSharedSession({ navigate, openChannel: () => ch })
     expect(result.ok).toBe(true)
+    // Afmelden: eerst de andere tabbladen verwittigen, dan pas deze pagina verlaten.
+    expect(ch.posted).toEqual([{ type: 'beeindigd' }])
+    expect(ch.closed).toBe(true)
+    expect(log).toEqual(['post', 'navigate'])
     expect(localStorage.length).toBe(0)
     expect(sessionStorage.length).toBe(0)
     expect((await factory.databases()).length).toBe(0)
@@ -125,9 +226,45 @@ describe('endSharedSession', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.stubGlobal('indexedDB', { deleteDatabase: () => { throw new DOMException('x', 'InvalidStateError') } })
     const navigate = vi.fn()
-    const result = await endSharedSession(navigate)
+    const ch = fakeChannel([])
+    const result = await endSharedSession({ navigate, openChannel: () => ch })
     expect(result.failed).toContain('indexeddb')
     expect(navigate).toHaveBeenCalled()
+    expect(ch.posted).toEqual([{ type: 'beeindigd' }])
+  })
+
+  it('inactiviteit wist alleen dit tabblad: geen bericht naar de andere', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    const open = vi.fn(() => fakeChannel([]))
+    const navigate = vi.fn()
+    await endSharedSession({ reason: 'tabblad', navigate, openChannel: open })
+    expect(open).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledWith('./?sessie=tabblad')
+  })
+
+  it('een tabblad dat zelf het bericht kreeg, zendt het niet opnieuw uit', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    const open = vi.fn(() => fakeChannel([]))
+    const navigate = vi.fn()
+    await endSharedSession({ announce: false, navigate, openChannel: open })
+    expect(open).not.toHaveBeenCalled()
+    expect(navigate).toHaveBeenCalledWith('./?sessie=beeindigd')
+  })
+
+  it('een kanaal dat gooit, houdt het wissen niet tegen', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    const navigate = vi.fn()
+    localStorage.setItem('x', 'y')
+    await endSharedSession({
+      navigate,
+      openChannel: () => ({ onmessage: null, postMessage: () => { throw new Error('x') }, close: () => {} }),
+    })
+    expect(localStorage.length).toBe(0)
+    expect(navigate).toHaveBeenCalled()
+  })
+
+  it('het kanaal heet binnenzak-sessie', () => {
+    expect(SESSION_CHANNEL).toBe('binnenzak-sessie')
   })
 })
 

@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { wipeOrigin, type WipeResult } from '@binnenzak/core'
 import './index.css'
 import App from './App.tsx'
-import { DeviceSessionContext, browserWipeDeps, isSessionEndedUrl, readBuildPolicy, type DeviceSession } from './deviceMode'
+import { DeviceSessionContext, browserWipeDeps, readBuildPolicy, sessionEndReason, type DeviceSession } from './deviceMode'
 
 const policy = readBuildPolicy()
 
@@ -24,10 +24,12 @@ async function startWipe(): Promise<WipeResult | null> {
 }
 
 void startWipe().then((wipe) => {
+  const endReason = policy.mode === 'shared' ? sessionEndReason(window.location.search) : null
   const session: DeviceSession = {
     policy,
     startWipe: wipe,
-    sessionEnded: policy.mode === 'shared' && isSessionEndedUrl(window.location.search),
+    sessionEnded: endReason !== null,
+    endReason,
   }
   createRoot(document.getElementById('root')!).render(
     <StrictMode>

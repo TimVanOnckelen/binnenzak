@@ -17,7 +17,15 @@ import { StorageBadge } from './components/StorageBadge'
 import { SharedDeviceBadge } from './components/SharedDeviceBadge'
 import { IdleWarning } from './components/IdleWarning'
 import { SessionEnded } from './components/SessionEnded'
-import { endSharedSession, useDeviceSession, useDeviceStores, useIdleWipe, useSharedLifecycle } from './deviceMode'
+import {
+  endSharedSession,
+  useDeviceSession,
+  useDeviceStores,
+  useIdleWipe,
+  useSessionEndedBroadcast,
+  useSharedLifecycle,
+  type SessionEndReason,
+} from './deviceMode'
 import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
@@ -80,15 +88,25 @@ const textImagesRemoved = (n: number) =>
     : `${n} afbeeldingen van een externe website werden verwijderd. Voeg ze opnieuw toe als bestand.`
 
 function App() {
-  const { policy, sessionEnded, startWipe } = useDeviceSession()
+  const { policy, sessionEnded, endReason, startWipe } = useDeviceSession()
   const [ending, setEnding] = useState(false)
   // Modus "gedeeld toestel" (#13): afmelden of inactiviteit. Het plan verdwijnt meteen van het
   // scherm (PlanApp wordt afgebroken), daarna wist endSharedSession alles en herlaadt de pagina.
-  const endSession = useCallback(() => {
+  // Bij afmelden verwittigt endSharedSession ook de andere tabbladen (ADR-0007 §3).
+  const endSession = useCallback((reason: SessionEndReason) => {
     setEnding(true)
-    void endSharedSession()
+    void endSharedSession({ reason })
   }, [])
-  if (policy.mode === 'shared' && sessionEnded) return <SessionEnded wipeIncomplete={startWipe?.ok === false} />
+  // Een ander tabblad meldde af: dit tabblad wist zichzelf, zonder te vragen. Waarom zonder
+  // bevestiging: afmelden betekent dat de volgende gebruiker niets meer mag zien, ook niet hier.
+  // Waarom `announce: false`: het bericht is al bij alle tabbladen; opnieuw uitzenden kaatst rond.
+  const endFromOtherTab = useCallback(() => {
+    setEnding(true)
+    void endSharedSession({ reason: 'afgemeld', announce: false })
+  }, [])
+  useSessionEndedBroadcast(policy.mode === 'shared' && !sessionEnded && !ending, endFromOtherTab)
+  if (policy.mode === 'shared' && sessionEnded)
+    return <SessionEnded reason={endReason ?? 'afgemeld'} wipeIncomplete={startWipe?.ok === false} />
   if (ending) return <p className="loading" role="status">{TEXT_SESSION_ENDING}</p>
   return (
     <NoticeProvider>
@@ -97,7 +115,7 @@ function App() {
   )
 }
 
-function PlanApp({ onEndSession }: { onEndSession: () => void }) {
+function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) => void }) {
   const notice = useNotice()
   const device = useDeviceSession()
   const shared = device.policy.mode === 'shared'
@@ -188,14 +206,21 @@ function PlanApp({ onEndSession }: { onEndSession: () => void }) {
   const unsavedWork = hasContent(store.documentPlan) && store.documentPlan !== fileSavedPlan
   const leaving = useRef(false)
   useSharedLifecycle(shared, unsavedWork, leaving)
-  const endSession = useCallback(() => {
-    leaving.current = true
-    onEndSession()
-  }, [onEndSession])
-  const idle = useIdleWipe(shared, device.policy.idleTimeoutMs, endSession)
+  const endSession = useCallback(
+    (reason: SessionEndReason) => {
+      leaving.current = true
+      onEndSession(reason)
+    },
+    [onEndSession],
+  )
+  // Inactiviteit wist alleen dit tabblad: elk tabblad heeft zijn eigen timer. Waarom niet alle
+  // tabbladen: in een ander tabblad kan iemand net aan het werk zijn, en dat werk zou zonder
+  // waarschuwing verdwijnen. Dat tabblad wist zich na zijn eigen inactiviteit.
+  const endIdle = useCallback(() => endSession('tabblad'), [endSession])
+  const idle = useIdleWipe(shared, device.policy.idleTimeoutMs, endIdle)
   const logout = () => {
     if (!window.confirm(unsavedWork ? TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED : TEXT_SHARED_LOGOUT_CONFIRM)) return
-    endSession()
+    endSession('afgemeld')
   }
 
   const notify = useCallback((message: string) => setToast(message), [])

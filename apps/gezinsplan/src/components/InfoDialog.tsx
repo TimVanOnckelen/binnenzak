@@ -132,8 +132,9 @@ function SharedDeviceSection({ shared }: { shared: SharedInfo }) {
       <p>
         Een organisatie kan Gezinsplan instellen als <strong>gedeeld toestel</strong>, bijvoorbeeld voor een pc in een
         leefgroep of teamlokaal. Gezinsplan bewaart dan niets op het toestel: het plan blijft alleen in het geheugen
-        van het tabblad. Bij de start wordt alles gewist wat er nog van Gezinsplan stond, en opnieuw bij afmelden, na
-        een tijd zonder activiteit en bij het sluiten van het tabblad. De gebruiker kan dat niet uitzetten.
+        van het tabblad. Bij de start wordt alles gewist wat er nog van Gezinsplan stond. Bij afmelden wordt alles
+        gewist, ook in de andere open tabbladen van Gezinsplan. Na een tijd zonder activiteit en bij het sluiten wordt
+        het tabblad gewist. De gebruiker kan dat niet uitzetten.
       </p>
       {shared ? (
         <p>

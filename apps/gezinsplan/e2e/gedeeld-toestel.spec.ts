@@ -148,6 +148,8 @@ test('(e) na 14 minuten een waarschuwing, verder werken kan, na 15 minuten zonde
   await expect(waarschuwing).toBeVisible()
   await page.clock.runFor('01:00')
   await expect(page.getByRole('heading', { name: 'Je sessie is beëindigd' })).toBeVisible()
+  // Inactiviteit wist alleen dit tabblad; het scherm belooft niet dat andere tabbladen gewist zijn.
+  await expect(page.getByText('Wat in dit tabblad stond, is gewist.')).toBeVisible()
   expect(await page.content()).not.toContain(NAAM)
   expect(await opslag(page)).toEqual(LEEG)
 })
@@ -161,4 +163,26 @@ test('(f) een nieuw tabblad toont een leeg plan', async ({ page, context }) => {
   await expect(naamVeld(tweede)).toHaveValue('')
   expect(await tweede.content()).not.toContain(NAAM)
   await tweede.close()
+})
+
+test('(g) "Afmelden en wissen" in het ene tabblad wist ook het andere open tabblad (ADR-0007 §3)', async ({ page, context }) => {
+  // Tabblad A en tabblad B in dezelfde browser, zoals "Tabblad dupliceren" op een leefgroep-pc.
+  await page.goto('/')
+  await expect(naamVeld(page)).toBeVisible()
+  const tabB = await context.newPage()
+  tabB.on('dialog', (d) => d.accept())
+  await tabB.goto('/')
+  await naamVeld(tabB).fill(NAAM)
+  await expect(naamVeld(tabB)).toHaveValue(NAAM)
+
+  await menu(page, 'Afmelden en wissen')
+  await expect(page.getByRole('heading', { name: 'Je sessie is beëindigd' })).toBeVisible()
+
+  // Tabblad B toont het plan niet meer, zonder dat iemand er iets deed.
+  await expect(tabB.getByRole('heading', { name: 'Je sessie is beëindigd' })).toBeVisible()
+  await expect(tabB.getByText('ook in de andere open tabbladen')).toBeVisible()
+  expect(await tabB.content()).not.toContain(NAAM)
+  expect(await opslag(tabB)).toEqual(LEEG)
+  expect(await opslag(page)).toEqual(LEEG)
+  await tabB.close()
 })

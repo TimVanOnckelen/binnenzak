@@ -41,14 +41,17 @@ export const textSharedExplain = (idleMinutes: number) =>
 export const TEXT_BADGE_TAB_ONLY = 'Alleen in dit tabblad'
 export const TEXT_BADGE_SHARED_STATUS = 'wordt gewist bij afmelden'
 export const TEXT_SHARED_LOGOUT = 'Afmelden en wissen'
-export const TEXT_SHARED_LOGOUT_CONFIRM = 'Afmelden en alles van Gezinsplan op dit toestel wissen?'
+export const TEXT_SHARED_LOGOUT_CONFIRM =
+  'Afmelden en alles van Gezinsplan op dit toestel wissen? Ook andere open tabbladen van Gezinsplan worden gesloten en gewist.'
 export const TEXT_SHARED_LOGOUT_CONFIRM_UNSAVED =
-  'Afmelden en alles van Gezinsplan op dit toestel wissen?\n\nJe plan is nog niet als bestand bewaard en gaat dan verloren. Kies Annuleren en bewaar het eerst als bestand (Bestand > Bewaren als bestand) als je het nog nodig hebt.'
+  'Afmelden en alles van Gezinsplan op dit toestel wissen? Ook andere open tabbladen van Gezinsplan worden gesloten en gewist.\n\nJe plan is nog niet als bestand bewaard en gaat dan verloren. Kies Annuleren en bewaar het eerst als bestand (Bestand > Bewaren als bestand) als je het nog nodig hebt.'
 export const TEXT_SHARED_WIPE_INCOMPLETE = 'Niet alles kon gewist worden. Sluit de andere tabbladen van binnenzak.'
 export const TEXT_SHARED_LEGAL_NOTE = 'Gedeeld toestel: je plan blijft alleen in dit tabblad. Wij bewaren niets.'
 export const TEXT_SESSION_ENDED_TITLE = 'Je sessie is beëindigd'
 export const TEXT_SESSION_ENDED =
-  'Alles wat je in Gezinsplan deed, is van dit toestel gewist. Een plan dat je als bestand bewaarde, staat nog waar je het bewaard hebt.'
+  'Alles wat je in Gezinsplan deed, is van dit toestel gewist, ook in de andere open tabbladen van Gezinsplan in deze browser. Een plan dat je als bestand bewaarde, staat nog waar je het bewaard hebt.'
+export const TEXT_SESSION_ENDED_TAB =
+  'Wat in dit tabblad stond, is gewist. Staat Gezinsplan nog in een ander tabblad open, dan wordt dat apart gewist na een tijd zonder activiteit. Kies daar "Afmelden en wissen" om meteen alles te wissen. Een plan dat je als bestand bewaarde, staat nog waar je het bewaard hebt.'
 export const TEXT_SESSION_RESTART = 'Nieuwe sessie starten'
 export const TEXT_SESSION_ENDING = 'Alles wordt gewist…'
 export const TEXT_IDLE_TITLE = 'Werk je nog verder?'

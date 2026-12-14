@@ -44,11 +44,99 @@ export function readBuildPolicy(
   return resolveDevicePolicy({ build })
 }
 
-/** Na afmelden of inactiviteit: de app herlaadt met deze parameter en toont "Je sessie is beëindigd". */
+/**
+ * Na het wissen herlaadt de app met deze parameter en toont "Je sessie is beëindigd".
+ * - `afgemeld` (`?sessie=beeindigd`): "Afmelden en wissen", in dit of een ander tabblad. Alle
+ *   open tabbladen van Gezinsplan zijn gewist.
+ * - `tabblad` (`?sessie=tabblad`): alleen dit tabblad (inactiviteit, terug uit de
+ *   back/forward-cache). Andere tabbladen wissen zich na hun eigen inactiviteit.
+ * Waarom twee waarden: het scherm mag niet meer beloven dan er gebeurd is.
+ */
+export type SessionEndReason = 'afgemeld' | 'tabblad'
 export const SESSION_ENDED_PARAM = 'sessie'
-export const SESSION_ENDED_VALUE = 'beeindigd'
-export const sessionEndedUrl = () => `./?${SESSION_ENDED_PARAM}=${SESSION_ENDED_VALUE}`
-export const isSessionEndedUrl = (search: string) => new URLSearchParams(search).get(SESSION_ENDED_PARAM) === SESSION_ENDED_VALUE
+const REASON_VALUES: Record<SessionEndReason, string> = { afgemeld: 'beeindigd', tabblad: 'tabblad' }
+export const sessionEndedUrl = (reason: SessionEndReason = 'afgemeld') => `./?${SESSION_ENDED_PARAM}=${REASON_VALUES[reason]}`
+export function sessionEndReason(search: string): SessionEndReason | null {
+  const value = new URLSearchParams(search).get(SESSION_ENDED_PARAM)
+  for (const reason of Object.keys(REASON_VALUES) as SessionEndReason[]) if (REASON_VALUES[reason] === value) return reason
+  return null
+}
+export const isSessionEndedUrl = (search: string) => sessionEndReason(search) !== null
+
+/**
+ * Kanaal tussen de tabbladen van deze origin (#13, ADR-0007 §3). Waarom: elk tabblad houdt zijn
+ * plan in zijn eigen geheugen, en dat kan wipeOrigin niet wissen. Bij "Afmelden en wissen" zegt
+ * dit tabblad de andere dat ze moeten stoppen; die wissen dan zelf hun geheugen en hun
+ * sessionStorage. BroadcastChannel blijft binnen de browser en deze origin: geen netwerk, geen
+ * CSP-uitzondering, en het bericht bevat geen inhoud.
+ * Waarom geen storage-event als terugval: dat vraagt een schrijfactie in localStorage, en in de
+ * modus `shared` staat daar niets. Alle browsers die de app ondersteunt, kennen BroadcastChannel.
+ */
+export const SESSION_CHANNEL = 'binnenzak-sessie'
+const MSG_ENDED = 'beeindigd'
+
+/** Het deel van BroadcastChannel dat de app gebruikt; injecteerbaar voor tests. */
+export interface SessionChannel {
+  onmessage: ((e: MessageEvent) => void) | null
+  postMessage(message: unknown): void
+  close(): void
+}
+
+export function openSessionChannel(): SessionChannel | undefined {
+  return safe(() => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(SESSION_CHANNEL) : undefined))
+}
+
+/**
+ * Een bericht van een ander tabblad is onbetrouwbare invoer (elk script op deze origin kan het
+ * sturen): alleen exact `{ type: 'beeindigd' }` telt. Een vals bericht kan hoogstens een sessie
+ * beëindigen, wat de veilige kant is; het kan nooit iets tonen of bewaren.
+ */
+export function isSessionEndedMessage(data: unknown): boolean {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return false
+  const keys = Object.keys(data)
+  return keys.length === 1 && keys[0] === 'type' && (data as { type: unknown }).type === MSG_ENDED
+}
+
+function announceSessionEnded(openChannel: () => SessionChannel | undefined) {
+  const channel = safe(openChannel)
+  if (!channel) return
+  try {
+    channel.postMessage({ type: MSG_ENDED })
+  } catch {
+    // Het wissen van dit tabblad mag hier nooit op vastlopen.
+  } finally {
+    // Berichten die al verstuurd zijn, komen ook na close aan.
+    safe(() => channel.close())
+  }
+}
+
+/**
+ * Luistert naar "beëindigd" van een ander tabblad. `onEnded` moet dit tabblad wissen zonder het
+ * bericht opnieuw uit te zenden (`announce: false`), anders kaatsen de tabbladen het rond.
+ */
+export function useSessionEndedBroadcast(
+  enabled: boolean,
+  onEnded: () => void,
+  openChannel: () => SessionChannel | undefined = openSessionChannel,
+) {
+  const endedRef = useRef(onEnded)
+  useEffect(() => {
+    endedRef.current = onEnded
+  }, [onEnded])
+  const openRef = useRef(openChannel)
+  useEffect(() => {
+    if (!enabled) return
+    const channel = safe(openRef.current)
+    if (!channel) return
+    channel.onmessage = (e) => {
+      if (isSessionEndedMessage(e.data)) endedRef.current()
+    }
+    return () => {
+      channel.onmessage = null
+      safe(() => channel.close())
+    }
+  }, [enabled])
+}
 
 /** Een browser-API opvragen kan zelf gooien (geblokkeerde cookies, onveilige context). */
 function safe<T>(get: () => T): T | undefined {
@@ -79,6 +167,8 @@ export interface DeviceSession {
   startWipe: WipeResult | null
   /** De vorige sessie is net beëindigd (afmelden of inactiviteit). */
   sessionEnded: boolean
+  /** Waarom, als `sessionEnded`; bepaalt wat het eindscherm belooft. */
+  endReason?: SessionEndReason | null
 }
 
 export const DeviceSessionContext = createContext<DeviceSession>({
@@ -113,17 +203,34 @@ export function useDeviceStores(): DeviceStores {
   return stores
 }
 
+export interface EndSessionOptions {
+  /** Standaard `afgemeld`. */
+  reason?: SessionEndReason
+  /** De andere tabbladen verwittigen. Standaard alleen bij `afgemeld`. */
+  announce?: boolean
+  navigate?: (url: string) => void
+  openChannel?: () => SessionChannel | undefined
+}
+
 /**
  * Alles wissen en herladen naar het scherm "Je sessie is beëindigd".
+ * Waarom eerst de andere tabbladen verwittigen: dan verdwijnt hun plan zo snel mogelijk van het
+ * scherm, ook als het wissen hier traag is of mislukt.
  * Waarom `location.replace` naar een andere URL: een echte navigatie gooit het geheugen van dit
  * tabblad weg (een hash-wijziging zou dat niet doen), en `replace` laat geen historiekitem achter
  * waar Vorige naar terug kan.
  */
-export async function endSharedSession(navigate: (url: string) => void = (url) => window.location.replace(url)): Promise<WipeResult> {
+export async function endSharedSession({
+  reason = 'afgemeld',
+  announce = reason === 'afgemeld',
+  navigate = (url) => window.location.replace(url),
+  openChannel = openSessionChannel,
+}: EndSessionOptions = {}): Promise<WipeResult> {
+  if (announce) announceSessionEnded(openChannel)
   const result = await wipeOrigin(browserWipeDeps(true))
   // Ook als niet alles gewist kon worden: het geheugen moet weg. De start van de nieuwe pagina
   // wist opnieuw en meldt het als het dan nog niet lukt.
-  navigate(sessionEndedUrl())
+  navigate(sessionEndedUrl(reason))
   return result
 }
 
@@ -201,7 +308,7 @@ export function useSharedLifecycle(enabled: boolean, hasUnsavedWork: boolean, le
     const onPageShow = (e: PageTransitionEvent) => {
       if (!e.persisted) return
       leaving.current = true
-      void wipeOrigin(browserWipeDeps(true)).finally(() => window.location.replace(sessionEndedUrl()))
+      void wipeOrigin(browserWipeDeps(true)).finally(() => window.location.replace(sessionEndedUrl('tabblad')))
     }
     window.addEventListener('pageshow', onPageShow)
     return () => window.removeEventListener('pageshow', onPageShow)
