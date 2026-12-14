@@ -20,8 +20,8 @@
 |---|---|---|---|---|---|---|---|---|
 | **Bunny.net** (BunnyWay d.o.o., SI) | Hosting van de app (Storage en CDN). Mogelijk ook de licentie-API (Edge Scripting en Database) | IP-adressen en requests. Bij de API: pseudonieme ID's en tenant-ID's | ⏳ Sloveense d.o.o. Investeerders Runa Capital en Capital Genetics (2022): geen controlerend belang? | ⏳ er duikt een vermelding "bunnynet inc" op: bestaat er een entiteit buiten de EU met toegang? | ⏳ CDN: routingfilters beperken tot servers in de EU. Edge Scripting, Database en DNS: onbekend | ⏳ [lijst van subverwerkers](https://bunny.net/gdpr/) nakijken | ⏳ | **Gekozen** (2026-12-14). De antwoorden op de vragen hieronder worden nog verwerkt. Bij een negatief antwoord op 1, 3 of 4 volgt een nieuwe beslissing |
 | **Scaleway** (Scaleway SAS, FR, Iliad-groep) | Terugval voor de app en de licentie-API | idem | ⏳ | ⏳ | ⏳ (Paris en Amsterdam) | ⏳ | ⏳ | **Terugval** |
-| Domeinregistrar | `binnenzak.be` en andere domeinen | WHOIS-gegevens (die van ons) | ⏳ | ⏳ | – | – | ⏳ | Nog te kiezen ([#34](https://github.com/TimVanOnckelen/gezinsplan/issues/34)) |
-| DNS | Opvragingen voor onze domeinen | IP-adressen van resolvers | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Bij de host of de registrar |
+| **Vimexx** (NL) | Domeinregistrar voor `binnenzak.be` en andere domeinen | WHOIS-gegevens (die van ons) | ⏳ Nederlandse onderneming. Eigendomsstructuur nakijken | ⏳ | – | – | ⏳ algemene voorwaarden en verwerkersovereenkomst | **Gekozen** (2026-12-14) ([#34](https://github.com/TimVanOnckelen/gezinsplan/issues/34)) |
+| **Vimexx** (NL) | DNS voor onze domeinen. `app.` en later `api.` verwijzen via een CNAME naar Bunny | DNS-opvragingen (meestal van resolvers, niet van eindgebruikers) | ⏳ | ⏳ | ⏳ waar staan de nameservers? | ⏳ | ⏳ | **Gekozen** (2026-12-14). Geen Bunny DNS, waardoor vraag 3 aan Bunny voor DNS vervalt |
 | Facturatie en mail | Facturen en contact met organisaties | Gegevens van de klantorganisaties | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Nog te kiezen |
 
 ### Vragen aan Bunny.net (Q-03)
@@ -44,6 +44,13 @@ Alleen voor leveranciers die **geen klantgegevens, metadata van eindgebruikers o
 | **GitHub** (Microsoft, VS) | Code, issues, CI en releases | Alleen broncode (die is publiek onder de FSL) en issues. Geen klantdata | De issue-formulieren waarschuwen voor cliëntgegevens. Reproduceerbare builds met gepubliceerde checksums ([#6](https://github.com/TimVanOnckelen/gezinsplan/issues/6)), zodat iedereen kan nagaan dat de uitgeleverde code overeenkomt met de bron. De deploy-secrets zijn beperkt tot de upload | 2027-12 |
 | **Anthropic** (VS) | Claude-agents en de code-review in CI | Ziet alleen code, issues en PR's. Geen klantdata | `CLAUDE.md` verbiedt klantdata in de repo. Er komt nooit data van gebruikers in prompts | 2027-12 |
 | **npm-registry** (GitHub/Microsoft, VS) | Dependencies bij de build | Alleen bij het bouwen. Gebruikers maken geen contact | Lockfile, `npm ci` en een dependency-audit in CI. Niets laden vanaf een CDN in productie | 2027-12 |
+
+## Bewust niet gekozen
+
+| Leverancier | Waarom niet | Datum |
+|---|---|---|
+| **Cloudflare** (VS) | Faalt op E1 en E2 (Amerikaans bedrijf, CLOUD Act), ook met de Data Localization Suite. Als proxy ziet Cloudflare elk request van eindgebruikers, dus een uitzondering is niet mogelijk. Een proxy kan bovendien scripts injecteren (ADR-0001). DNS, CDN en DDoS-bescherming komen van Vimexx en Bunny | 2026-12-14 |
+| **Vercel** (VS) | Faalt op E1 en E2. Verhuis naar Bunny in [#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2) | 2026-12-14 |
 
 ## Buiten scope (eigen keuze van de klant)
 
