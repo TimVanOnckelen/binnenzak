@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ImageUploadError, MAX_IMAGE_EDGE, fileToSafeImageDataUrl, scaledSize, type ImageCodec } from './imageUpload'
+import {
+  IMAGE_UPLOAD_MESSAGE,
+  ImageUploadError,
+  MAX_IMAGE_EDGE,
+  fileToSafeImageDataUrl,
+  pickedImageToDataUrl,
+  scaledSize,
+  type ImageCodec,
+} from './imageUpload'
 import { isSafeImageDataUrl } from './sanitize'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
@@ -74,5 +82,29 @@ describe('scaledSize', () => {
     expect(scaledSize(3200, 800)).toEqual({ width: 1600, height: 400 })
     expect(scaledSize(800, 3200)).toEqual({ width: 400, height: 1600 })
     expect(scaledSize(100, 50)).toEqual({ width: 100, height: 50 })
+  })
+})
+
+describe('pickedImageToDataUrl', () => {
+  it('geeft de data-URL terug zonder window.alert', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const r = await pickedImageToDataUrl(file('image/png'), codec(10, 10))
+    expect(r).toEqual({ ok: true, src: 'data:image/png;base64,AAAA' })
+    expect(alert).not.toHaveBeenCalled()
+    alert.mockRestore()
+  })
+
+  it('geeft een boodschap terug in plaats van window.alert te tonen', async () => {
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => {})
+    const r = await pickedImageToDataUrl(file('text/html'), codec(10, 10))
+    expect(r).toEqual({ ok: false, message: IMAGE_UPLOAD_MESSAGE })
+    expect(alert).not.toHaveBeenCalled()
+    alert.mockRestore()
+  })
+
+  it('verbergt onverwachte foutdetails voor de gebruiker', async () => {
+    const c = codec(10, 10, { readOriginal: vi.fn(async () => { throw new Error('intern detail') }) })
+    const r = await pickedImageToDataUrl(file('image/png'), c)
+    expect(r).toEqual({ ok: false, message: IMAGE_UPLOAD_MESSAGE })
   })
 })

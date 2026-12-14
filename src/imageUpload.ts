@@ -116,12 +116,18 @@ export async function fileToSafeImageDataUrl(file: File, codec: ImageCodec = bro
   return result
 }
 
-/** Picker helper for UI code: resolves to a data-URL, or shows a message and resolves to null. */
-export async function pickedImageToDataUrl(file: File): Promise<string | null> {
+export type PickedImage = { ok: true; src: string } | { ok: false; message: string }
+
+/**
+ * Picker helper for UI code. Returns a result instead of showing window.alert (#4): the UI
+ * shows the message as a Notice, which does not block the page and fits the design system.
+ * Only ImageUploadError messages reach the user; anything else gets the generic text, so no
+ * internal detail ends up on screen.
+ */
+export async function pickedImageToDataUrl(file: File, codec?: ImageCodec): Promise<PickedImage> {
   try {
-    return await fileToSafeImageDataUrl(file)
+    return { ok: true, src: await fileToSafeImageDataUrl(file, codec) }
   } catch (e) {
-    window.alert(e instanceof ImageUploadError ? e.message : IMAGE_UPLOAD_MESSAGE)
-    return null
+    return { ok: false, message: e instanceof ImageUploadError ? e.message : IMAGE_UPLOAD_MESSAGE }
   }
 }

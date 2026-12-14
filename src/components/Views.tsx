@@ -4,6 +4,7 @@ import { COLORS } from '../constants'
 import { type Step, STANDARD_DOMAINS, findAspect, isEmptyHtml, newAspect, nextColor, questionsFor, stripHtml } from '../model'
 import { usePlan } from './PlanContext'
 import { pickedImageToDataUrl } from '../imageUpload'
+import { useNotice } from './useNotice'
 import { DomainEditor, ColorSwatches } from './DomainEditor'
 import { useAddPoint } from './useAddPoint'
 
@@ -11,6 +12,7 @@ import { useAddPoint } from './useAddPoint'
 
 export function PersonFields() {
   const { plan, update } = usePlan()
+  const { notify } = useNotice()
   const pickPhoto = () => {
     const input = document.createElement('input')
     input.type = 'file'
@@ -19,8 +21,9 @@ export function PersonFields() {
       const file = input.files?.[0]
       if (!file) return
       // Same format/size rules as normalizePlan, so the photo is not dropped on reload.
-      void pickedImageToDataUrl(file).then((src) => {
-        if (src) update((d) => { d.familyMember.photo = src })
+      void pickedImageToDataUrl(file).then((r) => {
+        if (!r.ok) return notify({ tone: 'error', text: r.message })
+        update((d) => { d.familyMember.photo = r.src })
       })
     }
     input.click()

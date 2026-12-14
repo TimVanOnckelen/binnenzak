@@ -9,6 +9,8 @@ import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
+import { NoticeProvider } from './components/Notice'
+import { useNotice } from './components/useNotice'
 
 type Mode = 'overview' | 'steps'
 
@@ -18,7 +20,20 @@ const hasContent = (p: FamilyPlan) =>
 const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 
+// Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
+const TEXT_OPEN_FAILED = 'Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?'
+const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
+
 function App() {
+  return (
+    <NoticeProvider>
+      <PlanApp />
+    </NoticeProvider>
+  )
+}
+
+function PlanApp() {
+  const notice = useNotice()
   const store = usePlanStore()
   const { plan, update, replace, undo, redo } = store
   const [mode, setMode] = useState<Mode>('overview')
@@ -112,7 +127,7 @@ function App() {
         } catch (error) {
           // Alleen het fouttype loggen: een SyntaxError van JSON.parse bevat een stuk van de invoer (ADR-0001).
           console.error('Openen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-          window.alert('Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?')
+          notice.notify({ id: 'open', tone: 'error', text: TEXT_OPEN_FAILED })
         }
       }
       reader.readAsText(file)
@@ -126,7 +141,7 @@ function App() {
       await fn()
     } catch (error) {
       console.error('Exporteren mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-      window.alert('Exporteren is mislukt.')
+      notice.notify({ id: 'export', tone: 'error', text: TEXT_EXPORT_FAILED })
     } finally {
       setBusy(false)
     }

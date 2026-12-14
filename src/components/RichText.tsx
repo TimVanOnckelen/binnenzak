@@ -5,6 +5,7 @@ import { isEmptyHtml } from '../model'
 import { sanitizeHtml } from '../sanitize'
 import { pickedImageToDataUrl } from '../imageUpload'
 import { richTextEditorProps, richTextExtensions } from './richTextExtensions'
+import { useNotice } from './useNotice'
 
 interface RichTextProps {
   value: string
@@ -139,6 +140,7 @@ function ActiveEditor({
 function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.MutableRefObject<boolean>; onDone: () => void }) {
   // Re-render on selection changes so active states stay correct.
   const [, force] = useState(0)
+  const { notify } = useNotice()
   useEffect(() => {
     const rerender = () => force((n) => n + 1)
     editor.on('transaction', rerender)
@@ -158,9 +160,10 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
       if (!file) return
       // Converts/downscales to a format the sanitizer keeps, or tells the user why not,
       // instead of showing an image that silently disappears on the next save.
-      void pickedImageToDataUrl(file).then((src) => {
-        if (src) editor.chain().focus().setImage({ src }).run()
-        else editor.commands.focus()
+      void pickedImageToDataUrl(file).then((r) => {
+        if (r.ok) return editor.chain().focus().setImage({ src: r.src }).run()
+        notify({ tone: 'error', text: r.message })
+        editor.commands.focus()
       })
     }
     input.oncancel = () => {
