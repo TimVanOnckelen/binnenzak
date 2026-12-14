@@ -183,6 +183,14 @@ function PlanApp() {
     notice.notify({ id: 'open', tone: 'error', text: FORMAT_ERROR_TEXT[code], focus: true })
   }
 
+  const editorPaneRef = useRef<HTMLElement>(null)
+  // Terug naar het eigen plan: de melding klopt dan niet meer, en de focus mag niet op <body> vallen (WCAG 2.4.3, 4.1.3).
+  const closeReadOnly = () => {
+    store.closeReadOnly()
+    hideNotice('read-only')
+    requestAnimationFrame(() => editorPaneRef.current?.focus())
+  }
+
   const openOpened = async (opened: OpenedPlan) => {
     if (opened.readOnly) {
       store.openReadOnly(opened.plan)
@@ -339,9 +347,9 @@ function PlanApp() {
         {mode === 'steps' && !readOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 
         <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
-          <section className="editor-pane" aria-label="Plan bewerken">
+          <section className="editor-pane" aria-label="Plan bewerken" ref={editorPaneRef} tabIndex={-1}>
             {readOnly ? (
-              <ReadOnlyPanel onClose={store.closeReadOnly} ownPlanKept={!autosaveBlocked} />
+              <ReadOnlyPanel onClose={closeReadOnly} ownPlanKept={!autosaveBlocked} />
             ) : mode === 'overview' ? (
               <OverviewView onLoadExample={loadExample} />
             ) : (
