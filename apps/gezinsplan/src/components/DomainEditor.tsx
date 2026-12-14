@@ -1,4 +1,4 @@
-import { Button } from '@binnenzak/ui'
+import { Button, TextField } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { FiMoreHorizontal } from 'react-icons/fi'
 import type { Detail, LifeAspect } from '../types'
@@ -68,13 +68,16 @@ export function DomainEditor({
       {showTitle && (
         <header className="domain-head">
           <ColorSwatches aspect={aspect} palette={isSub ? SUB_COLORS : COLORS} />
-          <input
+          <TextField
             id={`title-${aspect.id}`}
+            label={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
+            labelHidden
+            bare
+            wrapperClassName="domain-title-field"
             className="domain-title"
             autoComplete="off"
             value={aspect.title}
             placeholder={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
-            aria-label={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
             onChange={(e) => {
               const title = e.target.value
               update((d) => {
@@ -149,11 +152,14 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
             {detail.sections.map((section) => (
               <div className="column" key={section.id}>
                 <div className="column-head">
-                  <input
+                  <TextField
+                    label={t('domainEditor.titelVanKolom')}
+                    labelHidden
+                    bare
+                    wrapperClassName="column-title-field"
                     className="column-title"
                     autoComplete="off"
                     value={section.title}
-                    aria-label={t('domainEditor.titelVanKolom')}
                     onChange={(e) => {
                       const title = e.target.value
                       edit((d) => { const s = d.sections?.find((x) => x.id === section.id); if (s) s.title = title }, `col-${section.id}`)

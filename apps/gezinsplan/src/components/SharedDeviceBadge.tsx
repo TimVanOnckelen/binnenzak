@@ -1,3 +1,4 @@
+import { Button } from '@binnenzak/ui'
 /*
  * Badge "Gedeeld toestel" in de topbar (#13, ADR-0007).
  *
@@ -34,16 +35,16 @@ export function SharedDeviceBadge({ idleMinutes }: { idleMinutes: number }) {
 
   return (
     <div className="shared-badge" ref={ref}>
-      <button
+      <Button
+        variant="bare"
         ref={button}
-        type="button"
         className="shared-badge-btn"
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((o) => !o)}
       >
         {TEXT_SHARED_BADGE}
-      </button>
+      </Button>
       <div id={panelId} className="shared-badge-panel" hidden={!open}>
         <p>{textSharedExplain(idleMinutes)}</p>
       </div>

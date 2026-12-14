@@ -1,3 +1,4 @@
+import { Button } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useEditor, EditorContent, type Editor } from '@tiptap/react'
@@ -260,8 +261,8 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
 
 function Tb({ title, onClick, active = false, children }: { title: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant="bare"
       className={`tb ${active ? 'on' : ''}`}
       title={title}
       aria-label={title}
@@ -270,6 +271,6 @@ function Tb({ title, onClick, active = false, children }: { title: string; onCli
       onClick={onClick}
     >
       {children}
-    </button>
+    </Button>
   )
 }

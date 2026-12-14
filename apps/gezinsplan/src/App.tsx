@@ -4,6 +4,7 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
+import { useTheme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
 import { FILE_EXTENSION } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
@@ -166,6 +167,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     if (loadRemovedImages > 0) showNotice({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(loadRemovedImages) })
   }, [loadRemovedImages, showNotice])
   const [mode, setMode] = useState<Mode>('overview')
+  const [theme, cycleTheme] = useTheme()
   const [step, setStep] = useState(0)
   const [focusId, setFocusId] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
@@ -557,8 +559,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       <div className="app">
         <AppHeader name="Gezinsplan">
           <nav className="tabs" aria-label={t('app.weergave')}>
-            <button type="button" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>{t('app.overzicht')}</button>
-            <button type="button" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>{t('app.stapVoorStap')}</button>
+            <Button variant="bare" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>{t('app.overzicht')}</Button>
+            <Button variant="bare" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>{t('app.stapVoorStap')}</Button>
           </nav>
           <AppHeaderFill />
           <Button variant="icon" aria-label={t('app.ongedaanMakenCtrlZ')} title={t('app.ongedaanMakenCtrlZ')} disabled={!store.canUndo} onClick={undo}>
@@ -586,7 +588,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.voorbeeldplanLaden'), onSelect: loadExample, separatorBefore: true, disabled: loading },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
-              { label: t('app.overGezinsplan'), onSelect: () => setInfo('over'), separatorBefore: true },
+              { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: cycleTheme, separatorBefore: true },
+              { label: t('app.overGezinsplan'), onSelect: () => setInfo('over') },
               { label: t('app.privacyverklaring'), onSelect: () => setInfo('privacy') },
               { label: t('app.cookieverklaring'), onSelect: () => setInfo('cookies') },
               // In de modus `shared` vervangt "Afmelden en wissen" het gewone wissen (#13): dat wist

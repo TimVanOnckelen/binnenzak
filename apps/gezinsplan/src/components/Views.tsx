@@ -1,4 +1,4 @@
-import { Button } from '@binnenzak/ui'
+import { Button, TextField } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { FiCheck } from 'react-icons/fi'
 import type { FamilyPlan } from '../types'
@@ -44,13 +44,14 @@ export function PersonFields() {
   const photo = isSafeImageDataUrl(plan.familyMember.photo) ? plan.familyMember.photo : undefined
   return (
     <div className="person">
-      <button type="button" className="photo" onClick={pickPhoto} aria-label={photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
+      <Button variant="bare" className="photo" onClick={pickPhoto} aria-label={photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
         {photo ? <img src={photo} alt="" /> : <span>{t('views.foto')}</span>}
-      </button>
+      </Button>
       <div className="person-name">
-        <label htmlFor="member-name">{t('views.planVoor')}</label>
-        <input
+        <TextField
           id="member-name"
+          label={t('views.planVoor')}
+          bare
           autoComplete="off"
           value={plan.familyMember.name}
           placeholder={t('views.naamVanDeJongere')}
@@ -187,10 +188,10 @@ export function Stepper({ steps, current, onGo }: { steps: Step[]; current: numb
           const done = s.kind === 'domain' && filled(plan, s.id)
           return (
             <li key={s.kind === 'domain' ? s.id : s.kind}>
-              <button type="button" aria-current={i === current ? 'step' : undefined} onClick={() => onGo(i)}>
+              <Button variant="bare" aria-current={i === current ? 'step' : undefined} onClick={() => onGo(i)}>
                 <span className="step-num">{done ? <FiCheck aria-label={t('views.ingevuld')} /> : i + 1}</span>
                 {title}
-              </button>
+              </Button>
             </li>
           )
         })}
@@ -267,13 +268,16 @@ function DomainStep({ id }: { id: string }) {
     <div className="domain-step">
       <div className="step-head">
         <ColorSwatches aspect={aspect} palette={COLORS} />
-        <input
+        <TextField
           id={`title-${aspect.id}`}
+          label={t('views.naamVanDomein')}
+          labelHidden
+          bare
+          wrapperClassName="step-title-field"
           className="step-title-input"
           autoComplete="off"
           value={aspect.title}
           placeholder={t('views.naamVanDomein')}
-          aria-label={t('views.naamVanDomein')}
           onChange={(e) => {
             const title = e.target.value
             update((d) => { const f = findAspect(d, id); if (f) f.aspect.title = title }, `title-${id}`)
@@ -291,9 +295,9 @@ function DomainStep({ id }: { id: string }) {
             <ul>
               {questions.map((q) => (
                 <li key={q}>
-                  <button type="button" className="prompt" onClick={() => addPoint(aspect.id, `<p><strong>${q}:</strong>\u00a0</p>`)}>
+                  <Button variant="bare" className="prompt" onClick={() => addPoint(aspect.id, `<p><strong>${q}:</strong>\u00a0</p>`)}>
                     {q}?
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>

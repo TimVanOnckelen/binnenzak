@@ -59,8 +59,8 @@ export function Menu({
           {items.map((item) => (
             <div key={item.label}>
               {item.separatorBefore && <hr />}
-              <button
-                type="button"
+              <Button
+                variant="bare"
                 role="menuitem"
                 className={item.danger ? 'danger' : ''}
                 disabled={item.disabled}
@@ -70,7 +70,7 @@ export function Menu({
                 }}
               >
                 {item.label}
-              </button>
+              </Button>
             </div>
           ))}
         </div>

@@ -55,9 +55,9 @@ export function InfoDialog({
               ['cookies', t('infoDialog.tabCookies')],
             ] as const
           ).map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => onTab(key)}>
+            <Button variant="bare" key={key} role="tab" aria-selected={tab === key} onClick={() => onTab(key)}>
               {label}
-            </button>
+            </Button>
           ))}
         </div>
         <Button variant="icon" aria-label={t('infoDialog.sluiten')} onClick={onClose}>
