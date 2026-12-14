@@ -35,7 +35,7 @@ describe('valideerSecurityHeaders', () => {
     ['geen object', null],
     ['een array', []],
     ['geen headers', { cache: GELDIG.cache }],
-    ['geen cache', { headers: GELDIG.headers }],
+    ['een lege cache', { headers: GELDIG.headers, cache: [] }],
     ['lege headers', { ...GELDIG, headers: {} }],
     ['een waarde die geen string is', { ...GELDIG, headers: { 'X-Frame-Options': 1 } }],
     ['een lege waarde', { ...GELDIG, headers: { 'X-Frame-Options': '  ' } }],
@@ -60,7 +60,8 @@ describe('laadSecurityHeaders', () => {
   it('laadt het echte bestand zonder fouten', () => {
     const { headers, cache } = laadSecurityHeaders()
     expect(headers['Content-Security-Policy']).toContain("default-src 'self'")
-    expect(cache.at(-1).patroon).toBe('*')
+    // Geen cacheregels meer: de Pull Zone regelt de cachetijd (docs/hosting/bunny.md).
+    expect(cache).toEqual([])
   })
 })
 
