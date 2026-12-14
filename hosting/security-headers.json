@@ -8,11 +8,5 @@
     "Referrer-Policy": "no-referrer",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
     "Cross-Origin-Opener-Policy": "same-origin"
-  },
-  "cache": [
-    { "patroon": "/", "cacheControl": "no-cache" },
-    { "patroon": "/index.html", "cacheControl": "no-cache" },
-    { "patroon": "/assets/*", "cacheControl": "public, max-age=31536000, immutable" },
-    { "patroon": "*", "cacheControl": "public, max-age=300" }
-  ]
+  }
 }

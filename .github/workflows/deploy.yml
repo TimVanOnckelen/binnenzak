@@ -238,7 +238,7 @@ jobs:
           VERWACHT: ${{ needs.build-and-deploy.outputs.index-sha256 }}
         run: |
           set -euo pipefail
-          for poging in 1 2 3 4 5 6; do
+          for poging in $(seq 1 30); do  # tot 10 minuten: de cachetijd van de Pull Zone is 5 minuten (bunny.md §2)
             echo "poging $poging"
             echt="$(curl --fail --silent --show-error --proto '=https' "$APP_URL/index.html" | sha256sum | cut -d' ' -f1 || true)"
             if [[ "$echt" == "$VERWACHT" ]]; then

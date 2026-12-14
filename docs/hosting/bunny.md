@@ -15,7 +15,7 @@ Een upload naar de Storage Zone staat meteen publiek op `https://binnenzak.b-cdn
 **Poort 1: vóór de eerste upload.** De deploy uploadt niets zolang de repo-variabele `BUNNY_LIVEGANG_KLAAR` niet exact `ja` is (`deploy.yml`, job `build-and-deploy`; `src/deployWorkflow.test.ts` bewaakt dat). Een merge op `main` geeft dan alleen een waarschuwing in de job `poort-livegang`. Zet de variabele pas als **alles** hieronder afgevinkt is, met datum en initialen in de PR of het issue:
 
 - [ ] Environment `production` bestaat, is beperkt tot de branch `main` en bevat het secret `BUNNY_STORAGE_PASSWORD` als environment-secret (§4).
-- [ ] Edge Rules 1 tot en met 10 aangemaakt (§2).
+- [ ] Edge Rules 1 tot en met 7 aangemaakt (§2), met de actie *Set Response Header*, en de cachetijd van de Pull Zone op 5 minuten (§2, Cache).
 - [ ] Routingfilter alleen EU/EER, met screenshot (§3).
 - [ ] Logging **uit** (niet *geanonimiseerd*) en permanente logopslag uit, met screenshot (§3, §6).
 - [ ] Daarna: repo-variabele `BUNNY_LIVEGANG_KLAAR` = `ja` (§4), en *Run workflow* op `main`.
@@ -52,7 +52,9 @@ Geen Bunny DNS: de DNS blijft bij Vimexx (register).
 
 De headers worden niet via de API gezet: dat vraagt een account-API-sleutel, en die mag niet in CI (register, "Toegang vanuit CI"). Maak de regels daarom manueel aan in *Pull Zone `binnenzak` → Edge Rules → Add Edge Rule*. Kopieer elke waarde **letterlijk** uit de codeblokken (geen regeleinden, geen extra spaties).
 
-Elke regel heeft één actie. Laat *Trigger matching type* op **Match Any** staan, behalve waar anders vermeld.
+Laat *Trigger matching type* op **Match Any** staan, behalve waar anders vermeld.
+
+> ⚠️ **Kies als actie *Set Response Header*, niet *Add Request Header*.** De interface toont *Origin → Add Request Header* bovenaan. Die voegt de header toe aan het verzoek naar de Storage Zone, niet aan het antwoord voor de bezoeker. Dan ontbreken alle headers live (zo gebeurd op 2026-12-14). Je mag de 7 headers als 7 acties in één regel zetten.
 
 ### Security-headers (gelden voor elk antwoord)
 
@@ -87,22 +89,16 @@ Trigger voor regels 1 tot en met 7: **Request URL** met patroon `*`.
    same-origin
    ```
 
-### Cache (per pad)
+### Cache (instelling van de Pull Zone, geen Edge Rules)
 
-Actie *Set Response Header*, naam `Cache-Control`. Zet bij elke regel beide hostnamen in de trigger, zodat ook `binnenzak.b-cdn.net` hetzelfde antwoordt.
+Besluit PO (2026-12-14): geen Edge Rules voor `Cache-Control`. In *Pull Zone → Caching*:
 
-8. **index.html en `/`**: altijd opnieuw valideren, zodat een nieuwe deploy meteen zichtbaar is. Trigger *Request URL*, Match Any: `https://app.binnenzak.be/`, `https://app.binnenzak.be/index.html`, `https://binnenzak.b-cdn.net/`, `https://binnenzak.b-cdn.net/index.html`. Waarde:
-   ```
-   no-cache
-   ```
-9. **Gehashte bestanden** (`/assets/`): de naam verandert bij elke wijziging, dus ze mogen een jaar in de cache. Trigger *Request URL*: `*/assets/*`. Waarde:
-   ```
-   public, max-age=31536000, immutable
-   ```
-10. **Al de rest** (`/vite.svg`, `/images/…`): korte cache, want die namen veranderen niet en we purgen niet. Trigger *Request URL*, **Match None**: dezelfde vier URL's als regel 8 en `*/assets/*`. Waarde:
-    ```
-    public, max-age=300
-    ```
+| Instelling | Waarde |
+|---|---|
+| Cache Expiration Time | **5 minuten** |
+| Browser Cache Expiration | **5 minuten**, of *Match server cache expiration* |
+
+Zo is een nieuwe deploy na hoogstens ±5 minuten overal zichtbaar, zonder purge en dus zonder account-API-sleutel in CI. Oude asset-bestanden blijven staan (§5), zodat een index uit de cache nooit naar een ontbrekend bestand verwijst. De live-controle na de deploy wacht tot 10 minuten op de nieuwe `index.html` en controleert `Cache-Control` niet.
 
 ### Instellingen van de Pull Zone die de headers of de bestanden raken
 
@@ -113,7 +109,7 @@ Actie *Set Response Header*, naam `Cache-Control`. Zet bij elke regel beide host
 | Bunny Optimizer (minify, afbeeldingen) | **uit** | Mag de uitgeleverde bestanden niet wijzigen: anders klopt de vergelijking met de release-checksums niet meer, en een proxy die code aanpast, is net wat ADR-0001 uitsluit. |
 | CORS-headers toevoegen | **uit** | De app heeft geen CORS nodig. |
 | Perma-Cache, Origin Shield buiten de EU | **uit** | Verwerking enkel in de EU (E3). |
-| Browser cache expiration | Laat de waarde van de origin of de Edge Rules gelden | Regels 8 tot 10 bepalen `Cache-Control`. ⏳ Na de livegang nakijken of Bunny geen eigen `Cache-Control` toevoegt (`controle-live` meldt het). |
+| Browser cache expiration | 5 minuten, of *Match server cache expiration* | Zie §2, Cache. |
 
 ⏳ Niet geweten: hoeveel Edge Rules het plan van Bunny toelaat, en of Edge Rules ook gelden voor de foutpagina (404). Kijk dat na bij het aanmaken; `controle-live` controleert alleen antwoorden met status 200.
 
@@ -149,7 +145,7 @@ De secrets `VERCEL_*` verdwijnen met de uitfasering van Vercel (§8).
 1. Dezelfde controles als CI: audit, lint, tests, privacy-guard op de bron, de CSP-test in Chrome (Playwright), build, privacy-guard op de build, en de meta-CSP in de build (`npm run headers:build`).
 2. Upload met `curl` naar de Storage API (`PUT https://storage.bunnycdn.com/binnenzak/<pad>`), met de SHA-256 in de header `Checksum`. Eerst alle bestanden behalve `index.html`, daarna `index.html`. Zo verwijst de live index nooit naar assets die er nog niet staan.
 3. Oude gehashte bestanden in `/assets/` blijven staan, voor wie nog een oudere `index.html` in de cache heeft. De Storage Zone groeit dus langzaam; opruimen kan manueel.
-4. Geen purge van de CDN-cache: daarvoor is een account-API-sleutel nodig. `index.html` heeft `no-cache` (regel 8). ⏳ Na de eerste deploy nakijken of Bunny de edge-cache van een bestand zelf leegmaakt bij een upload naar de Storage Zone; de stap *De live index.html is de nieuwe* in `controle-live` faalt als dat niet zo is.
+4. Geen purge van de CDN-cache: daarvoor is een account-API-sleutel nodig. De cachetijd van de Pull Zone is 5 minuten (§2, Cache), dus een nieuwe `index.html` is na hoogstens ±5 minuten live. De stap *De live index.html is de nieuwe* in `controle-live` wacht tot 10 minuten.
 5. Job `controle-live`: wacht tot `https://app.binnenzak.be/index.html` gelijk is aan de build, en vergelijkt dan de headers van `/`, `/index.html`, een bestand in `/assets/` en `/vite.svg` met `hosting/security-headers.json` (`npm run headers:controleer -- https://app.binnenzak.be`). Een verschil maakt de job rood. Zolang het domein nog niet naar Bunny wijst, is deze job rood; de upload zelf is dan wel gelukt.
 
 ## 6. Webserverlogs (DPIA)

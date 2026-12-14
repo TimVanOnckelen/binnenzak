@@ -66,7 +66,9 @@ export function valideerSecurityHeaders(json) {
     geldigeWaarde(headers[naam], `header ${naam}`)
   }
 
-  if (!Array.isArray(cache) || cache.length === 0) throw new ConfigFout('"cache" ontbreekt of is leeg')
+  // "cache" is optioneel: zonder cacheregels stelt de Pull Zone zelf een korte cachetijd in (docs/hosting/bunny.md §5).
+  if (cache === undefined) return { headers: { ...headers }, cache: [] }
+  if (!Array.isArray(cache) || cache.length === 0) throw new ConfigFout('"cache" is leeg: laat de sleutel weg als er geen cacheregels zijn')
   cache.forEach((regel, i) => {
     if (regel === null || typeof regel !== 'object') throw new ConfigFout(`cache[${i}]: verwacht een object`)
     const sleutels = Object.keys(regel).sort().join(',')
@@ -218,9 +220,11 @@ export async function controleerLive(basis, { config = laadSecurityHeaders(), pa
       const info = ['server', 'cdn-cache', 'cdn-pullzone', 'cdn-requestcountrycode'].map((h) => `${h}=${res.headers.get(h) ?? '-'}`).join(' ')
       fouten.push(`${pad} ontvangen headers: ${namen} (${info})`)
     }
-    const cc = res.headers.get('cache-control')
-    const verwachtCc = cacheControlVoor(pad, config.cache)
-    if (cc === null || normaliseer(cc) !== normaliseer(verwachtCc)) fouten.push(`${pad} Cache-Control: verwacht "${verwachtCc}"`)
+    if (config.cache.length) {
+      const cc = res.headers.get('cache-control')
+      const verwachtCc = cacheControlVoor(pad, config.cache)
+      if (cc === null || normaliseer(cc) !== normaliseer(verwachtCc)) fouten.push(`${pad} Cache-Control: verwacht "${verwachtCc}"`)
+    }
     // Het antwoord niet lezen: we hebben alleen de headers nodig.
     await res.body?.cancel()
   }
