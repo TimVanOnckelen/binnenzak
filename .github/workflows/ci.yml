@@ -1,0 +1,140 @@
+name: CI
+
+# Controle bij elke PR en elke push naar main (#6).
+# - controle: lint, tests, privacy-guard op de bron en op de build (ADR-0001, architectuur §8.6).
+# - audit: bekende kwetsbaarheden in dependencies (architectuur §8.4). Praat alleen met het
+#   npm-register, dat als uitzondering in docs/specs/leveranciers.md staat (ADR-0010).
+# - reproduceerbaar: twee builds uit dezelfde commit geven dezelfde bestanden (ADR-0009, ADR-0010).
+#
+# Alle acties staan op een volledige commit-SHA: een tag kan verplaatst worden, een SHA niet.
+# Dependabot houdt de pins up-to-date (.github/dependabot.yml).
+#
+# Om dit afdwingbaar te maken, moet een mens in de repo-instellingen de jobs controle, audit en
+# reproduceerbaar verplicht maken voor main (branch protection).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Minimale rechten: CI leest alleen code. Een gecompromitteerde dependency in een PR krijgt
+# zo geen schrijfrechten op de repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Laat npm falen op een Node-versie buiten "engines" (jsdom en vitest vragen >= 22.22.2),
+  # in plaats van alleen te waarschuwen.
+  npm_config_engine_strict: "true"
+
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Node-versie
+        run: node --version
+
+      - name: Dependencies installeren
+        run: npm ci
+
+      # Bewust GEEN `npm audit signatures`: dat haalt de vertrouwensroot op bij Sigstore
+      # (tuf-repo-cdn.sigstore.dev), een nieuwe externe dienst die nog niet getoetst is in
+      # docs/specs/leveranciers.md (ADR-0010). De integriteit van de tarballs bewaakt `npm ci`
+      # via de SHA-512-hashes in package-lock.json.
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Privacy-guard (bron)
+        run: npm run guard
+
+      - name: Build
+        run: npm run build
+
+      - name: Privacy-guard (build)
+        # De build bevat ook de code van dependencies; daar kan een nieuw domein in opduiken
+        # dat in onze eigen bron niet staat.
+        run: npm run guard:dist
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Rapport (informatief)
+        # Alleen pakketnamen en ernst in de samenvatting, geen volledige advisory-teksten.
+        if: always()
+        run: |
+          npm audit --json > audit.json || true
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync("audit.json", "utf8"));
+            const v = Object.values(r.vulnerabilities ?? {});
+            const regels = v.map((x) => `| ${x.name} | ${x.severity} | ${x.isDirect ? "direct" : "transitief"} |`).sort();
+            console.log("## npm audit (alle dependencies)\n");
+            console.log(regels.length ? "| Pakket | Ernst | Soort |\n|---|---|---|\n" + regels.join("\n") : "Geen bekende kwetsbaarheden.");
+          ' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Productie-dependencies (blokkeert vanaf hoog)
+        # Deze code komt in de browser van de gebruiker terecht.
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Alle dependencies (blokkeert vanaf kritiek)
+        # De build-toolchain bepaalt wat er in de bundel komt: een kritieke kwetsbaarheid daar is
+        # een supply-chain-risico, ook al draait die code niet bij de gebruiker.
+        run: npm audit --audit-level=critical
+
+  reproduceerbaar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Dependencies installeren
+        run: npm ci
+
+      - name: Twee keer bouwen en vergelijken
+        # Bewijst alleen reproduceerbaarheid op dezelfde runner, niet tussen machines.
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          manifest() { (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
+          npm run build
+          manifest > "$RUNNER_TEMP/build-1.sha256"
+          rm -rf dist
+          npm run build
+          manifest > "$RUNNER_TEMP/build-2.sha256"
+          if ! diff -u "$RUNNER_TEMP/build-1.sha256" "$RUNNER_TEMP/build-2.sha256"; then
+            echo "::error::De build is niet reproduceerbaar: twee builds van dezelfde commit verschillen."
+            exit 1
+          fi
+          echo "Reproduceerbaar: $(wc -l < "$RUNNER_TEMP/build-1.sha256") bestanden identiek."
