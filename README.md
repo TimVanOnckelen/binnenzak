@@ -9,8 +9,8 @@ Een hulpmiddel voor hulpverleners om samen met een jongere of gezin snel een ove
 Gezinsplan slaat **geen** gegevens op. Alles draait in de browser:
 
 - geen account, geen server-database, geen analytics of tracking, geen externe lettertypen of scripts;
-- het plan wordt enkel in de lokale opslag (`localStorage`) van het toestel bewaard: `gezinsplan_autosave`, `gezinsplan_page_size`, `gezinsplan_page_orientation`;
-- exporteren (PNG/SVG), afdrukken en bewaren als `.gpl`-bestand gebeuren lokaal;
+- het plan wordt enkel in de lokale opslag (`localStorage`) van het toestel bewaard: `gezinsplan_document`, `gezinsplan_page_size`, `gezinsplan_page_orientation`;
+- exporteren (PNG/SVG), afdrukken en bewaren als `.binnenzak`-bestand gebeuren lokaal (oudere `.gpl`-bestanden openen nog);
 - via *Bestand › Gegevens van dit toestel wissen* verdwijnt alles.
 
 De privacy- en cookieverklaring staan in de app (`src/components/InfoDialog.tsx`). Voeg je ooit een externe dienst toe, werk die teksten dan bij. De gegevens van de aanbieder staan in `PUBLISHER` in hetzelfde bestand.

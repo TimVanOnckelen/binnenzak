@@ -118,28 +118,35 @@ Tooling: pnpm workspaces met Vite. De apps blijven los te bouwen en los te deplo
 
 ### 5.2 Het bestandsformaat (`.binnenzak`)
 
-Eén gemeenschappelijke "envelop" voor alle apps. Het huidige `.gpl`-bestand wordt hier de payload van.
+Eén gemeenschappelijke "envelop" voor alle apps, vastgelegd in [ADR-0003](adr/0003-bestandsformaat-binnenzak-envelop.md). De volledige spec, met de JSON Schema's, de foutcodes en de import van het oude `.gpl`, staat in [`docs/specs/bestandsformaat.md`](specs/bestandsformaat.md). Het oude `FamilyPlan` wordt de payload van Gezinsplan (`schemaVersion` 2, zonder `id` en data, die in de envelop staan).
 
 ```jsonc
 {
-  "format": "binnenzak",
-  "formatVersion": 1,
-  "app": "gezinsplan",          // welke app dit opent
-  "schemaVersion": 3,            // versie van de payload, met migraties in core
-  "createdAt": "2026-12-14T10:00:00Z",
-  "updatedAt": "2026-12-14T11:30:00Z",
-  "encryption": null,            // of { "alg": "AES-GCM", "kdf": "PBKDF2", ... }
-  "payload": { /* app-specifieke inhoud, bv. FamilyPlan */ }
+  "formatVersion": 1,            // versie van de envelop
+  "app": "gezinsplan",           // welke app dit opent
+  "schemaVersion": 2,            // versie van de payload, met migraties
+  "kind": "document",            // of "template" (B-18)
+  "id": "3f0c6a8e-6d1b-4b7e-9a51-2b9a0f4c1d22",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,                  // { by, at, expiresAt } (#23)
+  "history": [],                 // { by, at, summary }, max. 200 (#24)
+  "comments": [],                // { id, nodeId, by, at, text, resolved } (#24)
+  "encryption": null,            // of { alg, kdf, params, iv, keyRef } (#12)
+  "payload": { /* app-specifieke inhoud */ }
 }
 ```
 
+- **Eén extensie en MIME-type** voor alle apps: `.binnenzak`, `application/vnd.binnenzak+json` (B-20). Het veld `app` beslist welke app het bestand opent.
+- **Code:** `packages/core` (alias `@binnenzak/core`, tot de monorepo van #9 er is) bevat de envelop, de runtime-validatie en de migratierunner. De JSON Schema's en fixtures staan in `packages/core/schema/` en `packages/core/fixtures/` (CC BY 4.0). Het Gezinsplan-deel staat in `src/format/`.
+- **Lokaal bewaren:** onder de sleutel `gezinsplan_document`. Een oud plan onder `gezinsplan_autosave` wordt bij de eerste start eenmalig omgezet (spec §5.1).
 - **Migraties:** elke app levert `migrate(fromVersion, payload)`. Oude bestanden blijven dus altijd te openen.
 - **Versleuteling zonder drempel** (WebCrypto, AES-GCM, B-04):
   - **Lokaal standaard:** een niet-exporteerbare toestelsleutel. De gebruiker merkt er niets van, maar wie de bestanden van de schijf kopieert, kan ze niet lezen.
   - **Optioneel:** ontgrendelen met een passkey (Windows Hello, Touch ID of Face ID via de PRF-extensie van WebAuthn), dus zonder wachtwoord om te onthouden.
   - **Losse bestanden** die je doorstuurt (USB-stick, mailbijlage) kunnen met een wachtwoordzin. Wij kennen die niet en kunnen ze niet herstellen. Dat staat duidelijk in de UI.
   - **Gedeelde toestellen** (B-01): daar blijft niets lokaal. De organisatie stelt dat in.
-- **Afbeeldingen ingebed** als data-URL, niet als externe link (zie §9).
+- **Afbeeldingen ingebed** als data-URL, niet als externe link (zie §9), verkleind tot 1600 px. Waarschuwing vanaf 5 MB, harde limiet van 10 MB.
 
 ### 5.3 Opslag-API (connectors)
 

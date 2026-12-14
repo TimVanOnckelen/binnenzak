@@ -135,8 +135,8 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
           (of wie dit toestel met hetzelfde browserprofiel gebruikt) kan daarbij. Zie de cookieverklaring voor de details.
         </li>
         <li>
-          Afdrukken, exporteren (PNG, SVG) en bewaren als <code>.gpl</code>-bestand gebeuren lokaal. Het bestand komt
-          terecht waar jij het opslaat.
+          Afdrukken, exporteren (PNG, SVG) en bewaren als <code>.binnenzak</code>-bestand gebeuren lokaal. Het bestand
+          komt terecht waar jij het opslaat. Oudere <code>.gpl</code>-bestanden kun je nog openen.
         </li>
       </ul>
 
@@ -165,8 +165,8 @@ function Privacy({ onWipe }: { onWipe: () => void }) {
       <ul>
         <li>Werk je op een gedeelde computer? Wis de gegevens van dit toestel als je klaar bent.</li>
         <li>
-          Een <code>.gpl</code>-bestand is <strong>niet versleuteld</strong>. Bewaar het op een veilige plek, volgens de
-          afspraken van je organisatie.
+          Een <code>.binnenzak</code>-bestand (en een ouder <code>.gpl</code>-bestand) is <strong>niet versleuteld</strong>.
+          Wie het bestand heeft, kan het lezen. Bewaar het op een veilige plek, volgens de afspraken van je organisatie.
         </li>
         <li>Volg de regels van je organisatie over het delen van afdrukken en afbeeldingen.</li>
       </ul>
@@ -210,7 +210,7 @@ function Cookies({ onWipe }: { onWipe: () => void }) {
           </thead>
           <tbody>
             <tr>
-              <td><code>gezinsplan_autosave</code></td>
+              <td><code>gezinsplan_document</code></td>
               <td>Het plan waaraan je werkt, zodat het er nog is als je de pagina opnieuw opent.</td>
               <td>Tot je het wist</td>
             </tr>
@@ -227,6 +227,12 @@ function Cookies({ onWipe }: { onWipe: () => void }) {
           </tbody>
         </table>
       </div>
+
+      <p>
+        Een oudere versie van Gezinsplan bewaarde het plan onder <code>gezinsplan_autosave</code>. Bij de eerste start
+        zet Gezinsplan dat eenmalig om naar <code>gezinsplan_document</code> en wist het de oude sleutel. Wissen hieronder
+        verwijdert beide.
+      </p>
 
       <h2>Wissen</h2>
       <p>
