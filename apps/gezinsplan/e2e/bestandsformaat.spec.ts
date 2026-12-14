@@ -1,10 +1,14 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
+import { zonderFsa } from './fsa'
 
 /*
  * #10, ADR-0003: bewaren als .binnenzak, opnieuw openen en alleen-lezen, in een echte browser
  * met de CSP aan (vite preview geeft de headers van Bunny mee). Alleen fictieve gegevens.
+ *
+ * Sinds #11 zonder File System Access API (zonderFsa): zo volgt Chrome de terugval met download
+ * en upload, het pad van Safari en iOS. Het native pad test e2e/opslag.spec.ts.
  */
 
 const fixture = (naam: string) => fileURLToPath(new URL(`../../../packages/core/fixtures/${naam}`, import.meta.url))
@@ -14,6 +18,7 @@ async function violations(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await zonderFsa(page)
   await page.addInitScript(() => {
     ;(window as unknown as { __violations: unknown[] }).__violations = []
     document.addEventListener('securitypolicyviolation', (e) => {
