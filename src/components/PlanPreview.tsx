@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
+import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toPng, toSvg } from 'html-to-image'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
@@ -27,6 +27,17 @@ const mixWithWhite = (hex: string, ratio: number): string => {
   const n = parseInt(m[1], 16)
   const mix = (c: number) => Math.round(c + (255 - c) * ratio).toString(16).padStart(2, '0')
   return `#${mix(n >> 16)}${mix((n >> 8) & 255)}${mix(n & 255)}`
+}
+
+/*
+ * Rich text of one detail or column, sanitized at render time (defence in depth, #51).
+ * Memoized per piece of HTML: the preview re-renders on every keystroke, and re-sanitizing
+ * plans with large embedded images each time makes typing sluggish (#4). A component per
+ * detail gives one memo each without calling hooks in a loop.
+ */
+function SafeHtml({ html }: { html: string }) {
+  const clean = useMemo(() => sanitizeHtml(html), [html])
+  return <div className="pv-html" dangerouslySetInnerHTML={{ __html: clean }} />
 }
 
 const groupRows = (details: Detail[]) => {
@@ -258,13 +269,13 @@ export const PlanPreview = forwardRef<
         <div className="pv-row" key={row[0].id}>
           {row.map((d) => (
             <div className="pv-point" key={d.id}>
-              <div className="pv-html" dangerouslySetInnerHTML={{ __html: sanitizeHtml(d.content) }} />
+              <SafeHtml html={d.content} />
               {d.sections && d.sections.length > 0 && (
                 <div className="pv-cols">
                   {d.sections.map((s) => (
                     <div key={s.id}>
                       <div className="pv-col-title">{s.title}</div>
-                      <div className="pv-html" dangerouslySetInnerHTML={{ __html: sanitizeHtml(s.content) }} />
+                      <SafeHtml html={s.content} />
                     </div>
                   ))}
                 </div>
