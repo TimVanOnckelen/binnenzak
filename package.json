@@ -12,14 +12,12 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
+    "e2e": "playwright test",
     "guard": "node scripts/privacy-guard.mjs",
-    "guard:dist": "node scripts/privacy-guard.mjs --dist"
+    "guard:dist": "node scripts/privacy-guard.mjs --dist",
+    "headers:controleer": "node scripts/security-headers.mjs --controleer"
   },
   "dependencies": {
-    "@chakra-ui/icons": "^2.2.4",
-    "@chakra-ui/react": "^3.33.0",
-    "@emotion/react": "^11.14.0",
-    "@emotion/styled": "^11.14.1",
     "@tiptap/extension-image": "^3.19.0",
     "@tiptap/extension-table": "^3.19.0",
     "@tiptap/extension-table-cell": "^3.19.0",
@@ -30,7 +28,6 @@
     "@tiptap/starter-kit": "^3.19.0",
     "@types/qrcode-generator": "^0.0.16",
     "dompurify": "~3.5.1",
-    "framer-motion": "^12.34.0",
     "html-to-image": "^1.11.13",
     "qrcode-generator": "^2.0.4",
     "react": "^19.2.0",
@@ -39,6 +36,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "1.66.0",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",

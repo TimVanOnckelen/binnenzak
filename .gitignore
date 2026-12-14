@@ -25,3 +25,8 @@ dist-ssr
 
 # Concepten van de workflow nieuw-idee (lokaal, niet committen)
 .ideeen/
+
+# Playwright (#2): rapporten en foutcontext kunnen schermafdrukken van testplannen bevatten
+test-results/
+playwright-report/
+blob-report/
