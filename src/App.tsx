@@ -175,6 +175,10 @@ function PlanApp() {
           // Afbeeldingen uit een bestand van elders verkleinen tot 1600 px (ADR-0003 punt 6).
           // Faalt nooit: een afbeelding die niet verkleind kan worden, blijft zoals ze is.
           replace(await shrinkPlanImages(report.plan))
+        } catch (error) {
+          // Verkleinen mislukt (bv. DOMParser of structuredClone): laad het al gesanitiseerde plan ongewijzigd.
+          console.error('Verkleinen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
+          replace(report.plan)
         } finally {
           setBusy(false)
         }
