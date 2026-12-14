@@ -1,5 +1,13 @@
 name: Build and Deploy to Vercel
 
+# Tijdelijk: de app draait nog op Vercel (VS), dat in docs/specs/leveranciers.md bij de
+# afgewezen leveranciers staat. De verhuis naar een EU-host is #2 (ADR-0008, ADR-0010).
+#
+# Deze workflow deployt los van ci.yml en wacht er niet op. Daarom draait hij zelf dezelfde
+# blokkerende controles (audit, lint, tests, privacy-guard op bron en build) vóór elke deploy:
+# een nieuw extern domein of een kwetsbare dependency mag nooit in productie of in een
+# preview belanden voordat iemand de rode check in ci.yml ziet (ADR-0001, #6).
+
 on:
   push:
     branches:
@@ -8,13 +16,23 @@ on:
     branches:
       - main
 
+# Alleen lezen: de deploy gebruikt het Vercel-token, niet GITHUB_TOKEN.
+permissions:
+  contents: read
+
+env:
+  npm_config_engine_strict: "true"
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -25,12 +43,29 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Audit
+        # Zelfde drempels als ci.yml: productie-dependencies vanaf hoog, alle vanaf kritiek.
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=critical
+
+      # Bewust zonder continue-on-error: een rode lint houdt de deploy tegen.
       - name: Run linter
         run: npm run lint
-        continue-on-error: true
+
+      - name: Tests
+        run: npm test
+
+      - name: Privacy-guard (bron)
+        run: npm run guard
 
       - name: Build project
         run: npm run build
+
+      - name: Privacy-guard (build)
+        # De bundel bevat ook de code van dependencies; daar kan een nieuw domein in zitten dat
+        # in onze eigen bron niet staat.
+        run: npm run guard:dist
 
       - name: Deploy to Vercel (Production)
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -42,7 +77,10 @@ jobs:
           vercel-args: "--prod"
 
       - name: Deploy to Vercel (Preview)
-        if: github.event_name == 'pull_request'
+        # Geen preview voor Dependabot-PR's: die krijgen de Vercel-secrets niet (de stap zou
+        # falen) en een dependency-update hoort niet naar een niet-EU-host voordat een mens
+        # de PR bekeken heeft.
+        if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
         uses: amondnet/vercel-action@2d78157ee070f28ff89dd4da74e0369fc26d3b34 # v20
         with:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
