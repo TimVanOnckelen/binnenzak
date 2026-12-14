@@ -1,0 +1,38 @@
+name: Epics bijwerken
+
+# Vinkt in de epics (label "epic") de regel "- [ ] #N" af zodra issue #N gesloten wordt,
+# en zet hem terug open als het issue heropend wordt. Gebruikt alleen de gh-CLI van de runner.
+
+on:
+  issues:
+    types: [closed, reopened]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: epics
+  cancel-in-progress: false
+
+jobs:
+  vink:
+    if: ${{ !contains(github.event.issue.labels.*.name, 'epic') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Epics bijwerken
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NR: ${{ github.event.issue.number }}
+          ACTIE: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          if [ "$ACTIE" = closed ]; then van='- \[ \]'; naar='- [x]'; else van='- \[x\]'; naar='- [ ]'; fi
+          for e in $(gh api "repos/$REPO/issues?labels=epic&state=all&per_page=100" --jq '.[].number'); do
+            body=$(gh api "repos/$REPO/issues/$e" --jq .body)
+            nieuw=$(sed -E "s/^${van} #${NR}( |\$)/${naar} #${NR}\1/" <<<"$body")
+            if [ "$nieuw" != "$body" ]; then
+              gh api -X PATCH "repos/$REPO/issues/$e" -f body="$nieuw" >/dev/null
+              echo "Epic #$e: #$NR -> $ACTIE"
+            fi
+          done
