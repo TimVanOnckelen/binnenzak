@@ -1,0 +1,67 @@
+/* Componentstijlen van @binnenzak/ui (#14). Alleen kleuren uit tokens.css. */
+
+/* ---------- Button ---------- */
+.btn {
+  border: 1px solid var(--line-2); background: var(--paper); border-radius: 4px;
+  padding: 7px 12px; cursor: pointer; font-size: 14px; white-space: nowrap;
+}
+.btn:hover { background: var(--hover); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn-ink { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.btn-ink:hover { background: var(--ink-hover); }
+.btn-danger { border-color: var(--danger); color: var(--danger); }
+.btn-danger:hover { background: var(--danger-bg); }
+.btn-plain { border: 0; background: none; cursor: pointer; padding: 6px 8px; }
+.icon-btn {
+  border: 0; background: none; cursor: pointer; border-radius: 4px;
+  width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; color: var(--ink-2);
+  font-size: 16px; flex-shrink: 0;
+}
+.icon-btn:hover { background: var(--hover-2); color: var(--ink); }
+.icon-btn:disabled { opacity: .35; cursor: default; background: none; }
+.icon-btn.small { width: 24px; height: 24px; font-size: 15px; }
+.link-btn { border: 0; background: none; padding: 6px 0; cursor: pointer; color: var(--accent); font-weight: 600; font-size: 14px; }
+.link-btn:hover { text-decoration: underline; }
+.link-btn.muted { color: var(--ink-2); font-weight: 500; }
+.link-btn.inline { padding: 0; }
+
+/* ---------- AppHeader ---------- */
+.topbar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 6px 16px; background: var(--paper); border-bottom: 1px solid var(--line); min-height: 52px;
+}
+.wordmark { font-weight: 700; font-size: 16px; margin-right: 20px; letter-spacing: -.01em; }
+.topbar-fill { flex: 1; }
+
+/* ---------- StorageBadge ---------- */
+/* De status staat er altijd in woorden; kleur is alleen een extra signaal (WCAG 1.4.1). */
+.saved { border: 0; background: none; color: var(--ink-3); font-size: 13px; cursor: pointer; padding: 6px 8px; }
+.saved:hover { color: var(--ink); text-decoration: underline; }
+.storage-badge { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 2px; text-align: left; max-width: 46ch; }
+.storage-badge[data-state='error'] .storage-badge-status { color: var(--danger); font-weight: 600; }
+.storage-badge[data-state='off'] .storage-badge-status { color: var(--ink-2); font-weight: 600; }
+.storage-badge-file { max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Notice ---------- */
+/* Donkere tekst op het vlak; de toon zit in de rand en het label, niet alleen in kleur (WCAG 1.4.1). */
+.notice {
+  display: flex; align-items: flex-start; gap: 10px; background: var(--paper); color: var(--ink);
+  border: 1px solid var(--line-2); border-left: 4px solid var(--ink-2); border-radius: 4px;
+  padding: 10px 6px 10px 12px; font-size: 14px; box-shadow: 0 6px 18px var(--shadow);
+}
+.notice-warning { border-left-color: var(--accent); }
+.notice-error { border-left-color: var(--danger); }
+.notice-tone { font-weight: 600; white-space: nowrap; }
+.notice-error .notice-tone { color: var(--danger); }
+.notice-text { flex: 1; }
+
+/* ---------- TextField ---------- */
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field-label { font-size: 13px; color: var(--ink-3); }
+.field-input {
+  border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); color: var(--ink);
+  padding: 7px 10px; font-size: 14px;
+}
+.field-input[aria-invalid='true'] { border-color: var(--danger); }
+.field-hint { font-size: 13px; color: var(--ink-3); }
+.field-error { font-size: 13px; color: var(--danger); font-weight: 600; }

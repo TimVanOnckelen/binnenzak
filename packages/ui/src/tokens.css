@@ -1,0 +1,82 @@
+/*
+ * Design tokens van binnenzak (#14). Licht is de standaard; donker volgt de voorkeur van het
+ * toestel (prefers-color-scheme), en kan met data-theme="light" of "dark" op <html> afgedwongen
+ * worden. De twee donkere blokken moeten identiek blijven: tokens.test.ts bewaakt dat, en bewaakt
+ * ook dat elke tekstkleur in beide thema's minstens 4,5:1 haalt (WCAG 1.4.3) op de vlakken
+ * waarop ze staan.
+ */
+:root {
+  color-scheme: light dark;
+  --ink: #1c1c1c;
+  --ink-2: #555552;
+  --ink-3: #66665f;
+  --line: #e2e1dc;
+  --line-2: #cfcdc6;
+  --paper: #ffffff;
+  --ground: #f4f3ef;
+  --hover: #f2f1ec;
+  --hover-2: #e8e7e1;
+  --sunken: #f6f5f1;
+  --on-ink: #ffffff;
+  --ink-hover: #333333;
+  --accent: #7a1f3d;
+  --accent-on-ink: #ffd7e2;
+  --focus: #1d4ed8;
+  --danger: #b42318;
+  --danger-bg: #fdf0ef;
+  --success: #2f7a4a;
+  --flash: #fff6d6;
+  --shadow: rgba(0, 0, 0, 0.08);
+  --font: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+}
+
+:root[data-theme='light'] { color-scheme: light; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ink: #ecebe6;
+    --ink-2: #bdbcb5;
+    --ink-3: #a3a29b;
+    --line: #36362f;
+    --line-2: #4a4a43;
+    --paper: #1e1e1c;
+    --ground: #141413;
+    --hover: #2a2a27;
+    --hover-2: #353531;
+    --sunken: #252523;
+    --on-ink: #141413;
+    --ink-hover: #ffffff;
+    --accent: #f0a3bc;
+    --accent-on-ink: #7a1f3d;
+    --focus: #8fb0ff;
+    --danger: #ff8f84;
+    --danger-bg: #3a1f1c;
+    --success: #6fcf8e;
+    --flash: #4a4220;
+    --shadow: rgba(0, 0, 0, 0.5);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #ecebe6;
+  --ink-2: #bdbcb5;
+  --ink-3: #a3a29b;
+  --line: #36362f;
+  --line-2: #4a4a43;
+  --paper: #1e1e1c;
+  --ground: #141413;
+  --hover: #2a2a27;
+  --hover-2: #353531;
+  --sunken: #252523;
+  --on-ink: #141413;
+  --ink-hover: #ffffff;
+  --accent: #f0a3bc;
+  --accent-on-ink: #7a1f3d;
+  --focus: #8fb0ff;
+  --danger: #ff8f84;
+  --danger-bg: #3a1f1c;
+  --success: #6fcf8e;
+  --flash: #4a4220;
+  --shadow: rgba(0, 0, 0, 0.5);
+}
