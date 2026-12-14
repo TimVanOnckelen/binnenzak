@@ -1,8 +1,8 @@
 # ADR-0012: Een versleuteld bestand versleutelt ook `history`, `comments` en `lock`
 
-- **Status:** Voorgesteld
+- **Status:** Aanvaard
 - **Datum:** 2026-12-14
-- **Beslissers:** Tim (te beslissen)
+- **Beslissers:** Tim (aanvaard op 2026-12-14)
 - **Gerelateerd:** ADR-0001, ADR-0003 (wijkt af van de vorm in punt 1), ADR-0004, ADR-0006; B-04; [#10](https://github.com/TimVanOnckelen/binnenzak/issues/10) (PR #72), [#12](https://github.com/TimVanOnckelen/binnenzak/issues/12), [#23](https://github.com/TimVanOnckelen/binnenzak/issues/23), [#24](https://github.com/TimVanOnckelen/binnenzak/issues/24); spec [`versleuteling.md`](../specs/versleuteling.md) §5
 
 ## Context

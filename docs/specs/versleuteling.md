@@ -199,7 +199,7 @@ De connector bewaart tekst (`StoredDoc.text`, `BackupRecord.text`). Een versleut
 - Minimaal **12 tekens** (na NFC), maximaal 1024. Geen regels over hoofdletters of cijfers (toegankelijkheid, NIST SP 800-63B).
 - Plakken en wachtwoordmanagers mogen (`autocomplete="new-password"` bij export, `current-password` bij openen). Een knop toont of verbergt de zin.
 - Een voorbeeld van een goede zin in de hulptekst: vier of meer losse woorden. Een generator valt buiten scope (§9).
-- *Te bevestigen door een mens en de security-reviewer:* de minimumlengte van 12.
+- Minimumlengte van 12 **bevestigd door de PO** (2026-12-14). De security-reviewer kan nog bijsturen.
 
 ### 4.3 Afleiden
 
@@ -217,7 +217,7 @@ ADR-0004 noemt Argon2id via WASM, met PBKDF2-SHA256 (≥ 600.000 iteraties) als 
 - Een Argon2-WASM is een nieuwe runtime-dependency in de code die de zin ziet, die we moeten auditen en onderhouden (B-13).
 - PBKDF2 zit in WebCrypto, op elk ondersteund platform, zonder extra code.
 
-Het formaat laat Argon2id later toe (`kdf: "argon2id"`, §5). Een lezer die het niet kent, geeft `onbekende-versleuteling`. **Dit is een keuze binnen ADR-0004 (de terugval als enige), maar een mens bevestigt ze.**
+Het formaat laat Argon2id later toe (`kdf: "argon2id"`, §5). Een lezer die het niet kent, geeft `onbekende-versleuteling`. **Bevestigd door de PO (2026-12-14):** alleen PBKDF2 in v1, binnen ADR-0004 (de terugval als enige keuze).
 
 ## 5. Een versleuteld `.binnenzak`-bestand
 

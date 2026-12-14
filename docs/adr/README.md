@@ -31,4 +31,4 @@ binnenzak verkoopt vertrouwen. IT-diensten en DPO's willen niet alleen *wat* we 
 | [0009](0009-source-available-onder-fsl.md) | Source-available onder de Functional Source License | Aanvaard |
 | [0010](0010-europese-leveranciers.md) | Europese leveranciers, niet alleen gehost in Europa | Aanvaard |
 | 0011 | Monorepo, React/Vite en de UI-bibliotheek | Nog te schrijven bij [#9](https://github.com/TimVanOnckelen/binnenzak/issues/9) en [#14](https://github.com/TimVanOnckelen/binnenzak/issues/14) |
-| [0012](0012-versleuteld-bestand-verbergt-history-comments-lock.md) | Een versleuteld bestand versleutelt ook `history`, `comments` en `lock` | Voorgesteld |
+| [0012](0012-versleuteld-bestand-verbergt-history-comments-lock.md) | Een versleuteld bestand versleutelt ook `history`, `comments` en `lock` | Aanvaard (vult ADR-0003 aan) |
