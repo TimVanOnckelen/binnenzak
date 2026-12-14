@@ -1,73 +1,42 @@
-# React + TypeScript + Vite
+# Gezinsplan
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Een hulpmiddel voor hulpverleners om samen met een jongere of gezin snel een overzichtelijk plan te maken per levensdomein, en dat af te drukken of als afbeelding te bewaren.
 
-Currently, two official plugins are available:
+## Privacy als uitgangspunt
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+Gezinsplan slaat **geen** gegevens op. Alles draait in de browser:
 
-## React Compiler
+- geen account, geen server-database, geen analytics of tracking, geen externe lettertypen of scripts;
+- het plan wordt enkel in de lokale opslag (`localStorage`) van het toestel bewaard: `gezinsplan_autosave`, `gezinsplan_page_size`, `gezinsplan_page_orientation`;
+- exporteren (PNG/SVG), afdrukken en bewaren als `.gpl`-bestand gebeuren lokaal;
+- via *Bestand › Gegevens van dit toestel wissen* verdwijnt alles.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+De privacy- en cookieverklaring staan in de app (`src/components/InfoDialog.tsx`). Voeg je ooit een externe dienst toe, werk die teksten dan bij. Een contactadres kan je invullen in `PRIVACY_CONTACT` in hetzelfde bestand.
 
-## Expanding the ESLint configuration
+## Werken met de app
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+- **Overzicht**: het hele plan als één document; klik op tekst om te bewerken, Enter voor een volgend punt.
+- **Stap voor stap**: domein per domein, met hulpvragen, en een nakijkstap op het einde.
+- **Tekstcode**: het plan als platte tekst (zie de uitleg in de editor).
+- Rechts staat altijd het afdrukvoorbeeld; de kaarten schikken zich automatisch zonder overlap.
+- Ctrl+Z / Ctrl+Shift+Z: ongedaan maken / opnieuw.
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+## Ontwikkelen
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm run build
 ```
+
+## Structuur
+
+- `src/model.ts`: datamodel-hulpfuncties, standaarddomeinen, hulpvragen, voorbeeldplan
+- `src/usePlanStore.ts`: plan-state met geschiedenis (ongedaan maken) en automatisch bewaren
+- `src/components/Views.tsx`: overzicht, stappen, nakijken
+- `src/components/DomainEditor.tsx`, `RichText.tsx`: bewerken van domeinen en punten
+- `src/components/PlanPreview.tsx`: afdrukvoorbeeld, automatische schikking, export
+- `src/types/planDSL.ts`, `src/components/CodeEditor.tsx`: tekstcode

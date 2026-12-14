@@ -1,0 +1,222 @@
+import { useEffect, useRef } from 'react'
+
+export type InfoTab = 'over' | 'privacy' | 'cookies'
+
+/**
+ * Contact for privacy questions. Left empty on purpose: fill in an address
+ * (e.g. 'mailto:…' or a web page) to show a contact line in the statements.
+ */
+const PRIVACY_CONTACT = ''
+const LAST_UPDATED = '14 december 2026'
+
+export function InfoDialog({
+  tab,
+  onTab,
+  onClose,
+  onWipe,
+}: {
+  tab: InfoTab | null
+  onTab: (tab: InfoTab) => void
+  onClose: () => void
+  onWipe: () => void
+}) {
+  const ref = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const d = ref.current
+    if (!d) return
+    if (tab && !d.open) d.showModal()
+    if (!tab && d.open) d.close()
+  }, [tab])
+
+  return (
+    <dialog ref={ref} className="info" onClose={onClose} aria-labelledby="info-title">
+      <div className="info-head">
+        <div role="tablist" aria-label="Informatie">
+          {(
+            [
+              ['over', 'Over'],
+              ['privacy', 'Privacyverklaring'],
+              ['cookies', 'Cookieverklaring'],
+            ] as const
+          ).map(([key, label]) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => onTab(key)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <button type="button" className="icon-btn" aria-label="Sluiten" onClick={onClose}>
+          ×
+        </button>
+      </div>
+      <div className="info-body">
+        {tab === 'over' && <About />}
+        {tab === 'privacy' && <Privacy onWipe={onWipe} />}
+        {tab === 'cookies' && <Cookies onWipe={onWipe} />}
+      </div>
+    </dialog>
+  )
+}
+
+function About() {
+  return (
+    <article>
+      <h1 id="info-title">Over Gezinsplan</h1>
+      <p>
+        Gezinsplan helpt hulpverleners (jeugd- en gezinscoaches, maatschappelijk werkers, …) om samen met een jongere of
+        gezin snel een overzichtelijk plan te maken per levensdomein, en dat af te drukken of als afbeelding te bewaren.
+      </p>
+      <h2>Zo werkt het</h2>
+      <ul>
+        <li><strong>Overzicht</strong> toont het hele plan als één document. Klik op een tekst om hem te bewerken.</li>
+        <li><strong>Stap voor stap</strong> loopt domein per domein door, met hulpvragen. Handig tijdens een gesprek.</li>
+        <li>Rechts zie je altijd hoe het plan op papier komt. De kaarten schikken zich vanzelf.</li>
+        <li><strong>Tekstcode</strong> is voor wie liever snel in platte tekst typt.</li>
+        <li>Ctrl+Z maakt ongedaan, Ctrl+Shift+Z doet opnieuw.</li>
+      </ul>
+      <h2>Wie maakt dit?</h2>
+      <p>
+        Gezinsplan is een hobbyproject van Tim Van Onckelen. Het is gratis te gebruiken, zonder formele ondersteuning
+        en op eigen risico.
+      </p>
+    </article>
+  )
+}
+
+function Contact() {
+  if (!PRIVACY_CONTACT) return null
+  return (
+    <>
+      <h2>Vragen</h2>
+      <p>
+        Vragen over deze verklaring? <a href={PRIVACY_CONTACT}>Neem contact op</a>.
+      </p>
+    </>
+  )
+}
+
+function Privacy({ onWipe }: { onWipe: () => void }) {
+  return (
+    <article>
+      <h1 id="info-title">Privacyverklaring</h1>
+      <p className="muted">Laatst bijgewerkt: {LAST_UPDATED}</p>
+
+      <p className="lead">
+        <strong>Kort gezegd: wij slaan geen gegevens op.</strong> Wat je in een plan schrijft, blijft op jouw toestel.
+        De gegevens zijn van jou; Gezinsplan is enkel het hulpmiddel om ze vorm te geven.
+      </p>
+
+      <h2>Wat er met je plan gebeurt</h2>
+      <ul>
+        <li>Gezinsplan draait volledig in je browser. Er is geen account, geen server-database en geen opslag in de cloud.</li>
+        <li>De inhoud van je plan (namen, foto’s, notities) wordt <strong>nooit naar ons of naar derden verstuurd</strong>.</li>
+        <li>
+          Om je werk niet kwijt te raken, bewaart je browser het plan in de <em>lokale opslag</em> van dit toestel. Alleen jij
+          (of wie dit toestel met hetzelfde browserprofiel gebruikt) kan daarbij. Zie de cookieverklaring voor de details.
+        </li>
+        <li>
+          Afdrukken, exporteren (PNG, SVG) en bewaren als <code>.gpl</code>-bestand gebeuren lokaal. Het bestand komt
+          terecht waar jij het opslaat.
+        </li>
+      </ul>
+
+      <h2>Wat wij wel en niet doen</h2>
+      <ul>
+        <li>Geen analytics, geen tracking, geen advertenties, geen profilering.</li>
+        <li>Geen lettertypen, scripts of andere onderdelen van externe diensten: alles wordt van deze website zelf geladen.</li>
+        <li>
+          Zoals bij elke website wordt de app aangeboden via een hostingdienst (Vercel). Bij het openen van de pagina
+          verwerkt die de technische gegevens die elk websitebezoek meebrengt, zoals je IP-adres en browsertype, om de
+          pagina te kunnen leveren. De inhoud van je plan zit daar nooit bij.
+        </li>
+        <li>
+          Voeg je zelf een afbeelding toe via een internetadres (bv. in de tekstcode), dan haalt je browser die op bij de
+          betreffende website.
+        </li>
+      </ul>
+
+      <h2>Jouw verantwoordelijkheid</h2>
+      <p>
+        Omdat de gegevens niet naar ons gaan, verwerken wij geen persoonsgegevens uit je plannen. Jij, of de organisatie
+        waarvoor je werkt, beslist wat je invult, met wie je het deelt en hoe lang je het bewaart. Plannen bevatten vaak
+        gevoelige informatie over minderjarigen. Een paar tips:
+      </p>
+      <ul>
+        <li>Werk je op een gedeelde computer? Wis de gegevens van dit toestel als je klaar bent.</li>
+        <li>
+          Een <code>.gpl</code>-bestand is <strong>niet versleuteld</strong>. Bewaar het op een veilige plek, volgens de
+          afspraken van je organisatie.
+        </li>
+        <li>Volg de regels van je organisatie over het delen van afdrukken en afbeeldingen.</li>
+      </ul>
+
+      <h2>Je gegevens wissen</h2>
+      <p>Je kunt alles wat Gezinsplan op dit toestel bewaart in één keer wissen. Dit kan niet ongedaan gemaakt worden.</p>
+      <button type="button" className="btn btn-danger" onClick={onWipe}>
+        Gegevens van dit toestel wissen
+      </button>
+
+      <Contact />
+    </article>
+  )
+}
+
+function Cookies({ onWipe }: { onWipe: () => void }) {
+  return (
+    <article>
+      <h1 id="info-title">Cookieverklaring</h1>
+      <p className="muted">Laatst bijgewerkt: {LAST_UPDATED}</p>
+
+      <p className="lead">
+        <strong>Gezinsplan gebruikt geen cookies.</strong> Niet van onszelf en niet van anderen: geen analytische,
+        tracking- of advertentiecookies.
+      </p>
+
+      <h2>Lokale opslag</h2>
+      <p>
+        Wel bewaart je browser een paar gegevens in de lokale opslag (<em>localStorage</em>) van dit toestel. Die worden
+        nooit verstuurd, ook niet naar ons. Ze zijn strikt nodig om de app te laten doen wat je vraagt, namelijk je werk
+        bewaren. Daarom vragen we geen toestemming en tonen we geen cookiebanner.
+      </p>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Naam</th>
+              <th>Wat</th>
+              <th>Hoe lang</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><code>gezinsplan_autosave</code></td>
+              <td>Het plan waaraan je werkt, zodat het er nog is als je de pagina opnieuw opent.</td>
+              <td>Tot je het wist</td>
+            </tr>
+            <tr>
+              <td><code>gezinsplan_page_size</code></td>
+              <td>Je gekozen papierformaat (A4 of A3).</td>
+              <td>Tot je het wist</td>
+            </tr>
+            <tr>
+              <td><code>gezinsplan_page_orientation</code></td>
+              <td>Je gekozen oriëntatie (liggend of staand).</td>
+              <td>Tot je het wist</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2>Wissen</h2>
+      <p>
+        Gebruik de knop hieronder, of wis de sitegegevens via de instellingen van je browser. Een privévenster bewaart
+        niets meer nadat je het sluit.
+      </p>
+      <button type="button" className="btn btn-danger" onClick={onWipe}>
+        Gegevens van dit toestel wissen
+      </button>
+
+      <Contact />
+    </article>
+  )
+}

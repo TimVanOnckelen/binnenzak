@@ -1,0 +1,111 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FamilyPlan } from './types'
+import { emptyPlan, normalizePlan } from './model'
+
+const STORAGE_KEY = 'gezinsplan_autosave'
+const HISTORY_LIMIT = 100
+// Consecutive updates with the same key within this window form one undo step
+// (e.g. typing in one field), instead of one step per keystroke.
+const COALESCE_MS = 1500
+
+function loadInitial(): FamilyPlan {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY)
+    if (saved) return normalizePlan(JSON.parse(saved))
+  } catch (error) {
+    console.error('Kon het bewaarde plan niet laden:', error)
+  }
+  return emptyPlan()
+}
+
+interface History {
+  past: FamilyPlan[]
+  present: FamilyPlan
+  future: FamilyPlan[]
+}
+
+/** Every key this app writes to the browser's local storage. Listed in the privacy statement. */
+export const STORAGE_KEYS = [STORAGE_KEY, 'gezinsplan_page_size', 'gezinsplan_page_orientation']
+
+export function usePlanStore() {
+  const [history, setHistory] = useState<History>(() => ({ past: [], present: loadInitial(), future: [] }))
+  const [savedAt, setSavedAt] = useState<Date | null>(null)
+  const lastKey = useRef<{ key: string; at: number } | null>(null)
+  const skipSave = useRef(false)
+
+  /** Applies `recipe` to a deep copy of the plan. Never mutates the current state. */
+  const update = useCallback((recipe: (draft: FamilyPlan) => void, key?: string) => {
+    setHistory((h) => {
+      const draft = structuredClone(h.present)
+      recipe(draft)
+      draft.updatedAt = new Date()
+      const now = Date.now()
+      const coalesce = key && lastKey.current?.key === key && now - lastKey.current.at < COALESCE_MS
+      lastKey.current = key ? { key, at: now } : null
+      return {
+        past: coalesce ? h.past : [...h.past, h.present].slice(-HISTORY_LIMIT),
+        present: draft,
+        future: [],
+      }
+    })
+  }, [])
+
+  /** Replaces the whole plan (load file, new plan, code editor). Undoable. */
+  const replace = useCallback((plan: FamilyPlan) => {
+    lastKey.current = null
+    setHistory((h) => ({ past: [...h.past, h.present].slice(-HISTORY_LIMIT), present: normalizePlan(plan), future: [] }))
+  }, [])
+
+  /** Forgets everything: storage, undo history and the current plan. */
+  const wipe = useCallback(() => {
+    STORAGE_KEYS.forEach((k) => localStorage.removeItem(k))
+    lastKey.current = null
+    skipSave.current = true
+    setHistory({ past: [], present: emptyPlan(), future: [] })
+    setSavedAt(null)
+  }, [])
+
+  const undo = useCallback(() => {
+    lastKey.current = null
+    setHistory((h) =>
+      h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h,
+    )
+  }, [])
+
+  const redo = useCallback(() => {
+    lastKey.current = null
+    setHistory((h) =>
+      h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h,
+    )
+  }, [])
+
+  // Autosave shortly after the last change.
+  useEffect(() => {
+    if (skipSave.current) {
+      // Right after wiping: don't write an empty plan back to storage.
+      skipSave.current = false
+      return
+    }
+    const timer = setTimeout(() => {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(history.present))
+        setSavedAt(new Date())
+      } catch (error) {
+        console.error('Automatisch bewaren mislukt:', error)
+      }
+    }, 600)
+    return () => clearTimeout(timer)
+  }, [history.present])
+
+  return {
+    plan: history.present,
+    update,
+    replace,
+    wipe,
+    undo,
+    redo,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    savedAt,
+  }
+}
