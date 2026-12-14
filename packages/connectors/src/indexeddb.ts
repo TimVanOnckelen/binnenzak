@@ -6,16 +6,15 @@
  * kan `ifMatch` hier echt een conflict tussen twee open tabbladen met hetzelfde plan tegenhouden:
  * de vergelijking en het schrijven gebeuren in één `readwrite`-transactie, zonder race.
  *
- * Privacy (ADR-0001): alles blijft in de browser. Inhoud staat hier (nog) onversleuteld, net
- * als voorheen in localStorage; #12 (ADR-0004) versleutelt de records. De recordvorm laat daar
- * ruimte voor: een versie-upgrade kan `text` vervangen door bv. `{ iv, ciphertext }`.
+ * Privacy (ADR-0001): alles blijft in de browser. Deze connector kent geen sleutels: sinds #12
+ * (ADR-0004) omhult encrypted.ts hem en staat hier in `text` alleen nog een versleuteld record.
  * Fouten van de browser gaan door met alleen hun naam (errors.ts).
  *
  * Geen runtime-dependency (idb, dexie…): de paar regels hieronder volstaan, en elke dependency
  * in de opslaglaag is code die bij inhoud kan.
  */
 import { ConflictError, NotFoundError, StorageError, toConnectorError } from './errors'
-import type { AtomicExtra, BackupRecord, Capabilities, DocumentRef, LocalStore, OpenResult, SaveOptions } from './types'
+import type { AtomicExtra, BackupRecord, Capabilities, DocumentRef, LocalStore, OpenResult, ReplaceTextsInput, SaveOptions } from './types'
 
 const DB_VERSION = 1
 const DOCUMENTS = 'documents'
@@ -190,8 +189,8 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
     }
   }
 
-  /** Verwijderen (met etag-controle), back-ups en meta, binnen de transactie van de oproeper. */
-  function applyExtra(tx: IDBTransaction, extra: AtomicExtra, fail: (e: unknown) => void, keepId?: string) {
+  /** De meta-voorwaarden van AtomicExtra, binnen de transactie van de oproeper. */
+  function checkMeta(tx: IDBTransaction, extra: Pick<AtomicExtra, 'metaAbsent' | 'metaEquals'>, fail: (e: unknown) => void) {
     const meta = tx.objectStore(META)
     for (const k of extra.metaAbsent ?? []) {
       const r = meta.getKey(k)
@@ -199,14 +198,19 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
         if (r.result !== undefined) fail(new ConflictError())
       }
     }
-    // Vergelijken en schrijven in dezelfde readwrite-transactie: een ander tabblad kan er niet
-    // tussen komen, dus geen race tussen de controle en het verzetten van `current`.
     for (const [k, expected] of Object.entries(extra.metaEquals ?? {})) {
       const r = meta.get(k)
       r.onsuccess = () => {
         if ((r.result as StoredMeta | undefined)?.value !== expected) fail(new ConflictError())
       }
     }
+  }
+
+  /** Verwijderen (met etag-controle), back-ups en meta, binnen de transactie van de oproeper. */
+  function applyExtra(tx: IDBTransaction, extra: AtomicExtra, fail: (e: unknown) => void, keepId?: string) {
+    // Vergelijken en schrijven in dezelfde readwrite-transactie: een ander tabblad kan er niet
+    // tussen komen, dus geen race tussen de controle en het verzetten van `current`.
+    checkMeta(tx, extra, fail)
     const docs = tx.objectStore(DOCUMENTS)
     for (const r of extra.remove ?? []) {
       if (r.id === keepId) continue
@@ -325,6 +329,37 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
       withDb((db) => transact<void>(db, [BACKUPS], 'readwrite', (tx) => {
         tx.objectStore(BACKUPS).delete(id)
       })),
+
+    replaceTexts: (input: ReplaceTextsInput) =>
+      withDb((db) =>
+        transact<void>(db, ALL_STORES, 'readwrite', (tx, fail) => {
+          checkMeta(tx, input, fail)
+          const docs = tx.objectStore(DOCUMENTS)
+          const wantedDocs = new Map(input.docs.map((d) => [d.id, d]))
+          // Alles lezen en controleren in dezelfde transactie als het schrijven: geen race met
+          // een ander tabblad. Een document of back-up erbij of eraf is een conflict.
+          const allDocs = docs.getAll()
+          allDocs.onsuccess = () => {
+            const stored = allDocs.result as StoredDoc[]
+            if (stored.length !== wantedDocs.size) return fail(new ConflictError())
+            for (const d of stored) {
+              const w = wantedDocs.get(d.id)
+              if (!w || w.etag !== d.etag) return fail(new ConflictError())
+            }
+            for (const d of stored) docs.put({ ...d, text: wantedDocs.get(d.id)!.text })
+          }
+          const backups = tx.objectStore(BACKUPS)
+          const wantedBackups = new Map(input.backups.map((b) => [b.id, b]))
+          const allBackups = backups.getAll()
+          allBackups.onsuccess = () => {
+            const stored = allBackups.result as BackupRecord[]
+            if (stored.length !== wantedBackups.size) return fail(new ConflictError())
+            for (const b of stored) if (!wantedBackups.has(b.id)) return fail(new ConflictError())
+            for (const b of stored) backups.put({ ...b, text: wantedBackups.get(b.id)!.text })
+          }
+          putMeta(tx, input.meta ?? {})
+        }),
+      ),
 
     clear: () =>
       withDb((db) =>

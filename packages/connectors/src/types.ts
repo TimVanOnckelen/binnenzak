@@ -105,10 +105,30 @@ export interface LocalStore extends StorageConnector {
    * Een back-up die al weg is (bv. door een ander tabblad), is geen fout.
    */
   deleteBackup(id: number): Promise<void>
+  /**
+   * Vervangt de tekst van álle documenten en álle back-ups, plus meta, in één transactie (#12,
+   * versleuteling.md §3.5: alles opnieuw versleutelen). Waarom "alle" en zo streng: na deze stap
+   * mag er geen enkel record met de oude tekst (bv. onversleuteld) overblijven. Daarom een
+   * ConflictError, en verandert er niets, als:
+   * - een document een andere etag heeft, of er een document bij kwam of verdween;
+   * - een back-up verdween of er een bij kwam (een verwijderde back-up nooit terugzetten);
+   * - `metaAbsent` of `metaEquals` niet klopt (zoals bij AtomicExtra).
+   * De etag van een document blijft gelijk: de inhoud verandert niet, alleen de vorm. Zo krijgt
+   * een tabblad dat dit document open heeft geen onnodig conflict.
+   */
+  replaceTexts(input: ReplaceTextsInput): Promise<void>
   /** Wist documenten, back-ups en meta. */
   clear(): Promise<void>
   /** Sluit de verbinding (nodig vóór een database verwijderd kan worden). */
   close(): void
+}
+
+export interface ReplaceTextsInput {
+  docs: { id: string; etag: string; text: string }[]
+  backups: { id: number; text: string }[]
+  meta?: Record<string, unknown>
+  metaAbsent?: AtomicExtra['metaAbsent']
+  metaEquals?: AtomicExtra['metaEquals']
 }
 
 export interface AtomicExtra {
