@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isFormatError, type FormatErrorCode } from '@binnenzak/core'
+import { appendHistory, isFormatError, newComment, randomId, setCommentResolved, type FormatErrorCode } from '@binnenzak/core'
+import { t } from './i18n'
 import { ConflictError, createIndexedDbConnector, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
 import { planBytes } from './planSize'
 import { BACKUP_SINCE_KEY } from './backupReminder'
-import { APP_ID, newDocumentMeta, serializePlan, type DocumentMeta, type OpenedPlan } from './format/gezinsplan'
+import {
+  APP_ID,
+  commentsOf,
+  historyOf,
+  newDocumentMeta,
+  serializePlan,
+  withCollaboration,
+  type DocumentMeta,
+  type OpenedPlan,
+} from './format/gezinsplan'
 import {
   CURRENT_KEY,
   DOCUMENT_KEY,
@@ -23,6 +33,23 @@ const HISTORY_LIMIT = 100
 // (e.g. typing in one field), instead of one step per keystroke.
 const COALESCE_MS = 1500
 const AUTOSAVE_MS = 600
+// Bewerkingen binnen dit venster, door dezelfde auteur, zijn één regel in de geschiedenis (#24).
+const EDIT_ENTRY_MS = 30 * 60 * 1000
+
+/**
+ * Noteert dat `by` het plan bewerkte. Alleen een vaste omschrijving, nooit inhoud (ADR-0001):
+ * een regel per bewerkingsronde, geen regel per toetsaanslag.
+ */
+function noteEdit(meta: DocumentMeta, by: string | null, now: Date): DocumentMeta {
+  const history = historyOf(meta)
+  const summary = t('geschiedenis.bewerkt')
+  const last = history[history.length - 1]
+  const at = now.toISOString()
+  if (last && last.by === by && last.summary === summary && now.getTime() - Date.parse(last.at) < EDIT_ENTRY_MS) {
+    return withCollaboration(meta, [...history.slice(0, -1), { ...last, at }], commentsOf(meta))
+  }
+  return withCollaboration(meta, appendHistory(history, { by, at, summary }), commentsOf(meta))
+}
 
 /** A plan plus what the file format keeps around it (envelope fields, unknown fields). */
 interface Doc {
@@ -113,6 +140,15 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
   const [removedImages, setRemovedImages] = useState(0)
   const [recovered, setRecovered] = useState<Recovered[]>([])
   const lastKey = useRef<{ key: string; at: number } | null>(null)
+  // Naam van wie nu bewerkt, in het geheugen en nooit bewaard (gedeelde toestellen, ADR-0007).
+  // Zodra aanmelden bestaat, komt ze uit het M365- of Google-account (architectuur §6.4).
+  const [author, setAuthorState] = useState<string | null>(null)
+  const authorRef = useRef<string | null>(null)
+  const setAuthor = useCallback((name: string) => {
+    const clean = name.trim().slice(0, 100)
+    authorRef.current = clean || null
+    setAuthorState(authorRef.current)
+  }, [])
 
   /** The stored record of the current document (with the etag of the last open or save). */
   const currentRef = useRef<DocumentRef | null>(null)
@@ -192,11 +228,53 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
       lastKey.current = key ? { key, at: now } : null
       return {
         past: coalesce ? h.past : [...h.past, h.present].slice(-HISTORY_LIMIT),
-        present: { plan: draft, meta: h.present.meta },
+        present: { plan: draft, meta: noteEdit(h.present.meta, authorRef.current, draft.updatedAt) },
         future: [],
       }
     })
   }, [])
+
+  /** Past opmerkingen en geschiedenis aan, als één (ongedaan te maken) stap. Niet tijdens laden of alleen-lezen. */
+  const changeCollaboration = useCallback((recipe: (meta: DocumentMeta, now: Date) => DocumentMeta) => {
+    if (readOnlyRef.current || statusRef.current !== 'ready') return
+    lastKey.current = null
+    setHistory((h) => {
+      const now = new Date()
+      return {
+        past: [...h.past, h.present].slice(-HISTORY_LIMIT),
+        present: { plan: { ...h.present.plan, updatedAt: now }, meta: recipe(h.present.meta, now) },
+        future: [],
+      }
+    })
+  }, [])
+
+  /** Een opmerking bij één onderdeel van het plan. Lege tekst wordt genegeerd. */
+  const addComment = useCallback((nodeId: string, text: string) => {
+    const clean = text.trim()
+    if (!clean) return
+    changeCollaboration((meta, now) => {
+      const by = authorRef.current
+      const at = now.toISOString()
+      const comment = newComment({ nodeId, by, at, text: clean }, randomId)
+      return withCollaboration(
+        meta,
+        appendHistory(historyOf(meta), { by, at, summary: t('geschiedenis.opmerkingGeplaatst') }),
+        [...commentsOf(meta), comment],
+      )
+    })
+  }, [changeCollaboration])
+
+  const resolveComment = useCallback((id: string, resolved: boolean) => {
+    changeCollaboration((meta, now) => {
+      const by = authorRef.current
+      const summary = t(resolved ? 'geschiedenis.opmerkingOpgelost' : 'geschiedenis.opmerkingHeropend')
+      return withCollaboration(
+        meta,
+        appendHistory(historyOf(meta), { by, at: now.toISOString(), summary }),
+        setCommentResolved(commentsOf(meta), id, resolved),
+      )
+    })
+  }, [changeCollaboration])
 
   /**
    * Replaces the whole plan (open file, new plan, example). Undoable. Without `meta` it is a new
@@ -353,7 +431,11 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
   }, [])
 
   /** The current plan as a `.binnenzak` file (sanitized). Throws a FormatError when it cannot. */
-  const fileText = useCallback(() => serializePlan(history.present.plan, history.present.meta), [history.present])
+  const fileText = useCallback(
+    (opts: { withoutComments?: boolean } = {}) =>
+      serializePlan(history.present.plan, history.present.meta, { withoutCollaboration: opts.withoutComments }),
+    [history.present],
+  )
 
   /**
    * Verwijdert een back-up uit IndexedDB, nadat de gebruiker ze bewaarde of niet meer nodig heeft.
@@ -393,6 +475,13 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     /** IndexedDB cannot be used (error name): autosave is off this session. */
     storageUnavailable: unavailable,
     update,
+    /** Opmerkingen en geschiedenis van het eigen document (#24). */
+    comments: commentsOf(history.present.meta),
+    fileHistory: historyOf(history.present.meta),
+    author,
+    setAuthor,
+    addComment,
+    resolveComment,
     replace,
     openReadOnly,
     closeReadOnly,

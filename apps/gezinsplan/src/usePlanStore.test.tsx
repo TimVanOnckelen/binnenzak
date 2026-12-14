@@ -552,3 +552,36 @@ describe('privacy: geen inhoud meer in localStorage (acceptatiecriterium #11)', 
     for (let i = 0; i < localStorage.length; i++) expect(LOCAL_STORAGE_KEYS).toContain(localStorage.key(i))
   })
 })
+
+describe('usePlanStore: opmerkingen en geschiedenis (#24)', () => {
+  it('plaatst een opmerking met auteur, tijdstip en geschiedenisregel zonder inhoud', async () => {
+    const { store } = await mount()
+    act(() => store.current.setAuthor('An'))
+    const node = store.current.documentPlan.familyMember.id
+    act(() => store.current.addComment(node, '  Let op de overgang  '))
+    const [c] = store.current.comments
+    expect(c).toMatchObject({ nodeId: node, by: 'An', text: 'Let op de overgang', resolved: false })
+    expect(store.current.fileHistory.at(-1)).toMatchObject({ by: 'An', summary: 'Opmerking geplaatst' })
+    expect(JSON.stringify(store.current.fileHistory)).not.toContain('overgang')
+    act(() => store.current.resolveComment(c.id, true))
+    expect(store.current.comments[0].resolved).toBe(true)
+    expect(store.current.fileHistory.at(-1)?.summary).toBe('Opmerking opgelost')
+  })
+
+  it('negeert een lege opmerking en noteert bewerkingen als één regel per ronde', async () => {
+    const { store } = await mount()
+    act(() => store.current.addComment(store.current.documentPlan.familyMember.id, '   '))
+    expect(store.current.comments).toEqual([])
+    act(() => store.current.update((d) => { d.familyMember.name = 'A' }))
+    act(() => store.current.update((d) => { d.familyMember.name = 'AB' }))
+    expect(store.current.fileHistory.filter((e) => e.summary === 'Plan bewerkt')).toHaveLength(1)
+    expect(JSON.stringify(store.current.fileHistory)).not.toContain('AB')
+  })
+
+  it('bewaart opmerkingen in het bestand maar laat ze weg in een kopie zonder opmerkingen', async () => {
+    const { store } = await mount()
+    act(() => store.current.addComment(store.current.documentPlan.familyMember.id, SECRET))
+    expect(store.current.fileText()).toContain(SECRET)
+    expect(store.current.fileText({ withoutComments: true })).not.toContain(SECRET)
+  })
+})

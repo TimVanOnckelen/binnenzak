@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest'
+import { HISTORY_LIMIT, newEnvelope, writeEnvelope, type Comment, type HistoryEntry } from './envelope'
+import {
+  appendHistory,
+  mergeComments,
+  mergeHistory,
+  newComment,
+  orphanComments,
+  setCommentResolved,
+  sortHistory,
+  withoutCollaboration,
+} from './collaboration'
+
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const at = (minute: number) => `2026-01-01T10:${String(minute).padStart(2, '0')}:00Z`
+const h = (by: string | null, minute: number, summary = 'Plan aangepast'): HistoryEntry => ({ by, at: at(minute), summary })
+const c = (n: number, extra: Partial<Comment> = {}): Comment => ({
+  id: id(n), nodeId: id(100), by: 'An', at: at(n), text: `opmerking ${n}`, resolved: false, ...extra,
+})
+
+describe('mergeComments', () => {
+  it('behoudt opmerkingen van beide kanten', () => {
+    const merged = mergeComments([c(1), c(2)], [c(2), c(3)])
+    expect(merged.map((x) => x.id)).toEqual([id(1), id(2), id(3)])
+  })
+  it('verliest geen opmerking als één kant er geen heeft', () => {
+    expect(mergeComments([], [c(1)])).toEqual([c(1)])
+    expect(mergeComments([c(1)], [])).toEqual([c(1)])
+  })
+  it('houdt een opmerking opgelost als één kant ze oploste', () => {
+    expect(mergeComments([c(1)], [c(1, { resolved: true })])[0].resolved).toBe(true)
+    expect(mergeComments([c(1, { resolved: true })], [c(1)])[0].resolved).toBe(true)
+  })
+})
+
+describe('mergeHistory', () => {
+  it('toont elke regel één keer, chronologisch', () => {
+    const merged = mergeHistory([h('An', 1), h('An', 5)], [h('An', 1), h('Bo', 3)])
+    expect(merged.map((e) => [e.by, e.at])).toEqual([['An', at(1)], ['Bo', at(3)], ['An', at(5)]])
+  })
+  it('houdt regels met hetzelfde tijdstip in de oorspronkelijke volgorde', () => {
+    const merged = mergeHistory([h('An', 1, 'a'), h('An', 1, 'b')], [h('Bo', 1, 'c')])
+    expect(merged.map((e) => e.summary)).toEqual(['a', 'b', 'c'])
+  })
+  it('begrenst op 200 en vat de OUDSTE regels samen, ook als de invoer door elkaar staat', () => {
+    const ours = Array.from({ length: 150 }, (_, i) => h('An', 0, `ours ${i}`)).map((e, i) => ({ ...e, at: `2026-01-02T10:00:${String(i % 60).padStart(2, '0')}.${String(i).padStart(3, '0')}Z` }))
+    const theirs = Array.from({ length: 100 }, (_, i) => ({ by: 'Bo', at: `2026-01-01T10:00:00.${String(i).padStart(3, '0')}Z`, summary: `theirs ${i}` }))
+    const merged = mergeHistory(ours, theirs)
+    expect(merged).toHaveLength(HISTORY_LIMIT)
+    expect(merged[0]).toMatchObject({ by: null, summary: '51 oudere wijzigingen samengevat' })
+    // De nieuwste regels blijven: alle 150 van ours.
+    expect(merged.slice(-150).every((e) => e.summary.startsWith('ours'))).toBe(true)
+  })
+})
+
+describe('sortHistory', () => {
+  it('laat de invoer ongewijzigd', () => {
+    const input = [h('An', 5), h('An', 1)]
+    sortHistory(input)
+    expect(input[0].at).toBe(at(5))
+  })
+})
+
+describe('appendHistory, newComment, setCommentResolved', () => {
+  it('voegt een regel toe en begrenst', () => {
+    const full = Array.from({ length: HISTORY_LIMIT }, (_, i) => ({ by: 'An', at: `2026-01-01T10:00:00.${String(i).padStart(3, '0')}Z`, summary: 'x' }))
+    const next = appendHistory(full, h('Bo', 59))
+    expect(next).toHaveLength(HISTORY_LIMIT)
+    expect(next[next.length - 1].by).toBe('Bo')
+  })
+  it('maakt een open opmerking met een nieuw id', () => {
+    expect(newComment({ nodeId: id(9), by: null, at: at(1), text: 'hoi' }, () => id(7))).toEqual({
+      id: id(7), nodeId: id(9), by: null, at: at(1), text: 'hoi', resolved: false,
+    })
+  })
+  it('lost één opmerking op', () => {
+    const next = setCommentResolved([c(1), c(2)], id(2), true)
+    expect(next.map((x) => x.resolved)).toEqual([false, true])
+  })
+})
+
+describe('orphanComments', () => {
+  it('geeft opmerkingen zonder onderdeel', () => {
+    expect(orphanComments([c(1), c(2, { nodeId: id(5) })], new Set([id(100)])).map((x) => x.id)).toEqual([id(2)])
+  })
+})
+
+describe('withoutCollaboration (export zonder opmerkingen)', () => {
+  it('laat opmerkingen en geschiedenis weg en de rest staan', () => {
+    const env = { ...newEnvelope({ app: 'gezinsplan', schemaVersion: 2, id: id(1), createdAt: at(0), updatedAt: at(0), payload: {} }), history: [h('An', 1)], comments: [c(1)], extra: 1 }
+    const out = withoutCollaboration(env)
+    expect(out.history).toEqual([])
+    expect(out.comments).toEqual([])
+    expect(out.extra).toBe(1)
+    expect(env.comments).toHaveLength(1)
+    const text = writeEnvelope(out)
+    expect(text).not.toContain('opmerking 1')
+    expect(text).not.toContain('An')
+  })
+})

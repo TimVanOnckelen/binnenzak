@@ -393,3 +393,20 @@ dialog.idle-warning { width: min(480px, calc(100vw - 32px)); }
 
 .domain-title-field, .column-title-field, .step-title-field { flex: 1; min-width: 0; }
 .person-name .field { gap: 0; }
+
+/* ---------- Opmerkingen en geschiedenis (#24) ---------- */
+.side-panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 60; width: min(24rem, 100vw); overflow-y: auto; padding: 16px 20px; background: var(--paper); color: var(--ink); border-left: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 12px; }
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.side-head h2 { margin: 0; font-size: 18px; }
+.side-panel h3 { margin: 8px 0; font-size: 15px; }
+.side-panel .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.side-panel .field input, .side-panel .field select, .side-panel .field textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); color: var(--ink); }
+.comment-form { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.comment-list, .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.comment { padding: 8px 10px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 4px; }
+.comment.resolved { border-left-color: var(--line-2); color: var(--ink-2); }
+.comment p { margin: 0 0 4px; }
+.comment-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.timeline li { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 2px solid var(--line-2); font-size: 14px; }
+.timeline time { color: var(--ink-2); font-size: 13px; }
+@media print { .side-panel { display: none !important; } }

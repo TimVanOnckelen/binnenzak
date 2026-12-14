@@ -22,11 +22,15 @@ import {
   orderKeys,
   parseJsonText,
   randomId,
+  mergeCollaboration,
   readEnvelope,
   runMigrations,
   stripBom,
+  withoutCollaboration,
   writeEnvelope,
+  type Comment,
   type Envelope,
+  type HistoryEntry,
   type FormatErrorCode,
   type JsonObject,
   type MigrationContext,
@@ -233,15 +237,68 @@ export interface SerializeOptions {
    * over een plan van enkele MB.
    */
   sanitize?: boolean
+  /**
+   * Opmerkingen en geschiedenis weglaten (#24): voor een kopie die naar iemand buiten het team
+   * gaat. Het plan en onbekende velden blijven.
+   */
+  withoutCollaboration?: boolean
 }
 
 /** Plan naar `.binnenzak`-tekst. Gooit FormatError('ongeldig') als het resultaat niet geldig is. */
 export function serializePlan(plan: FamilyPlan, meta: DocumentMeta, opts: SerializeOptions = {}): string {
   const clean = opts.sanitize === false ? plan : normalizePlanReport(plan).plan
-  const env = planToEnvelope(clean, meta)
+  const full = planToEnvelope(clean, meta)
+  const env = opts.withoutCollaboration ? withoutCollaboration(full) : full
   // Liever een melding dan een bestand dat we zelf niet meer openen.
   if (!isValidPayloadV2(env.payload)) throw new FormatError('ongeldig')
   return writeEnvelope(env)
+}
+
+/* ---------- opmerkingen en geschiedenis (#24) ---------- */
+
+const listOf = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
+
+export const commentsOf = (meta: DocumentMeta): Comment[] => listOf<Comment>(meta.envelope.comments)
+export const historyOf = (meta: DocumentMeta): HistoryEntry[] => listOf<HistoryEntry>(meta.envelope.history)
+
+/** Zet opmerkingen en geschiedenis in een kopie van `meta`; de rest van de envelop blijft. */
+export const withCollaboration = (meta: DocumentMeta, history: HistoryEntry[], comments: Comment[]): DocumentMeta => ({
+  ...meta,
+  envelope: { ...meta.envelope, history, comments },
+})
+
+/**
+ * Voegt de opmerkingen en de geschiedenis van twee versies van hetzelfde bestand samen (laag 1
+ * van architectuur §6.4). De rest van `ours` blijft; het scherm waarin de gebruiker de
+ * inhoud kiest, hoort bij het samenvoegen zelf en komt niet uit dit issue.
+ */
+export const mergeDocumentMeta = (ours: DocumentMeta, theirs: DocumentMeta): DocumentMeta => {
+  const merged = mergeCollaboration(
+    { history: historyOf(ours), comments: commentsOf(ours) },
+    { history: historyOf(theirs), comments: commentsOf(theirs) },
+  )
+  return withCollaboration(ours, merged.history, merged.comments)
+}
+
+/**
+ * Id van elk onderdeel waar een opmerking aan kan hangen, met de naam van het domein of de persoon
+ * waar het bij hoort. Alleen voor het scherm: de namen komen nooit in een geschiedenisregel.
+ * Een detail of onderdeel krijgt de naam van zijn domein.
+ */
+export function nodeLabels(plan: FamilyPlan): Map<string, string> {
+  const labels = new Map<string, string>([[plan.familyMember.id, plan.familyMember.name]])
+  const walk = (aspects: FamilyPlan['aspects']) => {
+    for (const a of aspects) {
+      labels.set(a.id, a.title)
+      for (const d of a.details) {
+        labels.set(d.id, a.title)
+        for (const s of d.sections ?? []) labels.set(s.id, a.title)
+      }
+      if (a.subAspects) walk(a.subAspects)
+    }
+  }
+  walk(plan.aspects)
+  return labels
 }
 
 /* ---------- lezen ---------- */
