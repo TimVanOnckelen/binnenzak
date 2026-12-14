@@ -105,6 +105,14 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   await expect(opnieuw).toContainText('Je opende een versleuteld bestand.')
   await page2.keyboard.press('Escape')
   await expect(opnieuw).toBeHidden()
+
+  // Ook na herladen (het plan komt dan uit de lokale opslag): nog steeds geen stille klare kopie.
+  await expect(page2.getByRole('button', { name: /bewaard om/ })).toBeVisible({ timeout: 10_000 })
+  await page2.reload()
+  await expect(page2.locator('#member-name')).toHaveValue('Versleuteldkind')
+  await menu(page2, 'Bewaren als bestand')
+  await expect(page2.getByRole('dialog', { name: 'Versleuteld bestand maken' })).toContainText('Je opende een versleuteld bestand.')
+  await page2.keyboard.press('Escape')
   expect(await violations(page2)).toEqual([])
   await ander.close()
 })

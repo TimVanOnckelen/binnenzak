@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
-import { IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
+import { ENCRYPTED_ORIGIN_KEY, IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
 import { openText } from './format/gezinsplan'
 import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
@@ -464,6 +464,85 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     await flush(2000)
     expect(save).not.toHaveBeenCalled()
     expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+  })
+})
+
+describe('usePlanStore: herkomst uit een versleuteld bestand (#12, versleuteling.md §4.1)', () => {
+  it('onthoudt na herladen dat het plan uit een versleuteld bestand kwam', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    const plan = emptyPlan()
+    act(() => a.store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    expect(a.store.current.fromEncryptedFile).toBe(true)
+    await flush()
+    // Alleen het id (al zichtbare metadata, §1.2 punt 7), nooit inhoud.
+    expect(await a.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBe(plan.id)
+
+    // "Herladen": een nieuwe instantie op dezelfde opslag.
+    const b = await mount(createMemoryConnector({ data }))
+    expect(b.store.current.documentId).toBe(plan.id)
+    expect(b.store.current.fromEncryptedFile).toBe(true)
+    // Ook na verder werken blijft de vlag staan.
+    act(() => b.store.current.update((d) => { d.familyMember.name = SECRET }))
+    await flush()
+    const c = await mount(createMemoryConnector({ data }))
+    expect(c.store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('een gewoon geopend bestand of een nieuw plan zet de vlag uit, ook bij hetzelfde id', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    const plan = emptyPlan()
+    act(() => a.store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    await flush()
+    // Hetzelfde plan, nu als klaar bestand geopend: geen versleutelde herkomst meer.
+    act(() => a.store.current.replace(structuredClone(plan)))
+    expect(a.store.current.fromEncryptedFile).toBe(false)
+    await flush()
+    expect(await a.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBeUndefined()
+    const b = await mount(createMemoryConnector({ data }))
+    expect(b.store.current.fromEncryptedFile).toBe(false)
+
+    act(() => b.store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    await flush()
+    act(() => b.store.current.replace(emptyPlan()))
+    expect(b.store.current.fromEncryptedFile).toBe(false)
+    await flush()
+    expect(await b.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBeUndefined()
+  })
+
+  it('ongedaan maken naar het versleutelde plan geeft de vlag terug', async () => {
+    const { store } = await mount()
+    act(() => store.current.replace(emptyPlan(), undefined, { fromEncryptedFile: true }))
+    act(() => store.current.replace(emptyPlan()))
+    expect(store.current.fromEncryptedFile).toBe(false)
+    act(() => store.current.undo())
+    expect(store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('kan de vlag niet gelezen worden, dan geldt het geladen plan als versleuteld (fail-closed)', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    act(() => a.store.current.update((d) => { d.familyMember.name = 'x' }))
+    await flush()
+    const conn = createMemoryConnector({ data })
+    const real = conn.getMeta.bind(conn)
+    vi.spyOn(conn, 'getMeta').mockImplementation(async (k) => {
+      if (k === ENCRYPTED_ORIGIN_KEY) throw new DOMException('x', 'UnknownError')
+      return real(k)
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const b = await mount(conn)
+    expect(b.store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('wissen zet de vlag uit', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.replace(emptyPlan(), undefined, { fromEncryptedFile: true }))
+    await flush()
+    await act(() => store.current.wipe())
+    expect(store.current.fromEncryptedFile).toBe(false)
+    expect(await conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBeUndefined()
   })
 })
 

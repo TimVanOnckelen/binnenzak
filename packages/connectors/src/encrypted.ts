@@ -14,8 +14,8 @@
  * IndexedDB-transactie sluit zodra er geen verzoek meer loopt. De connector krijgt dus altijd al
  * versleutelde tekst, en zijn etag-logica van #11 blijft werken.
  *
- * Wat onversleuteld blijft: de meta (`current`, `migratedFromLocalStorage`, `encryptedV1`) en de
- * naam van een record (`gezinsplan`). Dat zijn alleen ID's en vlaggen, geen inhoud (§3.5).
+ * Wat onversleuteld blijft: de meta (`current`, `migratedFromLocalStorage`, `encryptedV1`, `dekId`,
+ * `encryptedOrigin` van de app) en de naam van een record (`gezinsplan`). Dat zijn alleen ID's en vlaggen, geen inhoud (§3.5).
  *
  * Regels die boven alles gaan (gegevensverlies):
  * 1. Niets lezen of schrijven vóór de sleutel er is en de migratie klaar is (`ready`).

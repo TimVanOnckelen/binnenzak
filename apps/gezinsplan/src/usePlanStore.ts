@@ -28,6 +28,11 @@ const AUTOSAVE_MS = 600
 interface Doc {
   plan: FamilyPlan
   meta: DocumentMeta
+  /**
+   * Het document kwam uit een versleuteld bestand (#12, versleuteling.md §4.1). Waarom op het
+   * Doc en niet los: ongedaan maken en opnieuw doen brengen zo ook de juiste herkomst terug.
+   */
+  fromEncryptedFile?: boolean
 }
 
 /** Read-only view of a file from a newer version (spec §4). Never in the undo history, never saved. */
@@ -70,11 +75,23 @@ export const IDB_DATABASES = [databaseName(APP_ID), keyDatabaseName(APP_ID)]
 /**
  * The default store: encrypted IndexedDB (#12, keyring.ts). Created on first use, not at import:
  * tests inject their own.
- * Waarom versleuteld (ADR-0004 laag 1, B-04): een kopie van de schijf, een back-up of de
- * profielmap mag het plan niet leesbaar bevatten. De gebruiker merkt er niets van. Niet in de
+ * Waarom versleuteld (ADR-0004 laag 1, B-04): een losse kopie van de gegevens zonder de sleutel
+ * mag het plan niet leesbaar bevatten. Een volledige kopie van het profiel bevat zonder passkey
+ * ook de sleutel (spec versleuteling.md §1.2 punt 3). De gebruiker merkt er niets van. Niet in de
  * modus `shared` (#13): daar is er geen IndexedDB, alleen geheugen (deviceMode.storesFor).
  */
 const getDefaultStore = (): LocalStore => getKeyring().store
+
+/**
+ * Meta-sleutel: het id van het document dat uit een versleuteld bestand kwam (#12, §4.1).
+ * Waarom bewaard en niet alleen in het geheugen: na herladen, in een nieuw tabblad of na een
+ * herstart staat het plan nog in de opslag. Zonder deze vlag zou "Bewaren als bestand" het dan
+ * zonder waarschuwing als klare tekst wegschrijven. De waarde is alleen het document-id, dat al
+ * zichtbare metadata is (meta `current`, §1.2 punt 7): geen inhoud.
+ * Waarom het id en geen boolean: zo hoort de vlag aantoonbaar bij één document en kan ze nooit
+ * op een ander plan blijven hangen.
+ */
+export const ENCRYPTED_ORIGIN_KEY = 'encryptedOrigin'
 
 /**
  * Opslag die niets bewaart. Ook voor de modus `shared` (#13): geen migratie uit localStorage en
@@ -130,6 +147,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
   const queue = useRef<Promise<void>>(Promise.resolve())
   const pending = useRef<Doc | null>(null)
   const stopped = useRef(false)
+  /** What the meta ENCRYPTED_ORIGIN_KEY holds now, so a save only rewrites it when it changes. */
+  const persistedOrigin = useRef<string | undefined>(undefined)
 
   // Mirrors `readOnly` synchronously, so a change sent right after opening is already refused.
   const readOnlyRef = useRef<ReadOnlyDoc | null>(null)
@@ -141,13 +160,14 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
   // Asynchronous start: migrate from localStorage once, then open the current document.
   useEffect(() => {
     let cancelled = false
-    const apply = (state: StartState) => {
+    const apply = (state: StartState, origin?: string) => {
       if (cancelled) return
       let doc = freshDoc()
       currentRef.current = null
+      persistedOrigin.current = origin
       switch (state.kind) {
         case 'loaded':
-          doc = { plan: state.opened.plan, meta: state.opened.meta }
+          doc = { plan: state.opened.plan, meta: state.opened.meta, fromEncryptedFile: origin === state.opened.plan.id }
           currentRef.current = state.ref
           setRemovedImages(state.opened.removedImages)
           setSavedAt(state.ref.updatedAt ? new Date(state.ref.updatedAt) : null)
@@ -175,9 +195,23 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
       statusRef.current = 'ready'
       setStatus('ready')
     }
+    // De herkomstvlag wordt gelezen vóór 'ready', zodat "Bewaren als bestand" ze nooit mist.
+    const readOrigin = async (state: StartState): Promise<string | undefined> => {
+      if (state.kind !== 'loaded') return undefined
+      try {
+        const v = await store.getMeta(ENCRYPTED_ORIGIN_KEY)
+        return typeof v === 'string' ? v : undefined
+      } catch (error) {
+        // Waarom fail-closed: niet weten of het plan uit een versleuteld bestand kwam, mag nooit
+        // een stille klare kopie geven. In het slechtste geval vraagt de app eens te veel om
+        // een zin; de gebruiker kan dan nog bewust onversleuteld bewaren.
+        console.error('Herkomst lezen mislukt:', errorName(error))
+        return state.opened.plan.id
+      }
+    }
     startFromStores(storage, store, {
       serialize: (o: OpenedPlan) => serializeForStorage({ plan: o.plan, meta: o.meta }),
-    }).then(apply, (error: unknown) => {
+    }).then(async (state) => apply(state, await readOrigin(state)), (error: unknown) => {
       // startFromStores vangt zelf alles op; dit is een vangnet tegen een eeuwige laadtoestand.
       console.error('Starten mislukt:', errorName(error))
       apply({ kind: 'unavailable', name: errorName(error), recovered: [] })
@@ -200,7 +234,7 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
       lastKey.current = key ? { key, at: now } : null
       return {
         past: coalesce ? h.past : [...h.past, h.present].slice(-HISTORY_LIMIT),
-        present: { plan: draft, meta: h.present.meta },
+        present: { plan: draft, meta: h.present.meta, fromEncryptedFile: h.present.fromEncryptedFile },
         future: [],
       }
     })
@@ -210,14 +244,16 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
    * Replaces the whole plan (open file, new plan, example). Undoable. Without `meta` it is a new
    * document; with `meta` (from an opened file) its envelope fields and unknown fields are kept.
    * Leaves read-only mode. Ignored while loading: the loaded plan would overwrite it.
+   * `fromEncryptedFile`: the plan came from an encrypted file (#12, §4.1); every other replace
+   * (plain file, new plan, example) clears that flag, also for the same document id.
    */
-  const replace = useCallback((plan: FamilyPlan, meta?: DocumentMeta) => {
+  const replace = useCallback((plan: FamilyPlan, meta?: DocumentMeta, opts?: { fromEncryptedFile?: boolean }) => {
     if (statusRef.current !== 'ready') return
     lastKey.current = null
     setReadOnlyBoth(null)
     setHistory((h) => ({
       past: [...h.past, h.present].slice(-HISTORY_LIMIT),
-      present: { plan: normalizePlan(plan), meta: meta ?? newDocumentMeta() },
+      present: { plan: normalizePlan(plan), meta: meta ?? newDocumentMeta(), fromEncryptedFile: opts?.fromEncryptedFile === true },
       future: [],
     }))
   }, [setReadOnlyBoth])
@@ -245,10 +281,15 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     }
     setBytes(planBytes(json))
     const cur = currentRef.current
+    // De herkomstvlag gaat in dezelfde transactie als het plan: er is nooit een bewaard plan uit
+    // een versleuteld bestand zonder vlag (#12, §4.1).
+    const origin = doc.fromEncryptedFile ? doc.plan.id : undefined
     try {
       let ref: DocumentRef
       if (cur && cur.id === doc.plan.id) {
-        ref = await store.save(json, { ref: cur, ifMatch: cur.etag })
+        ref = origin === persistedOrigin.current
+          ? await store.save(json, { ref: cur, ifMatch: cur.etag })
+          : await store.saveAtomic(json, { ref: cur, ifMatch: cur.etag }, { meta: { [ENCRYPTED_ORIGIN_KEY]: origin } })
       } else {
         // Een ander document (bestand geopend, nieuw plan, voorbeeld, of de eerste save): het
         // nieuwe record aanmaken, `current` verzetten en het vorige verwijderen, in één
@@ -264,7 +305,7 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
           json,
           { id: doc.plan.id, name: RECORD_NAME },
           {
-            meta: { [CURRENT_KEY]: doc.plan.id },
+            meta: { [CURRENT_KEY]: doc.plan.id, [ENCRYPTED_ORIGIN_KEY]: origin },
             metaEquals: { [CURRENT_KEY]: cur?.id },
             remove: cur ? [{ id: cur.id, etag: cur.etag }] : [],
           },
@@ -272,6 +313,7 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
       }
       currentRef.current = ref
       persisted.current = doc
+      persistedOrigin.current = origin
       setSavedAt(new Date())
       setSaveError(null)
     } catch (error) {
@@ -318,6 +360,7 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     pending.current = null
     persisted.current = fresh
     currentRef.current = null
+    persistedOrigin.current = undefined
     stopped.current = false
     setHistory({ past: [], present: fresh, future: [] })
     setReadOnlyBoth(null)
@@ -385,6 +428,11 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     documentPlan: history.present.plan,
     /** Id of the own document (the envelope id). */
     documentId: history.present.plan.id,
+    /**
+     * The own document came from an encrypted file (#12, §4.1), also after a reload: "Bewaren
+     * als bestand" then proposes the encrypted export instead of a plain copy.
+     */
+    fromEncryptedFile: history.present.fromEncryptedFile === true,
     readOnly: readOnly !== null,
     /** Set when autosave is off for this session, with the reason (a FormatError code). */
     autosaveBlocked: blocked,

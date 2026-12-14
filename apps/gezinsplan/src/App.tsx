@@ -271,11 +271,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [files] = useState(createGezinsplanFileConnector)
   const [fileLink, setFileLink] = useState<FileLink | null>(null)
   const linkedFile = activeLink(fileLink, store.documentId, files)
-  // Versleutelen met een zin (#12, versleuteling.md §4). `encryptedDocId`: het document kwam uit
-  // een versleuteld bestand. Dan stelt "Bewaren als bestand" opnieuw de versleutelde export
-  // voor, zodat er nooit stil een klare kopie ontstaat (§4.1).
+  // Versleutelen met een zin (#12, versleuteling.md §4). `store.fromEncryptedFile`: het document
+  // kwam uit een versleuteld bestand. Dan stelt "Bewaren als bestand" opnieuw de versleutelde
+  // export voor, zodat er nooit stil een klare kopie ontstaat (§4.1). Waarom in de store en niet
+  // in React-state: die vlag moet een herlaadbeurt, een nieuw tabblad en een herstart overleven,
+  // zolang het plan zelf in de lokale opslag staat.
   const [passphrase, setPassphrase] = useState<{ request: PassphraseRequest; fileText?: string } | null>(null)
-  const [encryptedDocId, setEncryptedDocId] = useState<string | null>(null)
   const encryptingPlan = useRef<FamilyPlan | null>(null)
   // Laag 2 (#12): de instellingen voor de passkey. Alleen in de persoonlijke modus.
   const [passkeyOpen, setPasskeyOpen] = useState(false)
@@ -463,7 +464,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // gebruikersgebaar (de klik). Serialiseren gebeurt daarom synchroon.
   const saveFile = (asNew = false, plainChosen = false) => {
     if (readOnly || loading) return
-    if (!plainChosen && encryptedDocId === store.documentId) {
+    if (!plainChosen && store.fromEncryptedFile) {
       setPassphrase({ request: { mode: 'export', reopened: true } })
       return
     }
@@ -544,9 +545,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     const text = passphrase?.fileText
     if (text === undefined) return
     const opened = await openEncryptedText(text, zin)
-    await openOpened(opened)
+    await openOpened(opened, true)
     setFileLink(null)
-    setEncryptedDocId(opened.plan.id)
   }
 
   const passphraseFailed = (error: unknown) => {
@@ -573,7 +573,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     requestAnimationFrame(() => editorPaneRef.current?.focus())
   }
 
-  const openOpened = async (opened: OpenedPlan) => {
+  const openOpened = async (opened: OpenedPlan, fromEncryptedFile = false) => {
     if (opened.readOnly) {
       store.openReadOnly(opened.plan)
       notice.notify({ id: 'read-only', tone: 'warning', text: TEXT_READ_ONLY, focus: true })
@@ -582,11 +582,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       try {
         // Afbeeldingen uit een bestand van elders verkleinen tot 1600 px (ADR-0003 punt 6).
         // Faalt nooit: een afbeelding die niet verkleind kan worden, blijft zoals ze is.
-        replace(await shrinkPlanImages(opened.plan), opened.meta)
+        replace(await shrinkPlanImages(opened.plan), opened.meta, { fromEncryptedFile })
       } catch (error) {
         // Verkleinen mislukt (bv. DOMParser of structuredClone): laad het al gesanitiseerde plan ongewijzigd.
         console.error('Verkleinen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-        replace(opened.plan, opened.meta)
+        replace(opened.plan, opened.meta, { fromEncryptedFile })
       } finally {
         setBusy(false)
       }
@@ -612,7 +612,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           return showOpenError(error)
         }
         await openOpened(opened)
-        setEncryptedDocId(null)
         // Het geopende bestand onthouden, zodat "Bewaren als bestand" ernaar terugschrijft.
         setFileLink(files.hasHandle(ref) && canLinkOpenedFile(text, opened) ? { ref, docId: opened.plan.id } : null)
       },
