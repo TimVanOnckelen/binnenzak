@@ -108,7 +108,7 @@ export interface EncryptOptions {
 /**
  * Versleutelt een geldige, onversleutelde envelop met een wachtwoordzin. Het resultaat schrijf
  * je met writeEnvelope. Volgens ADR-0012 gaan payload, history, comments en lock samen in de
- * ciphertext; leesbaar blijven alleen de velden van ADR-0012 punt 2 en onbekende velden.
+ * ciphertext; leesbaar blijven alleen de velden van ADR-0012 punt 2. Onbekende velden gaan mee in de ciphertext.
  *
  * De oproeper controleert de herhaling van de zin vooraf met checkNewPassphrase.
  */
@@ -125,7 +125,19 @@ export async function encryptEnvelope(env: Envelope, zin: string, opts: EncryptO
   const salt = toBase64(saltBytes)
   const encryption: Encryption = { alg: FILE_ALG, kdf: FILE_KDF, params: { iterations, salt }, iv: toBase64(iv), keyRef: null }
 
-  const inner = { payload: env.payload, history: env.history ?? [], comments: env.comments ?? [], lock: env.lock ?? null }
+  // Onbekende envelopvelden (van een ander of nieuwer hulpmiddel) kunnen persoonsgegevens bevatten:
+  // ze gaan mee in de ciphertext, nooit leesbaar ernaast (ADR-0012 punt 3, ADR-0001).
+  const known = new Set<string>(ENVELOPE_KEYS)
+  const extra: Record<string, unknown> = {}
+  const outer: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(env)) {
+    if (known.has(k)) outer[k] = v
+    else if (k !== '__proto__') extra[k] = v
+  }
+  const inner = {
+    payload: env.payload, history: env.history ?? [], comments: env.comments ?? [], lock: env.lock ?? null,
+    ...(Object.keys(extra).length ? { extra } : {}),
+  }
   const key = await deriveFileKey(zin, saltBytes, iterations, 'encrypt')
   const ct = await subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: fileAad(env, encryption, iterations, salt), tagLength: 128 },
@@ -133,7 +145,7 @@ export async function encryptEnvelope(env: Envelope, zin: string, opts: EncryptO
     utf8(JSON.stringify(inner)),
   )
   return orderKeys(
-    { ...env, lock: null, history: [], comments: [], encryption, payload: toBase64(new Uint8Array(ct)) },
+    { ...outer, lock: null, history: [], comments: [], encryption, payload: toBase64(new Uint8Array(ct)) },
     ENVELOPE_KEYS,
   ) as Envelope
 }
@@ -205,8 +217,16 @@ export async function decryptEnvelope(value: unknown, zin: string, app: string):
     throw new CryptoError('ongeldige-versleuteling')
   }
   if (!isObject(inner) || !hasOwn(inner, 'payload')) throw new CryptoError('ongeldige-versleuteling')
+  // Onbekende velden die bij het versleutelen mee in de ciphertext gingen, terugzetten. Nooit
+  // bekende velden overschrijven, en nooit __proto__ (prototype-vervuiling).
+  const extra: Record<string, unknown> = {}
+  if (hasOwn(inner, 'extra') && isObject(inner.extra)) {
+    const known = new Set<string>(ENVELOPE_KEYS)
+    for (const [k, v] of Object.entries(inner.extra)) if (!known.has(k) && k !== '__proto__') extra[k] = v
+  }
   const opened = {
     ...env,
+    ...extra,
     lock: hasOwn(inner, 'lock') ? inner.lock : null,
     history: hasOwn(inner, 'history') ? inner.history : [],
     comments: hasOwn(inner, 'comments') ? inner.comments : [],

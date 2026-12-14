@@ -326,3 +326,16 @@ describe('§8.1 test 19 en 20: vaste fixtures', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 })
+
+describe('onbekende envelopvelden (review #12, ADR-0012 punt 3)', () => {
+  it('gaan mee in de ciphertext en komen terug na het ontsleutelen', async () => {
+    const env = { ...plainEnvelope(), owner: `${MARK}-eigenaar` } as Envelope
+    const enc = await encryptEnvelope(env, ZIN, FAST)
+    const text = writeEnvelope(enc)
+    expectNoMarker(text)
+    expect(text).not.toContain('onbekendVeld')
+    const back = await decryptEnvelope(parseJsonText(text), ZIN, APP)
+    expect((back as Record<string, unknown>).owner).toBe(`${MARK}-eigenaar`)
+    expect((back as Record<string, unknown>).onbekendVeld).toEqual({ blijft: true })
+  })
+})
