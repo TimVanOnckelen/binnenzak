@@ -43,22 +43,42 @@ const ONGELDIG = '(ongeldige host)'
 // JSON-geëscapete URL's (`https:\/\/host\/pad`) netjes bij de host stoppen.
 const AUTH = String.raw`[^\s/?#"'\x60<>()\\,;{}|^]*`
 
+// Scheidingstekens vóór de host. De WHATWG-URL-parser (die van elke browser) behandelt bij
+// een speciaal schema (http, https, ws, wss, ftp) `\` als `/` en slaat elk aantal extra
+// slashes over: `///host`, `\\host`, `/\host` en `https:///host` laden allemaal van `host`.
+// Daarom elke reeks van twee of meer `/` of `\`, wat ook de JSON-geëscapete vorm `\/\/` dekt.
+// Per teken geteld, zoals in HTML en CSS: daar is `\\` letterlijk twee scheidingstekens.
+// Te veel vangen (een JS-string `'\\pad.js'`, runtime `\pad.js`) is een vals alarm; te weinig
+// is een lek.
+const SEP = String.raw`[\/\\]{2,}`
+
+// Dezelfde reeks, maar gelezen als JS-stringescapes: `\\` is runtime één backslash, `\/` één
+// slash. Nodig om `"\\$&"` (een escape-helper in geminificeerde code, runtime `\$&`) niet als
+// URL met runtime-host te melden, terwijl `\`\\\\${host}\`` (runtime `\\host`) wel telt.
+const SEP_JS = String.raw`(?:\\\\|\\\/|\/){2,}`
+
 // Absolute URL's. Geen \b ervoor: `xhttps://host` vangen is veiliger dan het missen.
-// `:\/\/` vangt de JSON-geëscapete vorm, die anders onder de radar blijft.
-const ABSOLUUT = new RegExp(String.raw`(?:https?|wss?|ftp)(?::\/\/|:\\\/\\\/)(${AUTH})`, 'gi')
+const ABSOLUUT = new RegExp(String.raw`(?:https?|wss?|ftp):${SEP}(${AUTH})`, 'gi')
+
+// Een schema dat verschilt van dat van de pagina, heeft geen slashes nodig: `wss:host` en
+// `ws:/host` zijn voor de browser `wss://host` en `ws://host`, en `http:host` wordt voor een
+// afbeelding automatisch `https://host`. https zelf staat hier niet in: op een https-pagina
+// is `https:host` een relatief pad. De woordgrens ervoor en de filter isExternRelatief houden
+// minified objectsleutels (`{ws:e,rows:n}`) buiten de treffers.
+const SCHEMA_ZONDER_SLASHES = new RegExp(String.raw`(?<![\w$.\-])(?:http|wss?|ftp):[\/\\]?(${AUTH})`, 'gi')
 
 // Protocol-relatieve URL's (`//host/x`) erven het schema van de pagina en laden dus ook
 // extern. Buiten strings (zie STRING_RELATIEF) zoeken we ze alleen in laadcontexten,
 // omdat `//` in JS ook commentaar is.
 const RELATIEF = [
   // CSS: url(//host), url('//host')
-  new RegExp(String.raw`url\(\s*['"]?\s*\/\/(${AUTH})`, 'gi'),
+  new RegExp(String.raw`url\(\s*['"]?\s*${SEP}(${AUTH})`, 'gi'),
   // CSS: @import '//host' of @import url(//host) (die laatste vangt ook de regel hierboven)
-  new RegExp(String.raw`@import\s+['"]\s*\/\/(${AUTH})`, 'gi'),
+  new RegExp(String.raw`@import\s+['"]\s*${SEP}(${AUTH})`, 'gi'),
   // HTML/SVG/JSX-attributen en JS-eigenschappen. Bewust zonder woordgrens ervoor, zodat ook
   // `data-src` en `imgsrc` meetellen (lazy-loading-bibliotheken).
   new RegExp(
-    String.raw`(?:xlink:href|href|src|srcset|action|poster)\s*(?:=\s*\{?\s*['"\x60]?|:\s*['"\x60])[ \t]*\/\/(${AUTH})`,
+    String.raw`(?:xlink:href|href|src|srcset|action|poster)\s*(?:=\s*\{?\s*['"\x60]?|:\s*['"\x60])[ \t]*${SEP}(${AUTH})`,
     'gi',
   ),
 ]
@@ -67,15 +87,27 @@ const RELATIEF = [
 // dist): `fetch('//host')`, `import("//host")`, `navigator.sendBeacon(\`//host\`)`,
 // `new URL('//host', location)`, `xhr.open('POST', '//host')`, `new WebSocket('//host')`.
 // Een lijst van aanroepen zou altijd een API missen (en minificatie hernoemt variabelen),
-// daarom kijken we naar de string zelf. Ook de JSON-geëscapete vorm (`"\/\/host"`).
+// daarom kijken we naar de string zelf. Ook `///host`, `\\host` en de JSON-vorm (zie SEP).
 // Om valse alarmen door commentaar in strings (`'// tekst'`) en prefixen (`'//' + x`) te
-// beperken, telt een treffer alleen als de host een punt heeft, een IPv6-adres is, of
-// ongeldig is (bv. `\`//${host}\``: een runtime-host laten we liever niet door).
-// Bewust geaccepteerde blinde vlek: `'/' + '/host'` en andere opgesplitste strings.
-const STRING_RELATIEF = new RegExp(String.raw`['"\x60]\s*(?:\/\/|\\\/\\\/)(${AUTH})`, 'g')
+// beperken, telt een treffer alleen als de host extern kan zijn (zie isExternRelatief).
+// Twee lezingen, omdat dezelfde tekst in JS en in HTML iets anders betekent:
+// - als JS-string (SEP_JS): elke host die extern kan zijn, ook een onleesbare runtime-host;
+// - letterlijk (SEP, voor HTML/SVG): alleen een leesbare host met punt of IP-adres, zodat
+//   JS-escapes als `"\\$&"` geen vals alarm geven.
+// Bewust geaccepteerde blinde vlek: `'/' + '/host'`, `'\x2f\x2fhost'` en andere opgesplitste
+// of geëscapete strings. Daarvoor is de CSP (#2) de echte grens.
+const STRING_RELATIEF = new RegExp(String.raw`['"\x60]\s*${SEP_JS}(${AUTH})`, 'g')
+const STRING_RELATIEF_LETTERLIJK = new RegExp(String.raw`['"\x60]\s*${SEP}(${AUTH})`, 'g')
 
+// De WHATWG-parser leest een host waarvan het laatste label een getal is (decimaal `1572395042`,
+// hex `0x5db8d822`, octaal `0135`) als IPv4-adres. Zo'n host zonder punt is dus wél extern.
+const EINDIGT_OP_GETAL = /(?:^|\.)(?:\d+|0x[0-9a-f]*)$/
+
+// Een host zonder punt (`//foo`) is geen internetdomein; een punt, een IP-adres (ook numeriek
+// of hex zonder punt) of een host die we niet kunnen lezen (`\`//${host}\``, een runtime-host)
+// geldt wel als extern: wat we niet kunnen beoordelen, laten we niet door.
 function isExternRelatief(host) {
-  return host === ONGELDIG || host.includes('.') || IPV6.test(host)
+  return host === ONGELDIG || host.includes('.') || IPV6.test(host) || EINDIGT_OP_GETAL.test(host)
 }
 
 // srcset bevat een lijst kandidaten; een protocol-relatieve tweede kandidaat valt buiten
@@ -141,14 +173,22 @@ export function vindHosts(tekst) {
   }
   for (const m of tekst.matchAll(ABSOLUUT)) voegToe(m[1], m.index)
   for (const re of RELATIEF) for (const m of tekst.matchAll(re)) voegToe(m[1], m.index)
-  for (const m of tekst.matchAll(STRING_RELATIEF)) {
+  for (const re of [STRING_RELATIEF, SCHEMA_ZONDER_SLASHES]) {
+    for (const m of tekst.matchAll(re)) {
+      const host = hostUitAuthority(m[1])
+      if (host !== null && isExternRelatief(host)) treffers.push({ host, regel: regelVan(starts, m.index) })
+    }
+  }
+  for (const m of tekst.matchAll(STRING_RELATIEF_LETTERLIJK)) {
     const host = hostUitAuthority(m[1])
-    if (host !== null && isExternRelatief(host)) treffers.push({ host, regel: regelVan(starts, m.index) })
+    if (host !== null && host !== ONGELDIG && isExternRelatief(host)) {
+      treffers.push({ host, regel: regelVan(starts, m.index) })
+    }
   }
   for (const m of tekst.matchAll(SRCSET)) {
     for (const kandidaat of m[2].split(',')) {
-      const k = kandidaat.trim()
-      if (k.startsWith('//')) voegToe(k.slice(2).split(/[\s/?#]/)[0], m.index)
+      const k = kandidaat.trim().match(/^[/\\]{2,}([^\s/?#\\]*)/)
+      if (k) voegToe(k[1], m.index)
     }
   }
   // Dezelfde host op dezelfde regel één keer melden (bv. srcset en attribuutregel samen).
