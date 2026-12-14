@@ -1,6 +1,6 @@
 # binnenzak: architectuur voor een suite van privacy-first zorgtools
 
-> Werkdocument, versie 0.5 (december 2026). Beslissingen uit de specs-quiz: zie [`specs/beslissingen.md`](specs/beslissingen.md). Nieuw: naam binnenzak (§2); samenwerken in lagen (§6.4); lichtgewicht SaaS-laag voor SSO en licenties (§7); positionering en meerwaarde (§15)
+> Werkdocument, versie 0.5 (december 2026). Beslissingen uit de specs-quiz: zie [`specs/beslissingen.md`](specs/beslissingen.md). Architectuurbeslissingen met hun motivatie: zie [`adr/`](adr/README.md). Nieuw: naam binnenzak (§2); samenwerken in lagen (§6.4); lichtgewicht SaaS-laag voor SSO en licenties (§7); positionering en meerwaarde (§15)
 > Vertrekpunt: de bestaande app **Gezinsplan**
 
 ---

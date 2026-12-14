@@ -45,6 +45,31 @@
 | B-17 | **De mindmap en de teksteditor blijven. De code-editor (DSL) verdwijnt uit de interface.** | De DSL-parser blijft eventueel alleen voor het importeren van oude plannen. `CodeEditor.tsx` verdwijnt uit de UI. |
 | B-18 | **Vrije structuur plus sjablonen.** Een voorziening kan sjablonen kiezen of zelf maken. | Een sjabloon is zelf een `.binnenzak`-bestand (`kind: "template"`). De sjablonen van de organisatie staan in een SharePoint-map die de beheerder instelt. We leveren startsjablonen mee, bv. drie kolommen (zorgen, wat goed gaat, wat moet gebeuren) en een signaleringsplan. Laat het gebruik van merknamen van methodieken eerst nakijken. |
 
+## Bestandsformaat
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-19 | **Eén JSON-bestand per document**, geen ZIP. Afbeeldingen zijn ingebed en verkleind, met een harde limiet van 10 MB. | Zie ADR-0003. Een latere `formatVersion` mag ZIP worden, met migratie. |
+| B-20 | **Eén extensie voor alle apps: `.binnenzak`.** Het veld `app` bepaalt welke app het bestand opent. | MIME-type `application/vnd.binnenzak+json`, en een PWA-`file_handlers`-registratie. |
+| B-21 | **Het bestandsformaat is een open spec** (CC BY 4.0), los van de FSL-licentie van de code. | Organisaties kunnen hun gegevens altijd zonder ons lezen. |
+| B-22 | **Geen automatische leesbare kopie** naast het bestand. De PDF is een bewuste export. Als optie voor de organisatie kan de app metadatakolommen in SharePoint invullen (app, titel, laatst gewijzigd). | Één bron van waarheid. De metadata is opt-in, omdat een titel persoonsgegevens kan bevatten. |
+
+## Koppeling met de ADR's
+
+De beslissingen die de architectuur bepalen, hebben een ADR met context en alternatieven: zie [`docs/adr/`](../adr/README.md).
+
+| ADR | Beslissingen |
+|---|---|
+| [0001 Local-first](../adr/0001-local-first-geen-inhoud-op-onze-servers.md) | Fundament. B-02, B-03, B-16 volgen hieruit |
+| [0002 Connectors](../adr/0002-browser-praat-rechtstreeks-met-cloud-via-connectors.md) | B-03, B-06, B-14 |
+| [0003 Bestandsformaat](../adr/0003-bestandsformaat-binnenzak-envelop.md) | B-18, B-19, B-20, B-21, B-22 |
+| [0004 Versleuteling](../adr/0004-versleuteling-toestelsleutel-en-passkey.md) | B-04 |
+| [0005 Licenties](../adr/0005-licenties-gescheiden-controlevlak-offline-jwt.md) | B-10, B-11, B-13, B-15 |
+| [0006 Samenwerken](../adr/0006-samenwerken-asynchroon-via-organisatiecloud.md) | Architectuur §6.4 |
+| [0007 Gedeelde toestellen](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md) | B-01 |
+| [0008 EU-hosting](../adr/0008-hosting-bij-eu-provider.md) | B-05 |
+| [0009 FSL](../adr/0009-source-available-onder-fsl.md) | B-12 |
+
 ## Scope van de pilot (eerste betaalde versie)
 
 Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
