@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -83,6 +83,8 @@ describe('opslag van het tijdstip', () => {
 })
 
 describe('useBackupReminder', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
   const setup = (opts: { storage?: StorageLike; kind?: BackupStorageKind; enabled?: boolean } = {}) => {
     const storage = opts.storage ?? memory()
     const clock = { t: 100 * DAY }
@@ -138,6 +140,23 @@ describe('useBackupReminder', () => {
     change(hook)
     expect(hook.result.current.due).toBe(false)
     expect((storage as ReturnType<typeof memory>).data.size).toBe(0)
+  })
+
+  it('begint na alles wissen niet opnieuw te tellen voor het lege plan', () => {
+    const { storage, clock, hook } = setup()
+    change(hook)
+    expect(readBackupSince(storage)).not.toBeNull()
+    // Zoals App: eerst reset, dan wist de store de sleutel en zet hij een nieuw, leeg plan.
+    act(() => hook.result.current.reset())
+    markExported(storage)
+    hook.rerender({ plan: {} })
+    expect((storage as ReturnType<typeof memory>).data.size).toBe(0)
+    clock.t += 30 * DAY
+    act(() => vi.advanceTimersByTime(60 * 60 * 1000))
+    expect(hook.result.current.due).toBe(false)
+    // Een echte wijziging daarna telt wel weer.
+    change(hook)
+    expect(readBackupSince(storage)).toBe(clock.t)
   })
 
   it('schrijft niets in de opslag van de modus shared', () => {

@@ -520,6 +520,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     setMode('overview')
     setInfo(null)
     try {
+      // Eerst de herinnering: anders telt het nieuwe, lege plan als wijziging en schrijft ze
+      // het back-uptijdstip meteen terug (#17).
+      backup.reset()
       // Wist ook de pagina-instellingen uit localStorage.
       await store.wipe()
       notify(t('app.alleGegevensOpDitToestel'))

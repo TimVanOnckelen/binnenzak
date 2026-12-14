@@ -6,6 +6,7 @@ import { IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
 import { openText } from './format/gezinsplan'
 import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
+import { BACKUP_SINCE_KEY, useBackupReminder } from './backupReminder'
 import { fixture } from '../../../packages/core/src/testkit'
 
 type Store = ReturnType<typeof usePlanStore>
@@ -184,6 +185,34 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     // Ongedaan maken brengt het document met zijn eigen velden terug.
     act(() => store.current.undo())
     expect(store.current.fileText()).toContain('toekomstVeld')
+  })
+
+  it('wissen laat geen back-uptijdstip achter, ook niet met de back-upherinnering erbij (#17)', async () => {
+    const ref: { current?: { store: Store; backup: ReturnType<typeof useBackupReminder> } } = {}
+    function WithReminder({ conn }: { conn: LocalStore }) {
+      const store = usePlanStore(conn, localStorage)
+      const backup = useBackupReminder({
+        enabled: store.status === 'ready',
+        storage: localStorage,
+        storageKind: 'local',
+        plan: store.documentPlan,
+      })
+      useEffect(() => {
+        ref.current = { store, backup }
+      })
+      return null
+    }
+    root = createRoot(document.createElement('div'))
+    await act(async () => root!.render(<WithReminder conn={createMemoryConnector()} />))
+    await act(async () => {})
+    act(() => ref.current!.store.update((d) => { d.familyMember.name = SECRET }))
+    expect(localStorage.getItem(BACKUP_SINCE_KEY)).not.toBeNull()
+    // Zelfde volgorde als App.wipe.
+    act(() => ref.current!.backup.reset())
+    await act(() => ref.current!.store.wipe())
+    await act(async () => {})
+    expect(localStorage.getItem(BACKUP_SINCE_KEY)).toBeNull()
+    expect(localStorage.length).toBe(0)
   })
 
   it('wissen verwijdert ook de oude sleutels uit localStorage', async () => {

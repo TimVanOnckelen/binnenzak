@@ -111,5 +111,20 @@ export function useBackupReminder({ enabled, storage, storageKind, plan, now = D
     setDue(false)
   }, [storage])
 
-  return { due, exported }
+  /**
+   * Aanroepen vlak voor 'alles wissen'. Waarom: de store wist de sleutel en zet een nieuw, leeg
+   * plan met een nieuwe identiteit. Zonder reset zou de baseline-effect dat als wijziging zien en
+   * het tijdstip meteen opnieuw schrijven, zodat na het wissen toch weer iets in localStorage
+   * staat en er na 7 dagen een herinnering komt voor een leeg plan. Met de reset wordt het
+   * volgende plan (het lege) de nieuwe baseline; pas een echte wijziging daarna telt weer.
+   * Ook hier wissen we het tijdstip zelf, zodat de herinnering niet afhangt van de volgorde in
+   * de store.
+   */
+  const reset = useCallback(() => {
+    baseline.current = undefined
+    markExported(storage)
+    setDue(false)
+  }, [storage])
+
+  return { due, exported, reset }
 }
