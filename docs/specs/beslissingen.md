@@ -1,0 +1,92 @@
+# binnenzak: beslissingen
+
+> Vastgelegd op 14 december 2026, op basis van de specs-quiz. Elke beslissing heeft een ID, zodat specs, issues en code ernaar kunnen verwijzen. Wijzig je een beslissing, schrap ze dan niet, maar zet ze op "vervangen door B-xx".
+
+## Privacy en gegevens
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-01 | **Gedeelde toestellen: er blijft niets lokaal.** De organisatie stelt dat in (configuratie per organisatie of per toestel). De gebruiker kan het niet uitzetten. | Een modus "gedeeld toestel" in `@binnenzak/core`: geen IndexedDB-cache en het geheugen wordt gewist bij afmelden of inactiviteit. De sessie gebruikt `sessionStorage`, en MSAL bewaart de cache in de sessie, niet in `localStorage`. Configuratie via `config.json` van de organisatie of via een beleid in de licentietoken (`deviceMode: "shared"`). |
+| B-02 | **binnenzak is een werkinstrument, geen dossier.** Het eindresultaat gaat als PDF naar het officiële cliëntdossier. | Bewaartermijnen, inzagerecht en archivering blijven bij het dossiersysteem van de voorziening. De PDF-export is een kernfunctie en moet "dossierwaardig" zijn: datum, versie, auteur(s) en paginanummers. |
+| B-03 | **Met een organisatielicentie is cloudopslag (OneDrive/SharePoint) de standaard.** In de gratis versie werkt de gebruiker lokaal, en de app herinnert regelmatig aan een back-up. | Bij een licentie toont de opslagkeuze eerst de cloud. Lokaal kan alleen als de organisatie het toelaat. De gratis versie toont na 7 dagen zonder export een herinnering om een back-up te maken. |
+| B-04 | **Versleuteling zonder drempel.** Standaard gebruikt de app een niet-exporteerbare toestelsleutel (WebCrypto), en de gebruiker merkt daar niets van. Wie extra beveiliging wil, ontgrendelt met een passkey (Windows Hello, Touch ID of Face ID via de PRF-extensie van WebAuthn). Een wachtwoordzin is er alleen voor losse bestanden die je doorstuurt. | Er is geen verplichte wachtwoordzin, wat de toegankelijkheid ten goede komt. Waar de PRF-extensie ontbreekt, valt de app terug op enkel de toestelsleutel. Dat moet in de documentatie: de toestelsleutel beschermt tegen het kopiëren van bestanden, niet tegen iemand die in hetzelfde browserprofiel zit. Daarvoor dient B-01. |
+| B-05 | **Hosting bij een EU-provider** voor zowel de statische apps als de licentie-API. | We verlaten Vercel. Kandidaten zijn Scaleway, OVH en Bunny. De CSP-headers komen in de config van de gekozen host in plaats van in `vercel.json`. |
+
+## Gebruik en toestellen
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-06 | **Toestellen:** laptop met Edge/Chrome, Mac met Safari, iPad/tablet en smartphone. | Responsief ontwerp vanaf 360 px. Op Safari en iOS ontbreekt de File System Access API, dus lokaal werkt daar met IndexedDB plus download/upload. De mindmap moet met touch te bedienen zijn. Op smartphone ligt de nadruk op lezen en kleine aanvullingen. We testen in CI met Playwright op Chromium en WebKit. |
+| B-07 | **Vlaanderen eerst, vertaalbaar.** | Vlaamse terminologie (jeugdhulp, VAPH). Alle teksten staan in vertaalbestanden (bv. `i18next` of `@lingui`), en datum- en getalnotatie volgt `nl-BE`. |
+| B-08 | **Gebruikers in v1: enkel begeleiders.** Gezinnen krijgen een PDF of een leesversie. | Geen accounts voor gezinnen. De leesversie is een export, geen login. |
+| B-09 | **Toegankelijkheid: WCAG 2.2 AA.** | Een axe-check in CI, alles bedienbaar met het toetsenbord (ook de mindmap) en de contrasttokens staan al op orde. |
+
+## Business
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-10 | **De gratis lokale versie is gratis. Organisaties betalen.** | De gratis versie vraagt geen login en heeft geen cloud-connectors. |
+| B-11 | **Een vast bedrag per voorziening, in staffels op basis van het aantal actieve gebruikers** (bv. tot 25, 100 en 500). | Het seat-mechanisme blijft, maar dient om te **tellen en te signaleren**, niet om per seat te factureren. Bij overschrijding van de staffel krijgt de beheerder een melding, en de factuur wordt pas bij de volgende verlenging aangepast. Niemand wordt geblokkeerd omdat de staffel vol is. Alleen een zware overschrijding (bv. +25%) leidt tot een gesprek. |
+| B-12 | **Source-available onder de Functional Source License (FSL)**, die na 2 jaar automatisch Apache-2.0 of MIT wordt. | De code is publiek en kan door IT en de DPO worden geaudit. Een concurrerende dienst mag er niet mee gebouwd worden. Elke repo krijgt `LICENSE.md` (FSL-1.1-ALv2 of -MIT). Laat de licentie juridisch nakijken voor de publieke lancering. |
+| B-13 | **Eén ontwikkelaar die naast een job bouwt.** | De scope blijft klein. Facturatie gebeurt manueel (factuur en overschrijving), zonder Mollie/Stripe in v1. Het beheerportaal blijft minimaal en staat zo veel mogelijk in Entra. We kiezen voor managed en serverless om onderhoud te vermijden. |
+| B-14 | **Er is een pilotpartner, die Microsoft 365 gebruikt.** | De M365-connector en SSO komen eerst. Google volgt later. |
+
+## Licentie en support
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-15 | **Verlopen licentie: 14 dagen gratieperiode, daarna alleen-lezen.** Plannen openen en exporteren blijft altijd mogelijk. | `@binnenzak/license` kent de states `active`, `grace` (14 dagen na het verlopen van de token of het abonnement) en `readonly`. De export werkt in elke state. |
+| B-16 | **Support met een diagnoserapport zonder inhoud.** Daarnaast een FAQ en support via e-mail. | Een knop "Diagnose kopiëren" geeft de appversie, de browser, het opslagtype, de licentiestate en de laatste foutcodes, maar **nooit inhoud of namen**. Een test controleert dat het rapport geen velden uit het plan bevat. |
+
+## Gezinsplan v1
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-17 | **De mindmap en de teksteditor blijven. De code-editor (DSL) verdwijnt uit de interface.** | De DSL-parser blijft eventueel alleen voor het importeren van oude plannen. `CodeEditor.tsx` verdwijnt uit de UI. |
+| B-18 | **Vrije structuur plus sjablonen.** Een voorziening kan sjablonen kiezen of zelf maken. | Een sjabloon is zelf een `.binnenzak`-bestand (`kind: "template"`). De sjablonen van de organisatie staan in een SharePoint-map die de beheerder instelt. We leveren startsjablonen mee, bv. drie kolommen (zorgen, wat goed gaat, wat moet gebeuren) en een signaleringsplan. Laat het gebruik van merknamen van methodieken eerst nakijken. |
+
+## Bestandsformaat
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-19 | **Eén JSON-bestand per document**, geen ZIP. Afbeeldingen zijn ingebed en verkleind, met een harde limiet van 10 MB. | Zie ADR-0003. Een latere `formatVersion` mag ZIP worden, met migratie. |
+| B-20 | **Eén extensie voor alle apps: `.binnenzak`.** Het veld `app` bepaalt welke app het bestand opent. | MIME-type `application/vnd.binnenzak+json`, en een PWA-`file_handlers`-registratie. |
+| B-21 | **Het bestandsformaat is een open spec** (CC BY 4.0), los van de FSL-licentie van de code. | Organisaties kunnen hun gegevens altijd zonder ons lezen. |
+| B-22 | **Geen automatische leesbare kopie** naast het bestand. De PDF is een bewuste export. Als optie voor de organisatie kan de app metadatakolommen in SharePoint invullen (app, titel, laatst gewijzigd). | Één bron van waarheid. De metadata is opt-in, omdat een titel persoonsgegevens kan bevatten. |
+
+## Koppeling met de ADR's
+
+De beslissingen die de architectuur bepalen, hebben een ADR met context en alternatieven: zie [`docs/adr/`](../adr/README.md).
+
+| ADR | Beslissingen |
+|---|---|
+| [0001 Local-first](../adr/0001-local-first-geen-inhoud-op-onze-servers.md) | Fundament. B-02, B-03, B-16 volgen hieruit |
+| [0002 Connectors](../adr/0002-browser-praat-rechtstreeks-met-cloud-via-connectors.md) | B-03, B-06, B-14 |
+| [0003 Bestandsformaat](../adr/0003-bestandsformaat-binnenzak-envelop.md) | B-18, B-19, B-20, B-21, B-22 |
+| [0004 Versleuteling](../adr/0004-versleuteling-toestelsleutel-en-passkey.md) | B-04 |
+| [0005 Licenties](../adr/0005-licenties-gescheiden-controlevlak-offline-jwt.md) | B-10, B-11, B-13, B-15 |
+| [0006 Samenwerken](../adr/0006-samenwerken-asynchroon-via-organisatiecloud.md) | Architectuur §6.4 |
+| [0007 Gedeelde toestellen](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md) | B-01 |
+| [0008 EU-hosting](../adr/0008-hosting-bij-eu-provider.md) | B-05 |
+| [0009 FSL](../adr/0009-source-available-onder-fsl.md) | B-12 |
+
+## Scope van de pilot (eerste betaalde versie)
+
+Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
+
+1. Fase 0: opruimen en de kern (`@binnenzak/core`, bestandsformaat, toestelsleutel en de modus "gedeeld toestel").
+2. SSO met M365 en seats/staffeltelling (licentie-API, licentietoken, gratie en alleen-lezen).
+3. Opslag in OneDrive (`Files.ReadWrite.AppFolder`).
+4. Een gedeelde SharePoint-map (`Sites.Selected`) met eTag-conflictdetectie en een scherm om versies samen te voegen (laag 1 uit §6.4).
+5. Sjablonen per voorziening.
+6. Een dossierwaardige PDF-export, de toegankelijkheidscheck en het diagnoserapport.
+
+**Bewust niet in de pilot:** Google, real-time samenwerken, Stripe/Mollie, een uitgebreid beheerportaal, de tweede app en gezinsaccounts.
+
+## Nog open
+
+- **Q-01** De prijzen per staffel (bedragen) en de grenzen tussen de staffels.
+- **Q-02** Wie in de pilotorganisatie de beheerder voor Entra is en wie de DPO. Plan het overleg met de DPO vroeg, met het DPIA-sjabloon.
+- **Q-03** De keuze van de EU-host (Scaleway, OVH of Bunny), na een kostenvergelijking.
+- **Q-04** Welke startsjablonen we meeleveren, en of we de namen van methodieken mogen gebruiken.
+- **Q-05** De wettelijke status van een vzw onder de FSL-licentie: is intern gebruik door de voorziening volledig toegelaten? Laat dat nakijken.
