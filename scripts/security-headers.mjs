@@ -210,7 +210,14 @@ export async function controleerLive(basis, { config = laadSecurityHeaders(), pa
       fouten.push(`${pad} gaf status ${res.status}`)
       continue
     }
-    for (const a of vergelijkHeaders(config.headers, res.headers)) fouten.push(`${pad} ${a}`)
+    const afwijkingen = vergelijkHeaders(config.headers, res.headers)
+    for (const a of afwijkingen) fouten.push(`${pad} ${a}`)
+    if (afwijkingen.length) {
+      // Diagnose: alleen headernamen plus de server- en cachestatus, geen andere waarden.
+      const namen = [...res.headers.keys()].sort().join(', ')
+      const info = ['server', 'cdn-cache', 'cdn-pullzone', 'cdn-requestcountrycode'].map((h) => `${h}=${res.headers.get(h) ?? '-'}`).join(' ')
+      fouten.push(`${pad} ontvangen headers: ${namen} (${info})`)
+    }
     const cc = res.headers.get('cache-control')
     const verwachtCc = cacheControlVoor(pad, config.cache)
     if (cc === null || normaliseer(cc) !== normaliseer(verwachtCc)) fouten.push(`${pad} Cache-Control: verwacht "${verwachtCc}"`)
