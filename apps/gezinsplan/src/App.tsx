@@ -13,6 +13,7 @@ import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { NoticeProvider } from './components/Notice'
+import { StorageBadge } from './components/StorageBadge'
 import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
@@ -387,7 +388,6 @@ function PlanApp() {
   }
 
   const page = pageSizeMm(pageSize, orientation)
-  const savedText = store.savedAt ? 'Bewaard op dit toestel' : ''
 
   return (
     <PlanContext.Provider value={ctx}>
@@ -405,9 +405,13 @@ function PlanApp() {
           <button type="button" className="icon-btn" aria-label="Opnieuw (Ctrl+Shift+Z)" title="Opnieuw (Ctrl+Shift+Z)" disabled={!store.canRedo} onClick={redo}>
             <FiCornerUpRight aria-hidden />
           </button>
-          <button type="button" className="saved" onClick={() => setInfo('privacy')} title="Er wordt niets online bewaard. Meer in de privacyverklaring.">
-            {savedText || 'Niets online'}
-          </button>
+          <StorageBadge
+            savedAt={store.savedAt}
+            saveError={saveError}
+            autosaveOff={!!(autosaveBlocked || autosaveConflict || storageUnavailable)}
+            fileName={linkedFile?.name ?? null}
+            onClick={() => setInfo('privacy')}
+          />
           <Menu
             label="Bestand"
             className="btn"

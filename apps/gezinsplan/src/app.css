@@ -79,6 +79,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .topbar-fill { flex: 1; }
 .saved { border: 0; background: none; color: var(--ink-3); font-size: 13px; cursor: pointer; padding: 6px 8px; }
 .saved:hover { color: var(--ink); text-decoration: underline; }
+/* StorageBadge (#11): de status staat er altijd in woorden; kleur is alleen een extra signaal (WCAG 1.4.1). */
+.storage-badge { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 2px; text-align: left; max-width: 46ch; }
+.storage-badge[data-state='error'] .storage-badge-status { color: var(--danger); font-weight: 600; }
+.storage-badge[data-state='off'] .storage-badge-status { color: var(--ink-2); font-weight: 600; }
+.storage-badge-file { max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .loading { margin: 0; padding: 32px 24px; color: var(--ink-2); }
 
 .workspace { flex: 1; display: flex; min-height: 0; }

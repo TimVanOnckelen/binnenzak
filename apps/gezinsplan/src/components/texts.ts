@@ -13,3 +13,12 @@ export const TEXT_OPEN_FAILED = 'Openen is mislukt. Probeer het opnieuw.'
 export const TEXT_RECOVERED =
   'Je bewaarde plan kon niet geopend worden. We hebben een kopie bewaard op dit toestel, zodat er niets verloren gaat. Je start met een leeg plan.'
 export const TEXT_RECOVERED_SAVE = 'Kopie bewaren als bestand'
+
+// StorageBadge (#11).
+export const TEXT_BADGE_DEVICE = 'Op dit toestel'
+export const TEXT_BADGE_NOT_SAVED = 'niets online'
+export const TEXT_BADGE_FAILED = 'bewaren mislukt'
+export const TEXT_BADGE_OFF = 'automatisch bewaren staat uit'
+export const textBadgeSavedAt = (d: Date) =>
+  `bewaard om ${d.toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit', hour12: false })}`
+export const textBadgeFile = (name: string) => `Ook als bestand: ${name}`
