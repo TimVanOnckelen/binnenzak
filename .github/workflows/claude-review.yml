@@ -1,0 +1,31 @@
+name: Claude review
+
+# Automatische review van elke PR door de code- en privacy-reviewer.
+# Staat UIT tot je in de repo-instellingen:
+#   1. het secret ANTHROPIC_API_KEY toevoegt;
+#   2. de repository-variabele CLAUDE_REVIEW op "true" zet.
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    if: ${{ vars.CLAUDE_REVIEW == 'true' && !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            Review PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
+            Gebruik de subagents code-reviewer en privacy-reviewer (en a11y-reviewer als er UI wijzigt).
+            Volg CLAUDE.md. Plaats één samenvattende review in het Nederlands met de bevindingen per domein
+            en ernst (blokkerend, belangrijk, klein). Keur nooit goed en merge nooit.

@@ -7,6 +7,8 @@
 - Wil je een beslissing veranderen, schrijf dan een nieuwe ADR volgens het [sjabloon](docs/adr/template.md). Een aanvaarde ADR pas je niet aan.
 - Productkeuzes staan in het [beslissingslog](docs/specs/beslissingen.md).
 
+
+
 ## De privacyregel
 
 Inhoud die gebruikers invullen, verlaat de browser nooit richting een server van ons ([ADR-0001](docs/adr/0001-local-first-geen-inhoud-op-onze-servers.md)). Elke review stelt de vraag: *verlaat er inhoud de browser, en zo ja, naar wie?*
