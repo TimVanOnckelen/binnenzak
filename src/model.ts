@@ -4,10 +4,16 @@ import { COLORS } from './constants'
 import { isSafeImageDataUrl, sanitizeHtml, sanitizeHtmlReport } from './sanitize'
 import { dataUrlToSafeImageDataUrl, type ImageCodec } from './imageUpload'
 
-export const newId = (): string =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : Date.now().toString(36) + Math.random().toString(36).slice(2)
+/**
+ * Nieuwe id: altijd een UUID uit WebCrypto. Het bestandsformaat eist UUID's voor elk onderdeel
+ * (ADR-0003 punt 3); de oude terugval op Date.now() en Math.random() gaf geen UUID en was
+ * voorspelbaar. crypto.randomUUID bestaat in elke browser die de app ondersteunt (https).
+ */
+export const newId = (): string => crypto.randomUUID()
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const isUuid = (v: unknown): v is string => typeof v === 'string' && UUID.test(v)
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 export const stripHtml = (html: string): string =>
   html.replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
@@ -28,7 +34,7 @@ export function qrImage(text: string): string {
 export function emptyPlan(): FamilyPlan {
   return {
     id: newId(),
-    familyMember: { id: 'member-1', name: '', photo: undefined },
+    familyMember: { id: newId(), name: '' },
     aspects: [],
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -134,11 +140,17 @@ export interface NormalizeReport {
 }
 
 /**
- * Normalizes plans from localStorage/.gpl files (old string details, missing ids, dates).
- * Input is untrusted (a .gpl file can be crafted), so every field that ends up as
+ * Normalizes plans from localStorage/.gpl/.binnenzak files (old string details, missing ids, dates).
+ * Input is untrusted (a file can be crafted), so every field that ends up as
  * markup, URL or CSS is validated here. Rendering sanitizes again (defence in depth).
  * Also reports how many images were removed, so the UI can tell the user instead of
  * dropping them silently (#4).
+ *
+ * Unknown fields are kept on every object (spread), because the file format must write them
+ * back unchanged (ADR-0003 punt 5). Spread is safe for a `__proto__` key from JSON.parse: it
+ * copies own data properties and never touches the prototype (spec §8.4).
+ * Every id becomes a UUID that is unique in the plan (ADR-0003 punt 3), so the plan can always
+ * be written as a valid .binnenzak file.
  */
 export function normalizePlanReport(raw: FamilyPlan): NormalizeReport {
   let removedImages = 0
@@ -147,59 +159,71 @@ export function normalizePlanReport(raw: FamilyPlan): NormalizeReport {
     removedImages += r.removedImages
     return r.html
   }
-  const fixDetails = (details: (Detail | string)[]): Detail[] =>
-    details.map((d) =>
-      typeof d === 'string'
-        ? { id: newId(), content: clean(d) }
-        : {
-            ...d,
-            id: d.id || newId(),
-            content: clean(d.content),
-            sections: d.sections
-              ? asArray<DetailSection>(d.sections).map((s) => ({ ...s, id: s.id || newId(), content: clean(s.content) }))
-              : undefined,
-          },
-    )
-  // Older versions reused ids like "detail-1"; make every id unique so editing targets one item.
+  // Older versions reused ids like "detail-1"; make every id a unique UUID so editing targets one item.
   const seen = new Set<string>()
-  const unique = (id: string) => {
-    if (!id || seen.has(id)) id = newId()
-    seen.add(id)
-    return id
+  const unique = (id: unknown) => {
+    const next = isUuid(id) && !seen.has(id) ? id : newId()
+    seen.add(next)
+    return next
   }
-  const fixAspect = (a: LifeAspect): LifeAspect => ({
+  const text = (v: unknown) => (typeof v === 'string' ? v : '')
+  const finite = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+  const fixDetails = (details: unknown[]): Detail[] =>
+    details.flatMap((d): Detail[] => {
+      if (typeof d === 'string') return [{ id: unique(undefined), content: clean(d) }]
+      if (!isRecord(d)) return []
+      return [
+        {
+          ...d,
+          id: unique(d.id),
+          content: clean(d.content),
+          // Known fields with a wrong type are dropped, so the plan stays valid against the schema.
+          startNewRow: typeof d.startNewRow === 'boolean' ? d.startNewRow : undefined,
+          sections: d.sections
+            ? asArray<unknown>(d.sections)
+                .filter(isRecord)
+                .map((s) => ({ ...s, id: unique(s.id), title: text(s.title), content: clean(s.content) }))
+            : undefined,
+        },
+      ]
+    })
+  const fixAspect = (a: Record<string, unknown>): LifeAspect => ({
     ...a,
     id: unique(a.id),
+    title: text(a.title),
     // The colour goes into inline styles; anything but a hex code could be CSS like url(...)
     // that makes the browser contact an external host.
     color: typeof a.color === 'string' && HEX_COLOR.test(a.color) ? a.color : COLORS[0],
-    details: fixDetails(asArray(a.details)).map((d) => ({ ...d, id: unique(d.id) })),
-    subAspects: a.subAspects ? asArray<LifeAspect>(a.subAspects).map(fixAspect) : undefined,
+    x: finite(a.x),
+    y: finite(a.y),
+    width: finite(a.width),
+    height: finite(a.height),
+    details: fixDetails(asArray(a.details)),
+    subAspects: a.subAspects ? asArray<unknown>(a.subAspects).filter(isRecord).map(fixAspect) : undefined,
   })
-  const member = raw.familyMember ?? { id: 'member-1', name: '' }
+  const member: Record<string, unknown> = isRecord(raw.familyMember) ? raw.familyMember : {}
   // The photo is used as <img src>; an external URL would leak that the plan is opened.
   const photo = isSafeImageDataUrl(member.photo) ? member.photo : undefined
   if (!photo && member.photo) removedImages++
   const plan: FamilyPlan = {
     ...raw,
-    familyMember: { ...member, photo },
-    aspects: asArray<LifeAspect>(raw.aspects).map(fixAspect),
-    createdAt: new Date(raw.createdAt ?? Date.now()),
-    updatedAt: new Date(raw.updatedAt ?? Date.now()),
+    id: isUuid(raw.id) ? raw.id : newId(),
+    familyMember: { ...member, id: unique(member.id), name: text(member.name), photo },
+    aspects: asArray<unknown>(raw.aspects).filter(isRecord).map(fixAspect),
+    createdAt: validDate(raw.createdAt),
+    updatedAt: validDate(raw.updatedAt),
   }
   return { plan, removedImages }
 }
 
+/** A Date from a Date or ISO string; now when it is missing or invalid (toISOString would throw). */
+function validDate(v: unknown): Date {
+  const d = v instanceof Date || typeof v === 'string' || typeof v === 'number' ? new Date(v) : new Date(NaN)
+  return Number.isFinite(d.getTime()) ? d : new Date()
+}
+
 /** normalizePlanReport without the count, for callers that have nothing to tell the user. */
 export const normalizePlan = (raw: FamilyPlan): FamilyPlan => normalizePlanReport(raw).plan
-
-/**
- * Serializes a plan to the .gpl file format (base64 of UTF-8 JSON).
- * Normalizes first: the file is the sink that leaves the app, so it must never contain an
- * external image even if some code path put one in the state (#4, defence in depth).
- */
-export const encodeGpl = (plan: FamilyPlan): string =>
-  btoa(unescape(encodeURIComponent(JSON.stringify(normalizePlan(plan)))))
 
 /**
  * Downscales every embedded image in a plan to max 1600 px (ADR-0003 punt 6), e.g. after
@@ -249,10 +273,18 @@ export async function shrinkPlanImages(plan: FamilyPlan, codec?: ImageCodec): Pr
   return out
 }
 
+/**
+ * Reads the old .gpl format (base64 of UTF-8 JSON) into raw, untrusted JSON. Writing .gpl is gone:
+ * files are saved as .binnenzak (#10). Callers must pass the result through the import path of
+ * src/format/gezinsplan.ts, which migrates and sanitizes it. Throws on invalid input.
+ */
+export function decodeGpl(text: string): unknown {
+  return JSON.parse(decodeURIComponent(escape(atob(text.trim()))))
+}
+
 /** Parses and normalizes (= sanitizes) a .gpl file and reports removed images. Throws on invalid input. */
 export function parseGplReport(text: string): NormalizeReport {
-  const json = decodeURIComponent(escape(atob(text.trim())))
-  const data: unknown = JSON.parse(json)
+  const data = decodeGpl(text)
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Geen geldig plan')
   return normalizePlanReport(data as FamilyPlan)
 }
