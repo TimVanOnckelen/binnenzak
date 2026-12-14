@@ -1,10 +1,33 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import qrcode from 'qrcode-generator'
 import { isEmptyHtml } from '../model'
 import { sanitizeHtml } from '../sanitize'
-import { pickedImageToDataUrl } from '../imageUpload'
-import { richTextEditorProps, richTextExtensions } from './richTextExtensions'
+import { dataUrlToSafeImageDataUrl, pickedImageToDataUrl } from '../imageUpload'
+import { createRichTextEditorProps, richTextExtensions, shrinkNewImages, type ImageRefusal } from './richTextExtensions'
+import { useNotice } from './useNotice'
+import { PlanContext } from './PlanContext'
+import { PLAN_MAX_BYTES, fitsInPlan, jsonBytes } from '../planSize'
+import { TEXT_IMAGE_TOO_LARGE } from './texts'
+
+// Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
+const textImagesRefused = (n: number, reason: ImageRefusal) => {
+  if (reason === 'tooLarge') {
+    return n === 1
+      ? 'De geplakte afbeelding werd niet toegevoegd: een plan mag hoogstens 10 MB groot zijn.'
+      : `${n} geplakte afbeeldingen werden niet toegevoegd: een plan mag hoogstens 10 MB groot zijn.`
+  }
+  return n === 1
+    ? 'De geplakte afbeelding komt van een externe website en werd niet toegevoegd. Bewaar ze eerst en voeg ze toe met de knop Afbeelding.'
+    : `${n} geplakte afbeeldingen komen van een externe website en werden niet toegevoegd. Bewaar ze eerst en voeg ze toe met de knop Afbeelding.`
+}
+
+/*
+ * Size of the plan, for the 10 MB limit. Read from the context without requiring it, so the
+ * editor also works outside a plan (tests, future reuse); there is then no plan to limit.
+ */
+const usePlanBytes = (): (() => number) => useContext(PlanContext)?.planBytes ?? noPlan
+const noPlan = () => 0
 
 interface RichTextProps {
   value: string
@@ -81,6 +104,9 @@ function ActiveEditor({
   // While a file picker or prompt is open the editor loses focus; don't close it then.
   const busyRef = useRef(false)
   const wrapRef = useRef<HTMLDivElement>(null)
+  // notify and planBytes are stable functions, so capturing them once in useEditor is safe.
+  const { notify } = useNotice()
+  const planBytes = usePlanBytes()
   const enterRef = useRef(onEnterAtEnd)
   useEffect(() => {
     enterRef.current = onEnterAtEnd
@@ -94,8 +120,11 @@ function ActiveEditor({
     autofocus: 'end',
     editorProps: {
       // Pasted/dropped HTML is sanitized before it is parsed, so external images and
-      // script vectors never reach the live editor DOM.
-      ...richTextEditorProps,
+      // script vectors never reach the live editor DOM. Refused images are reported at once.
+      ...createRichTextEditorProps({
+        onImagesRefused: (n, reason) => notify({ tone: 'warning', text: textImagesRefused(n, reason) }),
+        remainingBytes: () => PLAN_MAX_BYTES - planBytes(),
+      }),
       attributes: { 'aria-label': placeholder ?? 'Tekst', class: 'rt' },
       handleKeyDown: (view, event) => {
         if (event.key === 'Escape') {
@@ -128,6 +157,25 @@ function ActiveEditor({
     },
   })
 
+  /*
+   * Pasted/dropped data-URL images are downscaled to 1600 px (ADR-0003 punt 6) after they
+   * landed, because decoding is async and transformPastedHTML is not. Images already in the
+   * content when editing starts are left alone: opening a field must not change the plan.
+   */
+  const seenRef = useRef(new Map<string, string>())
+  useEffect(() => {
+    if (!editor) return
+    const seen = seenRef.current
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'image' && typeof node.attrs.src === 'string') seen.set(node.attrs.src, node.attrs.src)
+    })
+    const run = () => void shrinkNewImages(editor, seen, (src) => dataUrlToSafeImageDataUrl(src))
+    editor.on('update', run)
+    return () => {
+      editor.off('update', run)
+    }
+  }, [editor])
+
   return (
     <div ref={wrapRef} className={`rt-editing ${className ?? ''}`}>
       {editor && <Toolbar editor={editor} busyRef={busyRef} onDone={onClose} />}
@@ -139,6 +187,8 @@ function ActiveEditor({
 function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.MutableRefObject<boolean>; onDone: () => void }) {
   // Re-render on selection changes so active states stay correct.
   const [, force] = useState(0)
+  const { notify } = useNotice()
+  const planBytes = usePlanBytes()
   useEffect(() => {
     const rerender = () => force((n) => n + 1)
     editor.on('transaction', rerender)
@@ -158,9 +208,13 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
       if (!file) return
       // Converts/downscales to a format the sanitizer keeps, or tells the user why not,
       // instead of showing an image that silently disappears on the next save.
-      void pickedImageToDataUrl(file).then((src) => {
-        if (src) editor.chain().focus().setImage({ src }).run()
-        else editor.commands.focus()
+      void pickedImageToDataUrl(file).then((r) => {
+        // Hard limit of 10 MB per plan (ADR-0003 punt 6).
+        if (r.ok && fitsInPlan(planBytes(), jsonBytes(r.src))) return editor.chain().focus().setImage({ src: r.src }).run()
+        // Eerst terug in de editor, dan de melding met focus: na het sluiten keert de focus zo
+        // terug naar de editor in plaats van naar het bovenaan gelegen begin van de pagina.
+        editor.commands.focus()
+        notify({ tone: 'error', text: r.ok ? TEXT_IMAGE_TOO_LARGE : r.message, focus: true })
       })
     }
     input.oncancel = () => {

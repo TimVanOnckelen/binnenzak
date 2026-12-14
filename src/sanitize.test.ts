@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { sanitizeHtml, isSafeImageDataUrl } from './sanitize'
+import { sanitizeHtml, sanitizeHtmlReport, isSafeImageDataUrl } from './sanitize'
 import { examplePlan } from './model'
 
 // A tiny valid 1x1 PNG, so the tests use a realistic embedded image.
@@ -203,5 +203,46 @@ describe('sanitizeHtml: legitimate content stays intact', () => {
       expected.innerHTML = c
       expect(sanitizeHtml(c)).toBe(expected.innerHTML)
     }
+  })
+})
+
+describe('sanitizeHtmlReport: telt verwijderde afbeeldingen (#4)', () => {
+  it.each([
+    ['<img src="https://tracker.example/p.png">', 1],
+    ['<img src="//tracker.example/p.png">', 1],
+    ['<img src="http://a.example/1.png"><p>x</p><img src="https://b.example/2.png">', 2],
+    ['<img src=x onerror="alert(1)">', 1],
+    ['<img>', 1],
+    ['<img src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=">', 1],
+    [`<img src="${PNG}">`, 0],
+    ['<p>geen afbeelding</p>', 0],
+  ])('%s -> %i verwijderd', (html, n) => {
+    expect(sanitizeHtmlReport(html).removedImages).toBe(n)
+  })
+
+  it('verwijdert srcset met een externe URL, ook als src een geldige data-URL is', () => {
+    const r = sanitizeHtmlReport(`<img src="${PNG}" srcset="https://tracker.example/p.png 2x">`)
+    expect(r.html).not.toContain('tracker.example')
+    expect(r.html).not.toContain('srcset')
+    expect(r.removedImages).toBe(0)
+  })
+
+  it('begint elke aanroep opnieuw bij 0', () => {
+    sanitizeHtmlReport('<img src="https://x.example/a.png">')
+    expect(sanitizeHtmlReport('<p>a</p>').removedImages).toBe(0)
+  })
+
+  it('geeft exact dezelfde html als sanitizeHtml', () => {
+    const inputs = [
+      '<p>a</p><img src="https://x.example/a.png">',
+      `<p><strong>b</strong></p><img src="${PNG}" alt="x"><table><tr><td colspan="2">c</td></tr></table>`,
+      '<a href="javascript:alert(1)">x</a><a href="https://ok.example" target="_blank">ok</a>',
+      '',
+    ]
+    for (const html of inputs) expect(sanitizeHtmlReport(html).html).toBe(sanitizeHtml(html))
+  })
+
+  it('geeft een lege string en 0 bij niet-string invoer', () => {
+    expect(sanitizeHtmlReport({ toString: () => '<img src="https://x">' })).toEqual({ html: '', removedImages: 0 })
   })
 })

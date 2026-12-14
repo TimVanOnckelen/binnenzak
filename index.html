@@ -2,6 +2,13 @@
 <html lang="nl">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      Afbeeldingen alleen van de eigen origin, data: (ingebedde afbeeldingen, ADR-0003 punt 6)
+      en blob: (bestandskiezer, export). Een externe afbeelding zou het IP-adres en het tijdstip
+      van openen lekken naar een derde (ADR-0001, #4); dit is de vangnet-laag naast de sanitizer.
+      Bewust alleen img-src: een volledige CSP is een apart issue.
+    -->
+    <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="description" content="Maak snel een overzichtelijk gezinsplan per levensdomein. Alles blijft op je eigen toestel." />

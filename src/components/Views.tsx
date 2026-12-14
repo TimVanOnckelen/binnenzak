@@ -4,13 +4,18 @@ import { COLORS } from '../constants'
 import { type Step, STANDARD_DOMAINS, findAspect, isEmptyHtml, newAspect, nextColor, questionsFor, stripHtml } from '../model'
 import { usePlan } from './PlanContext'
 import { pickedImageToDataUrl } from '../imageUpload'
+import { isSafeImageDataUrl } from '../sanitize'
+import { fitsInPlan, jsonBytes } from '../planSize'
+import { TEXT_IMAGE_TOO_LARGE } from './texts'
+import { useNotice } from './useNotice'
 import { DomainEditor, ColorSwatches } from './DomainEditor'
 import { useAddPoint } from './useAddPoint'
 
 /* ---------- Person (name + photo) ---------- */
 
 export function PersonFields() {
-  const { plan, update } = usePlan()
+  const { plan, update, planBytes } = usePlan()
+  const { notify } = useNotice()
   const pickPhoto = () => {
     const input = document.createElement('input')
     input.type = 'file'
@@ -19,16 +24,23 @@ export function PersonFields() {
       const file = input.files?.[0]
       if (!file) return
       // Same format/size rules as normalizePlan, so the photo is not dropped on reload.
-      void pickedImageToDataUrl(file).then((src) => {
-        if (src) update((d) => { d.familyMember.photo = src })
+      void pickedImageToDataUrl(file).then((r) => {
+        if (!r.ok) return notify({ tone: 'error', text: r.message, focus: true })
+        // Hard limit of 10 MB per plan (ADR-0003 punt 6); the old photo is replaced, so it no longer counts.
+        const old = isSafeImageDataUrl(plan.familyMember.photo) ? jsonBytes(plan.familyMember.photo) : 0
+        if (!fitsInPlan(planBytes() - old, jsonBytes(r.src))) return notify({ tone: 'error', text: TEXT_IMAGE_TOO_LARGE, focus: true })
+        update((d) => { d.familyMember.photo = r.src })
       })
     }
     input.click()
   }
+  // Checked again at render time, not only in normalizePlan: an external URL here would be
+  // fetched on every render and leak IP and time to a third party (#4, ADR-0001).
+  const photo = isSafeImageDataUrl(plan.familyMember.photo) ? plan.familyMember.photo : undefined
   return (
     <div className="person">
-      <button type="button" className="photo" onClick={pickPhoto} aria-label={plan.familyMember.photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
-        {plan.familyMember.photo ? <img src={plan.familyMember.photo} alt="" /> : <span>Foto</span>}
+      <button type="button" className="photo" onClick={pickPhoto} aria-label={photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
+        {photo ? <img src={photo} alt="" /> : <span>Foto</span>}
       </button>
       <div className="person-name">
         <label htmlFor="member-name">Plan voor</label>
@@ -42,7 +54,7 @@ export function PersonFields() {
           }}
         />
       </div>
-      {plan.familyMember.photo && (
+      {photo && (
         <button type="button" className="link-btn muted" onClick={() => update((d) => { d.familyMember.photo = undefined })}>
           Foto weg
         </button>

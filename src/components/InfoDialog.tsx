@@ -77,6 +77,7 @@ function About() {
         <li><strong>Stap voor stap</strong> loopt domein per domein door, met hulpvragen. Handig tijdens een gesprek.</li>
         <li>Rechts zie je altijd hoe het plan op papier komt. De kaarten schikken zich vanzelf.</li>
         <li>Ctrl+Z maakt ongedaan, Ctrl+Shift+Z doet opnieuw.</li>
+        <li>Alt+Shift+M springt naar de nieuwste melding. Sluit je ze, dan ga je terug naar waar je was.</li>
       </ul>
       <h2>Wie maakt dit?</h2>
       <p>

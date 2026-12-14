@@ -25,6 +25,9 @@ export class ImageUploadError extends Error {}
 export const IMAGE_UPLOAD_MESSAGE =
   'Deze afbeelding kan niet gelezen worden. Kies een foto in PNG-, JPEG-, GIF- of WebP-formaat.'
 
+export const IMAGE_NO_SIZE_MESSAGE =
+  'Deze afbeelding heeft geen vaste breedte en hoogte (bijvoorbeeld een SVG). Bewaar ze eerst als PNG of JPEG en probeer opnieuw.'
+
 export interface DecodedImage {
   width: number
   height: number
@@ -96,6 +99,17 @@ export async function fileToSafeImageDataUrl(file: File, codec: ImageCodec = bro
     throw new ImageUploadError(IMAGE_UPLOAD_MESSAGE)
   }
 
+  /*
+   * An SVG without width/height decodes with naturalWidth/Height = 0 in Firefox. scaledSize
+   * would turn that into a 1x1 px image: the user thinks the image was added, but it is lost.
+   * We refuse instead of guessing a default size, because the aspect ratio is unknown and a
+   * guessed box would distort the image. `!(x >= 1)` also catches NaN.
+   */
+  if (!(decoded.width >= 1) || !(decoded.height >= 1)) {
+    decoded.release()
+    throw new ImageUploadError(IMAGE_NO_SIZE_MESSAGE)
+  }
+
   let result: string
   try {
     const { width, height } = scaledSize(decoded.width, decoded.height)
@@ -116,12 +130,47 @@ export async function fileToSafeImageDataUrl(file: File, codec: ImageCodec = bro
   return result
 }
 
-/** Picker helper for UI code: resolves to a data-URL, or shows a message and resolves to null. */
-export async function pickedImageToDataUrl(file: File): Promise<string | null> {
+export type PickedImage = { ok: true; src: string } | { ok: false; message: string }
+
+/**
+ * Picker helper for UI code. Returns a result instead of showing window.alert (#4): the UI
+ * shows the message as a Notice, which does not block the page and fits the design system.
+ * Only ImageUploadError messages reach the user; anything else gets the generic text, so no
+ * internal detail ends up on screen.
+ */
+export async function pickedImageToDataUrl(file: File, codec?: ImageCodec): Promise<PickedImage> {
   try {
-    return await fileToSafeImageDataUrl(file)
+    return { ok: true, src: await fileToSafeImageDataUrl(file, codec) }
   } catch (e) {
-    window.alert(e instanceof ImageUploadError ? e.message : IMAGE_UPLOAD_MESSAGE)
-    return null
+    return { ok: false, message: e instanceof ImageUploadError ? e.message : IMAGE_UPLOAD_MESSAGE }
   }
+}
+
+// Same formats as SAFE_IMAGE_DATA_URL in sanitize.ts; captures type and payload.
+const DATA_URL_PARTS = /^data:image\/(png|jpe?g|gif|webp);base64,([a-z0-9+/=\s]+)$/i
+
+/**
+ * Downscales an embedded image (pasted, or from an imported plan) to MAX_IMAGE_EDGE.
+ *
+ * Only accepts what the sanitizer already accepts: an embedded raster data-URL. It never
+ * calls fetch() or loads a URL: converting an external image would contact a third party,
+ * which is exactly the leak #4 closes (ADR-0001). The base64 is decoded locally into a File
+ * so the exact same checks as an upload apply. Small images come back unchanged (same string),
+ * so callers can compare to see whether anything changed.
+ */
+export async function dataUrlToSafeImageDataUrl(src: string, codec: ImageCodec = browserCodec): Promise<string> {
+  const m = isSafeImageDataUrl(src) ? DATA_URL_PARTS.exec(src) : null
+  if (!m) throw new ImageUploadError(IMAGE_UPLOAD_MESSAGE)
+  const type = `image/${m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase()}`
+  let bytes: Uint8Array<ArrayBuffer>
+  try {
+    const binary = atob(m[2].replace(/\s+/g, ''))
+    bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  } catch {
+    throw new ImageUploadError(IMAGE_UPLOAD_MESSAGE)
+  }
+  const file = new File([bytes], 'afbeelding', { type })
+  // When no downscaling is needed, keep the original string instead of a re-read copy.
+  return fileToSafeImageDataUrl(file, { ...codec, readOriginal: async () => src })
 }

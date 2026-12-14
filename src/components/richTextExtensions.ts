@@ -1,11 +1,13 @@
 import type { EditorProps } from '@tiptap/pm/view'
+import type { Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Table } from '@tiptap/extension-table'
 import { TableRow } from '@tiptap/extension-table-row'
 import { TableHeader } from '@tiptap/extension-table-header'
 import { TableCell } from '@tiptap/extension-table-cell'
 import { Image } from '@tiptap/extension-image'
-import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
+import { isSafeImageDataUrl, sanitizeHtmlReport } from '../sanitize'
+import { jsonBytes } from '../planSize'
 
 /*
  * Image node that only ever holds an embedded data-URL (ADR-0003 punt 6, issue #51).
@@ -48,11 +50,99 @@ export const richTextExtensions = [
   SafeImage,
 ]
 
+export type ImageRefusal = 'external' | 'tooLarge'
+
+export interface RichTextEditorOptions {
+  /**
+   * Called when pasted/dropped images were removed. Why: without it the image vanishes
+   * silently and the user only notices later (#4); now the UI can say so right away.
+   */
+  onImagesRefused?: (count: number, reason: ImageRefusal) => void
+  /**
+   * Bytes the plan may still grow (hard limit of 10 MB, ADR-0003 punt 6). Pasted images that
+   * do not fit are left out; text always fits. Measured before downscaling, so on the safe side.
+   */
+  remainingBytes?: () => number
+}
+
+/** Removes all <img> from sanitized HTML. A <template> is inert: nothing in it is loaded. */
+function withoutImages(html: string): { html: string; count: number } {
+  const t = document.createElement('template')
+  t.innerHTML = html
+  const imgs = t.content.querySelectorAll('img')
+  imgs.forEach((img) => img.remove())
+  return { html: t.innerHTML, count: imgs.length }
+}
+
 /*
  * Pasted and dropped HTML is untrusted (web pages, mails). ProseMirror runs this hook for
  * both, on the raw string, before parsing it in a detached document, so nothing in it
  * is rendered or fetched first. Same allowlist as import and rendering.
  */
-export const richTextEditorProps: EditorProps = {
-  transformPastedHTML: (html) => sanitizeHtml(html),
+export function createRichTextEditorProps({ onImagesRefused, remainingBytes }: RichTextEditorOptions = {}): EditorProps {
+  return {
+    transformPastedHTML: (html) => {
+      const { html: clean, removedImages } = sanitizeHtmlReport(html)
+      if (removedImages > 0) onImagesRefused?.(removedImages, 'external')
+      if (remainingBytes && /<img\b/i.test(clean) && jsonBytes(clean) > remainingBytes()) {
+        const stripped = withoutImages(clean)
+        onImagesRefused?.(stripped.count, 'tooLarge')
+        return stripped.html
+      }
+      return clean
+    },
+  }
+}
+
+/**
+ * Downscales images that entered the editor (paste, drop) to max 1600 px (ADR-0003 punt 6).
+ *
+ * `seen` maps each checked src to its result (the same string when nothing changed). A src is
+ * marked before the await, so overlapping runs never decode the same image twice; a src that
+ * shows up again (paste twice, redo) gets the known result without decoding.
+ *
+ * Racing with typing/undo: the image is looked up again by src after the await, on the state
+ * at that moment, and is only replaced if it still exists. The step is kept out of the undo
+ * history, so one undo removes the paste instead of first restoring the large image.
+ */
+export async function shrinkNewImages(
+  editor: Editor,
+  seen: Map<string, string>,
+  shrink: (src: string) => Promise<string>,
+): Promise<void> {
+  const replaceSrc = (from: string, to: string) => {
+    if (editor.isDestroyed || from === to) return
+    const tr = editor.state.tr
+    editor.state.doc.descendants((node, pos) => {
+      // An image is a leaf of size 1, so setNodeMarkup does not shift other positions.
+      if (node.type.name === 'image' && node.attrs.src === from) tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: to })
+    })
+    if (!tr.docChanged) return
+    tr.setMeta('addToHistory', false)
+    editor.view.dispatch(tr)
+  }
+
+  const todo = new Set<string>()
+  editor.state.doc.descendants((node) => {
+    const src: unknown = node.attrs.src
+    if (node.type.name === 'image' && isSafeImageDataUrl(src)) todo.add(src)
+  })
+  for (const src of todo) {
+    const known = seen.get(src)
+    if (known !== undefined) {
+      replaceSrc(src, known)
+      continue
+    }
+    seen.set(src, src)
+    let next: string
+    try {
+      next = await shrink(src)
+    } catch {
+      // Already a safe embedded image; keeping it beats losing it.
+      continue
+    }
+    seen.set(src, next)
+    seen.set(next, next)
+    replaceSrc(src, next)
+  }
 }

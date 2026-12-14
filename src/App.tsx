@@ -3,12 +3,15 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { emptyPlan, encodeGpl, examplePlan, findAspect, pageSizeMm, parseGpl, stepsFor, stripHtml } from './model'
+import { emptyPlan, encodeGpl, examplePlan, findAspect, pageSizeMm, parseGplReport, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
+import { NoticeProvider } from './components/Notice'
+import { useNotice } from './components/useNotice'
+import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 
 type Mode = 'overview' | 'steps'
 
@@ -18,9 +21,58 @@ const hasContent = (p: FamilyPlan) =>
 const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 
+// Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
+const TEXT_OPEN_FAILED = 'Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?'
+const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
+const TEXT_SAVE_FAILED =
+  'Automatisch bewaren op dit toestel is mislukt, waarschijnlijk omdat het plan te groot is. Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
+const TEXT_SIZE: Record<Exclude<PlanSizeLevel, 'ok'>, string> = {
+  warn: 'Dit plan is groter dan 5 MB, vooral door afbeeldingen. Bewaar het als bestand en gebruik waar het kan kleinere afbeeldingen.',
+  over: 'Dit plan is groter dan 10 MB. Er kunnen geen afbeeldingen meer bij. Verwijder eerst enkele afbeeldingen.',
+}
+const textImagesRemoved = (n: number) =>
+  n === 1
+    ? '1 afbeelding van een externe website werd verwijderd. Voeg ze opnieuw toe als bestand.'
+    : `${n} afbeeldingen van een externe website werden verwijderd. Voeg ze opnieuw toe als bestand.`
+
 function App() {
+  return (
+    <NoticeProvider>
+      <PlanApp />
+    </NoticeProvider>
+  )
+}
+
+function PlanApp() {
+  const notice = useNotice()
   const store = usePlanStore()
-  const { plan, update, replace, undo, redo } = store
+  const { plan, update, replace, undo, redo, loadRemovedImages, saveError } = store
+  const { notify: showNotice, dismiss: hideNotice } = notice
+
+  // Stable getter on the latest plan: editors capture it once (see PlanContext.planBytes).
+  const planRef = useRef(plan)
+  useEffect(() => {
+    planRef.current = plan
+  }, [plan])
+  const getPlanBytes = useCallback(() => jsonBytes(planRef.current), [])
+
+  // Size warnings (ADR-0003 punt 6), only when the level changes, so a closed notice stays closed.
+  const sizeLevel = planSizeLevel(store.planBytes)
+  useEffect(() => {
+    if (sizeLevel === 'ok') hideNotice('plan-size')
+    else showNotice({ id: 'plan-size', tone: sizeLevel === 'over' ? 'error' : 'warning', text: TEXT_SIZE[sizeLevel] })
+  }, [sizeLevel, showNotice, hideNotice])
+
+  // A failed autosave must not go unnoticed: the user would think the plan is kept.
+  useEffect(() => {
+    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: TEXT_SAVE_FAILED })
+    else hideNotice('autosave')
+  }, [saveError, showNotice, hideNotice])
+
+  // Images that were dropped from the autosave (#4): say so once instead of losing them silently.
+  useEffect(() => {
+    if (loadRemovedImages > 0) showNotice({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(loadRemovedImages) })
+  }, [loadRemovedImages, showNotice])
   const [mode, setMode] = useState<Mode>('overview')
   const [step, setStep] = useState(0)
   const [focusId, setFocusId] = useState<string | null>(null)
@@ -49,7 +101,10 @@ function App() {
     return () => clearTimeout(t)
   }, [toast])
 
-  const ctx: PlanContextValue = useMemo(() => ({ plan, update, focusId, setFocusId, notify }), [plan, update, focusId, notify])
+  const ctx: PlanContextValue = useMemo(
+    () => ({ plan, update, focusId, setFocusId, notify, planBytes: getPlanBytes }),
+    [plan, update, focusId, notify, getPlanBytes],
+  )
 
   const steps = stepsFor(plan)
   const currentStep = Math.min(step, steps.length - 1)
@@ -105,14 +160,31 @@ function App() {
       const file = input.files?.[0]
       if (!file) return
       const reader = new FileReader()
-      reader.onload = () => {
+      reader.onload = async () => {
+        let report
         try {
-          replace(parseGpl(String(reader.result)))
-          setStep(0)
+          report = parseGplReport(String(reader.result))
         } catch (error) {
           // Alleen het fouttype loggen: een SyntaxError van JSON.parse bevat een stuk van de invoer (ADR-0001).
           console.error('Openen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-          window.alert('Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?')
+          notice.notify({ id: 'open', tone: 'error', text: TEXT_OPEN_FAILED, focus: true })
+          return
+        }
+        setBusy(true)
+        try {
+          // Afbeeldingen uit een bestand van elders verkleinen tot 1600 px (ADR-0003 punt 6).
+          // Faalt nooit: een afbeelding die niet verkleind kan worden, blijft zoals ze is.
+          replace(await shrinkPlanImages(report.plan))
+        } catch (error) {
+          // Verkleinen mislukt (bv. DOMParser of structuredClone): laad het al gesanitiseerde plan ongewijzigd.
+          console.error('Verkleinen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
+          replace(report.plan)
+        } finally {
+          setBusy(false)
+        }
+        setStep(0)
+        if (report.removedImages > 0) {
+          notice.notify({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(report.removedImages) })
         }
       }
       reader.readAsText(file)
@@ -126,7 +198,7 @@ function App() {
       await fn()
     } catch (error) {
       console.error('Exporteren mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-      window.alert('Exporteren is mislukt.')
+      notice.notify({ id: 'export', tone: 'error', text: TEXT_EXPORT_FAILED, focus: true })
     } finally {
       setBusy(false)
     }

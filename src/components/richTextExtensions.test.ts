@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Editor } from '@tiptap/react'
-import { richTextEditorProps, richTextExtensions } from './richTextExtensions'
+import { createRichTextEditorProps, richTextExtensions, shrinkNewImages, type RichTextEditorOptions } from './richTextExtensions'
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo='
 const TRACKER = '<p>Zie hieronder</p><img src="https://tracker.example/pixel.png?u=42">'
@@ -11,12 +11,12 @@ afterEach(() => editor?.destroy())
 // jsdom has no ClipboardEvent; pasteHTML only hands the event to handlePaste hooks.
 const paste = (e: Editor, html: string) => e.view.pasteHTML(html, new Event('paste') as ClipboardEvent)
 
-function makeEditor(content = '') {
+function makeEditor(content = '', options: RichTextEditorOptions = {}) {
   editor = new Editor({
     element: document.createElement('div'),
     extensions: richTextExtensions,
     content,
-    editorProps: richTextEditorProps,
+    editorProps: createRichTextEditorProps(options),
   })
   return editor
 }
@@ -59,11 +59,151 @@ describe('rich text editor: pasted / dropped content', () => {
   })
 })
 
-describe('richTextEditorProps.transformPastedHTML', () => {
+describe('rich text editor: geweigerde afbeeldingen worden meteen gemeld (#4)', () => {
+  it('meldt een externe afbeelding bij het plakken en laat ze niet in het document', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused })
+    paste(e, TRACKER)
+    expect(onImagesRefused).toHaveBeenCalledExactlyOnceWith(1, 'external')
+    expect(e.getJSON().content?.some((n) => n.type === 'image')).toBe(false)
+    expect(externalImgsInDom(e)).toBe(0)
+  })
+
+  it('telt meerdere geweigerde afbeeldingen in één keer', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused })
+    paste(e, `<img src="https://a.example/1.png"><img src="${PNG}"><img src="http://b.example/2.png">`)
+    expect(onImagesRefused).toHaveBeenCalledExactlyOnceWith(2, 'external')
+    expect(e.view.dom.querySelectorAll('img').length).toBe(1)
+  })
+
+  it('meldt niets bij een ingebedde afbeelding of gewone tekst', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused })
+    paste(e, `<p>x</p><img src="${PNG}">`)
+    paste(e, '<p>gewoon tekst</p>')
+    expect(onImagesRefused).not.toHaveBeenCalled()
+  })
+})
+
+describe('createRichTextEditorProps().transformPastedHTML', () => {
   // Tested on its own, so a regression in one layer is not masked by the schema.
   it('sanitizes the raw clipboard HTML', () => {
-    const out = richTextEditorProps.transformPastedHTML!(TRACKER, undefined as never)
+    const out = createRichTextEditorProps().transformPastedHTML!(TRACKER, undefined as never)
     expect(out).not.toContain('tracker.example')
     expect(out).toContain('Zie hieronder')
+  })
+})
+
+describe('shrinkNewImages: geplakte data-URL-afbeeldingen verkleinen (#4)', () => {
+  const BIG = 'data:image/png;base64,QklHQklH'
+  const SMALL = 'data:image/jpeg;base64,/9j/c21hbGw='
+  const srcs = (e: Editor) => [...e.view.dom.querySelectorAll('img')].map((i) => i.getAttribute('src'))
+
+  it('vervangt een nieuwe afbeelding door de verkleinde versie', async () => {
+    const e = makeEditor()
+    paste(e, `<p>a</p><img src="${BIG}" alt="x">`)
+    const shrink = vi.fn(async () => SMALL)
+    await shrinkNewImages(e, new Map(), shrink)
+    expect(shrink).toHaveBeenCalledExactlyOnceWith(BIG)
+    expect(srcs(e)).toEqual([SMALL])
+    expect(e.view.dom.querySelector('img')?.getAttribute('alt')).toBe('x')
+  })
+
+  it('controleert dezelfde bron maar één keer en past een gekend resultaat meteen toe', async () => {
+    const e = makeEditor()
+    const seen = new Map<string, string>()
+    const shrink = vi.fn(async () => SMALL)
+    // Tekst rond de afbeelding, zodat de tweede plak niet de geselecteerde afbeelding vervangt.
+    paste(e, `<p>a</p><img src="${BIG}"><p>b</p>`)
+    await shrinkNewImages(e, seen, shrink)
+    paste(e, `<p>c</p><img src="${BIG}"><p>d</p>`)
+    await shrinkNewImages(e, seen, shrink)
+    expect(shrink).toHaveBeenCalledOnce()
+    expect(srcs(e)).toEqual([SMALL, SMALL])
+  })
+
+  it('slaat de afbeeldingen over die al in de inhoud stonden', async () => {
+    const e = makeEditor(`<img src="${BIG}">`)
+    const shrink = vi.fn(async () => SMALL)
+    await shrinkNewImages(e, new Map([[BIG, BIG]]), shrink)
+    expect(shrink).not.toHaveBeenCalled()
+    expect(srcs(e)).toEqual([BIG])
+  })
+
+  it('neemt het verkleinen niet op in de undo-geschiedenis: één keer ongedaan maken haalt de plak weg', async () => {
+    const e = makeEditor('<p>a</p>')
+    paste(e, `<img src="${BIG}">`)
+    // Later dan de groeperingstijd van de history (500 ms), zoals bij een echte decode.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(Date.now() + 5000)
+      await shrinkNewImages(e, new Map(), async () => SMALL)
+      expect(srcs(e)).toEqual([SMALL])
+      e.commands.undo()
+      expect(srcs(e)).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('doet niets als de afbeelding intussen verwijderd werd of de editor weg is', async () => {
+    const e = makeEditor()
+    paste(e, `<img src="${BIG}">`)
+    let resolve!: (v: string) => void
+    const p = shrinkNewImages(e, new Map(), () => new Promise((r) => { resolve = r }))
+    e.commands.setContent('<p>leeg</p>')
+    resolve(SMALL)
+    await p
+    expect(srcs(e)).toEqual([])
+    const e2 = makeEditor()
+    paste(e2, `<img src="${BIG}">`)
+    const p2 = shrinkNewImages(e2, new Map(), () => new Promise((r) => { resolve = r }))
+    e2.destroy()
+    resolve(SMALL)
+    await expect(p2).resolves.toBeUndefined()
+  })
+
+  it('houdt het origineel als verkleinen mislukt', async () => {
+    const e = makeEditor()
+    paste(e, `<img src="${BIG}">`)
+    await shrinkNewImages(e, new Map(), async () => { throw new Error('kan niet') })
+    expect(srcs(e)).toEqual([BIG])
+  })
+})
+
+describe('plakken boven de harde limiet van 10 MB (ADR-0003 punt 6)', () => {
+  it('laat de afbeeldingen weg, houdt de tekst en meldt het', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused, remainingBytes: () => 10 })
+    paste(e, `<p>tekst blijft</p><img src="${PNG}"><img src="${PNG}">`)
+    expect(e.view.dom.querySelectorAll('img').length).toBe(0)
+    expect(e.getHTML()).toContain('tekst blijft')
+    expect(onImagesRefused).toHaveBeenCalledExactlyOnceWith(2, 'tooLarge')
+  })
+
+  it('laat afbeeldingen toe die nog passen', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused, remainingBytes: () => 1_000_000 })
+    paste(e, `<img src="${PNG}">`)
+    expect(e.view.dom.querySelectorAll('img').length).toBe(1)
+    expect(onImagesRefused).not.toHaveBeenCalled()
+  })
+
+  it('weigert geen gewone tekst, ook niet als het plan vol is', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused, remainingBytes: () => 0 })
+    paste(e, '<p>alleen tekst</p>')
+    expect(e.getHTML()).toContain('alleen tekst')
+    expect(onImagesRefused).not.toHaveBeenCalled()
+  })
+
+  it('meldt externe en te grote afbeeldingen elk apart', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused, remainingBytes: () => 0 })
+    paste(e, `<img src="https://tracker.example/a.png"><img src="${PNG}">`)
+    expect(onImagesRefused).toHaveBeenNthCalledWith(1, 1, 'external')
+    expect(onImagesRefused).toHaveBeenNthCalledWith(2, 1, 'tooLarge')
+    expect(e.view.dom.querySelectorAll('img').length).toBe(0)
   })
 })
