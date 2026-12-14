@@ -1,0 +1,52 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000033",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "member-1",
+      "name": "Sam"
+    },
+    "aspects": [
+      {
+        "id": "aspect-1",
+        "title": "Gezin",
+        "color": "#4ECDC4",
+        "details": [
+          {
+            "id": "detail-1",
+            "content": "<p>Woont thuis</p>"
+          }
+        ],
+        "subAspects": [
+          {
+            "id": "",
+            "title": "Vrienden",
+            "color": "#4ECDC4",
+            "details": [
+              {
+                "id": "detail-1",
+                "content": "<p>Vaste groep</p>",
+                "sections": [
+                  {
+                    "id": "section-1",
+                    "title": "Kolom",
+                    "content": "<p>x</p>"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

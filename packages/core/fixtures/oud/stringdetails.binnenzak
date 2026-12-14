@@ -1,0 +1,33 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000032",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "id": "plan-1",
+    "createdAt": "2026-12-14T10:00:00.000Z",
+    "updatedAt": "2026-12-14T11:30:00.000Z",
+    "familyMember": {
+      "id": "member-1",
+      "name": "Sam"
+    },
+    "aspects": [
+      {
+        "id": "aspect-1",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "details": [
+          "<strong>Situatie:</strong> 2de jaar",
+          "Sterk in wiskunde"
+        ]
+      }
+    ]
+  }
+}

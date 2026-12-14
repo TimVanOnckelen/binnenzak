@@ -1,0 +1,72 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 2,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-00000000008b",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "__proto__": { "polluted": "envelop" },
+  "constructor": { "prototype": { "polluted": "constructor" } },
+  "payload": {
+    "__proto__": { "familyMember": { "id": "00000000-0000-4000-8000-0000000000ff", "name": "Via het prototype" }, "polluted": "payload" },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-000000000083",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "x": 120,
+        "y": 80,
+        "width": 320,
+        "height": 240,
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000084",
+            "content": "<p><strong>Situatie:</strong> 2de jaar, secundair onderwijs</p>"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000085",
+            "content": "<p><strong>Sterke punten:</strong> wiskunde, techniek</p>",
+            "startNewRow": false
+          }
+        ],
+        "subAspects": [
+          {
+            "id": "00000000-0000-4000-8000-000000000086",
+            "title": "Vakken",
+            "color": "#FF8C8C",
+            "details": [
+              {
+                "id": "00000000-0000-4000-8000-000000000087",
+                "content": "<p>Wiskunde, tekenen</p>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000088",
+        "title": "Gezondheid & Welzijn",
+        "color": "#45B7D1",
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000089",
+            "content": "<p>Sport regelmatig</p>",
+            "startNewRow": true,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-00000000008a",
+                "title": "CAW",
+                "content": "<p>Begeleiding bij welzijn.</p>"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:binnenzak:schema:envelope:1",
+  "$comment": "Licentie: CC-BY-4.0 (ADR-0003 punt 8, B-21). Spec: docs/specs/bestandsformaat.md par. 2. Bewust nergens additionalProperties: false, zodat onbekende velden geldig blijven (vooruit compatibel, ADR-0003 punt 5). Alleen lokale $ref's: een lezer haalt nooit iets op.",
+  "title": "binnenzak-envelop, formatVersion 1",
+  "type": "object",
+  "required": ["formatVersion", "app", "schemaVersion", "kind", "id", "createdAt", "updatedAt", "payload"],
+  "properties": {
+    "formatVersion": { "const": 1 },
+    "app": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "kind": { "enum": ["document", "template"] },
+    "id": { "$ref": "#/$defs/uuid" },
+    "createdAt": { "$ref": "#/$defs/datum" },
+    "updatedAt": { "$ref": "#/$defs/datum" },
+    "lock": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/lock" }] },
+    "history": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/historyRegel" } },
+    "comments": { "type": "array", "items": { "$ref": "#/$defs/comment" } },
+    "encryption": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/encryption" }] },
+    "payload": { "type": ["object", "string"] }
+  },
+  "if": {
+    "required": ["encryption"],
+    "properties": { "encryption": { "type": "object" } }
+  },
+  "then": { "properties": { "payload": { "type": "string" } } },
+  "else": { "properties": { "payload": { "type": "object" } } },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "datum": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$"
+    },
+    "naam": { "type": ["string", "null"] },
+    "lock": {
+      "type": "object",
+      "required": ["by", "at", "expiresAt"],
+      "properties": {
+        "by": { "$ref": "#/$defs/naam" },
+        "at": { "$ref": "#/$defs/datum" },
+        "expiresAt": { "$ref": "#/$defs/datum" }
+      }
+    },
+    "historyRegel": {
+      "type": "object",
+      "required": ["by", "at", "summary"],
+      "properties": {
+        "by": { "$ref": "#/$defs/naam" },
+        "at": { "$ref": "#/$defs/datum" },
+        "summary": { "type": "string", "maxLength": 500 }
+      }
+    },
+    "comment": {
+      "type": "object",
+      "required": ["id", "nodeId", "by", "at", "text", "resolved"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "nodeId": { "$ref": "#/$defs/uuid" },
+        "by": { "$ref": "#/$defs/naam" },
+        "at": { "$ref": "#/$defs/datum" },
+        "text": { "type": "string" },
+        "resolved": { "type": "boolean" }
+      }
+    },
+    "encryption": {
+      "type": "object",
+      "required": ["alg", "kdf", "params", "iv", "keyRef"],
+      "properties": {
+        "alg": { "type": "string" },
+        "kdf": { "type": ["string", "null"] },
+        "params": { "type": "object" },
+        "iv": { "type": "string", "pattern": "^[A-Za-z0-9+/]*={0,2}$" },
+        "keyRef": { "type": ["string", "null"] }
+      }
+    }
+  }
+}

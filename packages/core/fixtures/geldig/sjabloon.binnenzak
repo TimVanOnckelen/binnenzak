@@ -1,0 +1,42 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 2,
+  "kind": "template",
+  "id": "00000000-0000-4000-8000-00000000001a",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": {
+    "by": "Voorbeeld Begeleider",
+    "at": "2026-12-14T10:00:00.000Z",
+    "expiresAt": "2026-12-14T11:30:00.000Z"
+  },
+  "history": [
+    {
+      "by": null,
+      "at": "2026-12-14T10:00:00.000Z",
+      "summary": "Sjabloon gemaakt"
+    }
+  ],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-000000000017",
+      "name": ""
+    },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-000000000018",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000019",
+            "content": "<p>Wat gaat goed?</p>"
+          }
+        ]
+      }
+    ]
+  }
+}

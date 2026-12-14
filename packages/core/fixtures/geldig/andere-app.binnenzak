@@ -1,0 +1,16 @@
+{
+  "formatVersion": 1,
+  "app": "netwerkkaart",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000031",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "knopen": []
+  }
+}

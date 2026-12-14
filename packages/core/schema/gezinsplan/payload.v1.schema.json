@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:binnenzak:schema:gezinsplan:payload:1",
+  "$comment": "Licentie: CC-BY-4.0 (ADR-0003 punt 8, B-21). Spec: docs/specs/bestandsformaat.md par. 3.2. Het oude FamilyPlan uit localStorage en .gpl. Bewust soepel: id's mogen ontbreken, leeg, geen UUID of dubbel zijn, details mogen strings zijn, de kleur mag ongeldig zijn. migrate() maakt er een geldige versie 2 van.",
+  "title": "Gezinsplan-payload, schemaVersion 1 (oud FamilyPlan)",
+  "type": "object",
+  "required": ["aspects"],
+  "properties": {
+    "id": { "type": "string" },
+    "createdAt": { "type": "string" },
+    "updatedAt": { "type": "string" },
+    "familyMember": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "photo": { "type": "string" }
+      }
+    },
+    "aspects": { "type": "array", "items": { "$ref": "#/$defs/aspect" } }
+  },
+  "$defs": {
+    "aspect": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "color": { "type": "string" },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "details": {
+          "type": "array",
+          "items": { "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/detail" }] }
+        },
+        "subAspects": { "type": "array", "items": { "$ref": "#/$defs/aspect" } }
+      }
+    },
+    "detail": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "content": { "type": "string" },
+        "startNewRow": { "type": "boolean" },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "content": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 2,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000059",
+  "createdAt": "14/12/2026",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-000000000050",
+      "name": "Sam"
+    },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-000000000051",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "x": 120,
+        "y": 80,
+        "width": 320,
+        "height": 240,
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000052",
+            "content": "<p><strong>Situatie:</strong> 2de jaar, secundair onderwijs</p>"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000053",
+            "content": "<p><strong>Sterke punten:</strong> wiskunde, techniek</p>",
+            "startNewRow": false
+          }
+        ],
+        "subAspects": [
+          {
+            "id": "00000000-0000-4000-8000-000000000054",
+            "title": "Vakken",
+            "color": "#FF8C8C",
+            "details": [
+              {
+                "id": "00000000-0000-4000-8000-000000000055",
+                "content": "<p>Wiskunde, tekenen</p>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000056",
+        "title": "Gezondheid & Welzijn",
+        "color": "#45B7D1",
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000057",
+            "content": "<p>Sport regelmatig</p>",
+            "startNewRow": true,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000058",
+                "title": "CAW",
+                "content": "<p>Begeleiding bij welzijn.</p>"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}
