@@ -48,7 +48,8 @@ const AUTH = String.raw`[^\s/?#"'\x60<>()\\,;{}|^]*`
 const ABSOLUUT = new RegExp(String.raw`(?:https?|wss?|ftp)(?::\/\/|:\\\/\\\/)(${AUTH})`, 'gi')
 
 // Protocol-relatieve URL's (`//host/x`) erven het schema van de pagina en laden dus ook
-// extern. We zoeken ze alleen in laadcontexten, omdat `//` in JS ook commentaar is.
+// extern. Buiten strings (zie STRING_RELATIEF) zoeken we ze alleen in laadcontexten,
+// omdat `//` in JS ook commentaar is.
 const RELATIEF = [
   // CSS: url(//host), url('//host')
   new RegExp(String.raw`url\(\s*['"]?\s*\/\/(${AUTH})`, 'gi'),
@@ -61,6 +62,21 @@ const RELATIEF = [
     'gi',
   ),
 ]
+
+// Protocol-relatief aan het begin van een stringliteral, in elke bestandssoort (bron en
+// dist): `fetch('//host')`, `import("//host")`, `navigator.sendBeacon(\`//host\`)`,
+// `new URL('//host', location)`, `xhr.open('POST', '//host')`, `new WebSocket('//host')`.
+// Een lijst van aanroepen zou altijd een API missen (en minificatie hernoemt variabelen),
+// daarom kijken we naar de string zelf. Ook de JSON-geëscapete vorm (`"\/\/host"`).
+// Om valse alarmen door commentaar in strings (`'// tekst'`) en prefixen (`'//' + x`) te
+// beperken, telt een treffer alleen als de host een punt heeft, een IPv6-adres is, of
+// ongeldig is (bv. `\`//${host}\``: een runtime-host laten we liever niet door).
+// Bewust geaccepteerde blinde vlek: `'/' + '/host'` en andere opgesplitste strings.
+const STRING_RELATIEF = new RegExp(String.raw`['"\x60]\s*(?:\/\/|\\\/\\\/)(${AUTH})`, 'g')
+
+function isExternRelatief(host) {
+  return host === ONGELDIG || host.includes('.') || IPV6.test(host)
+}
 
 // srcset bevat een lijst kandidaten; een protocol-relatieve tweede kandidaat valt buiten
 // de attribuutregel hierboven.
@@ -125,6 +141,10 @@ export function vindHosts(tekst) {
   }
   for (const m of tekst.matchAll(ABSOLUUT)) voegToe(m[1], m.index)
   for (const re of RELATIEF) for (const m of tekst.matchAll(re)) voegToe(m[1], m.index)
+  for (const m of tekst.matchAll(STRING_RELATIEF)) {
+    const host = hostUitAuthority(m[1])
+    if (host !== null && isExternRelatief(host)) treffers.push({ host, regel: regelVan(starts, m.index) })
+  }
   for (const m of tekst.matchAll(SRCSET)) {
     for (const kandidaat of m[2].split(',')) {
       const k = kandidaat.trim()

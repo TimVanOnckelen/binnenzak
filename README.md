@@ -41,9 +41,9 @@ CI (`.github/workflows/ci.yml`) draait dit allemaal bij elke PR, plus `npm audit
 
 ## Privacy-guard
 
-`scripts/privacy-guard.mjs` zoekt in `src/`, `public/`, `index.html`, `docs/*.html` en in de build (`dist/`) naar externe domeinen: absolute URL's (`http`, `https`, `ws`, `wss`, `ftp`) en protocol-relatieve URL's (`//host`) in `url()`, `@import` en attributen als `src`, `href` en `srcset`. Elk domein dat niet exact op `scripts/privacy-allowlist.json` staat, doet de check falen ([ADR-0001](docs/adr/0001-local-first-geen-inhoud-op-onze-servers.md), architectuur §8.6). Toegestaan zonder allowlist zijn alleen de gereserveerde namen `.example`, `.test`, `.invalid` en `.localhost`. Testbestanden (`*.test.*`) worden niet gescand.
+`scripts/privacy-guard.mjs` zoekt in `src/`, `public/`, `index.html`, `docs/*.html` en in de build (`dist/`) naar externe domeinen: absolute URL's (`http`, `https`, `ws`, `wss`, `ftp`) en protocol-relatieve URL's (`//host`) in `url()`, `@import`, attributen als `src`, `href` en `srcset`, en aan het begin van elke string (`fetch('//host')`, `import("//host")`, `navigator.sendBeacon('//host')`). Elk domein dat niet exact op `scripts/privacy-allowlist.json` staat, doet de check falen ([ADR-0001](docs/adr/0001-local-first-geen-inhoud-op-onze-servers.md), architectuur §8.6). Toegestaan zonder allowlist zijn alleen de gereserveerde namen `.example`, `.test`, `.invalid` en `.localhost`. Testbestanden (`*.test.*`) worden niet gescand.
 
-De guard is een **vangnet, geen garantie**. Een URL die pas in runtime wordt opgebouwd (`'https://' + host`) of gecodeerd in de code staat, ziet hij niet. De garantie in de browser is de Content-Security-Policy in de hosting-headers ([#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2), B-05).
+De guard is een **vangnet, geen garantie**. Een URL die pas in runtime wordt opgebouwd (`'https://' + host`, `'/' + '/host'`) of gecodeerd in de code staat, ziet hij niet. De garantie in de browser is de Content-Security-Policy in de hosting-headers ([#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2), B-05).
 
 ### Een domein toevoegen aan de allowlist
 
@@ -56,7 +56,7 @@ De guard is een **vangnet, geen garantie**. Een URL die pas in runtime wordt opg
 
 ## Release nakijken
 
-Een tag `vX.Y.Z` start `.github/workflows/release.yml`. Die bouwt de app en publiceert bij de GitHub Release:
+Een tag `vX.Y.Z` start `.github/workflows/release.yml`. Die weigert een tag op een commit die niet op `main` staat, controleert dat twee builds identiek zijn, bouwt de app en publiceert bij de GitHub Release:
 
 - `gezinsplan-vX.Y.Z-dist.tar.gz`: de gebouwde app;
 - `dist-manifest.sha256`: de SHA-256 van elk bestand in de build;
