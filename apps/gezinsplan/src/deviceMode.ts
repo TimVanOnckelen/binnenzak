@@ -297,14 +297,6 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
 }
 
 /**
- * Sluiten en terugkeren in de modus `shared`.
- * - Er staat niets blijvend, dus een gesloten tabblad is al gewist.
- * - Komt de pagina terug uit de back/forward-cache (Vorige na wegnavigeren), dan zit het plan
- *   nog in het geheugen: wissen en herladen, zodat de volgende gebruiker het niet ziet.
- * - Met werk dat niet als bestand bewaard is, vraagt de browser om bevestiging voor het sluiten.
- *   `leaving` zet dat uit voor een navigatie die de app zelf start (afmelden, inactiviteit).
- */
-/**
  * Haalt het getoonde plan uit de DOM. Bij `pagehide` aangeroepen, vóór de browser een momentopname
  * voor de back/forward-cache neemt (#76): zonder dit staat het plan na "Vorige" kort op het
  * scherm, vóór `pageshow` het wist en herlaadt. Het wegnavigeren is dan al onderweg; een
@@ -314,6 +306,14 @@ export function clearRenderedPlan(doc: Document = document) {
   doc.getElementById('root')?.replaceChildren()
 }
 
+/**
+ * Sluiten en terugkeren in de modus `shared`.
+ * - Er staat niets blijvend, dus een gesloten tabblad is al gewist.
+ * - Komt de pagina terug uit de back/forward-cache (Vorige na wegnavigeren), dan zit het plan
+ *   nog in het geheugen: wissen en herladen, zodat de volgende gebruiker het niet ziet.
+ * - Met werk dat niet als bestand bewaard is, vraagt de browser om bevestiging voor het sluiten.
+ *   `leaving` zet dat uit voor een navigatie die de app zelf start (afmelden, inactiviteit).
+ */
 export function useSharedLifecycle(enabled: boolean, hasUnsavedWork: boolean, leaving: { current: boolean }) {
   useEffect(() => {
     if (!enabled) return
@@ -322,7 +322,11 @@ export function useSharedLifecycle(enabled: boolean, hasUnsavedWork: boolean, le
       leaving.current = true
       void wipeOrigin(browserWipeDeps(true)).finally(() => window.location.replace(sessionEndedUrl('tabblad')))
     }
-    const onPageHide = () => clearRenderedPlan()
+    // Alleen als de pagina echt de bfcache in gaat: een pagehide zonder persisted (bv. een
+    // geannuleerde navigatie, of iOS bij het wegzetten van een tabblad) mag het scherm niet leegmaken.
+    const onPageHide = (e: PageTransitionEvent) => {
+      if (e.persisted) clearRenderedPlan()
+    }
     window.addEventListener('pageshow', onPageShow)
     window.addEventListener('pagehide', onPageHide)
     return () => {
