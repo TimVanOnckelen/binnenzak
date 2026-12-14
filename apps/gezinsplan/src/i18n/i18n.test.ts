@@ -6,6 +6,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach } from 'vitest'
 import { formatDate, formatTime, registerMessages, setLocale, t, useLocale } from './index'
+import { planToDSL, qrAlt } from '../types/planDSL'
 import regel from '../../../../eslint-rules/geen-harde-teksten.js'
 
 describe('t', () => {
@@ -118,6 +119,26 @@ describe('taalwissel zonder herladen', () => {
     act(() => setLocale('fr-BE'))
     expect(container.textContent).toBe('[Nieuwe sessie starten]')
     act(() => root.unmount())
+  })
+
+  it('zet het lang-attribuut van de pagina mee', () => {
+    registerMessages('fr-BE', pseudo)
+    setLocale('fr-BE')
+    expect(document.documentElement.lang).toBe('fr-BE')
+    setLocale('nl-BE')
+    expect(document.documentElement.lang).toBe('nl-BE')
+  })
+
+  it('herkent een QR-code die in een andere taal gemaakt werd', () => {
+    registerMessages('fr-BE', { ...pseudo, 'richText.qrAlt': 'Code QR : {tekst}' })
+    setLocale('fr-BE')
+    const alt = qrAlt('hallo')
+    setLocale('nl-BE')
+    const plan = {
+      id: 'p', familyMember: { id: 'm', name: '' }, createdAt: new Date(), updatedAt: new Date(),
+      aspects: [{ id: 'a', title: 'T', color: '#000', details: [{ id: 'd', content: `x<img src="data:image/png;base64,AAAA" alt="${alt}" />` }] }],
+    } as unknown as Parameters<typeof planToDSL>[0]
+    expect(planToDSL(plan)).toContain('[qr: hallo]')
   })
 
   it('negeert een onbekende taal', () => {

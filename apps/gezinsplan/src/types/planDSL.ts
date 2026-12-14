@@ -1,5 +1,5 @@
 import qrcode from "qrcode-generator";
-import { t } from "../i18n";
+import { allTranslations, t } from "../i18n";
 import type { FamilyPlan, LifeAspect, Detail, DetailSection } from "../types";
 
 export interface DSLParseError {
@@ -89,14 +89,16 @@ function extractTables(
 }
 
 /**
- * Alt-tekst van een QR-code (via t()). Dezelfde tekst herkent de QR-code bij het bewaren; een
- * plan dat in een andere taal gemaakt werd, wordt herkend via de nl-BE-vorm (QR_ALT_LEGACY).
+ * Alt-tekst van een QR-code (via t()). Bij het bewaren wordt ze herkend aan het voorvoegsel van
+ * elke geregistreerde taal en aan de oude nl-BE-vorm, ook als het plan in een andere taal gemaakt werd.
  */
 export const qrAlt = (text: string) => t("richText.qrAlt", { tekst: text });
 const QR_ALT_LEGACY = /^QR-code:\s*(.+)$/;
 const qrAltMatch = (alt: string) => {
-  const prefix = t("richText.qrAlt", { tekst: "\u0000" }).split("\u0000")[0];
-  if (prefix && alt.startsWith(prefix) && alt.length > prefix.length) return [alt, alt.slice(prefix.length).trim()];
+  for (const sjabloon of allTranslations("richText.qrAlt", { tekst: "\u0000" })) {
+    const prefix = sjabloon.split("\u0000")[0];
+    if (prefix && alt.startsWith(prefix) && alt.length > prefix.length) return [alt, alt.slice(prefix.length).trim()];
+  }
   return alt.match(QR_ALT_LEGACY);
 };
 

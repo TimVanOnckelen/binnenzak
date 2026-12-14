@@ -21,12 +21,18 @@ export function registerMessages(locale: string, teksten: Messages) {
   catalogi.set(locale, teksten)
 }
 
+/** Dezelfde sleutel in alle geregistreerde talen, bv. om een tekst te herkennen die in een andere taal bewaard werd. */
+export const allTranslations = (key: string, params?: Params): string[] =>
+  [...catalogi.values()].flatMap((m) => (m[key] === undefined ? [] : [fill(m[key], params)]))
+
 export const getLocale = () => actief
 
 /** Wisselt van taal zonder herladen. Een niet-geregistreerde taal wordt genegeerd. */
 export function setLocale(locale: string) {
   if (!catalogi.has(locale) || locale === actief) return
   actief = locale
+  // WCAG 3.1.1: de pagina meldt de taal van de getoonde tekst.
+  if (typeof document !== 'undefined') document.documentElement.lang = locale
   luisteraars.forEach((l) => l())
 }
 
