@@ -1,0 +1,124 @@
+/*
+ * Connector in het geheugen: niets blijft bewaard na het sluiten van het tabblad.
+ *
+ * Waarvoor: de tests van de app, en later de gedeelde modus (#13, ADR-0007/B-01), waar op een
+ * gedeeld toestel niets in IndexedDB mag blijven staan. Dezelfde etag-semantiek als IndexedDB,
+ * zodat de app in beide gevallen dezelfde code volgt.
+ */
+import { ConflictError, NotFoundError } from './errors'
+import type { AtomicExtra, BackupRecord, Capabilities, DocumentRef, LocalStore, OpenResult, SaveOptions } from './types'
+
+interface StoredDoc {
+  id: string
+  name: string
+  text: string
+  etag: string
+  updatedAt: string
+}
+
+/** De gegevens zelf, apart zodat twee instanties (twee "tabbladen") ze in een test kunnen delen. */
+export interface MemoryData {
+  documents: Map<string, StoredDoc>
+  backups: BackupRecord[]
+  meta: Map<string, unknown>
+}
+
+const CAPABILITIES: Capabilities = { list: true, delete: true, conflictDetection: true, overwrite: true }
+
+export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalStore {
+  const data: MemoryData = opts.data ?? { documents: new Map(), backups: [], meta: new Map() }
+  let nextBackup = data.backups.reduce((n, b) => Math.max(n, b.id), 0) + 1
+
+  const toRef = (d: StoredDoc): DocumentRef => ({ connector: 'memory', id: d.id, name: d.name, etag: d.etag, updatedAt: d.updatedAt })
+
+  /** Controleert ifMatch en geeft het nieuwe record terug, zonder iets te wijzigen. */
+  function prepare(text: string, opts: SaveOptions): StoredDoc {
+    const id = opts.ref?.id ?? opts.id ?? crypto.randomUUID()
+    const existing = data.documents.get(id)
+    if (opts.ifMatch === undefined) {
+      if (existing) throw new ConflictError()
+    } else if (!existing || existing.etag !== opts.ifMatch) {
+      throw new ConflictError()
+    }
+    return {
+      id,
+      name: opts.name ?? opts.ref?.name ?? existing?.name ?? '',
+      text,
+      etag: crypto.randomUUID(),
+      updatedAt: new Date().toISOString(),
+    }
+  }
+
+  function setMetaSync(entries: Record<string, unknown>) {
+    for (const [k, v] of Object.entries(entries)) {
+      if (v === undefined) data.meta.delete(k)
+      else data.meta.set(k, structuredClone(v))
+    }
+  }
+
+  const connector: LocalStore = {
+    id: 'memory',
+    capabilities: () => ({ ...CAPABILITIES }),
+
+    async list() {
+      return [...data.documents.values()].map(toRef)
+    },
+
+    async open(ref?: DocumentRef): Promise<OpenResult> {
+      const d = ref && data.documents.get(ref.id)
+      if (!d) throw new NotFoundError()
+      return { ref: toRef(d), text: d.text }
+    },
+
+    async save(text, opts = {}) {
+      const d = prepare(text, opts)
+      data.documents.set(d.id, d)
+      return toRef(d)
+    },
+
+    async delete(ref) {
+      if (!data.documents.delete(ref.id)) throw new NotFoundError()
+    },
+
+    async getMeta(key) {
+      return structuredClone(data.meta.get(key))
+    },
+
+    async setMeta(entries) {
+      setMetaSync(entries)
+    },
+
+    async saveAtomic(text, opts, extra: AtomicExtra) {
+      // Alles eerst voorbereiden; pas daarna wijzigen. Zo is een fout altijd "niets gebeurd".
+      const d = prepare(text, opts)
+      data.documents.set(d.id, d)
+      for (const id of extra.remove ?? []) if (id !== d.id) data.documents.delete(id)
+      for (const b of extra.backups ?? []) data.backups.push({ id: nextBackup++, text: b.text, reason: b.reason, at: new Date().toISOString() })
+      setMetaSync(extra.meta ?? {})
+      return toRef(d)
+    },
+
+    async moveToBackup(ref, reason, clearMeta = []) {
+      const d = data.documents.get(ref.id)
+      if (!d) throw new NotFoundError()
+      const id = nextBackup++
+      data.backups.push({ id, text: d.text, reason, at: new Date().toISOString() })
+      data.documents.delete(ref.id)
+      for (const k of clearMeta) data.meta.delete(k)
+      return id
+    },
+
+    async listBackups() {
+      return data.backups.map((b) => ({ ...b }))
+    },
+
+    async clear() {
+      data.documents.clear()
+      data.backups.length = 0
+      data.meta.clear()
+    },
+
+    close() {},
+  }
+  return connector
+}

@@ -1,0 +1,313 @@
+/*
+ * ALLEEN VOOR TESTS. De contractsuite die tegen elke connector draait (ADR-0002, "Wat dit vraagt
+ * in de bouw"). Waarom één suite: elke connector moet zelf conflictdetectie goed doen, en een
+ * gedeelde suite is de enige manier om dat af te dwingen zonder per connector te vergeten.
+ *
+ * Welke gevallen gelden, hangt af van `capabilities()`: een download overschrijft niets, dus
+ * daar is er niets om een conflict op te detecteren. ESLint verbiedt dit bestand buiten tests.
+ */
+import { describe, expect, it } from 'vitest'
+import { ConflictError, ConnectorError, NotFoundError, NotSupportedError } from './errors'
+import type { DocumentRef, LocalStore, OpenResult, StorageConnector } from './types'
+
+export interface ContractInstance {
+  connector: StorageConnector
+  /**
+   * Opent wat `save` schreef. Standaard `connector.open(ref)`. Bij de terugval van `file` kan dat
+   * niet (een download heeft geen handle): daar laat de test de gebruiker het bestand kiezen.
+   */
+  reopen?(ref: DocumentRef): Promise<OpenResult>
+  cleanup?(): void | Promise<void>
+}
+
+export interface ContractOptions {
+  /** ±10 MB heen en terug. Alleen waar het in een test zinvol en snel is. */
+  largeText?: boolean
+  /** `save(text, { id })` maakt een document met dat id (lokale opslag, geen bestand). */
+  idOnCreate?: boolean
+}
+
+/** Herkenbare inhoud: mag in geen enkele fout opduiken. */
+export const MARKER_TEXT = 'MARKER-inhoud-Geheime-Voornaam'
+export const MARKER_NAME = 'MARKER-naam-Geheim-Kind'
+
+const doc = (n: number | string) => JSON.stringify({ app: 'contract', n, body: MARKER_TEXT })
+
+const unknownRef = (connector: StorageConnector): DocumentRef => ({
+  connector: connector.id,
+  id: 'bestaat-niet',
+  name: 'bestaat-niet',
+  etag: 'geen',
+})
+
+async function caught(p: Promise<unknown>): Promise<unknown> {
+  try {
+    await p
+  } catch (e) {
+    return e
+  }
+  throw new Error('verwachtte een fout')
+}
+
+/** Een fout van een connector mag noch inhoud, noch een naam bevatten (ADR-0001). */
+function expectNoContent(e: unknown) {
+  expect(e).toBeInstanceOf(ConnectorError)
+  const err = e as ConnectorError
+  for (const s of [String(err), err.message, err.name, err.stack ?? '', JSON.stringify(err)]) {
+    expect(s).not.toContain(MARKER_TEXT)
+    expect(s).not.toContain(MARKER_NAME)
+  }
+}
+
+export function runConnectorContract(
+  label: string,
+  create: () => ContractInstance | Promise<ContractInstance>,
+  options: ContractOptions = {},
+) {
+  describe(`connector-contract: ${label}`, () => {
+    const withInstance = (fn: (i: ContractInstance & { reopen(ref: DocumentRef): Promise<OpenResult> }) => Promise<void>) => async () => {
+      const i = await create()
+      const reopen = i.reopen ?? ((ref: DocumentRef) => i.connector.open(ref))
+      try {
+        await fn({ ...i, reopen })
+      } finally {
+        await i.cleanup?.()
+      }
+    }
+
+    it('capabilities zijn volledig ingevuld', withInstance(async ({ connector }) => {
+      const c = connector.capabilities()
+      for (const k of ['list', 'delete', 'conflictDetection', 'overwrite'] as const) expect(typeof c[k]).toBe('boolean')
+      // Conflictdetectie zonder overschrijven heeft geen betekenis, en omgekeerd is gevaarlijk.
+      expect(c.conflictDetection).toBe(c.overwrite)
+    }))
+
+    it('save (aanmaken) en dan open geeft dezelfde tekst en een niet-lege etag', withInstance(async ({ connector, reopen }) => {
+      const ref = await connector.save(doc(1), { name: MARKER_NAME })
+      expect(ref.connector).toBe(connector.id)
+      expect(ref.etag).toBeTruthy()
+      expect(ref.id).toBeTruthy()
+      // Een ref draagt nooit inhoud.
+      expect(JSON.stringify(ref)).not.toContain(MARKER_TEXT)
+      const opened = await reopen(ref)
+      expect(opened.text).toBe(doc(1))
+      expect(opened.ref.etag).toBeTruthy()
+    }))
+
+    it('UTF-8: emoji, surrogaatparen, accenten en regeleinden komen byte-gelijk terug', withInstance(async ({ connector, reopen }) => {
+      const text = JSON.stringify({ t: 'Zo\u00eb \u{1F600} \u{1D11E} \u2028 \u00e9 e\u0301 \u201cx\u201d\n\r\n\t', zwj: '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}' }) + '\n'
+      const ref = await connector.save(text, { name: 'utf8' })
+      const opened = await reopen(ref)
+      expect(opened.text).toBe(text)
+      expect(new TextEncoder().encode(opened.text)).toEqual(new TextEncoder().encode(text))
+    }))
+
+    if (options.largeText) {
+      it('een grote tekst (±10 MB) komt heel terug', withInstance(async ({ connector, reopen }) => {
+        const text = JSON.stringify({ big: 'é'.repeat(5_000_000) })
+        const ref = await connector.save(text, { name: 'groot' })
+        const opened = await reopen(ref)
+        expect(opened.text.length).toBe(text.length)
+        expect(opened.text === text).toBe(true)
+      }), 30_000)
+    }
+
+    it('open van een onbekende ref geeft NotFoundError, zonder inhoud', withInstance(async ({ connector }) => {
+      const e = await caught(connector.open(unknownRef(connector)))
+      expect(e).toBeInstanceOf(NotFoundError)
+      expectNoContent(e)
+    }))
+
+    describe('overschrijven en conflicten', () => {
+      it('save met de huidige etag geeft een nieuwe etag; open geeft de nieuwe tekst', withInstance(async ({ connector, reopen }) => {
+        if (!connector.capabilities().overwrite) return
+        const r1 = await connector.save(doc(1), { name: MARKER_NAME })
+        const r2 = await connector.save(doc(2), { ref: r1, ifMatch: r1.etag })
+        expect(r2.id).toBe(r1.id)
+        expect(r2.etag).toBeTruthy()
+        expect(r2.etag).not.toBe(r1.etag)
+        expect((await reopen(r2)).text).toBe(doc(2))
+      }))
+
+      it('acceptatiecriterium: save met een verouderde ifMatch geeft ConflictError en laat de inhoud ongemoeid', withInstance(async ({ connector, reopen }) => {
+        if (!connector.capabilities().conflictDetection) return
+        const r1 = await connector.save(doc(1), { name: MARKER_NAME })
+        const r2 = await connector.save(doc(2), { ref: r1, ifMatch: r1.etag })
+        const e = await caught(connector.save(doc(3), { ref: r2, ifMatch: r1.etag }))
+        expect(e).toBeInstanceOf(ConflictError)
+        expectNoContent(e)
+        const opened = await reopen(r2)
+        expect(opened.text).toBe(doc(2))
+        expect(opened.ref.etag).toBe(r2.etag)
+      }))
+
+      it('save zonder ifMatch op een bestaand document geeft ConflictError (alleen aanmaken)', withInstance(async ({ connector, reopen }) => {
+        if (!connector.capabilities().overwrite) return
+        const r1 = await connector.save(doc(1), { name: MARKER_NAME })
+        const e = await caught(connector.save(doc(2), { ref: r1 }))
+        expect(e).toBeInstanceOf(ConflictError)
+        expectNoContent(e)
+        expect((await reopen(r1)).text).toBe(doc(1))
+      }))
+
+      it('zonder conflictdetectie: elke save is een apart document en overschrijft niets', withInstance(async ({ connector, reopen }) => {
+        if (connector.capabilities().overwrite) return
+        const r1 = await connector.save(doc(1), { name: MARKER_NAME })
+        // Ook met een ref en een (verouderde) ifMatch: er wordt niets overschreven.
+        const r2 = await connector.save(doc(2), { ref: r1, ifMatch: 'verouderd' })
+        expect(r2.id).not.toBe(r1.id)
+        expect((await reopen(r1)).text).toBe(doc(1))
+        expect((await reopen(r2)).text).toBe(doc(2))
+      }))
+    })
+
+    if (options.idOnCreate) {
+      it('aanmaken met een bestaand id geeft ConflictError', withInstance(async ({ connector, reopen }) => {
+        const r1 = await connector.save(doc(1), { id: 'vast-id', name: MARKER_NAME })
+        expect(r1.id).toBe('vast-id')
+        const e = await caught(connector.save(doc(2), { id: 'vast-id', name: MARKER_NAME }))
+        expect(e).toBeInstanceOf(ConflictError)
+        expectNoContent(e)
+        expect((await reopen(r1)).text).toBe(doc(1))
+      }))
+    }
+
+    describe('list en delete', () => {
+      it('list geeft refs zonder inhoud, of NotSupportedError', withInstance(async ({ connector }) => {
+        if (!connector.capabilities().list) {
+          const e = await caught(connector.list())
+          expect(e).toBeInstanceOf(NotSupportedError)
+          return
+        }
+        expect(await connector.list()).toEqual([])
+        const a = await connector.save(doc('a'), { name: 'a' })
+        const b = await connector.save(doc('b'), { name: 'b' })
+        const refs = await connector.list()
+        expect(refs.map((r) => r.id).sort()).toEqual([a.id, b.id].sort())
+        expect(JSON.stringify(refs)).not.toContain(MARKER_TEXT)
+        for (const r of refs) expect(r.etag).toBe(r.id === a.id ? a.etag : b.etag)
+      }))
+
+      it('delete verwijdert, of geeft NotSupportedError', withInstance(async ({ connector }) => {
+        const ref = await connector.save(doc(1), { name: MARKER_NAME })
+        if (!connector.capabilities().delete) {
+          const e = await caught(connector.delete(ref))
+          expect(e).toBeInstanceOf(NotSupportedError)
+          return
+        }
+        await connector.delete(ref)
+        const e = await caught(connector.open(ref))
+        expect(e).toBeInstanceOf(NotFoundError)
+        expectNoContent(e)
+        // Een verwijderd document overschrijven met de oude etag is een conflict, geen aanmaken.
+        const c = await caught(connector.save(doc(2), { ref, ifMatch: ref.etag }))
+        expect(c).toBeInstanceOf(ConflictError)
+      }))
+
+      it('delete van een onbekende ref geeft NotFoundError', withInstance(async ({ connector }) => {
+        if (!connector.capabilities().delete) return
+        const e = await caught(connector.delete(unknownRef(connector)))
+        expect(e).toBeInstanceOf(NotFoundError)
+        expectNoContent(e)
+      }))
+    })
+  })
+}
+
+export interface LocalStoreInstance {
+  store: LocalStore
+  /** Een tweede instantie op dezelfde opslag: een tweede tabblad. */
+  second(): LocalStore | Promise<LocalStore>
+  cleanup?(): void | Promise<void>
+}
+
+/** Wat de app bovenop het contract van de lokale opslag nodig heeft (usePlanStore, migratie). */
+export function runLocalStoreContract(label: string, create: () => LocalStoreInstance | Promise<LocalStoreInstance>) {
+  describe(`lokale opslag: ${label}`, () => {
+    const withStore = (fn: (i: LocalStoreInstance) => Promise<void>) => async () => {
+      const i = await create()
+      try {
+        await fn(i)
+      } finally {
+        await i.cleanup?.()
+      }
+    }
+
+    it('twee tabbladen: een save met een oude etag in het tweede geeft ConflictError', withStore(async ({ store, second }) => {
+      const other = await second()
+      const r1 = await store.save(doc(1), { id: 'plan', name: 'p' })
+      const seen = await other.open(r1)
+      await store.save(doc(2), { ref: r1, ifMatch: r1.etag })
+      const e = await caught(other.save(doc(3), { ref: seen.ref, ifMatch: seen.ref.etag }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect((await store.open(r1)).text).toBe(doc(2))
+    }))
+
+    it('meta: zetten, lezen en wissen met undefined', withStore(async ({ store }) => {
+      expect(await store.getMeta('current')).toBeUndefined()
+      await store.setMeta({ current: 'a', marker: true })
+      expect(await store.getMeta('current')).toBe('a')
+      expect(await store.getMeta('marker')).toBe(true)
+      await store.setMeta({ current: undefined })
+      expect(await store.getMeta('current')).toBeUndefined()
+    }))
+
+    it('saveAtomic: document, meta, verwijderen en back-ups in één stap', withStore(async ({ store }) => {
+      const old = await store.save(doc('oud'), { id: 'oud', name: 'oud' })
+      const ref = await store.saveAtomic(doc('nieuw'), { id: 'nieuw', name: 'n' }, {
+        meta: { current: 'nieuw' },
+        remove: ['oud'],
+        backups: [{ text: `{kapot ${MARKER_TEXT}`, reason: 'geen-json' }],
+      })
+      expect((await store.open(ref)).text).toBe(doc('nieuw'))
+      expect(await store.getMeta('current')).toBe('nieuw')
+      expect(await caught(store.open(old))).toBeInstanceOf(NotFoundError)
+      const backups = await store.listBackups()
+      expect(backups).toHaveLength(1)
+      expect(backups[0]).toMatchObject({ text: `{kapot ${MARKER_TEXT}`, reason: 'geen-json' })
+    }))
+
+    it('saveAtomic die faalt (conflict), verandert niets: geen meta, niets verwijderd, geen back-up', withStore(async ({ store }) => {
+      await store.save(doc('a'), { id: 'a', name: 'a' })
+      const keep = await store.save(doc('b'), { id: 'b', name: 'b' })
+      const e = await caught(store.saveAtomic(doc('x'), { id: 'a', name: 'a' }, {
+        meta: { current: 'a' },
+        remove: ['b'],
+        backups: [{ text: 'x', reason: 'r' }],
+      }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect(await store.getMeta('current')).toBeUndefined()
+      expect((await store.open(keep)).text).toBe(doc('b'))
+      expect(await store.listBackups()).toEqual([])
+    }))
+
+    it('moveToBackup bewaart de ruwe tekst ongewijzigd en haalt het document weg', withStore(async ({ store }) => {
+      const raw = `\uFEFF{"kapot": "${MARKER_TEXT}" \u{1F600}`
+      const ref = await store.save(raw, { id: 'kapot', name: 'k' })
+      await store.setMeta({ current: 'kapot' })
+      await store.moveToBackup(ref, 'geen-json', ['current'])
+      expect(await caught(store.open(ref))).toBeInstanceOf(NotFoundError)
+      expect(await store.getMeta('current')).toBeUndefined()
+      const [b] = await store.listBackups()
+      expect(b.text).toBe(raw)
+      expect(b.reason).toBe('geen-json')
+      expect(typeof b.at).toBe('string')
+    }))
+
+    it('moveToBackup van een onbekend document geeft NotFoundError en verandert niets', withStore(async ({ store }) => {
+      await store.setMeta({ current: 'x' })
+      const e = await caught(store.moveToBackup({ connector: store.id, id: 'x', name: 'x', etag: 'x' }, 'r', ['current']))
+      expect(e).toBeInstanceOf(NotFoundError)
+      expect(await store.getMeta('current')).toBe('x')
+      expect(await store.listBackups()).toEqual([])
+    }))
+
+    it('clear wist documenten, back-ups en meta', withStore(async ({ store }) => {
+      const ref = await store.saveAtomic(doc(1), { id: 'a', name: 'a' }, { meta: { current: 'a' }, backups: [{ text: 'x', reason: 'r' }] })
+      await store.clear()
+      expect(await caught(store.open(ref))).toBeInstanceOf(NotFoundError)
+      expect(await store.getMeta('current')).toBeUndefined()
+      expect(await store.listBackups()).toEqual([])
+    }))
+  })
+}
