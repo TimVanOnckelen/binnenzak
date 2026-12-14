@@ -7,8 +7,8 @@
 }
 .btn:hover { background: var(--hover); }
 .btn:disabled { opacity: .5; cursor: default; }
-.btn-ink { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
-.btn-ink:hover { background: var(--ink-hover); }
+.btn-ink { background: var(--jas); border-color: var(--jas); color: var(--on-jas); }
+.btn-ink:hover { background: var(--jas-hover); border-color: var(--jas-hover); }
 .btn-danger { border-color: var(--danger); color: var(--danger); }
 .btn-danger:hover { background: var(--danger-bg); }
 .btn-plain { border: 0; background: none; cursor: pointer; padding: 6px 8px; }
@@ -65,3 +65,14 @@
 .field-input[aria-invalid='true'] { border-color: var(--danger); }
 .field-hint { font-size: 13px; color: var(--ink-3); }
 .field-error { font-size: 13px; color: var(--danger); font-weight: 600; }
+
+/* Zichtbare focus voor elke app die het pakket gebruikt (WCAG 2.4.7, 2.4.11). */
+:where(.btn, .icon-btn, .link-btn, .saved, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Grotere tikdoelen op touch (voorkeur 44 px). */
+@media (pointer: coarse) {
+  .btn, .icon-btn, .link-btn { min-height: 44px; min-width: 44px; }
+}
