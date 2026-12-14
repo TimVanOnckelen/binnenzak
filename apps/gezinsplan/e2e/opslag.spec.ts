@@ -156,7 +156,10 @@ test('een kopie van een onleesbaar plan blijft gemeld tot ze verwijderd is, en d
   await page.keyboard.press('Enter')
   await expect(melding).toHaveCount(0)
   await expect.poll(() => aantalKopieen(page)).toBe(0)
-  expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true)
+  // De focus wordt na het sluiten van de melding in het volgende frame teruggezet: wacht erop.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null), { timeout: 2000 })
+    .toBe(true)
   await page.reload()
   await expect(naamVeld(page)).toHaveValue('')
   await expect(melding).toHaveCount(0)
