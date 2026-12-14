@@ -8,6 +8,7 @@ import {
 } from '@chakra-ui/react';
 import { planToDSL, dslToPlan } from '../types/planDSL';
 import type { FamilyPlan } from '../types';
+import { pickedImageToDataUrl } from '../imageUpload';
 
 interface CodeEditorProps {
   plan: FamilyPlan;
@@ -186,9 +187,10 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const base64 = event.target?.result as string;
+    // Converts/downscales to a format the sanitizer keeps (or shows a message), so the
+    // image is not silently dropped when the plan is next loaded or saved.
+    void pickedImageToDataUrl(file).then((base64) => {
+      if (!base64) return;
       const filename = file.name.split('.')[0] || 'image';
       
       // Insert markdown image syntax at cursor position
@@ -208,8 +210,9 @@ export const CodeEditor: React.FC<CodeEditorProps> = ({ plan, onPlanChange, onCl
         textarea.focus();
         textarea.selectionStart = textarea.selectionEnd = cursorPos + `![${filename}](${base64})`.length;
       }, 0);
-    };
-    reader.readAsDataURL(file);
+    });
+    // Allow picking the same file again after a refusal.
+    e.target.value = '';
   };
 
   return (

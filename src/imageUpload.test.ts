@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from 'vitest'
+import { ImageUploadError, MAX_IMAGE_EDGE, fileToSafeImageDataUrl, scaledSize, type ImageCodec } from './imageUpload'
+import { isSafeImageDataUrl } from './sanitize'
+
+const PNG = 'data:image/png;base64,iVBORw0KGgo='
+const JPEG = 'data:image/jpeg;base64,/9j/4AAQ'
+
+const file = (type: string) => new File(['x'], 'foto', { type })
+
+/** Fake codec: jsdom cannot decode or draw images, so we stub the browser parts. */
+function codec(width: number, height: number, over: Partial<ImageCodec> = {}): ImageCodec {
+  return {
+    decode: vi.fn(async () => ({ width, height, source: {} as CanvasImageSource, release: () => {} })),
+    readOriginal: vi.fn(async (f: File) => `data:${f.type};base64,AAAA`),
+    encode: vi.fn(async (_s, _w, _h, type: 'image/png' | 'image/jpeg') => (type === 'image/png' ? PNG : JPEG)),
+    ...over,
+  }
+}
+
+describe('fileToSafeImageDataUrl', () => {
+  it.each(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])('keeps a small %s unchanged', async (type) => {
+    const c = codec(800, 600)
+    const url = await fileToSafeImageDataUrl(file(type), c)
+    expect(url).toBe(`data:${type};base64,AAAA`)
+    expect(c.encode).not.toHaveBeenCalled()
+  })
+
+  // Before this fix these formats were accepted by the picker but silently dropped by
+  // the sanitizer on the next load/save: data loss.
+  it.each(['image/avif', 'image/svg+xml', 'image/bmp', 'image/heic', 'image/tiff'])(
+    'converts %s to an allowed raster format instead of losing it',
+    async (type) => {
+      const c = codec(400, 300)
+      const url = await fileToSafeImageDataUrl(file(type), c)
+      expect(isSafeImageDataUrl(url)).toBe(true)
+      expect(c.encode).toHaveBeenCalledOnce()
+    },
+  )
+
+  it('uses JPEG for photo formats without transparency and PNG otherwise', async () => {
+    const c1 = codec(10, 10)
+    await fileToSafeImageDataUrl(file('image/heic'), c1)
+    expect(c1.encode).toHaveBeenCalledWith(expect.anything(), 10, 10, 'image/jpeg')
+    const c2 = codec(10, 10)
+    await fileToSafeImageDataUrl(file('image/svg+xml'), c2)
+    expect(c2.encode).toHaveBeenCalledWith(expect.anything(), 10, 10, 'image/png')
+  })
+
+  it(`downscales images larger than ${MAX_IMAGE_EDGE}px (ADR-0003 punt 6)`, async () => {
+    const c = codec(4000, 3000)
+    await fileToSafeImageDataUrl(file('image/jpeg'), c)
+    expect(c.encode).toHaveBeenCalledWith(expect.anything(), 1600, 1200, 'image/jpeg')
+  })
+
+  it('refuses a file the browser cannot decode, with a readable message', async () => {
+    const c = codec(1, 1, { decode: vi.fn(async () => { throw new Error('nope') }) })
+    await expect(fileToSafeImageDataUrl(file('image/heic'), c)).rejects.toBeInstanceOf(ImageUploadError)
+  })
+
+  it('refuses when the encoder returns something that is not an allowed data-URL', async () => {
+    const c = codec(10, 10, { encode: vi.fn(async () => 'data:,') })
+    await expect(fileToSafeImageDataUrl(file('image/bmp'), c)).rejects.toBeInstanceOf(ImageUploadError)
+  })
+
+  it('refuses a non-image file even if the picker let it through', async () => {
+    const c = codec(10, 10)
+    await expect(fileToSafeImageDataUrl(file('text/html'), c)).rejects.toBeInstanceOf(ImageUploadError)
+    expect(c.decode).not.toHaveBeenCalled()
+  })
+})
+
+describe('scaledSize', () => {
+  it('keeps aspect ratio and never upscales', () => {
+    expect(scaledSize(3200, 800)).toEqual({ width: 1600, height: 400 })
+    expect(scaledSize(800, 3200)).toEqual({ width: 400, height: 1600 })
+    expect(scaledSize(100, 50)).toEqual({ width: 100, height: 50 })
+  })
+})
