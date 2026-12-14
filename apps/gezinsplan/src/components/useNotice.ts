@@ -23,6 +23,12 @@ export interface NoticeInput {
    * een handeling van de gebruiker; nooit voor iets dat tijdens het typen kan opduiken.
    */
   focus?: boolean
+  /**
+   * Eén knop om meteen iets aan de melding te doen (bv. "Bewaar als nieuw bestand"). Een klik
+   * is een gebruikersgebaar, zodat de knop een bestandskiezer mag openen. Sluit de melding niet
+   * zelf: dat beslist de oproeper.
+   */
+  action?: { label: string; onSelect: () => void }
 }
 
 export interface NoticeApi {

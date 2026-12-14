@@ -26,7 +26,19 @@ const TONE_LABEL: Record<NoticeTone, string> = { info: 'Info', warning: 'Let op'
  * de DOM staat. Een role=status/alert-element dat al gevuld wordt toegevoegd, lezen schermlezers
  * niet betrouwbaar voor (WCAG 4.1.3).
  */
-export function Notice({ id, tone, text, onClose }: { id?: string; tone: NoticeTone; text: string; onClose: () => void }) {
+export function Notice({
+  id,
+  tone,
+  text,
+  action,
+  onClose,
+}: {
+  id?: string
+  tone: NoticeTone
+  text: string
+  action?: NoticeInput['action']
+  onClose: () => void
+}) {
   // Escape op de hele melding, niet alleen op de sluitknop: de knop is het enige focusbare
   // element, maar zo blijft het werken als er later een link of actie bij komt.
   const onKeyDown = (e: KeyboardEvent) => {
@@ -40,6 +52,11 @@ export function Notice({ id, tone, text, onClose }: { id?: string; tone: NoticeT
     <div className={`notice notice-${tone}`} data-notice-id={id} onKeyDown={onKeyDown}>
       <span className="notice-tone">{TONE_LABEL[tone]}</span>
       <span className="notice-text">{text}</span>
+      {action && (
+        <button type="button" className="link-btn inline notice-action" onClick={action.onSelect}>
+          {action.label}
+        </button>
+      )}
       <button type="button" className="icon-btn small" aria-label="Melding sluiten" onClick={onClose}>
         ×
       </button>
@@ -142,7 +159,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   }
 
   const render = (list: ShownNotice[]) =>
-    list.map((n) => <Notice key={n.id} id={n.id} tone={n.tone} text={n.text} onClose={() => closeByUser(n.id)} />)
+    list.map((n) => <Notice key={n.id} id={n.id} tone={n.tone} text={n.text} action={n.action} onClose={() => closeByUser(n.id)} />)
 
   return (
     <NoticeContext.Provider value={api}>

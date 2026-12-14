@@ -3,9 +3,9 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { FILE_EXTENSION, FormatError, MIME_TYPE, READ_MAX_BYTES } from '@binnenzak/core'
+import { FILE_EXTENSION } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
-import { FORMAT_ERROR_TEXT, errorCode, openBytes, type OpenedPlan } from './format/gezinsplan'
+import { FORMAT_ERROR_TEXT, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
 import { errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
@@ -16,6 +16,15 @@ import { NoticeProvider } from './components/Notice'
 import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
+import {
+  activeLink,
+  canLinkOpenedFile,
+  createGezinsplanFileConnector,
+  openFileErrorText,
+  saveFileErrorNotice,
+  type FileLink,
+} from './fileStorage'
+import { TEXT_RECOVERED, TEXT_RECOVERED_SAVE, TEXT_SAVE_AS_NEW, TEXT_SAVE_FILE_FAILED } from './components/texts'
 
 type Mode = 'overview' | 'steps'
 
@@ -26,7 +35,6 @@ const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
-const TEXT_SAVE_FILE_FAILED = 'Bewaren als bestand is mislukt. Probeer het opnieuw, of exporteer het plan als PNG.'
 const TEXT_READ_ONLY = FORMAT_ERROR_TEXT['nieuwere-payload']
 const TEXT_STORAGE_BLOCKED =
   'Op dit toestel staat een plan van een nieuwere versie van Gezinsplan. Automatisch bewaren staat uit, zodat dat plan niet overschreven wordt. Werk de app bij, of bewaar je werk als bestand.'
@@ -113,6 +121,10 @@ function PlanApp() {
   const [orientation, setOrientation] = useState<PageOrientation>(() =>
     localStorage.getItem('gezinsplan_page_orientation') === 'portrait' ? 'portrait' : 'landscape',
   )
+  // Eén bestandsconnector per tabblad: de handles van geopende bestanden leven alleen hier.
+  const [files] = useState(createGezinsplanFileConnector)
+  const [fileLink, setFileLink] = useState<FileLink | null>(null)
+  const linkedFile = activeLink(fileLink, store.documentId, files)
   const previewRef = useRef<PlanPreviewHandle>(null)
   const [printSrc, setPrintSrc] = useState<string | null>(null)
 
@@ -129,6 +141,32 @@ function PlanApp() {
     const t = setTimeout(() => setToast(null), 6000)
     return () => clearTimeout(t)
   }, [toast])
+
+  // Een bewaard plan dat niet te openen was, staat als kopie in IndexedDB (opvolgpunt #10/PR #72).
+  // De gebruiker kan die kopie ongewijzigd als bestand bewaren, bv. om ze aan support te geven.
+  const recoveredCopy = store.recovered[0]
+  const { dismissRecovered } = store
+  useEffect(() => {
+    if (!recoveredCopy) return hideNotice('recovered')
+    showNotice({
+      id: 'recovered',
+      tone: 'warning',
+      text: TEXT_RECOVERED,
+      action: {
+        label: TEXT_RECOVERED_SAVE,
+        onSelect: () => {
+          files.save(recoveredCopy.text, { name: `gezinsplan-kopie${FILE_EXTENSION}` }).then(() => {
+            dismissRecovered()
+            notify('Kopie bewaard als bestand')
+          }, (error: unknown) => {
+            if (!saveFileErrorNotice(error)) return
+            console.error('Kopie bewaren mislukt:', errorName(error))
+            showNotice({ id: 'save-file', tone: 'error', text: TEXT_SAVE_FILE_FAILED, focus: true })
+          })
+        },
+      },
+    })
+  }, [recoveredCopy, files, dismissRecovered, showNotice, hideNotice, notify])
 
   const ctx: PlanContextValue = useMemo(
     () => ({ plan, update, focusId, setFocusId, notify, planBytes: getPlanBytes }),
@@ -170,10 +208,26 @@ function PlanApp() {
   const fileName = (ext: string) =>
     `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan.${ext}`
 
-  // Bewaren als .binnenzak (ADR-0003, B-20). Alleen-lezen bewaart niet: dat zou een nieuwer
-  // bestand naar een oudere versie terugschrijven (spec §4).
-  const saveFile = () => {
-    if (readOnly) return
+  const showFileSaveError = (error: unknown) => {
+    const shown = saveFileErrorNotice(error)
+    // Annuleren is geen fout; anders alleen de naam loggen, nooit een bestandsnaam (ADR-0001).
+    if (!shown) return
+    console.error('Bewaren als bestand mislukt:', errorName(error))
+    notice.notify({
+      id: 'save-file',
+      tone: 'error',
+      text: shown.text,
+      focus: true,
+      action: shown.offerSaveAsNew ? { label: TEXT_SAVE_AS_NEW, onSelect: () => saveFile(true) } : undefined,
+    })
+  }
+
+  // Bewaren als .binnenzak (ADR-0003, B-20) via de bestandsconnector (#11). Alleen-lezen bewaart
+  // niet: dat zou een nieuwer bestand naar een oudere versie terugschrijven (spec §4).
+  // Waarom geen await vóór `files.save`: de bestandskiezer en de schrijftoestemming vragen een
+  // gebruikersgebaar (de klik). Serialiseren gebeurt daarom synchroon.
+  const saveFile = (asNew = false) => {
+    if (readOnly || loading) return
     let text: string
     try {
       // Saniteert opnieuw: het bestand verlaat de app (#4, #51).
@@ -183,21 +237,33 @@ function PlanApp() {
       notice.notify({ id: 'save-file', tone: 'error', text: TEXT_SAVE_FILE_FAILED, focus: true })
       return
     }
-    // Een Blob van een string is UTF-8 zonder BOM (spec §1).
-    const url = URL.createObjectURL(new Blob([text], { type: MIME_TYPE }))
-    const a = document.createElement('a')
-    a.href = url
-    a.download = fileName(FILE_EXTENSION.slice(1))
-    a.click()
-    URL.revokeObjectURL(url)
-    notify('Bewaard als bestand in je downloads')
+    const docId = store.documentId
+    const target = asNew ? null : linkedFile
+    // Met een gekoppeld bestand (Chrome, Edge): terugschrijven met ifMatch, zodat een wijziging
+    // van elders niet stil overschreven wordt. Anders de kiezer, of een download (Safari, iOS).
+    const saving = target
+      ? files.save(text, { ref: target, ifMatch: target.etag })
+      : files.save(text, { name: fileName(FILE_EXTENSION.slice(1)) })
+    saving.then(
+      (ref) => {
+        hideNotice('save-file')
+        if (files.hasHandle(ref)) {
+          setFileLink({ ref, docId })
+          notify('Bewaard als bestand')
+        } else {
+          notify('Bewaard als bestand in je downloads')
+        }
+      },
+      showFileSaveError,
+    )
   }
 
   const showOpenError = (error: unknown) => {
-    const code = errorCode(error)
-    // Alleen de code loggen: nooit iets uit het bestand (ADR-0001, spec §7).
-    console.error('Openen mislukt:', code)
-    notice.notify({ id: 'open', tone: 'error', text: FORMAT_ERROR_TEXT[code], focus: true })
+    const text = openFileErrorText(error)
+    if (!text) return
+    // Alleen de code of naam loggen: nooit iets uit het bestand (ADR-0001, spec §7).
+    console.error('Openen mislukt:', errorName(error))
+    notice.notify({ id: 'open', tone: 'error', text, focus: true })
   }
 
   const editorPaneRef = useRef<HTMLElement>(null)
@@ -234,24 +300,21 @@ function PlanApp() {
 
   const openFile = () => {
     if (!confirmDiscard('Een plan openen?')) return
-    const input = document.createElement('input')
-    input.type = 'file'
-    // Oude .gpl-bestanden blijven te openen; bewaren gebeurt als .binnenzak (spec §5).
-    input.accept = `${FILE_EXTENSION},.gpl`
-    input.onchange = async () => {
-      const file = input.files?.[0]
-      if (!file) return
-      // Vóór het inlezen: een bestand van honderden MB zou de tab laten vastlopen (spec §6).
-      if (file.size > READ_MAX_BYTES) return showOpenError(new FormatError('te-groot'))
-      let opened: OpenedPlan
-      try {
-        opened = openBytes(new Uint8Array(await file.arrayBuffer()))
-      } catch (error) {
-        return showOpenError(error)
-      }
-      await openOpened(opened)
-    }
-    input.click()
+    // Groottecontrole en UTF-8 gebeuren in de connector, vóór het inlezen (spec §6 en §7).
+    files.open().then(
+      async ({ ref, text }) => {
+        let opened: OpenedPlan
+        try {
+          opened = openText(text)
+        } catch (error) {
+          return showOpenError(error)
+        }
+        await openOpened(opened)
+        // Het geopende bestand onthouden, zodat "Bewaren als bestand" ernaar terugschrijft.
+        setFileLink(files.hasHandle(ref) && canLinkOpenedFile(text, opened) ? { ref, docId: opened.plan.id } : null)
+      },
+      showOpenError,
+    )
   }
 
   const run = async (fn: () => Promise<void>) => {
@@ -351,7 +414,7 @@ function PlanApp() {
             items={[
               { label: 'Nieuw plan', onSelect: newPlan, disabled: loading },
               { label: 'Openen…', onSelect: openFile, disabled: loading },
-              { label: 'Bewaren als bestand', onSelect: saveFile, disabled: readOnly || loading },
+              { label: 'Bewaren als bestand', onSelect: () => saveFile(), disabled: readOnly || loading },
               { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true, disabled: loading },
               { label: 'Exporteren als PNG', onSelect: exportPng, separatorBefore: true },
               { label: 'Exporteren als SVG', onSelect: exportSvg },
@@ -378,7 +441,7 @@ function PlanApp() {
             ) : mode === 'overview' ? (
               <OverviewView onLoadExample={loadExample} />
             ) : (
-              <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={saveFile} />
+              <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={() => saveFile()} />
             )}
             <footer className="legal">
               <button type="button" className="link-btn inline muted" onClick={() => setInfo('privacy')}>Privacy</button>

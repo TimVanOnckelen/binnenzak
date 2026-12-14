@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { NoticeProvider } from './Notice'
@@ -234,5 +234,17 @@ describe('Notice', () => {
     } finally {
       console.error = orig
     }
+  })
+
+  it('een actieknop (#11): bedienbaar met het toetsenbord, vóór de sluitknop, en sluit de melding niet zelf', () => {
+    const api = mount()
+    const onSelect = vi.fn()
+    act(() => api.notify({ id: 'x', tone: 'error', text: 'Conflict', action: { label: 'Bewaar als nieuw bestand', onSelect } }))
+    const buttons = [...notices()[0].querySelectorAll('button')]
+    expect(buttons.map((b) => b.textContent)).toEqual(['Bewaar als nieuw bestand', '×'])
+    expect(buttons[0].getAttribute('type')).toBe('button')
+    act(() => buttons[0].click())
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(notices()).toHaveLength(1)
   })
 })
