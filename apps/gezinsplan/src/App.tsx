@@ -3,7 +3,7 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { FILE_EXTENSION, isCryptoError } from '@binnenzak/core'
+import { CRYPTO_ERROR_CODES, FILE_EXTENSION, isCryptoError, type CryptoErrorCode } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import {
   CRYPTO_ERROR_TEXT,
@@ -90,6 +90,9 @@ const TEXT_CONFLICT =
   'Dit plan is in een ander tabblad gewijzigd. Automatisch bewaren staat uit, zodat dat werk niet overschreven wordt. Herlaad de pagina om verder te werken.'
 const TEXT_STORAGE_UNAVAILABLE =
   'Automatisch bewaren op dit toestel lukt niet in deze browser (bijvoorbeeld in een privévenster). Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
+const TEXT_START_OVER = 'Opnieuw beginnen'
+const TEXT_START_OVER_CONFIRM =
+  'Opnieuw beginnen? Het plan en de kopieën op dit toestel worden gewist, omdat ze niet meer geopend kunnen worden. Heb je een bestand van je plan, dan kun je dat daarna openen.'
 const TEXT_WIPE_FAILED = 'Wissen is niet helemaal gelukt. Probeer het opnieuw, of wis de sitegegevens via de instellingen van je browser.'
 const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
 const TEXT_SAVE_FAILED =
@@ -156,10 +159,32 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }, [sizeLevel, showNotice, hideNotice])
 
   // A failed autosave must not go unnoticed: the user would think the plan is kept.
+  // #12: kon de versleutelde opslag niet starten, dan de melding van die code (versleuteling.md §6).
+  // Bij `sleutel-kwijt` biedt de melding "Opnieuw beginnen" aan, na bevestiging.
+  const cryptoCode = (CRYPTO_ERROR_CODES as readonly string[]).includes(storageUnavailable ?? '')
+    ? (storageUnavailable as CryptoErrorCode)
+    : null
+  const { wipe: wipeStore } = store
+  const startOver = useCallback(() => {
+    if (!window.confirm(TEXT_START_OVER_CONFIRM)) return
+    wipeStore().then(
+      () => window.location.reload(),
+      (error: unknown) => {
+        console.error('Wissen mislukt:', errorName(error))
+        showNotice({ id: 'wipe', tone: 'error', text: TEXT_WIPE_FAILED, focus: true })
+      },
+    )
+  }, [wipeStore, showNotice])
   useEffect(() => {
-    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: storageUnavailable ? TEXT_STORAGE_UNAVAILABLE : TEXT_SAVE_FAILED })
-    else hideNotice('autosave')
-  }, [saveError, storageUnavailable, showNotice, hideNotice])
+    if (saveError) {
+      showNotice({
+        id: 'autosave',
+        tone: 'error',
+        text: cryptoCode ? CRYPTO_ERROR_TEXT[cryptoCode] : storageUnavailable ? TEXT_STORAGE_UNAVAILABLE : TEXT_SAVE_FAILED,
+        action: cryptoCode === 'sleutel-kwijt' ? { label: TEXT_START_OVER, onSelect: startOver } : undefined,
+      })
+    } else hideNotice('autosave')
+  }, [saveError, storageUnavailable, cryptoCode, startOver, showNotice, hideNotice])
 
   // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {

@@ -110,8 +110,12 @@ const REQUIRED_KEYS = ['formatVersion', 'app', 'schemaVersion', 'kind', 'id', 'c
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
 const APP_PATTERN = /^[a-z][a-z0-9-]{0,31}$/
-/** RFC 4648 §4, met padding en zonder witruimte (spec versleuteling.md §2.1). */
-export const BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+/**
+ * Base64-tekens zonder witruimte, zoals het schema. Bewust lineair: een patroon met geneste
+ * herhaling loopt op een payload van ±10 MB vast. De strenge controle (padding, lengte,
+ * canoniek) doet crypto/base64.ts bij het ontsleutelen.
+ */
+export const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/
 
 /* ---------- kleine, gedeelde controles ---------- */
 

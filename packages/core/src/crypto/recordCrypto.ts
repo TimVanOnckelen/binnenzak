@@ -96,7 +96,10 @@ export async function decryptRecord(key: CryptoKey, stored: string, aad: string)
     throw new RecordDecryptError('ontsleutelen-mislukt')
   }
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(plain)
+    // ignoreBOM: een BOM vooraan hoort bij de tekst en moet byte-gelijk terugkomen (de
+    // contractsuite van #11 bewaart een kapot record met BOM als back-up). Standaard slikt
+    // TextDecoder die stil in.
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(plain)
   } catch {
     throw new RecordDecryptError('ontsleutelen-mislukt')
   }

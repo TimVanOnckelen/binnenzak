@@ -254,6 +254,14 @@ describe('§8.1 test 15: vorm eerst, zonder deriveKey (DoS, §7 punt 10)', () =>
   })
 })
 
+describe('groot bestand', () => {
+  it('een plan van ±10 MB versleutelt en opent (geen vastgelopen regex in de validatie)', async () => {
+    const env = { ...plainEnvelope(), payload: { familyMember: { id: '00000000-0000-4000-8000-0000000000a2', name: 'x'.repeat(10_000_000) }, aspects: [] } }
+    const text = writeEnvelope(await encryptEnvelope(env, ZIN, FAST))
+    expect((await decryptEnvelope(parseJsonText(text), ZIN, APP)).payload).toEqual(env.payload)
+  }, 30_000)
+})
+
 describe('§8.1 test 16: NFC', () => {
   it('é als één teken en als e + combinerend accent opent hetzelfde bestand', async () => {
     const enc = await encryptEnvelope(plainEnvelope(), 'café met taart en koffie', FAST)

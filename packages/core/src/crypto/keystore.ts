@@ -279,3 +279,31 @@ export async function loadDeviceKey(keys: KeyStore, mayCreate: boolean): Promise
   if (!other) throw new KeyStoreError('NotFoundError')
   return other.mode === 'toestel' ? { kind: 'open', key: other.key, created: false } : { kind: 'locked', record: other }
 }
+
+/**
+ * Waar de versleutelde opslag haar DEK haalt. Los van de sleutelopslag, zodat de passkey (laag 2)
+ * later een ontgrendelde sleutel kan aanreiken zonder dat de opslag dat hoeft te weten.
+ */
+export interface DataKeySource {
+  /**
+   * De DEK. `null`: er is geen sleutelrecord en `mayCreate` is false. Gooit een CryptoError als
+   * de sleutel niet beschikbaar is (bv. vergrendeld met een passkey).
+   */
+  load(mayCreate: boolean): Promise<CryptoKey | null>
+}
+
+/**
+ * Sleutelbron van laag 1. Een passkey-record (laag 2) kan deze bron niet openen: dan moet het
+ * ontgrendelscherm eerst de passkey vragen. Tot dat er is (#12, stap 6), gooit ze
+ * `passkey-past-niet`, zodat de app nooit een tweede sleutel naast de passkey maakt.
+ */
+export function deviceKeySource(keys: KeyStore): DataKeySource {
+  return {
+    async load(mayCreate) {
+      const r = await loadDeviceKey(keys, mayCreate)
+      if (r.kind === 'open') return r.key
+      if (r.kind === 'none') return null
+      throw new CryptoError('passkey-past-niet')
+    },
+  }
+}

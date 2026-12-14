@@ -27,11 +27,16 @@ describe.each(modes)('base64: %s', (_, native) => {
     expect(['', 'f', 'fo', 'foo', 'foob', 'fooba', 'foobar'].map(enc)).toEqual(['', 'Zg==', 'Zm8=', 'Zm9v', 'Zm9vYg==', 'Zm9vYmE=', 'Zm9vYmFy'])
   })
 
-  it('grote invoer (1 MB) zonder RangeError', () => {
+  it('grote invoer (12 MB) zonder RangeError of vastgelopen regex (een plan tot 10 MB)', () => {
     __setNativeBase64ForTests(native)
-    const bytes = new Uint8Array(1_000_000).map((_, i) => i & 0xff)
-    expect(fromBase64(toBase64(bytes))).toEqual(bytes)
-  })
+    const bytes = new Uint8Array(12_000_000).map((_, i) => i & 0xff)
+    const back = fromBase64(toBase64(bytes))
+    // Een eigen lus: toEqual op 12 miljoen elementen is zelf te traag voor een test.
+    expect(back?.length).toBe(bytes.length)
+    let same = true
+    for (let i = 0; i < bytes.length && same; i++) same = back![i] === bytes[i]
+    expect(same).toBe(true)
+  }, 30_000)
 
   it.each([
     ['zonder padding', 'Zg'],

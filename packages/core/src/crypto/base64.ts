@@ -12,7 +12,12 @@
  *   strikte vormcontrole, zodat ze zich identiek gedragen (getest).
  */
 
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+/**
+ * Lineair (geen geneste herhaling): een regex als `(?:[A-Za-z0-9+/]{4})*` loopt op een payload
+ * van ±10 MB vast op de stack van de regex-engine. De lengte (veelvoud van 4) en de canonieke
+ * hercodering hieronder maken de controle even streng.
+ */
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
 const BASE64URL = /^[A-Za-z0-9_-]*$/
 
 interface NativeBase64 {

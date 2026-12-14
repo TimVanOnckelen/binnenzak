@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isFormatError, type FormatErrorCode } from '@binnenzak/core'
-import { ConflictError, createIndexedDbConnector, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
+import { createKeyStore, deviceKeySource, isFormatError, keyDatabaseName, type FormatErrorCode } from '@binnenzak/core'
+import {
+  ConflictError,
+  createEncryptedStore,
+  createIndexedDbConnector,
+  databaseName,
+  type DocumentRef,
+  type LocalStore,
+} from '@binnenzak/connectors'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
 import { planBytes } from './planSize'
@@ -60,12 +67,24 @@ interface History {
  * the cookie statement.
  */
 export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation']
-/** IndexedDB databases of this app (the plan itself). Listed in the cookie statement. */
-export const IDB_DATABASES = [databaseName(APP_ID)]
+/**
+ * IndexedDB databases of this app: the plan itself, and (#12) the device key that encrypts it.
+ * Listed in the cookie statement, and wiped in the shared-device mode.
+ */
+export const IDB_DATABASES = [databaseName(APP_ID), keyDatabaseName(APP_ID)]
 
 let defaultStore: LocalStore | null = null
-/** One connection per tab, created on first use (not at import: tests inject their own). */
-const getDefaultStore = (): LocalStore => (defaultStore ??= createIndexedDbConnector({ app: APP_ID }))
+/**
+ * One connection per tab, created on first use (not at import: tests inject their own).
+ * Waarom versleuteld (#12, ADR-0004 laag 1, B-04): een kopie van de schijf, een back-up of de
+ * profielmap mag het plan niet leesbaar bevatten. De gebruiker merkt er niets van. Niet in de
+ * modus `shared` (#13): daar is er geen IndexedDB, alleen geheugen (deviceMode.storesFor).
+ */
+const getDefaultStore = (): LocalStore =>
+  (defaultStore ??= createEncryptedStore(createIndexedDbConnector({ app: APP_ID }), {
+    app: APP_ID,
+    keys: deviceKeySource(createKeyStore({ app: APP_ID })),
+  }))
 
 /**
  * Opslag die niets bewaart. Ook voor de modus `shared` (#13): geen migratie uit localStorage en
