@@ -207,6 +207,15 @@ describe('isBronPad', () => {
   })
 })
 
+describe('minified code zonder slashes (vals alarm DOMPurify)', () => {
+  it('?ws:x.PARSER_MEDIA_TYPE is geen URL', () => {
+    expect(vindHosts('ti=go.indexOf(x.PARSER_MEDIA_TYPE)===-1?ws:x.PARSER_MEDIA_TYPE', 'dist/a.js')).toEqual([])
+  })
+  it('wss:evil.org wordt nog altijd gemeld', () => {
+    expect(vindHosts("new WebSocket('wss:evil.org/s')", 'dist/a.js').map((t) => t.host)).toContain('evil.org')
+  })
+})
+
 describe('vindHosts', () => {
   it('normaliseert naar kleine letters, zonder poort en slotpunt', () => {
     expect(vindHosts('x HTTPS://WWW.W3.ORG.:443/x').map((t) => t.host)).toEqual(['www.w3.org'])
