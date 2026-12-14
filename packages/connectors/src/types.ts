@@ -98,6 +98,13 @@ export interface LocalStore extends StorageConnector {
   /** Verplaatst een document naar de back-ups (en wist de meta-sleutels in `clearMeta`), in één transactie. */
   moveToBackup(ref: DocumentRef, reason: string, clearMeta?: string[]): Promise<number>
   listBackups(): Promise<BackupRecord[]>
+  /**
+   * Verwijdert één back-up. Waarom apart van `clear`: een back-up is een kopie van
+   * persoonsgegevens; de gebruiker moet ze één voor één kunnen opruimen zodra ze ze bewaard heeft
+   * of niet meer nodig heeft, zonder ook het lopende plan te wissen (ADR-0001, ADR-0007).
+   * Een back-up die al weg is (bv. door een ander tabblad), is geen fout.
+   */
+  deleteBackup(id: number): Promise<void>
   /** Wist documenten, back-ups en meta. */
   clear(): Promise<void>
   /** Sluit de verbinding (nodig vóór een database verwijderd kan worden). */
@@ -110,9 +117,18 @@ export interface AtomicExtra {
    * Documenten die in dezelfde transactie verdwijnen, met de etag die de app het laatst zag.
    * Waarom met etag: een ander tabblad kan dat document intussen bewaard hebben; dan is
    * verwijderen gegevensverlies en faalt alles met een ConflictError. Een document dat al weg
-   * is, telt niet als conflict.
+   * is, is ook een ConflictError: dan heeft iemand anders (een ander tabblad) de opslag
+   * gewijzigd, en het beeld van de oproeper is verouderd.
    */
   remove?: { id: string; etag: string }[]
+  /**
+   * ConflictError (en niets gebeurt) als één van deze meta-sleutels nu een andere waarde heeft.
+   * `undefined` betekent: de sleutel moet afwezig zijn. Alleen primitieve waarden (`===`).
+   * Waarom: de app verzet `current` naar een ander document alleen als `current` nog wijst naar
+   * wat zij het laatst zag. Anders zet een tweede tabblad stil zijn plan als `current` en blijft
+   * het plan van het eerste als onbereikbaar wees-record achter (zelfde idee als `ifMatch`).
+   */
+  metaEquals?: Record<string, string | number | boolean | undefined>
   /**
    * ConflictError (en niets gebeurt) als één van deze meta-sleutels al gezet is. Zo kan een
    * eenmalige stap (de migratie uit localStorage) niet twee keer gebeuren, ook niet als twee

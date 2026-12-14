@@ -15,6 +15,8 @@ beforeAll(() => {
 })
 
 let root: Root | undefined
+/** Extra roots voor een tweede "tabblad" in dezelfde test. */
+const extraRoots: Root[] = []
 beforeEach(() => {
   localStorage.clear()
   vi.useFakeTimers()
@@ -22,6 +24,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root?.unmount())
   root = undefined
+  for (const r of extraRoots.splice(0)) act(() => r.unmount())
   vi.useRealTimers()
   vi.restoreAllMocks()
   localStorage.clear()
@@ -40,8 +43,10 @@ function Probe({ onStore, conn }: { onStore: (s: Store) => void; conn: LocalStor
 /** Mount met een eigen memory-connector, en wacht tot de start klaar is. */
 async function mount(conn: LocalStore = createMemoryConnector()) {
   const ref: { current?: Store } = {}
-  root = createRoot(document.createElement('div'))
-  await act(async () => root!.render(<Probe conn={conn} onStore={(s) => { ref.current = s }} />))
+  const r = createRoot(document.createElement('div'))
+  if (root) extraRoots.push(r)
+  else root = r
+  await act(async () => r.render(<Probe conn={conn} onStore={(s) => { ref.current = s }} />))
   await act(async () => {})
   return { store: ref as { current: Store }, conn }
 }
@@ -297,6 +302,50 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     expect((await conn.list()).map((r) => r.id)).toEqual([newId])
     expect(await conn.getMeta(CURRENT_KEY)).toBe(newId)
     expect(JSON.parse((await storedText(conn))!).payload.familyMember.name).toBe('Nieuw')
+  })
+
+  it('twee tabbladen starten leeg: het tweede vervangt het plan van het eerste niet stil', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    const b = await mount(createMemoryConnector({ data }))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    act(() => a.store.current.update((d) => { d.familyMember.name = 'Plan A' }))
+    await flush()
+    const idA = a.store.current.documentId
+    expect(await a.conn.getMeta(CURRENT_KEY)).toBe(idA)
+
+    act(() => b.store.current.update((d) => { d.familyMember.name = SECRET }))
+    await flush()
+    // B wist niet dat A intussen bewaarde: conflict, autosave uit, A blijft het plan op dit toestel.
+    expect(b.store.current.autosaveConflict).toBe(true)
+    expect(await a.conn.getMeta(CURRENT_KEY)).toBe(idA)
+    expect((await a.conn.list()).map((r) => r.id)).toEqual([idA])
+    expect(JSON.parse((await storedText(a.conn))!).payload.familyMember.name).toBe('Plan A')
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+  })
+
+  it('nieuw plan in een tabblad met een verouderd beeld: conflict, geen wees-record', async () => {
+    const data = newData()
+    const seed = createMemoryConnector({ data })
+    const first = await mount(seed)
+    act(() => first.store.current.update((d) => { d.familyMember.name = 'Eerste' }))
+    await flush()
+    const b = await mount(createMemoryConnector({ data }))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    // Tabblad A kiest 'Nieuw plan' en bewaart: het eerste record verdwijnt.
+    act(() => first.store.current.replace(emptyPlan()))
+    act(() => first.store.current.update((d) => { d.familyMember.name = 'Plan A' }))
+    await flush()
+    const idA = first.store.current.documentId
+    expect((await seed.list()).map((r) => r.id)).toEqual([idA])
+
+    // Tabblad B (nog met het eerste plan geladen) kiest ook 'Nieuw plan'.
+    act(() => b.store.current.replace(emptyPlan()))
+    act(() => b.store.current.update((d) => { d.familyMember.name = 'Plan B' }))
+    await flush()
+    expect(b.store.current.autosaveConflict).toBe(true)
+    expect(await seed.getMeta(CURRENT_KEY)).toBe(idA)
+    expect((await seed.list()).map((r) => r.id)).toEqual([idA])
   })
 
   it('wipe maakt alles leeg: documenten, back-ups, meta en localStorage', async () => {

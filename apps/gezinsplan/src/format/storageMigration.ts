@@ -242,8 +242,12 @@ export async function startFromStores(storage: StorageLike, store: LocalStore, o
       // Teruglezen vóór we localStorage wissen: pas als het er echt staat, mag het oude weg.
       const back = await store.open(ref).catch(() => null)
       if (back?.text !== text) {
+        // `remove` is strikt: staat het record er niet (meer), dan geeft dat een conflict. De
+        // marker moet dan toch weg, anders wist de volgende stap localStorage terwijl er niets
+        // bewaard is. Daarom als terugval alleen de meta terugzetten.
         await store
           .commit({ remove: [{ id: ref.id, etag: ref.etag }], meta: { [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined } })
+          .catch(() => store.setMeta({ [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined }))
           .catch(() => {})
         throw { name: 'ReadbackMismatch' }
       }

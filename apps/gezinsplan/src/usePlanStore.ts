@@ -237,14 +237,24 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
       if (cur && cur.id === doc.plan.id) {
         ref = await store.save(json, { ref: cur, ifMatch: cur.etag })
       } else {
-        // Een ander document (bestand geopend, nieuw plan, voorbeeld): het nieuwe record
-        // aanmaken, `current` verzetten en het vorige verwijderen, in één transactie. Zo blijven
-        // er geen verborgen kopieën van persoonsgegevens achter, en is er nooit een moment
-        // zonder bewaard plan. Het vorige alleen als niemand het intussen wijzigde (etag).
+        // Een ander document (bestand geopend, nieuw plan, voorbeeld, of de eerste save): het
+        // nieuwe record aanmaken, `current` verzetten en het vorige verwijderen, in één
+        // transactie. Zo blijven er geen verborgen kopieën van persoonsgegevens achter, en is er
+        // nooit een moment zonder bewaard plan.
+        // Waarom `metaEquals` op `current`: alleen verzetten als `current` nog wijst naar wat dit
+        // tabblad het laatst zag (of nog afwezig is). Anders zou een tweede tabblad stil zijn
+        // plan als `current` zetten en het plan van het eerste als onbereikbaar wees-record
+        // achterlaten. Het vorige record alleen verwijderen als het er nog onveranderd staat
+        // (etag; een verdwenen record is ook een conflict). Bij een conflict beslist de
+        // gebruiker na herladen (ADR-0006).
         ref = await store.saveAtomic(
           json,
           { id: doc.plan.id, name: RECORD_NAME },
-          { meta: { [CURRENT_KEY]: doc.plan.id }, remove: cur ? [{ id: cur.id, etag: cur.etag }] : [] },
+          {
+            meta: { [CURRENT_KEY]: doc.plan.id },
+            metaEquals: { [CURRENT_KEY]: cur?.id },
+            remove: cur ? [{ id: cur.id, etag: cur.etag }] : [],
+          },
         )
       }
       currentRef.current = ref

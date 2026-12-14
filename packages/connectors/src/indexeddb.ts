@@ -199,14 +199,23 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
         if (r.result !== undefined) fail(new ConflictError())
       }
     }
+    // Vergelijken en schrijven in dezelfde readwrite-transactie: een ander tabblad kan er niet
+    // tussen komen, dus geen race tussen de controle en het verzetten van `current`.
+    for (const [k, expected] of Object.entries(extra.metaEquals ?? {})) {
+      const r = meta.get(k)
+      r.onsuccess = () => {
+        if ((r.result as StoredMeta | undefined)?.value !== expected) fail(new ConflictError())
+      }
+    }
     const docs = tx.objectStore(DOCUMENTS)
     for (const r of extra.remove ?? []) {
       if (r.id === keepId) continue
       const get = docs.get(r.id)
       get.onsuccess = () => {
         const d = get.result as StoredDoc | undefined
-        if (!d) return
-        if (d.etag !== r.etag) return fail(new ConflictError())
+        // Al weg of gewijzigd: iemand anders raakte de opslag aan. Stil overslaan zou een
+        // verouderd beeld laten doorgaan en mogelijk een wees-record achterlaten.
+        if (!d || d.etag !== r.etag) return fail(new ConflictError())
         docs.delete(r.id)
       }
     }
@@ -311,6 +320,11 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
           r.onsuccess = () => result(r.result as BackupRecord[])
         }),
       ),
+
+    deleteBackup: (id) =>
+      withDb((db) => transact<void>(db, [BACKUPS], 'readwrite', (tx) => {
+        tx.objectStore(BACKUPS).delete(id)
+      })),
 
     clear: () =>
       withDb((db) =>

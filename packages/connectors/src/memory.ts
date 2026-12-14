@@ -51,9 +51,10 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
 
   function checkRemove(extra: AtomicExtra, keepId?: string) {
     for (const k of extra.metaAbsent ?? []) if (data.meta.has(k)) throw new ConflictError()
+    for (const [k, v] of Object.entries(extra.metaEquals ?? {})) if (data.meta.get(k) !== v) throw new ConflictError()
     for (const r of extra.remove ?? []) {
       const d = data.documents.get(r.id)
-      if (r.id !== keepId && d && d.etag !== r.etag) throw new ConflictError()
+      if (r.id !== keepId && d?.etag !== r.etag) throw new ConflictError()
     }
   }
 
@@ -128,6 +129,11 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
 
     async listBackups() {
       return data.backups.map((b) => ({ ...b }))
+    },
+
+    async deleteBackup(id) {
+      const i = data.backups.findIndex((b) => b.id === id)
+      if (i >= 0) data.backups.splice(i, 1)
     },
 
     async clear() {

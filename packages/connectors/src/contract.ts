@@ -295,9 +295,45 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       expect(await store.getMeta('current')).toBeUndefined()
     }))
 
-    it('saveAtomic: een document dat al weg is, verwijderen is geen conflict', withStore(async ({ store }) => {
-      const ref = await store.saveAtomic(doc(1), { id: 'n', name: 'n' }, { remove: [{ id: 'weg', etag: 'x' }] })
-      expect((await store.open(ref)).text).toBe(doc(1))
+    it('saveAtomic: een document dat intussen weg is, verwijderen is een conflict en verandert niets', withStore(async ({ store, second }) => {
+      // Een ander tabblad verving het document al: ons beeld van de opslag is verouderd.
+      const other = await second()
+      const old = await store.save(doc('oud'), { id: 'oud', name: 'oud' })
+      await other.delete(old)
+      const e = await caught(store.saveAtomic(doc(1), { id: 'n', name: 'n' }, { meta: { current: 'n' }, remove: [{ id: 'oud', etag: old.etag }] }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect(await store.list()).toEqual([])
+      expect(await store.getMeta('current')).toBeUndefined()
+    }))
+
+    it('metaEquals: current verzetten lukt alleen als current nog is wat de oproeper zag', withStore(async ({ store, second }) => {
+      // Twee tabbladen starten allebei leeg (current afwezig). A bewaart eerst.
+      const other = await second()
+      const a = await other.saveAtomic(doc('A'), { id: 'a', name: 'a' }, { meta: { current: 'a' }, metaEquals: { current: undefined } })
+      // B denkt nog dat er niets is: geen stille vervanging van A.
+      const e = await caught(store.saveAtomic(doc('B'), { id: 'b', name: 'b' }, { meta: { current: 'b' }, metaEquals: { current: undefined } }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect(await store.getMeta('current')).toBe('a')
+      expect((await store.list()).map((r) => r.id)).toEqual(['a'])
+      // Met de juiste verwachting lukt het wel, en verdwijnt A in dezelfde stap.
+      await store.saveAtomic(doc('B'), { id: 'b', name: 'b' }, { meta: { current: 'b' }, metaEquals: { current: 'a' }, remove: [{ id: 'a', etag: a.etag }] })
+      expect(await store.getMeta('current')).toBe('b')
+      expect((await store.list()).map((r) => r.id)).toEqual(['b'])
+      // Een verkeerde verwachting bij commit verandert ook niets.
+      await expect(store.commit({ metaEquals: { current: 'a' }, meta: { current: undefined } })).rejects.toBeInstanceOf(ConflictError)
+      expect(await store.getMeta('current')).toBe('b')
+    }))
+
+    it('deleteBackup verwijdert één back-up en laat de rest staan', withStore(async ({ store, second }) => {
+      await store.commit({ backups: [{ text: `een ${MARKER_TEXT}`, reason: 'geen-json' }, { text: 'twee', reason: 'ongeldig' }] })
+      const [first, rest] = await store.listBackups()
+      await store.deleteBackup(first.id)
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['twee'])
+      // Al weg (bv. door een ander tabblad): geen fout.
+      const other = await second()
+      await other.deleteBackup(first.id)
+      await store.deleteBackup(rest.id)
+      expect(await store.listBackups()).toEqual([])
     }))
 
     it('metaAbsent: een gezette sleutel laat de hele stap mislukken', withStore(async ({ store, second }) => {
