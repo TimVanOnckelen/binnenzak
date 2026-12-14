@@ -6,3 +6,17 @@ export * from './migrate'
 export * from './devicePolicy'
 export * from './idleTimer'
 export * from './wipe'
+// Versleuteling (#12, ADR-0004, ADR-0012, spec docs/specs/versleuteling.md).
+export { CryptoError, isCryptoError, CRYPTO_ERROR_CODES, type CryptoErrorCode } from './crypto/errors'
+export { fromBase64, toBase64, fromBase64Url, toBase64Url } from './crypto/base64'
+export {
+  FILE_ALG,
+  FILE_KDF,
+  PASSPHRASE_MAX,
+  PASSPHRASE_MIN,
+  PBKDF2_ITERATIONS,
+  checkNewPassphrase,
+  decryptEnvelope,
+  encryptEnvelope,
+  normalizePassphrase,
+} from './crypto/fileCrypto'

@@ -11,6 +11,8 @@
 import {
   FormatError,
   decodeFileBytes,
+  decryptEnvelope,
+  encryptEnvelope,
   fromTemplate,
   hasOwn,
   isDate,
@@ -25,6 +27,7 @@ import {
   runMigrations,
   stripBom,
   writeEnvelope,
+  type CryptoErrorCode,
   type Envelope,
   type FormatErrorCode,
   type JsonObject,
@@ -255,6 +258,12 @@ export interface OpenedPlan {
   fromTemplate: boolean
   /** De schemaVersion van de bron als er gemigreerd werd, anders null. */
   migratedFrom: number | null
+  /**
+   * Het bestand was versleuteld met een wachtwoordzin (#12). Dan stelt "Bewaren als bestand"
+   * opnieuw de versleutelde export voor, en wordt het bestand niet gekoppeld (spec
+   * versleuteling.md §4.1: geen stille klare kopie).
+   */
+  encrypted?: true
 }
 
 export interface ReadOptions {
@@ -371,6 +380,33 @@ export function openText(text: string, opts: ReadOptions = {}): OpenedPlan {
   return importGpl(t, opts)
 }
 
+/* ---------- versleutelde bestanden (#12, spec versleuteling.md §4 en §5) ---------- */
+
+/**
+ * true als openText faalde omdat het bestand versleuteld is: dan vraagt de app de zin en
+ * roept ze openEncryptedText aan. Waarom via de fout: readEnvelope blijft synchroon (§5.5).
+ */
+export const needsPassphrase = (error: unknown): boolean => error instanceof FormatError && error.code === 'versleuteld'
+
+/**
+ * Een versleuteld `.binnenzak`-bestand openen met de zin. Na het ontsleutelen hetzelfde pad als
+ * elk ander bestand (migratie, schema, sanitizer): het binnenste object is onbetrouwbaar.
+ * De zin en de afgeleide sleutel blijven nergens bewaard.
+ */
+export async function openEncryptedText(text: string, zin: string, opts: ReadOptions = {}): Promise<OpenedPlan> {
+  const env = await decryptEnvelope(parseJsonText(stripBom(text)), zin, APP_ID)
+  return { ...openEnvelopeValue(env, opts), encrypted: true }
+}
+
+/**
+ * Een `.binnenzak`-tekst (uit serializePlan, dus al gesaniteerd en met begrensde history)
+ * versleutelen met een zin. Geeft de tekst van het versleutelde bestand.
+ */
+export async function encryptPlanText(text: string, zin: string): Promise<string> {
+  const env = readEnvelope(parseJsonText(text), APP_ID)
+  return writeEnvelope(await encryptEnvelope(env, zin))
+}
+
 /** Bestandsbytes openen (grootte en UTF-8 eerst, spec §6 en §7). */
 export const openBytes = (bytes: Uint8Array, opts: ReadOptions = {}): OpenedPlan => openText(decodeFileBytes(bytes), opts)
 
@@ -388,10 +424,31 @@ export const FORMAT_ERROR_TEXT: Record<FormatErrorCode, string> = {
   'geen-envelop': TEXT_NOT_OPENED,
   'nieuwere-envelop': 'Dit bestand is gemaakt met een nieuwere versie van binnenzak. Werk de app bij en probeer opnieuw.',
   'andere-app': 'Dit bestand hoort bij een andere binnenzak-app.',
-  versleuteld: 'Dit bestand is versleuteld. Openen van versleutelde bestanden kan nog niet.',
+  // Sinds #12 alleen nog te zien in een pad dat geen zin kan vragen (versleuteling.md §5.5, §6).
+  versleuteld: 'Dit bestand is versleuteld. Open het via Openen, dan vraagt Gezinsplan de wachtwoordzin.',
   ongeldig: 'Dit bestand is beschadigd of onvolledig en kon niet geopend worden.',
   'nieuwere-payload':
     'Dit plan is gemaakt met een nieuwere versie van Gezinsplan. Je kunt het bekijken en exporteren, maar niet wijzigen.',
+}
+
+/**
+ * Vaste tekst per foutcode van de versleuteling (versleuteling.md §6). Zelfde regel: nooit iets
+ * uit het bestand, de zin of de fout van de browser.
+ */
+export const CRYPTO_ERROR_TEXT: Record<CryptoErrorCode, string> = {
+  'verkeerde-zin': 'De wachtwoordzin klopt niet, of het bestand is beschadigd. Probeer opnieuw.',
+  'onbekende-versleuteling': 'Dit bestand is versleuteld op een manier die deze versie niet kent. Werk de app bij en probeer opnieuw.',
+  'ongeldige-versleuteling': 'Dit bestand is beschadigd en kon niet geopend worden.',
+  'zin-te-kort': 'Kies een wachtwoordzin van minstens 12 tekens. Een paar losse woorden werkt goed.',
+  'zin-te-lang': 'Deze wachtwoordzin is te lang. Kies er een van hoogstens 1024 tekens.',
+  'zinnen-verschillen': 'De twee wachtwoordzinnen zijn niet gelijk.',
+  'prf-niet-beschikbaar': 'Ontgrendelen met een passkey kan niet op dit toestel. Je gegevens blijven versleuteld met de sleutel van dit toestel.',
+  'passkey-geannuleerd': 'Het ontgrendelen is afgebroken. Probeer opnieuw.',
+  'passkey-past-niet': 'Deze passkey opent de gegevens op dit toestel niet. Kies de passkey die je voor Gezinsplan maakte.',
+  'sleutel-kwijt': 'De gegevens op dit toestel kunnen niet meer geopend worden. Heb je een back-up, open die dan.',
+  'geen-webcrypto': 'Deze browser kan je gegevens niet veilig bewaren. Exporteer je plan voor je het venster sluit.',
+  'herversleutelen-mislukt':
+    'Het beveiligen is niet gelukt, omdat Gezinsplan in een ander tabblad open staat. Sluit de andere tabbladen en probeer opnieuw.',
 }
 
 /** Foutcode van een onbekende fout; alles wat geen FormatError is, telt als `ongeldig`. */

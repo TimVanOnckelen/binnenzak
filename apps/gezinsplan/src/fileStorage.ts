@@ -3,7 +3,7 @@
  * als pure functies zodat ze testbaar zijn zonder echte bestandskiezer.
  */
 import { AbortError, ConflictError, NotFoundError, PermissionError, createFileConnector, type DocumentRef, type FileConnector } from '@binnenzak/connectors'
-import { FormatError, stripBom } from '@binnenzak/core'
+import { CryptoError, FormatError, stripBom } from '@binnenzak/core'
 import type { OpenedPlan } from './format/gezinsplan'
 import {
   TEXT_FILE_CONFLICT,
@@ -12,7 +12,7 @@ import {
   TEXT_OPEN_FAILED,
   TEXT_SAVE_FILE_FAILED,
 } from './components/texts'
-import { FORMAT_ERROR_TEXT } from './format/gezinsplan'
+import { CRYPTO_ERROR_TEXT, FORMAT_ERROR_TEXT } from './format/gezinsplan'
 
 /** Oude .gpl-bestanden blijven te openen; bewaren gebeurt altijd als .binnenzak (spec §5). */
 export const createGezinsplanFileConnector = (): FileConnector =>
@@ -30,10 +30,12 @@ export interface FileLink {
  * - een sjabloon: dat zou het sjabloon zelf overschrijven;
  * - een oudere schemaVersion: een oudere app kan het bestand daarna niet meer openen;
  * - een `.gpl`: dat zou een `.gpl`-bestand met een envelop vullen;
- * - alleen-lezen: dat wordt nooit bewaard (spec §4).
+ * - alleen-lezen: dat wordt nooit bewaard (spec §4);
+ * - een versleuteld bestand: terugschrijven zou het (zonder zin) als klare tekst overschrijven
+ *   (versleuteling.md §4.1, geen stille klare kopie).
  */
 export function canLinkOpenedFile(text: string, opened: OpenedPlan): boolean {
-  return !opened.readOnly && !opened.fromTemplate && opened.migratedFrom === null && stripBom(text).trimStart().startsWith('{')
+  return !opened.readOnly && !opened.encrypted && !opened.fromTemplate && opened.migratedFrom === null && stripBom(text).trimStart().startsWith('{')
 }
 
 /** Welke koppeling geldt nu: alleen als ze bij het lopende document hoort en de handle nog bestaat. */
@@ -59,5 +61,6 @@ export function saveFileErrorNotice(error: unknown): FileErrorNotice {
 export function openFileErrorText(error: unknown): string | null {
   if (error instanceof AbortError) return null
   if (error instanceof FormatError) return FORMAT_ERROR_TEXT[error.code]
+  if (error instanceof CryptoError) return CRYPTO_ERROR_TEXT[error.code]
   return TEXT_OPEN_FAILED
 }

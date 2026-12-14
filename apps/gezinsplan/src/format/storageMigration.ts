@@ -77,7 +77,11 @@ export const errorName = (error: unknown): string => {
   return typeof name === 'string' && /^[A-Za-z]{1,64}$/.test(name) ? name : 'onbekende fout'
 }
 
-/** Codes waarbij het bewaarde document niet overschreven mag worden. */
+/**
+ * Codes waarbij het bewaarde document niet overschreven mag worden. `versleuteld` blijft erbij
+ * (versleuteling.md §5.5): lokaal bewaren we met de toestelsleutel, nooit als versleutelde
+ * envelop. Staat er toch een, dan is ze van elders en mag de autosave ze niet overschrijven.
+ */
 const PROTECTED: ReadonlySet<FormatErrorCode> = new Set(['nieuwere-envelop', 'versleuteld', 'nieuwere-payload'])
 
 type Classified =
