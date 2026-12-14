@@ -9,9 +9,8 @@ import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
-import { CodeEditor } from './components/CodeEditor'
 
-type Mode = 'overview' | 'steps' | 'code'
+type Mode = 'overview' | 'steps'
 
 const hasContent = (p: FamilyPlan) =>
   !!p.familyMember.name.trim() || p.aspects.some((a) => a.title || a.details.some((d) => stripHtml(d.content)))
@@ -59,14 +58,14 @@ function App() {
   // Undo/redo outside text fields (inside them the editor's own undo applies).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || isTyping(e.target) || mode === 'code') return
+      if (!(e.ctrlKey || e.metaKey) || isTyping(e.target)) return
       const k = e.key.toLowerCase()
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo() }
       else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo() }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [undo, redo, mode])
+  }, [undo, redo])
 
   const confirmDiscard = (what: string) =>
     !hasContent(plan) || window.confirm(`${what}\n\nHet huidige plan wordt vervangen. Bewaar het eerst als bestand als je het wilt houden. (Ongedaan maken kan met Ctrl+Z.)`)
@@ -185,10 +184,6 @@ function App() {
   const page = pageSizeMm(pageSize, orientation)
   const savedText = store.savedAt ? 'Bewaard op dit toestel' : ''
 
-  if (mode === 'code') {
-    return <CodeEditor plan={plan} onPlanChange={replace} onClose={() => setMode('overview')} />
-  }
-
   return (
     <PlanContext.Provider value={ctx}>
       <div className="app">
@@ -197,7 +192,6 @@ function App() {
           <nav className="tabs" aria-label="Weergave">
             <button type="button" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>Overzicht</button>
             <button type="button" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>Stap voor stap</button>
-            <button type="button" aria-pressed={false} onClick={() => setMode('code')}>Tekstcode</button>
           </nav>
           <div className="topbar-fill" />
           <button type="button" className="icon-btn" aria-label="Ongedaan maken (Ctrl+Z)" title="Ongedaan maken (Ctrl+Z)" disabled={!store.canUndo} onClick={undo}>

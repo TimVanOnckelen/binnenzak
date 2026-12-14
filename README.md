@@ -17,7 +17,6 @@ De privacy- en cookieverklaring staan in de app (`src/components/InfoDialog.tsx`
 
 - **Overzicht**: het hele plan als één document; klik op tekst om te bewerken, Enter voor een volgend punt.
 - **Stap voor stap**: domein per domein, met hulpvragen, en een nakijkstap op het einde.
-- **Tekstcode**: het plan als platte tekst (zie de uitleg in de editor).
 - Rechts staat altijd het afdrukvoorbeeld; de kaarten schikken zich automatisch zonder overlap.
 - Ctrl+Z / Ctrl+Shift+Z: ongedaan maken / opnieuw.
 
@@ -39,4 +38,4 @@ npm run build
 - `src/components/Views.tsx`: overzicht, stappen, nakijken
 - `src/components/DomainEditor.tsx`, `RichText.tsx`: bewerken van domeinen en punten
 - `src/components/PlanPreview.tsx`: afdrukvoorbeeld, automatische schikking, export
-- `src/types/planDSL.ts`, `src/components/CodeEditor.tsx`: tekstcode
+- `src/types/planDSL.ts`: DSL-parser, alleen om oude plannen als tekstcode (.txt) te importeren via Bestand › Openen; de code-editor is uit de interface
