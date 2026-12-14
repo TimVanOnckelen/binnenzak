@@ -1,0 +1,114 @@
+name: Release
+
+# Bij een tag v* (bv. v0.1.0): dezelfde controle als ci.yml, daarna een deterministische build
+# en een GitHub Release met SHA-256-checksums (#6, ADR-0009, ADR-0010, architectuur §8.4).
+# Zo kan iedereen nagaan dat de uitgeleverde bestanden overeenkomen met de bron. Hoe: zie
+# README, "Release nakijken".
+#
+# Bewust niet ondertekend (Sigstore of attestations): dat is een nieuwe externe dienst die
+# eerst getoetst moet worden in docs/specs/leveranciers.md.
+
+on:
+  push:
+    tags: ["v*"]
+
+# Schrijfrechten zijn nodig om de release aan te maken. Geen andere secrets dan GITHUB_TOKEN.
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  npm_config_engine_strict: "true"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          # Bewust geen cache: een release bouwt uit een schone installatie, zodat een
+          # vergiftigde cache van een andere workflow er niet in terechtkomt.
+
+      - name: Tag nakijken
+        # De tagnaam komt via env binnen, niet via ${{ }} in het script: zo kan een tagnaam
+        # nooit als shellcode uitgevoerd worden.
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag moet de vorm vX.Y.Z of vX.Y.Z-label hebben."
+            exit 1
+          fi
+
+      - name: Dependencies installeren
+        run: npm ci
+
+      - name: Audit
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=critical
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Privacy-guard (bron)
+        run: npm run guard
+
+      - name: Build
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          npm run build
+
+      - name: Privacy-guard (build)
+        run: npm run guard:dist
+
+      - name: Artefacten en checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        # Deterministisch inpakken: vaste volgorde, tijd, eigenaar en rechten, en gzip zonder
+        # naam of tijdstempel. Anders verschilt de checksum bij elke build, ook bij dezelfde inhoud.
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          TARBALL="gezinsplan-$TAG-dist.tar.gz"
+          tar --sort=name --format=gnu --mtime="@$SOURCE_DATE_EPOCH" \
+            --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' \
+            -cf - dist | gzip -n -9 > "$TARBALL"
+          (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > dist-manifest.sha256
+          sha256sum "$TARBALL" dist-manifest.sha256 > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: GitHub Release maken
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Gebouwd uit commit \`$GITHUB_SHA\` met Node $(node --version)."
+            echo
+            echo "SHA-256 van de artefacten:"
+            echo
+            echo '```'
+            cat SHA256SUMS
+            echo '```'
+            echo
+            echo "\`dist-manifest.sha256\` bevat de SHA-256 van elk bestand in de build."
+            echo "Hoe je dit nakijkt en zelf bouwt: zie README, \"Release nakijken\"."
+          } > release-notes.md
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --title "$TAG" \
+            --notes-file release-notes.md \
+            "gezinsplan-$TAG-dist.tar.gz" dist-manifest.sha256 SHA256SUMS

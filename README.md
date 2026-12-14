@@ -22,14 +22,66 @@ De privacy- en cookieverklaring staan in de app (`src/components/InfoDialog.tsx`
 
 ## Ontwikkelen
 
+Node 22 (minstens 22.22.2, zie `.nvmrc` en `engines` in `package.json`).
+
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
 ```bash
+npm run lint
+npm test
+npm run guard        # privacy-guard op de broncode
 npm run build
+npm run guard:dist   # privacy-guard op de build
 ```
+
+CI (`.github/workflows/ci.yml`) draait dit allemaal bij elke PR, plus `npm audit` en een controle dat twee builds van dezelfde commit identiek zijn.
+
+## Privacy-guard
+
+`scripts/privacy-guard.mjs` zoekt in `src/`, `public/`, `index.html`, `docs/*.html` en in de build (`dist/`) naar externe domeinen: absolute URL's (`http`, `https`, `ws`, `wss`, `ftp`) en protocol-relatieve URL's (`//host`) in `url()`, `@import` en attributen als `src`, `href` en `srcset`. Elk domein dat niet exact op `scripts/privacy-allowlist.json` staat, doet de check falen ([ADR-0001](docs/adr/0001-local-first-geen-inhoud-op-onze-servers.md), architectuur §8.6). Toegestaan zonder allowlist zijn alleen de gereserveerde namen `.example`, `.test`, `.invalid` en `.localhost`. Testbestanden (`*.test.*`) worden niet gescand.
+
+De guard is een **vangnet, geen garantie**. Een URL die pas in runtime wordt opgebouwd (`'https://' + host`) of gecodeerd in de code staat, ziet hij niet. De garantie in de browser is de Content-Security-Policy in de hosting-headers ([#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2), B-05).
+
+### Een domein toevoegen aan de allowlist
+
+1. Vraag je eerst af of het echt nodig is. Lettertypes, afbeeldingen en scripts horen in de eigen bundel, niet op een CDN.
+2. Voeg het domein toe aan `scripts/privacy-allowlist.json`, exact (geen wildcards; elk subdomein apart), met:
+   - `soort`: `verbinding` als de app er contact mee maakt, `tekst` als het alleen als tekst voorkomt (een namespace, een link in een foutmelding);
+   - `reden`: waarom het er staat.
+3. Een `verbinding` moet eerst getoetst zijn in het [leveranciersregister](docs/specs/leveranciers.md) ([ADR-0010](docs/adr/0010-europese-leveranciers.md)) en in de CSP staan. Er mag nooit inhoud van gebruikers naartoe (ADR-0001).
+4. Motiveer de toevoeging in de PR. Een mens beslist.
+
+## Release nakijken
+
+Een tag `vX.Y.Z` start `.github/workflows/release.yml`. Die bouwt de app en publiceert bij de GitHub Release:
+
+- `gezinsplan-vX.Y.Z-dist.tar.gz`: de gebouwde app;
+- `dist-manifest.sha256`: de SHA-256 van elk bestand in de build;
+- `SHA256SUMS`: de SHA-256 van de twee bestanden hierboven. Die staat ook in de release notes.
+
+Nakijken dat je download klopt:
+
+```bash
+sha256sum -c SHA256SUMS
+```
+
+Zelf bouwen en vergelijken met de release:
+
+```bash
+git checkout vX.Y.Z
+nvm use                 # Node uit .nvmrc
+npm ci
+export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+npm run build
+(cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) | diff - dist-manifest.sha256
+```
+
+Geen verschil betekent dat de uitgeleverde bestanden overeenkomen met de broncode van die tag. Een gehost bestand kan je op dezelfde manier vergelijken met de regel in `dist-manifest.sha256`.
+
+Beperkingen: CI toont alleen aan dat twee builds **op dezelfde runner** identiek zijn. Op een ander besturingssysteem of met een andere patchversie van Node 22 is dat nog niet aangetoond; gebruik bij een verschil de Node-versie die in de release notes staat. De releases zijn nog niet ondertekend.
 
 ## Structuur
 
