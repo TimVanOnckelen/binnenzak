@@ -11,6 +11,8 @@ De spec staat in [`docs/specs/bestandsformaat.md`](../../docs/specs/bestandsform
 
 Sinds #9 een echt workspace-pakket (`@binnenzak/core`): de apps importeren het via `node_modules`, zonder alias. De testkit (`src/testkit.ts`) zit bewust niet in de publieke export, omdat die Ajv laadt.
 
+Sinds #11 heeft het pakket een eigen typecheck (`tsconfig.json`, script `build`), zodat `npm run build` in CI het controleert los van wat een app importeert.
+
 ## Licentie
 
 - De JSON Schema's in `schema/` en de spec vallen onder **CC BY 4.0** (ADR-0003 punt 8, B-21), zodat iedereen een lezer of export kan bouwen.

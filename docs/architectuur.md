@@ -139,7 +139,7 @@ Eén gemeenschappelijke "envelop" voor alle apps, vastgelegd in [ADR-0003](adr/0
 
 - **Eén extensie en MIME-type** voor alle apps: `.binnenzak`, `application/vnd.binnenzak+json` (B-20). Het veld `app` beslist welke app het bestand opent.
 - **Code:** `packages/core` (alias `@binnenzak/core`, tot de monorepo van #9 er is) bevat de envelop, de runtime-validatie en de migratierunner. De JSON Schema's en fixtures staan in `packages/core/schema/` en `packages/core/fixtures/` (CC BY 4.0). Het Gezinsplan-deel staat in `src/format/`.
-- **Lokaal bewaren:** onder de sleutel `gezinsplan_document`. Een oud plan onder `gezinsplan_autosave` wordt bij de eerste start eenmalig omgezet (spec §5.1).
+- **Lokaal bewaren:** sinds #11 in IndexedDB (database `binnenzak-gezinsplan`), via de `indexeddb`-connector (§5.3). Een oud plan in `localStorage` (`gezinsplan_document` of `gezinsplan_autosave`) wordt bij de eerste start eenmalig overgezet (spec §5.1, `apps/gezinsplan/src/format/storageMigration.ts`).
 - **Migraties:** elke app levert `migrate(fromVersion, payload)`. Oude bestanden blijven dus altijd te openen.
 - **Versleuteling zonder drempel** (WebCrypto, AES-GCM, B-04):
   - **Lokaal standaard:** een niet-exporteerbare toestelsleutel. De gebruiker merkt er niets van, maar wie de bestanden van de schijf kopieert, kan ze niet lezen.
@@ -150,24 +150,34 @@ Eén gemeenschappelijke "envelop" voor alle apps, vastgelegd in [ADR-0003](adr/0
 
 ### 5.3 Opslag-API (connectors)
 
-Elke app praat met één interface en weet niet waar de data echt staat:
+Elke app praat met één interface en weet niet waar de data echt staat (ADR-0002 punt 3). Code: `packages/connectors` (`@binnenzak/connectors`, sinds #11).
 
 ```ts
+type ConnectorId = 'indexeddb' | 'file' | 'memory'; // later 'onedrive' | 'sharepoint' | 'google'
+
 interface StorageConnector {
-  id: 'local' | 'file' | 'm365' | 'google';
-  list(app: string): Promise<DocumentRef[]>;
-  open(ref: DocumentRef): Promise<BinnenzakFile>;
-  save(doc: BinnenzakFile, ref?: DocumentRef): Promise<DocumentRef>;
-  remove?(ref: DocumentRef): Promise<void>;
+  readonly id: ConnectorId;
+  capabilities(): Capabilities;          // list, delete, conflictDetection, overwrite, native?
+  list(): Promise<DocumentRef[]>;        // NotSupportedError als capabilities().list false is
+  open(ref?: DocumentRef): Promise<{ ref: DocumentRef; text: string }>; // zonder ref: de gebruiker kiest (file)
+  save(text: string, opts?: { ref?: DocumentRef; ifMatch?: string; id?: string; name?: string }): Promise<DocumentRef>;
+  delete(ref: DocumentRef): Promise<void>;
 }
 ```
 
+- **De connector bewaart tekst** (de `.binnenzak`-envelop), geen geparst object. Parsen, valideren, migreren en saniteren gebeuren in `@binnenzak/core` en in de app; een connector interpreteert nooit inhoud.
+- **`save` zonder `ifMatch` maakt alleen aan.** Overschrijven vraagt de etag van de laatste `open` of `save`; een verouderde etag geeft een `ConflictError`. Er is geen jokerteken.
+- **Fouten** hebben een vaste code en boodschap, zonder inhoud of bestandsnaam (ADR-0001).
+- **Contracttests** (`src/contract.ts`) draaien tegen elke connector; welke gevallen gelden, volgt uit `capabilities()`.
+- De lokale opslag van een app (`LocalStore`: `indexeddb`, `memory`) kan daarbovenop meta, back-ups en atomaire stappen, voor de start en de autosave van een app.
+
 | Connector | Waar staat de data | Gebruik |
 |---|---|---|
-| `local` | IndexedDB in de browser | Standaard, werkt meteen, ook offline |
-| `file` | Bestand op schijf (File System Access API, met download/upload als fallback) | Delen, archiveren, overdracht |
-| `m365` | OneDrive of SharePoint-bibliotheek van de organisatie | Organisaties met Microsoft 365 |
-| `google` | Google Drive van de organisatie | Organisaties met Google Workspace |
+| `indexeddb` | IndexedDB in de browser, één database per app (`binnenzak-<app>`) | Standaard, werkt meteen, ook offline. Conflictdetectie tussen tabbladen in één transactie |
+| `file` | Bestand op schijf: File System Access API (Chrome, Edge), met download/upload als terugval (Safari, iOS, Firefox) | Delen, archiveren, overdracht. Native: terugschrijven met `ifMatch`; terugval: elke save is een nieuwe download |
+| `memory` | Alleen in het geheugen van het tabblad | Tests, en later de gedeelde modus (B-01, #13) |
+| `onedrive`, `sharepoint` | OneDrive of SharePoint-bibliotheek van de organisatie | Organisaties met Microsoft 365 (#21–#22) |
+| `google` | Google Drive van de organisatie | Organisaties met Google Workspace (#23), na de pilot |
 
 ### 5.4 Shell en PWA
 
@@ -439,7 +449,7 @@ Uit een korte review van de huidige code:
 |---|---|---|---|
 | 1 | De SVG-export laadt het lettertype via `fonts.googleapis.com` (`MindmapVisualization.tsx`) | Wie de SVG opent, maakt contact met Google, en daarmee lekt het IP-adres | Lettertype zelf hosten en in de SVG inbedden. Stand issue #3: de app gebruikt een systeemlettertype en de export laadt niets extern; de laatste Google-Fonts-verwijzing (`docs/seats.html`) is weg en een test bewaakt dit |
 | 2 | De DSL staat afbeeldingen via externe URL toe (`![alt](https://...)`) | Het laden van die afbeelding verraadt aan een derde partij dat het plan geopend wordt | Afbeeldingen bij invoer omzetten naar een data-URL; externe URL's blokkeren via CSP |
-| 3 | Het plan staat onversleuteld in `localStorage` | Op een gedeelde pc (bureau, leefgroep) kan de volgende gebruiker het zien | Naar IndexedDB verhuizen, met een optie "versleuteld lokaal bewaren" en een "sessiemodus" die alles wist bij afsluiten |
+| 3 | Het plan staat onversleuteld in `localStorage` | Op een gedeelde pc (bureau, leefgroep) kan de volgende gebruiker het zien | Naar IndexedDB verhuizen, met een optie "versleuteld lokaal bewaren" en een "sessiemodus" die alles wist bij afsluiten. Stand issue #11: het plan staat in IndexedDB, nog onversleuteld; versleuteling volgt in #12 (ADR-0004), de gedeelde modus in #13 (ADR-0007) |
 | 4 | Geen CSP of security-headers in de hostingconfig | Er is geen technische garantie dat data niet weglekt | headers uit §8 in de config van de EU-host (B-05). Stand issue #2: deploy naar Bunny (EU) in plaats van Vercel; CSP en security-headers als Edge Rules (`docs/hosting/bunny.md`), met dezelfde CSP als meta-tag in de build als tweede laag, getest in Chrome met Playwright en na elke deploy live gecontroleerd. Nog open: de Edge Rules, de environment `production` en het domein instellen, de logging uitzetten (menselijke stappen), Vercel verwijderen (uiterlijk 2026-12-31), de score van de scanners, en de schriftelijke antwoorden van Bunny (E1–E5, logs) |
 | 5 | De QR-code bevat vrije tekst of een URL | Prima, maar gebruikers kunnen er persoonsgegevens in zetten | Korte hint in de UI |
 | 6 | CI draait op Node 18 (end-of-life) | Onderhoud en security | Naar Node 22 LTS. Stand issue #6: CI op Node 22 (`.nvmrc`), met privacy-guard op bron en build (§8.6), `npm audit` en een controle op reproduceerbare builds; releases krijgen gepubliceerde SHA-256-checksums (nog niet ondertekend) |

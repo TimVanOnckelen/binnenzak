@@ -181,6 +181,8 @@ Bij de start van de app:
 
 De migratie is idempotent: een tweede start doet niets meer. `STORAGE_KEYS` en de tabel in het infovenster vermelden `gezinsplan_document` in plaats van `gezinsplan_autosave`. "Alles wissen" wist beide sleutels.
 
+> **Sinds #11** migreert de app van `localStorage` naar IndexedDB (database `binnenzak-gezinsplan`), met dezelfde regel dat er niets verloren gaat. Zie `apps/gezinsplan/src/format/storageMigration.ts` en `usePlanStore`.
+
 ## 6. Afbeeldingen en grootte (ADR-0003 punt 6)
 
 - Afbeeldingen zijn **altijd ingebed** als data-URL (png, jpeg, gif of webp), verkleind tot maximaal 1600 px aan de langste zijde. Een externe URL, een `blob:`-URL of SVG mag niet. Een schrijver normaliseert vóór het schrijven, dus een externe afbeelding kan nooit in een bestand belanden (#4, #51).
