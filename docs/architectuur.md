@@ -292,6 +292,20 @@ flowchart LR
    ```
 4. De app controleert dat token **lokaal** met onze publieke sleutel. Zo blijven de apps **offline** bruikbaar tot het token verloopt, met daarna nog een korte grace-periode.
 
+**Levensloop van een seat** (interactieve uitleg: `docs/seats.html`):
+
+| Moment | Wat gebeurt er |
+|---|---|
+| IT zet iemand in de groep | Nog niets: de persoon mag binnen, maar heeft nog geen seat |
+| Eerste aanmelding | Seat wordt bezet (pseudonieme ID + "laatst actief"), token 7 dagen |
+| Elke volgende aanmelding | Token verlengd, "laatst actief" = vandaag |
+| Vol en nieuwe gebruiker | Buffer van +10% (minstens 1) met melding aan de beheerder; daarna kan niemand nieuw bij. Wie al een seat heeft, wordt nooit geweigerd |
+| IT haalt iemand uit de groep | Microsoft/Google weigert de aanmelding; een bestaand token werkt nog tot 7 dagen offline |
+| 30 dagen geen aanmelding | Seat komt automatisch vrij |
+| Beheerder klikt "Vrijgeven" | Seat komt meteen vrij |
+
+Zo hoeft de licentie-API nooit zelf in de groepen van de organisatie te kijken (geen extra Graph-rechten aan serverkant). Facturatie gebeurt op het aantal gekochte seats, niet op het werkelijke gebruik.
+
 **Zacht afdwingen, nooit midden in het werk blokkeren.** In de zorg mag een begeleider niet tijdens een crisisgesprek buitengesloten worden. Daarom:
 - Een verlopen abonnement of te veel seats geeft eerst meldingen aan de beheerder, daarna een melding aan de gebruikers. Pas na de grace-periode volgt alleen-lezen.
 - **De eigen data blijft altijd toegankelijk en exporteerbaar.** Een licentie schakelt functies en apps in, maar sluit nooit iemands gegevens op. Dat volgt rechtstreeks uit principe 5.

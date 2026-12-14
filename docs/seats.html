@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hoe seats werken</title>
+<meta name="claude:search" content="Interactieve uitleg van een seat-licentiemodel voor een suite zorgtools met single sign-on. Je laat voorbeeldgebruikers aanmelden, haalt ze uit een groep en zet de tijd vooruit om te zien wanneer een seat bezet raakt en weer vrijkomt. Bevat een beslisboom bij het aanmelden en de levensloop van een seat.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#111,#eeeae4);--panel:light-dark(#fff,#221f1c);--line:light-dark(#cfcac2,#3a3530);--mute:light-dark(#5d5850,#a9a39a);--brick:light-dark(#c8371e,#ff7656);--free:light-dark(#f4f2ee,#1c1a17)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 16px;font-weight:700;max-width:22ch}
+h2{font-size:clamp(24px,3vw,34px);line-height:1.1;margin:0 0 12px}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 12px;max-width:68ch}
+.lead{font-size:18px;color:var(--mute)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:20px 0 28px;padding:0;list-style:none}
+.rules li{background:var(--panel);padding:14px 16px;border-left:4px solid var(--ink)}
+.rules b{display:block;font-size:17px}
+.sim{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px}
+@media(max-width:860px){.sim{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);padding:18px}
+.top{display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between;margin-bottom:14px}
+.big{font-size:44px;font-weight:700;line-height:1}
+.big small{font-size:18px;color:var(--mute);font-weight:500}
+.day{font-size:15px;color:var(--mute)}
+.seats{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
+.seat{border:2px solid var(--line);background:var(--free);padding:10px;min-height:112px;display:flex;flex-direction:column;gap:4px;font-size:14px}
+.seat svg{width:30px;height:30px}
+.seat.on{border-color:var(--ink);background:var(--panel)}
+.seat.warn{border-color:var(--brick)}
+.seat.buf{border-style:dashed}
+.seat .nm{font-weight:700;font-size:16px}
+.seat .meta{color:var(--mute);font-size:13px}
+.bar{height:6px;background:var(--line);margin-top:auto}
+.bar i{display:block;height:100%;background:var(--ink)}
+.seat.warn .bar i{background:var(--brick)}
+.seat button{margin-top:4px;min-height:32px;font-size:13px}
+button{font:inherit;font-size:15px;min-height:44px;padding:6px 14px;border:2px solid var(--ink);background:var(--panel);color:var(--ink);cursor:pointer}
+button:hover{background:var(--ink);color:var(--panel)}
+button:focus-visible{outline:3px solid var(--brick);outline-offset:2px}
+button.pri{background:var(--ink);color:var(--panel)}
+button.pri:hover{background:var(--brick);border-color:var(--brick)}
+.ctr{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-weight:500;color:var(--mute);font-size:13px}
+td button{min-height:36px;font-size:13px;padding:4px 10px}
+.tag{font-size:13px;color:var(--mute)}
+.tag.r{color:var(--brick);font-weight:500}
+.log{list-style:none;padding:0;margin:12px 0 0;max-height:280px;overflow:auto;font-size:14px}
+.log li{padding:8px 0;border-top:1px solid var(--line)}
+.log li:first-child{font-weight:500}
+.log .d{color:var(--mute);margin-right:6px}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+.dark{background:var(--ink);color:var(--bg)}
+.dark .lead,.dark p{color:var(--bg)}
+.dark figure svg{color:var(--bg)}.dark figcaption{color:var(--bg);opacity:.8}.dark .card,.dark .card p{color:var(--ink)}.dark .card .tag{color:var(--mute)}
+figure{margin:0}
+figure svg{width:100%;max-width:720px;height:auto;display:block;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:68ch}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:start}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:0}
+.steps li{display:grid;grid-template-columns:72px minmax(0,1fr);gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.steps .when{font-weight:700;font-size:15px}
+.steps li.r .when{color:var(--brick)}
+.who{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.who .card ul{margin:8px 0 0;padding-left:18px}
+.scroll{overflow-x:auto}
+.open li{margin-bottom:8px}
+@media (prefers-reduced-motion:no-preference){.bar i{transition:width .3s}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band">
+<div class="wrap">
+  <h1>Een seat is een stoel, geen persoon</h1>
+  <p class="lead">De organisatie koopt een aantal stoelen. Wie zich aanmeldt, neemt er één in. Wie 30 dagen niet meer komt, maakt de stoel vrij voor een collega. De beheerder kan een stoel ook meteen vrijgeven.</p>
+  <ul class="rules">
+    <li><b>Wie mag binnen?</b>De IT-afdeling van de organisatie: lid van de Entra-groep "Bijdehand-gebruikers".</li>
+    <li><b>Wanneer bezet?</b>Bij de eerste aanmelding. Elke volgende aanmelding houdt de stoel warm.</li>
+    <li><b>Wanneer weer vrij?</b>Na 30 dagen zonder aanmelding, of meteen als de beheerder hem vrijgeeft.</li>
+    <li><b>En als alles vol is?</b>Eén buffer-stoel (+10%) met een melding aan de beheerder. Daarna kan er niemand nieuw bij, maar wie al binnen is, merkt niets.</li>
+  </ul>
+
+  <div class="sim">
+    <div class="card">
+      <div class="top">
+        <div class="big" id="cnt">0 <small>van 10 stoelen bezet</small></div>
+        <div class="day" id="day">Dag 40</div>
+      </div>
+      <div class="seats" id="seats"></div>
+      <div class="ctr">
+        <button id="d1">+1 dag</button>
+        <button id="d7">+7 dagen</button>
+        <button id="d30" class="pri">+30 dagen</button>
+        <button id="rs">Opnieuw</button>
+      </div>
+      <p class="note">Voorbeeld: een voorziening met 10 seats. De namen zijn verzonnen. Bijdehand zelf bewaart geen namen, alleen een pseudonieme ID per persoon.</p>
+    </div>
+    <div class="card">
+      <h3>Begeleiders van de voorziening</h3>
+      <div class="scroll">
+      <table class="stack">
+        <thead><tr><th>Naam</th><th>Entra-groep</th><th>Status</th><th></th></tr></thead>
+        <tbody id="ppl"></tbody>
+      </table>
+      </div>
+      <h3 style="margin-top:18px">Wat er gebeurde</h3>
+      <ul class="log" id="log"></ul>
+    </div>
+  </div>
+  <p class="note">Probeer: meld Elif, Tom en Fien aan, zet Ruben in de groep en meld Ruben aan, en klik daarna op "+30 dagen". Wie "komt geregeld", meldt zich tijdens het vooruitspoelen vanzelf aan en houdt de stoel. De anderen raken hun stoel kwijt.</p>
+</div>
+</section>
+
+<section class="band dark">
+<div class="wrap two">
+  <div>
+    <h2>Wat de licentie-API doet bij elke aanmelding</h2>
+    <p>De eerste poort is niet van ons: wie niet in de groep zit, komt niet eens voorbij de aanmelding bij Microsoft. Bijdehand ziet die persoon dus nooit.</p>
+    <p>Pas daarna kijkt de licentie-API naar de stoelen. Ze krijgt alleen de tenant-ID en een pseudonieme gebruikers-ID, en geeft een licentietoken terug dat 7 dagen geldig is. Daarmee werkt de app ook offline.</p>
+    <p>Iemand die al een stoel heeft, wordt nooit geweigerd omdat het vol is. Afdwingen gebeurt altijd aan de "voordeur" voor nieuwe mensen.</p>
+  </div>
+  <figure>
+    <svg viewBox="0 0 640 500" role="img" aria-label="Beslisboom: niet in de groep betekent dat Entra weigert; met een seat krijg je een token; zonder seat krijg je er een als er plaats is of binnen de buffer; anders kan je er niet nieuw bij.">
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="20" y="10" width="280" height="44"/>
+        <rect x="20" y="96" width="280" height="44" rx="22"/>
+        <rect x="20" y="182" width="280" height="44" rx="22"/>
+        <rect x="20" y="268" width="280" height="44" rx="22"/>
+        <rect x="20" y="354" width="280" height="44" rx="22"/>
+        <rect x="360" y="96" width="260" height="44" stroke-dasharray="5 4"/>
+        <rect x="360" y="182" width="260" height="44"/>
+        <rect x="360" y="268" width="260" height="44"/>
+        <rect x="360" y="354" width="260" height="44" stroke="var(--brick)"/>
+        <rect x="20" y="440" width="280" height="44" stroke="var(--brick)"/>
+        <line x1="160" y1="54" x2="160" y2="94" marker-end="url(#ar)"/>
+        <line x1="160" y1="140" x2="160" y2="180" marker-end="url(#ar)"/>
+        <line x1="160" y1="226" x2="160" y2="266" marker-end="url(#ar)"/>
+        <line x1="160" y1="312" x2="160" y2="352" marker-end="url(#ar)"/>
+        <line x1="160" y1="398" x2="160" y2="438" marker-end="url(#ar)"/>
+        <line x1="300" y1="118" x2="358" y2="118" marker-end="url(#ar)"/>
+        <line x1="300" y1="204" x2="358" y2="204" marker-end="url(#ar)"/>
+        <line x1="300" y1="290" x2="358" y2="290" marker-end="url(#ar)"/>
+        <line x1="300" y1="376" x2="358" y2="376" marker-end="url(#ar)"/>
+      </g>
+      <g fill="currentColor" font-size="14" font-family="Schibsted Grotesk, system-ui, sans-serif" text-anchor="middle">
+        <text x="160" y="37" font-weight="700">Begeleider opent een app</text>
+        <text x="160" y="123">In de Entra-groep?</text>
+        <text x="160" y="209">Heeft al een seat?</text>
+        <text x="160" y="295">Nog een stoel vrij?</text>
+        <text x="160" y="381">Buffer-stoel nog vrij?</text>
+        <text x="490" y="116">Entra weigert</text>
+        <text x="490" y="132" font-size="12">Bijdehand ziet niets</text>
+        <text x="490" y="202">Token 7 dagen</text>
+        <text x="490" y="218" font-size="12">"laatst actief" = vandaag</text>
+        <text x="490" y="288">Seat toekennen + token</text>
+        <text x="490" y="304" font-size="12">teller +1</text>
+        <text x="490" y="374">Toekennen + token</text>
+        <text x="490" y="390" font-size="12">melding aan beheerder</text>
+        <text x="160" y="460">Geen nieuwe seat</text>
+        <text x="160" y="476" font-size="12">"vraag je beheerder", anderen merken niets</text>
+      </g>
+      <g fill="currentColor" font-size="12" font-family="Schibsted Grotesk, system-ui, sans-serif">
+        <text x="168" y="80">ja</text><text x="310" y="110">nee</text>
+        <text x="168" y="166">nee</text><text x="310" y="196">ja</text>
+        <text x="168" y="252">nee</text><text x="310" y="282">ja</text>
+        <text x="168" y="338">nee</text><text x="310" y="368">ja</text>
+        <text x="168" y="424">nee</text>
+      </g>
+    </svg>
+    <figcaption>Elke aanmelding doorloopt deze stappen. Het gestreepte vak gebeurt helemaal bij Microsoft of Google. De rode vakken zijn de enige momenten waarop de licentie iets merkbaars doet.</figcaption>
+  </figure>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap two">
+  <div>
+    <h2>De levensloop van één seat</h2>
+    <p>Het voorbeeld: Jens verlaat de dienst. Hoe lang blijft de stoel van Jens bezet, en hoe lang kan Jens de app nog gebruiken?</p>
+    <p>Twee klokken lopen los van elkaar. Het <b>licentietoken</b> (7 dagen) bepaalt hoe lang iemand nog offline verder kan. De <b>inactiviteitsklok</b> (30 dagen) bepaalt wanneer de stoel vanzelf vrijkomt.</p>
+    <p>Wij hoeven daarvoor nooit in de Entra-groep van de organisatie te kijken. Wie uit de groep gaat, kan zich gewoon niet meer aanmelden, en de stoel loopt vanzelf leeg.</p>
+  </div>
+  <ol class="steps">
+    <li><span class="when">Dag 0</span><span>IT zet Jens in de groep "Bijdehand-gebruikers". Er gebeurt nog niets: Jens heeft nog geen stoel.</span></li>
+    <li><span class="when">Dag 2</span><span>Jens meldt zich voor het eerst aan. Jens krijgt een stoel en een token dat 7 dagen geldig is.</span></li>
+    <li><span class="when">Dag 2–60</span><span>Elke aanmelding verlengt het token en zet "laatst actief" op vandaag. De stoel blijft bezet.</span></li>
+    <li class="r"><span class="when">Dag 61</span><span>Jens vertrekt. IT haalt Jens uit de groep. Vanaf nu weigert Microsoft de aanmelding.</span></li>
+    <li><span class="when">t/m dag 67</span><span>Het laatste token kan nog tot 7 dagen geldig zijn. Op een toestel waar Jens al aangemeld was, kan Jens nog verder (dat is de offline-buffer).</span></li>
+    <li class="r"><span class="when">Dag 90</span><span>30 dagen geen aanmelding: de stoel komt automatisch vrij voor een collega.</span></li>
+    <li><span class="when">Sneller</span><span>De beheerder klikt op dag 61 op "Vrijgeven" in het portaal. De stoel is meteen vrij.</span></li>
+  </ol>
+</div>
+</section>
+
+<section class="band dark">
+<div class="wrap">
+  <h2>Wie doet wat</h2>
+  <div class="who" style="margin-top:16px">
+    <div class="card"><h3>IT van de organisatie</h3><p class="tag">in Entra ID of Google Admin</p>
+      <ul><li>Geeft één keer toestemming (admin consent)</li><li>Beheert de groep "Bijdehand-gebruikers"</li><li>Haalt vertrekkers uit de groep, zoals bij elke andere app</li></ul></div>
+    <div class="card"><h3>Coördinator of beheerder</h3><p class="tag">in het Bijdehand-beheerportaal</p>
+      <ul><li>Ziet hoeveel stoelen bezet zijn en door wie (namen opgezocht in de eigen browser)</li><li>Geeft stoelen meteen vrij</li><li>Koopt stoelen bij of af</li></ul></div>
+    <div class="card"><h3>Bijdehand (licentie-API)</h3><p class="tag">bewaart alleen dit</p>
+      <ul><li>Tenant + aantal gekochte stoelen</li><li>Per stoel: pseudonieme ID en "laatst actief"</li><li>Geen namen, geen e-mail, geen inhoud</li></ul></div>
+    <div class="card"><h3>Begeleider</h3><p class="tag">merkt er bijna niets van</p>
+      <ul><li>Meldt zich aan met het werkaccount</li><li>Krijgt alleen een melding als de organisatie vol zit en de begeleider nieuw is</li><li>Kan de eigen gegevens altijd openen en exporteren</li></ul></div>
+  </div>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+  <h2>Nog te beslissen</h2>
+  <ul class="open">
+    <li><b>30 dagen</b> tot een stoel vrijkomt: korter (14 d) is soepeler voor organisaties met veel wissels, langer is eerlijker voor deeltijders en vakanties.</li>
+    <li><b>Buffer van +10%</b> (minstens 1 stoel): genoeg om een drukke week op te vangen zonder iemand te weigeren. De beheerder krijgt een melding en beslist of er stoelen bij moeten.</li>
+    <li><b>Alternatief: vaste stoelen.</b> De beheerder wijst elke stoel zelf toe aan een persoon en er komt niets vanzelf vrij. Dat is strikter, maar vraagt meer beheer. Het automatische model hierboven past beter bij teams met wisselende begeleiders en invallers.</li>
+    <li><b>Facturatie</b> op het aantal gekochte stoelen, niet op het werkelijke gebruik. Dat is voorspelbaar voor een zorgbudget.</li>
+  </ul>
+</div>
+</section>
+
+<script>
+{
+const N=10,BUF=1,FREE=30,TOK=7;
+const start=()=>({day:40,log:[],p:[
+ {n:'Sara',g:1,s:1,l:39,t:46,r:1},{n:'Youssef',g:1,s:1,l:38,t:45,r:1},{n:'Lien',g:1,s:1,l:35,t:42},
+ {n:'Bram',g:1,s:1,l:30,t:37},{n:'Nora',g:1,s:1,l:22,t:29},{n:'Kobe',g:1,s:1,l:40,t:47,r:1},
+ {n:'Amira',g:1,s:1,l:15,t:22},{n:'Jens',g:0,s:1,l:12,t:19},
+ {n:'Elif',g:1,s:0,r:1},{n:'Tom',g:1,s:0,r:1},{n:'Fien',g:1,s:0},{n:'Ruben',g:0,s:0}]});
+let S=start();
+const $=id=>document.getElementById(id);
+const chair='<svg viewBox="0 0 30 30" aria-hidden="true"><path d="M8 3h14v13H8z M6 16h18v4H6z M8 20v8 M22 20v8" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
+const used=()=>S.p.filter(p=>p.s).length;
+const say=t=>S.log.unshift({d:S.day,t});
+function login(p){
+  if(!p.g){say(p.n+' probeert aan te melden. Entra weigert: niet in de groep. De licentie-API ziet niets.');return}
+  if(p.s){p.l=S.day;p.t=S.day+TOK;say(p.n+' meldt zich aan. Heeft al een seat: nieuw token tot dag '+p.t+'.');return}
+  const u=used();
+  if(u<N){p.s=1;p.l=S.day;p.t=S.day+TOK;say(p.n+' meldt zich voor het eerst aan. Seat '+(u+1)+' van '+N+' toegekend.');return}
+  if(u<N+BUF){p.s=1;p.l=S.day;p.t=S.day+TOK;say(p.n+' krijgt de buffer-stoel. De beheerder krijgt een melding: "meer gebruikers dan gekochte seats".');return}
+  say(p.n+' kan er niet nieuw bij: alle stoelen en de buffer zijn bezet. Melding: "vraag je beheerder". De anderen merken niets.');
+}
+function adv(n){
+  for(let i=0;i<n;i++){S.day++;for(const p of S.p){if(p.r&&p.g&&p.s&&S.day-p.l>=3){p.l=S.day;p.t=S.day+TOK}if(p.s&&S.day-p.l>=FREE){p.s=0;say('Seat van '+p.n+' komt vanzelf vrij: '+FREE+' dagen niet aangemeld.')}}}
+  say(n+(n>1?' dagen':' dag')+' verder. Wie "komt geregeld" en een seat heeft, meldde zich intussen om de paar dagen aan.');
+}
+function draw(){
+  const u=used(),held=S.p.filter(p=>p.s);
+  $('cnt').innerHTML=Math.min(u,N)+' <small>van '+N+' stoelen bezet'+(u>N?' + buffer':'')+'</small>';
+  $('day').textContent='Dag '+S.day;
+  let h='';
+  for(let i=0;i<N+BUF;i++){
+    const p=held[i],b=i>=N;
+    if(!p){h+='<div class="seat'+(b?' buf':'')+'">'+chair+'<span class="meta">'+(b?'Buffer-stoel (+10%)':'Vrij')+'</span></div>';continue}
+    const idle=S.day-p.l,left=FREE-idle,warn=!p.g||b||left<=7;
+    const tok=p.t>=S.day?'token nog '+(p.t-S.day)+' d':'token verlopen';
+    h+='<div class="seat on'+(warn?' warn':'')+(b?' buf':'')+'">'+chair+'<span class="nm">'+p.n+'</span><span class="meta">'+(idle?idle+' d geleden actief':'vandaag actief')+' · '+tok+'</span>'+(!p.g?'<span class="meta" style="color:var(--brick)">niet meer in groep</span>':'')+(b?'<span class="meta" style="color:var(--brick)">buffer</span>':'')+'<span class="meta">vrij over '+left+' d</span><div class="bar"><i style="width:'+(left/FREE*100)+'%"></i></div><button data-f="'+S.p.indexOf(p)+'">Vrijgeven</button></div>';
+  }
+  $('seats').innerHTML=h;
+  $('ppl').innerHTML=S.p.map((p,i)=>{
+    const st=p.s?(p.g?'<span class="tag">heeft seat</span>':'<span class="tag r">seat, maar uit groep</span>'):(p.g?'<span class="tag">geen seat</span>':'<span class="tag">geen toegang</span>');
+    return '<tr><td>'+p.n+(p.r?'<br><span class="tag">komt geregeld</span>':'')+'</td><td><button data-g="'+i+'" aria-pressed="'+(p.g?'true':'false')+'">'+(p.g?'Lid · uithalen':'Geen lid · toevoegen')+'</button></td><td>'+st+'</td><td><button class="pri" data-l="'+i+'">Aanmelden</button></td></tr>';
+  }).join('');
+  $('log').innerHTML=S.log.slice(0,40).map(e=>'<li><span class="d">dag '+e.d+'</span>'+e.t+'</li>').join('')||'<li>Nog niets gebeurd. Klik op "Aanmelden" bij een begeleider.</li>';
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.l){login(S.p[+b.dataset.l])}
+  else if(b.dataset.g){const p=S.p[+b.dataset.g];p.g=p.g?0:1;say(p.n+(p.g?' wordt door IT in de groep gezet.':' wordt door IT uit de groep gehaald. Een seat blijft bezet tot die vrijgegeven wordt of 30 dagen ongebruikt is.'))}
+  else if(b.dataset.f){const p=S.p[+b.dataset.f];p.s=0;say('De beheerder geeft de seat van '+p.n+' meteen vrij.')}
+  else if(b.id==='d1')adv(1);else if(b.id==='d7')adv(7);else if(b.id==='d30')adv(30);
+  else if(b.id==='rs')S=start();
+  else return;
+  draw();
+});
+draw();
+}
+</script>
+</body>
+</html>
