@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react-icons/fi'
+import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
@@ -518,19 +519,18 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   return (
     <PlanContext.Provider value={ctx}>
       <div className="app">
-        <header className="topbar">
-          <span className="wordmark">Gezinsplan</span>
+        <AppHeader name="Gezinsplan">
           <nav className="tabs" aria-label="Weergave">
             <button type="button" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>Overzicht</button>
             <button type="button" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>Stap voor stap</button>
           </nav>
-          <div className="topbar-fill" />
-          <button type="button" className="icon-btn" aria-label="Ongedaan maken (Ctrl+Z)" title="Ongedaan maken (Ctrl+Z)" disabled={!store.canUndo} onClick={undo}>
-            <FiCornerUpLeft aria-hidden />
-          </button>
-          <button type="button" className="icon-btn" aria-label="Opnieuw (Ctrl+Shift+Z)" title="Opnieuw (Ctrl+Shift+Z)" disabled={!store.canRedo} onClick={redo}>
-            <FiCornerUpRight aria-hidden />
-          </button>
+          <AppHeaderFill />
+          <Button variant="icon" aria-label="Ongedaan maken (Ctrl+Z)" title="Ongedaan maken (Ctrl+Z)" disabled={!store.canUndo} onClick={undo}>
+            <AppIcon icon={FiCornerUpLeft} size={16} />
+          </Button>
+          <Button variant="icon" aria-label="Opnieuw (Ctrl+Shift+Z)" title="Opnieuw (Ctrl+Shift+Z)" disabled={!store.canRedo} onClick={redo}>
+            <AppIcon icon={FiCornerUpRight} size={16} />
+          </Button>
           {shared && <SharedDeviceBadge idleMinutes={Math.round(device.policy.idleTimeoutMs / 60_000)} />}
           <StorageBadge
             shared={shared}
@@ -560,10 +560,10 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                 : { label: 'Gegevens van dit toestel wissen', onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
-          <button type="button" className="btn btn-ink" onClick={print} disabled={busy}>
+          <Button variant="primary" onClick={print} disabled={busy}>
             Afdrukken
-          </button>
-        </header>
+          </Button>
+        </AppHeader>
 
         {mode === 'steps' && !readOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 
@@ -628,11 +628,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           <div className="toast" role="status">
             <span>{toast}</span>
             {store.canUndo && toast.includes('verwijderd') && (
-              <button type="button" className="link-btn inline" onClick={() => { undo(); setToast(null) }}>
+              <Button variant="link" inline onClick={() => { undo(); setToast(null) }}>
                 Ongedaan maken
-              </button>
+              </Button>
             )}
-            <button type="button" className="icon-btn small" aria-label="Melding sluiten" onClick={() => setToast(null)}>×</button>
+            <Button variant="icon" small aria-label="Melding sluiten" onClick={() => setToast(null)}>×</Button>
           </div>
         )}
 
@@ -666,9 +666,9 @@ function ReadOnlyPanel({ onClose, ownPlanKept }: { onClose: () => void; ownPlanK
       <h2 id="read-only-title">Alleen lezen</h2>
       <p>{TEXT_READ_ONLY}</p>
       {ownPlanKept && <p>Je eigen plan op dit toestel is niet gewijzigd.</p>}
-      <button type="button" className="btn" onClick={onClose}>
+      <Button onClick={onClose}>
         Terug naar mijn plan
-      </button>
+      </Button>
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toPng, toSvg } from 'html-to-image'
+import { fontEmbedCSS } from '@binnenzak/ui'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
 import { pageSizeMm } from '../model'
@@ -237,7 +238,10 @@ export const PlanPreview = forwardRef<
       node.classList.remove('pv-exporting')
     }
   }
-  const pngOptions = () => ({ pixelRatio: pixelRatio(), backgroundColor: '#ffffff', style: { transform: 'none' } })
+  // fontEmbedCSS: het lettertype zit als data-URL in de export, zodat een SVG offline hetzelfde toont
+  // en html-to-image geen stylesheets of lettertypebestanden hoeft op te halen (#14, ADR-0001).
+  const exportOptions = () => ({ backgroundColor: '#ffffff', fontEmbedCSS: fontEmbedCSS() })
+  const pngOptions = () => ({ ...exportOptions(), pixelRatio: pixelRatio(), style: { transform: 'none' } })
 
   useImperativeHandle(ref, () => ({
     renderPng: () => capture((node) => toPng(node, pngOptions())),
@@ -246,7 +250,7 @@ export const PlanPreview = forwardRef<
       if (url) download(url, `${fileBase}.png`)
     },
     exportSvg: async () => {
-      const url = await capture((node) => toSvg(node, { backgroundColor: '#ffffff', style: { transform: 'none' } }))
+      const url = await capture((node) => toSvg(node, { ...exportOptions(), style: { transform: 'none' } }))
       if (url) download(url, `${fileBase}.svg`)
     },
   }))

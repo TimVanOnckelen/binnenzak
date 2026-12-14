@@ -1,0 +1,120 @@
+/*
+ * Design tokens van binnenzak (#14). Licht is de standaard; donker volgt de voorkeur van het
+ * toestel (prefers-color-scheme), en kan met data-theme="light" of "dark" op <html> afgedwongen
+ * worden. De twee donkere blokken moeten identiek blijven: tokens.test.ts bewaakt dat, en bewaakt
+ * ook dat elke tekstkleur in beide thema's minstens 4,5:1 haalt (WCAG 1.4.3) op de vlakken
+ * waarop ze staan.
+ */
+:root {
+  color-scheme: light dark;
+  --ink: #101828;
+  --ink-2: #475467;
+  --ink-3: #56637a;
+  --line: #e4e7ec;
+  --line-2: #8a94a6;
+  --paper: #ffffff;
+  --ground: #f7f8fa;
+  --hover: #eef0f3;
+  --hover-2: #e4e7ec;
+  --sunken: #eef0f3;
+  --on-ink: #ffffff;
+  --ink-hover: #344054;
+  --accent: #1a3fa8;
+  --accent-on-ink: #e8eefc;
+  --focus: #3b6ef5;
+  --danger: #b42318;
+  --danger-bg: #fee4e2;
+  --success: #067647;
+  --flash: #fef0c7;
+  --shadow: rgba(16, 24, 40, 0.08);
+  --font: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Design system (claude.ai artifact "binnenzak"): blauwe jas, koralen voering. */
+  --jas: #1f4fd6;
+  --on-jas: #ffffff;
+  --jas-hover: #1a43b8;
+  --jas-soft: #e8eefc;
+  --jas-ink: #1a3fa8;
+  --merk: #1f4fd6;
+  --voering: #ff7a5c;
+  --on-voering: #1d1210;
+  --app-mint: #2fc79a;
+  --app-paars: #8b6cf6;
+  --app-amber: #f5a524;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+}
+
+:root[data-theme='light'] { color-scheme: light; }
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --ink: #e9edf3;
+    --ink-2: #a2acbd;
+    --ink-3: #949eaf;
+    --line: #283040;
+    --line-2: #66728a;
+    --paper: #171c25;
+    --ground: #0f131a;
+    --hover: #1f2632;
+    --hover-2: #283040;
+    --sunken: #0b0e14;
+    --on-ink: #0b1020;
+    --ink-hover: #ffffff;
+    --accent: #a3bdff;
+    --accent-on-ink: #1b2a52;
+    --focus: #8fb0ff;
+    --danger: #ff8a80;
+    --danger-bg: #3d1714;
+    --success: #5fd49a;
+    --flash: #3a2c10;
+    --shadow: rgba(0, 0, 0, 0.5);
+      --jas: #7ea2ff;
+    --on-jas: #0b1020;
+    --jas-hover: #a3bdff;
+    --jas-soft: #1b2a52;
+    --jas-ink: #c9d7ff;
+    --merk: #3563ea;
+    --voering: #ff8f73;
+    --on-voering: #1d1210;
+    --app-mint: #45d6ab;
+    --app-paars: #a38bff;
+    --app-amber: #f7b94a;
+}
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ink: #e9edf3;
+  --ink-2: #a2acbd;
+  --ink-3: #949eaf;
+  --line: #283040;
+  --line-2: #66728a;
+  --paper: #171c25;
+  --ground: #0f131a;
+  --hover: #1f2632;
+  --hover-2: #283040;
+  --sunken: #0b0e14;
+  --on-ink: #0b1020;
+  --ink-hover: #ffffff;
+  --accent: #a3bdff;
+  --accent-on-ink: #1b2a52;
+  --focus: #8fb0ff;
+  --danger: #ff8a80;
+  --danger-bg: #3d1714;
+  --success: #5fd49a;
+  --flash: #3a2c10;
+  --shadow: rgba(0, 0, 0, 0.5);
+  --jas: #7ea2ff;
+  --on-jas: #0b1020;
+  --jas-hover: #a3bdff;
+  --jas-soft: #1b2a52;
+  --jas-ink: #c9d7ff;
+  --merk: #3563ea;
+  --voering: #ff8f73;
+  --on-voering: #1d1210;
+  --app-mint: #45d6ab;
+  --app-paars: #a38bff;
+  --app-amber: #f7b94a;
+}
