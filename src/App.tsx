@@ -11,6 +11,7 @@ import { Menu } from './components/Menu'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { NoticeProvider } from './components/Notice'
 import { useNotice } from './components/useNotice'
+import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 
 type Mode = 'overview' | 'steps'
 
@@ -23,6 +24,12 @@ const isTyping = (el: EventTarget | null) =>
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
 const TEXT_OPEN_FAILED = 'Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?'
 const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
+const TEXT_SAVE_FAILED =
+  'Automatisch bewaren op dit toestel is mislukt, waarschijnlijk omdat het plan te groot is. Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
+const TEXT_SIZE: Record<Exclude<PlanSizeLevel, 'ok'>, string> = {
+  warn: 'Dit plan is groter dan 5 MB, vooral door afbeeldingen. Bewaar het als bestand en gebruik waar het kan kleinere afbeeldingen.',
+  over: 'Dit plan is groter dan 10 MB. Er kunnen geen afbeeldingen meer bij. Verwijder eerst enkele afbeeldingen.',
+}
 const textImagesRemoved = (n: number) =>
   n === 1
     ? '1 afbeelding van een externe website werd verwijderd. Voeg ze opnieuw toe als bestand.'
@@ -39,8 +46,28 @@ function App() {
 function PlanApp() {
   const notice = useNotice()
   const store = usePlanStore()
-  const { plan, update, replace, undo, redo, loadRemovedImages } = store
-  const { notify: showNotice } = notice
+  const { plan, update, replace, undo, redo, loadRemovedImages, saveError } = store
+  const { notify: showNotice, dismiss: hideNotice } = notice
+
+  // Stable getter on the latest plan: editors capture it once (see PlanContext.planBytes).
+  const planRef = useRef(plan)
+  useEffect(() => {
+    planRef.current = plan
+  }, [plan])
+  const getPlanBytes = useCallback(() => jsonBytes(planRef.current), [])
+
+  // Size warnings (ADR-0003 punt 6), only when the level changes, so a closed notice stays closed.
+  const sizeLevel = planSizeLevel(store.planBytes)
+  useEffect(() => {
+    if (sizeLevel === 'ok') hideNotice('plan-size')
+    else showNotice({ id: 'plan-size', tone: sizeLevel === 'over' ? 'error' : 'warning', text: TEXT_SIZE[sizeLevel] })
+  }, [sizeLevel, showNotice, hideNotice])
+
+  // A failed autosave must not go unnoticed: the user would think the plan is kept.
+  useEffect(() => {
+    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: TEXT_SAVE_FAILED })
+    else hideNotice('autosave')
+  }, [saveError, showNotice, hideNotice])
 
   // Images that were dropped from the autosave (#4): say so once instead of losing them silently.
   useEffect(() => {
@@ -74,7 +101,10 @@ function PlanApp() {
     return () => clearTimeout(t)
   }, [toast])
 
-  const ctx: PlanContextValue = useMemo(() => ({ plan, update, focusId, setFocusId, notify }), [plan, update, focusId, notify])
+  const ctx: PlanContextValue = useMemo(
+    () => ({ plan, update, focusId, setFocusId, notify, planBytes: getPlanBytes }),
+    [plan, update, focusId, notify, getPlanBytes],
+  )
 
   const steps = stepsFor(plan)
   const currentStep = Math.min(step, steps.length - 1)

@@ -5,6 +5,8 @@ import { type Step, STANDARD_DOMAINS, findAspect, isEmptyHtml, newAspect, nextCo
 import { usePlan } from './PlanContext'
 import { pickedImageToDataUrl } from '../imageUpload'
 import { isSafeImageDataUrl } from '../sanitize'
+import { fitsInPlan, jsonBytes } from '../planSize'
+import { TEXT_IMAGE_TOO_LARGE } from './texts'
 import { useNotice } from './useNotice'
 import { DomainEditor, ColorSwatches } from './DomainEditor'
 import { useAddPoint } from './useAddPoint'
@@ -12,7 +14,7 @@ import { useAddPoint } from './useAddPoint'
 /* ---------- Person (name + photo) ---------- */
 
 export function PersonFields() {
-  const { plan, update } = usePlan()
+  const { plan, update, planBytes } = usePlan()
   const { notify } = useNotice()
   const pickPhoto = () => {
     const input = document.createElement('input')
@@ -24,6 +26,9 @@ export function PersonFields() {
       // Same format/size rules as normalizePlan, so the photo is not dropped on reload.
       void pickedImageToDataUrl(file).then((r) => {
         if (!r.ok) return notify({ tone: 'error', text: r.message })
+        // Hard limit of 10 MB per plan (ADR-0003 punt 6); the old photo is replaced, so it no longer counts.
+        const old = isSafeImageDataUrl(plan.familyMember.photo) ? jsonBytes(plan.familyMember.photo) : 0
+        if (!fitsInPlan(planBytes() - old, jsonBytes(r.src))) return notify({ tone: 'error', text: TEXT_IMAGE_TOO_LARGE })
         update((d) => { d.familyMember.photo = r.src })
       })
     }

@@ -17,7 +17,7 @@ const planWithPhoto = (photo: string | undefined): FamilyPlan => ({
 })
 
 const render = (plan: FamilyPlan) => {
-  const ctx: PlanContextValue = { plan, update: () => {}, focusId: null, setFocusId: () => {}, notify: () => {} }
+  const ctx: PlanContextValue = { plan, update: () => {}, focusId: null, setFocusId: () => {}, notify: () => {}, planBytes: () => 0 }
   return renderToStaticMarkup(
     <NoticeProvider>
       <PlanContext.Provider value={ctx}>

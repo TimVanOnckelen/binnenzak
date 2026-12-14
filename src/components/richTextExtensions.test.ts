@@ -171,3 +171,39 @@ describe('shrinkNewImages: geplakte data-URL-afbeeldingen verkleinen (#4)', () =
     expect(srcs(e)).toEqual([BIG])
   })
 })
+
+describe('plakken boven de harde limiet van 10 MB (ADR-0003 punt 6)', () => {
+  it('laat de afbeeldingen weg, houdt de tekst en meldt het', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused, remainingBytes: () => 10 })
+    paste(e, `<p>tekst blijft</p><img src="${PNG}"><img src="${PNG}">`)
+    expect(e.view.dom.querySelectorAll('img').length).toBe(0)
+    expect(e.getHTML()).toContain('tekst blijft')
+    expect(onImagesRefused).toHaveBeenCalledExactlyOnceWith(2, 'tooLarge')
+  })
+
+  it('laat afbeeldingen toe die nog passen', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused, remainingBytes: () => 1_000_000 })
+    paste(e, `<img src="${PNG}">`)
+    expect(e.view.dom.querySelectorAll('img').length).toBe(1)
+    expect(onImagesRefused).not.toHaveBeenCalled()
+  })
+
+  it('weigert geen gewone tekst, ook niet als het plan vol is', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused, remainingBytes: () => 0 })
+    paste(e, '<p>alleen tekst</p>')
+    expect(e.getHTML()).toContain('alleen tekst')
+    expect(onImagesRefused).not.toHaveBeenCalled()
+  })
+
+  it('meldt externe en te grote afbeeldingen elk apart', () => {
+    const onImagesRefused = vi.fn()
+    const e = makeEditor('', { onImagesRefused, remainingBytes: () => 0 })
+    paste(e, `<img src="https://tracker.example/a.png"><img src="${PNG}">`)
+    expect(onImagesRefused).toHaveBeenNthCalledWith(1, 1, 'external')
+    expect(onImagesRefused).toHaveBeenNthCalledWith(2, 1, 'tooLarge')
+    expect(e.view.dom.querySelectorAll('img').length).toBe(0)
+  })
+})

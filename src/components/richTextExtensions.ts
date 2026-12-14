@@ -7,6 +7,7 @@ import { TableHeader } from '@tiptap/extension-table-header'
 import { TableCell } from '@tiptap/extension-table-cell'
 import { Image } from '@tiptap/extension-image'
 import { isSafeImageDataUrl, sanitizeHtmlReport } from '../sanitize'
+import { jsonBytes } from '../planSize'
 
 /*
  * Image node that only ever holds an embedded data-URL (ADR-0003 punt 6, issue #51).
@@ -49,7 +50,7 @@ export const richTextExtensions = [
   SafeImage,
 ]
 
-export type ImageRefusal = 'external'
+export type ImageRefusal = 'external' | 'tooLarge'
 
 export interface RichTextEditorOptions {
   /**
@@ -57,6 +58,20 @@ export interface RichTextEditorOptions {
    * silently and the user only notices later (#4); now the UI can say so right away.
    */
   onImagesRefused?: (count: number, reason: ImageRefusal) => void
+  /**
+   * Bytes the plan may still grow (hard limit of 10 MB, ADR-0003 punt 6). Pasted images that
+   * do not fit are left out; text always fits. Measured before downscaling, so on the safe side.
+   */
+  remainingBytes?: () => number
+}
+
+/** Removes all <img> from sanitized HTML. A <template> is inert: nothing in it is loaded. */
+function withoutImages(html: string): { html: string; count: number } {
+  const t = document.createElement('template')
+  t.innerHTML = html
+  const imgs = t.content.querySelectorAll('img')
+  imgs.forEach((img) => img.remove())
+  return { html: t.innerHTML, count: imgs.length }
 }
 
 /*
@@ -64,11 +79,16 @@ export interface RichTextEditorOptions {
  * both, on the raw string, before parsing it in a detached document, so nothing in it
  * is rendered or fetched first. Same allowlist as import and rendering.
  */
-export function createRichTextEditorProps({ onImagesRefused }: RichTextEditorOptions = {}): EditorProps {
+export function createRichTextEditorProps({ onImagesRefused, remainingBytes }: RichTextEditorOptions = {}): EditorProps {
   return {
     transformPastedHTML: (html) => {
       const { html: clean, removedImages } = sanitizeHtmlReport(html)
       if (removedImages > 0) onImagesRefused?.(removedImages, 'external')
+      if (remainingBytes && /<img\b/i.test(clean) && jsonBytes(clean) > remainingBytes()) {
+        const stripped = withoutImages(clean)
+        onImagesRefused?.(stripped.count, 'tooLarge')
+        return stripped.html
+      }
       return clean
     },
   }

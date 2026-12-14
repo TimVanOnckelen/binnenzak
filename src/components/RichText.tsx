@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { useEditor, EditorContent, type Editor } from '@tiptap/react'
 import qrcode from 'qrcode-generator'
 import { isEmptyHtml } from '../model'
@@ -6,14 +6,28 @@ import { sanitizeHtml } from '../sanitize'
 import { dataUrlToSafeImageDataUrl, pickedImageToDataUrl } from '../imageUpload'
 import { createRichTextEditorProps, richTextExtensions, shrinkNewImages, type ImageRefusal } from './richTextExtensions'
 import { useNotice } from './useNotice'
+import { PlanContext } from './PlanContext'
+import { PLAN_MAX_BYTES, fitsInPlan, jsonBytes } from '../planSize'
+import { TEXT_IMAGE_TOO_LARGE } from './texts'
 
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
 const textImagesRefused = (n: number, reason: ImageRefusal) => {
-  void reason
+  if (reason === 'tooLarge') {
+    return n === 1
+      ? 'De geplakte afbeelding werd niet toegevoegd: een plan mag hoogstens 10 MB groot zijn.'
+      : `${n} geplakte afbeeldingen werden niet toegevoegd: een plan mag hoogstens 10 MB groot zijn.`
+  }
   return n === 1
     ? 'De geplakte afbeelding komt van een externe website en werd niet toegevoegd. Bewaar ze eerst en voeg ze toe met de knop Afbeelding.'
     : `${n} geplakte afbeeldingen komen van een externe website en werden niet toegevoegd. Bewaar ze eerst en voeg ze toe met de knop Afbeelding.`
 }
+
+/*
+ * Size of the plan, for the 10 MB limit. Read from the context without requiring it, so the
+ * editor also works outside a plan (tests, future reuse); there is then no plan to limit.
+ */
+const usePlanBytes = (): (() => number) => useContext(PlanContext)?.planBytes ?? noPlan
+const noPlan = () => 0
 
 interface RichTextProps {
   value: string
@@ -90,8 +104,9 @@ function ActiveEditor({
   // While a file picker or prompt is open the editor loses focus; don't close it then.
   const busyRef = useRef(false)
   const wrapRef = useRef<HTMLDivElement>(null)
-  // notify is stable (useCallback in NoticeProvider), so capturing it once in useEditor is safe.
+  // notify and planBytes are stable functions, so capturing them once in useEditor is safe.
   const { notify } = useNotice()
+  const planBytes = usePlanBytes()
   const enterRef = useRef(onEnterAtEnd)
   useEffect(() => {
     enterRef.current = onEnterAtEnd
@@ -108,6 +123,7 @@ function ActiveEditor({
       // script vectors never reach the live editor DOM. Refused images are reported at once.
       ...createRichTextEditorProps({
         onImagesRefused: (n, reason) => notify({ tone: 'warning', text: textImagesRefused(n, reason) }),
+        remainingBytes: () => PLAN_MAX_BYTES - planBytes(),
       }),
       attributes: { 'aria-label': placeholder ?? 'Tekst', class: 'rt' },
       handleKeyDown: (view, event) => {
@@ -172,6 +188,7 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
   // Re-render on selection changes so active states stay correct.
   const [, force] = useState(0)
   const { notify } = useNotice()
+  const planBytes = usePlanBytes()
   useEffect(() => {
     const rerender = () => force((n) => n + 1)
     editor.on('transaction', rerender)
@@ -192,8 +209,9 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
       // Converts/downscales to a format the sanitizer keeps, or tells the user why not,
       // instead of showing an image that silently disappears on the next save.
       void pickedImageToDataUrl(file).then((r) => {
-        if (r.ok) return editor.chain().focus().setImage({ src: r.src }).run()
-        notify({ tone: 'error', text: r.message })
+        // Hard limit of 10 MB per plan (ADR-0003 punt 6).
+        if (r.ok && fitsInPlan(planBytes(), jsonBytes(r.src))) return editor.chain().focus().setImage({ src: r.src }).run()
+        notify({ tone: 'error', text: r.ok ? TEXT_IMAGE_TOO_LARGE : r.message })
         editor.commands.focus()
       })
     }

@@ -9,6 +9,11 @@ export interface PlanContextValue {
   setFocusId: (id: string | null) => void
   /** Short message with an undo button. */
   notify: (message: string) => void
+  /**
+   * Current size of the plan as UTF-8 JSON, measured on demand (only when an image is added).
+   * Stable function that always reads the latest plan, so editors can capture it once.
+   */
+  planBytes: () => number
 }
 
 export const PlanContext = createContext<PlanContextValue | null>(null)

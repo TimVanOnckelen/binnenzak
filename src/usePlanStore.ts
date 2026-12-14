@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan, normalizePlanReport, type NormalizeReport } from './model'
+import { planBytes } from './planSize'
 
 const STORAGE_KEY = 'gezinsplan_autosave'
 const HISTORY_LIMIT = 100
@@ -33,6 +34,8 @@ export function usePlanStore() {
   const [initial] = useState(loadInitial)
   const [history, setHistory] = useState<History>(() => ({ past: [], present: initial.plan, future: [] }))
   const [savedAt, setSavedAt] = useState<Date | null>(null)
+  const [bytes, setBytes] = useState(0)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const lastKey = useRef<{ key: string; at: number } | null>(null)
   const skipSave = useRef(false)
 
@@ -66,6 +69,9 @@ export function usePlanStore() {
     skipSave.current = true
     setHistory({ past: [], present: emptyPlan(), future: [] })
     setSavedAt(null)
+    // No autosave follows a wipe, so reset what the last one measured.
+    setBytes(0)
+    setSaveError(null)
   }, [])
 
   const undo = useCallback(() => {
@@ -90,11 +96,22 @@ export function usePlanStore() {
       return
     }
     const timer = setTimeout(() => {
+      // One stringify for both saving and measuring (ADR-0003 punt 6 size limits).
+      const json = JSON.stringify(history.present)
+      setBytes(planBytes(json))
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(history.present))
+        localStorage.setItem(STORAGE_KEY, json)
         setSavedAt(new Date())
+        setSaveError(null)
       } catch (error) {
-        console.error('Automatisch bewaren mislukt:', error)
+        // Usually QuotaExceededError (~5 million characters per origin). Only the type is
+        // logged: messages may quote data (ADR-0001). The UI shows a Notice, and no longer
+        // claims the plan is stored on this device.
+        // DOMException is not an Error subclass in every environment; read the name directly.
+        const name = typeof (error as { name?: unknown })?.name === 'string' ? (error as { name: string }).name : 'onbekende fout'
+        console.error('Automatisch bewaren mislukt:', name)
+        setSaveError(name)
+        setSavedAt(null)
       }
     }, 600)
     return () => clearTimeout(timer)
@@ -112,5 +129,9 @@ export function usePlanStore() {
     savedAt,
     /** Images removed from the autosave while loading it (external URLs), for a one-time notice. */
     loadRemovedImages: initial.removedImages,
+    /** Size of the plan as UTF-8 JSON at the last autosave (0 before the first one). */
+    planBytes: bytes,
+    /** Error type of the last failed autosave, or null when the last one succeeded. */
+    saveError,
   }
 }
