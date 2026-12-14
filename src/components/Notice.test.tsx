@@ -35,19 +35,38 @@ const key = (el: Element, k: string) =>
   act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
 
 describe('Notice', () => {
-  it('gebruikt role="status" voor info en waarschuwing en role="alert" voor een fout', () => {
+  it('zet meldingen in live regions die al vóór de melding in de DOM stonden', () => {
     const api = mount()
+    // Leeg, maar aanwezig: anders lezen schermlezers de eerste melding niet betrouwbaar voor.
+    const polite = host!.querySelector('[aria-live="polite"]')!
+    const assertive = host!.querySelector('[aria-live="assertive"]')!
+    expect(polite.getAttribute('role')).toBe('status')
+    expect(assertive.getAttribute('role')).toBe('alert')
+    expect(polite.children).toHaveLength(0)
     act(() => {
       api.notify({ tone: 'info', text: 'Info' })
       api.notify({ tone: 'warning', text: 'Let op' })
       api.notify({ tone: 'error', text: 'Mislukt' })
     })
-    expect(notices().map((n) => n.getAttribute('role'))).toEqual(['status', 'status', 'alert'])
-    expect(notices().map((n) => n.textContent)).toEqual([
+    // Dezelfde elementen als voordien, nu gevuld.
+    expect(host!.querySelector('[aria-live="polite"]')).toBe(polite)
+    expect(host!.querySelector('[aria-live="assertive"]')).toBe(assertive)
+    expect([...polite.querySelectorAll('.notice')].map((n) => n.textContent)).toEqual([
       expect.stringContaining('Info'),
       expect.stringContaining('Let op'),
-      expect.stringContaining('Mislukt'),
     ])
+    expect(assertive.querySelector('.notice')!.textContent).toContain('Mislukt')
+    // Geen eigen role per melding: dat zou dubbel voorlezen.
+    expect(notices().every((n) => !n.hasAttribute('role'))).toBe(true)
+  })
+
+  it('staat vóór de app in de focusvolgorde en niet als zwevende laag', () => {
+    const api = mount()
+    act(() => api.notify({ tone: 'warning', text: 'Groot plan' }))
+    const region = host!.querySelector('.notices')!
+    const main = host!.querySelector('.notice-main')!
+    expect(region.compareDocumentPosition(main) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(region.getAttribute('aria-label')).toBe('Meldingen')
   })
 
   it('vervangt een melding met hetzelfde id in plaats van ze te stapelen', () => {
@@ -56,7 +75,7 @@ describe('Notice', () => {
     act(() => api.notify({ id: 'grootte', tone: 'error', text: 'Vol' }))
     expect(notices()).toHaveLength(1)
     expect(notices()[0].textContent).toContain('Vol')
-    expect(notices()[0].getAttribute('role')).toBe('alert')
+    expect(notices()[0].closest('[aria-live]')!.getAttribute('aria-live')).toBe('assertive')
   })
 
   it('sluit via dismiss(id)', () => {
@@ -81,6 +100,20 @@ describe('Notice', () => {
     act(() => api.notify({ tone: 'error', text: 'Fout' }))
     key(notices()[0].querySelector('button')!, 'Escape')
     expect(notices()).toHaveLength(0)
+  })
+
+  it('zet na sluiten met het toetsenbord de focus op de volgende melding', async () => {
+    const api = mount()
+    act(() => {
+      api.notify({ tone: 'warning', text: 'Een' })
+      api.notify({ tone: 'warning', text: 'Twee' })
+    })
+    const first = notices()[0].querySelector('button')!
+    first.focus()
+    key(first, 'Escape')
+    await act(() => new Promise((r) => requestAnimationFrame(() => r(undefined))))
+    expect(notices()).toHaveLength(1)
+    expect(document.activeElement).toBe(notices()[0].querySelector('button'))
   })
 
   it('verdwijnt niet vanzelf: een melding over verwijderde inhoud mag niet onopgemerkt blijven', async () => {
