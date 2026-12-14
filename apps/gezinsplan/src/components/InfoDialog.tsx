@@ -173,8 +173,9 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
         ) : (
           <li>
             Om je werk niet kwijt te raken, bewaart je browser het plan in de <em>lokale opslag</em> (IndexedDB) van dit
-            toestel. Alleen jij (of wie dit toestel met hetzelfde browserprofiel gebruikt) kan daarbij. Zie de
-            cookieverklaring voor de details.
+            toestel, <strong>versleuteld</strong> met een sleutel die alleen op dit toestel staat. Wie een kopie van de
+            schijf of een back-up van het toestel maakt, kan het plan daarmee niet lezen. Zie de cookieverklaring voor de
+            details.
           </li>
         )}
         <li>
@@ -208,11 +209,15 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
       <ul>
         <li>Werk je op een gedeelde computer? Wis de gegevens van dit toestel als je klaar bent.</li>
         <li>
-          Een <code>.binnenzak</code>-bestand (en een ouder <code>.gpl</code>-bestand) is <strong>niet versleuteld</strong>.
-          Wie het bestand heeft, kan het lezen. Bewaar het op een veilige plek, volgens de afspraken van je organisatie.
+          Een gewoon <code>.binnenzak</code>-bestand (en een ouder <code>.gpl</code>-bestand) is <strong>niet
+          versleuteld</strong>: wie het bestand heeft, kan het lezen. Gaat een bestand het toestel uit (mail, USB-stick),
+          kies dan <em>Bestand &gt; Exporteren als versleuteld bestand</em>. Wie het opent, heeft dan de wachtwoordzin
+          nodig. Geef die zin nooit mee in dezelfde mail. Wij kunnen een vergeten zin niet herstellen.
         </li>
         <li>Volg de regels van je organisatie over het delen van afdrukken en afbeeldingen.</li>
       </ul>
+
+      {!shared && <EncryptionLimits />}
 
       <SharedDeviceSection shared={shared} />
 
@@ -224,6 +229,45 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
 
       <Contact />
     </article>
+  )
+}
+
+/**
+ * De eerlijke grenzen van de versleuteling (#12, spec versleuteling.md §1.2), in begrijpelijke
+ * taal. Waarom zo uitgebreid: wie een plan over een gezin bewaart, moet weten waar de bescherming
+ * ophoudt, niet alleen dat ze er is (ADR-0004).
+ */
+function EncryptionLimits() {
+  return (
+    <>
+      <h2>Wat de versleuteling wel en niet doet</h2>
+      <p>Het plan op dit toestel is altijd versleuteld. Dat beschermt tegen iemand die een kopie van de schijf, een back-up of je browsergegevens meeneemt. Het beschermt niet tegen alles:</p>
+      <ul>
+        <li>
+          Wie met <strong>hetzelfde browserprofiel</strong> op dit toestel werkt, ziet het plan gewoon: Gezinsplan opent het
+          vanzelf. Wil je dat niet, zet dan <em>Ontgrendelen met passkey</em> aan (Windows Hello, Touch ID, Face ID of de
+          pincode van je toestel), of gebruik een eigen gebruikersaccount op het toestel.
+        </li>
+        <li>
+          Zonder passkey staat de sleutel ook in de opslag van de browser. Iemand die het volledige browserprofiel kopieert
+          en er veel moeite in steekt, kan ze mogelijk terugvinden. Met een passkey staat de sleutel niet op het toestel.
+        </li>
+        <li>
+          Schadelijke software of een browserextensie die de pagina kan lezen, kan ook wat jij op het scherm ziet. Daar
+          helpt versleuteling niet tegen; houd je toestel en browser bijgewerkt.
+        </li>
+        <li>
+          Een zwakke wachtwoordzin voor een bestand is te raden. Kies er een van minstens vier losse woorden.
+        </li>
+        <li>
+          De naam en de grootte van een bestand, en wanneer het gemaakt en gewijzigd werd, blijven zichtbaar.
+        </li>
+        <li>
+          Er is <strong>geen herstel</strong>. Verlies je de passkey, wis je de browsergegevens of vergeet je de
+          wachtwoordzin, dan kan niemand het plan nog openen, ook wij niet. Bewaar daarom regelmatig een bestand.
+        </li>
+      </ul>
+    </>
   )
 }
 
@@ -271,6 +315,15 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
                 zodat er niets verloren gaat. Gezinsplan meldt zo'n kopie bij elke start, tot je ze verwijdert.
               </td>
               <td>Het plan: tot je het wist. Een kopie: tot je ze verwijdert of alles wist.</td>
+            </tr>
+            <tr>
+              <td><code>{IDB_DATABASES[1]}</code></td>
+              <td>IndexedDB</td>
+              <td>
+                De sleutel waarmee het plan op dit toestel versleuteld is (of, met een passkey, een versie die alleen je
+                passkey kan openen). Bevat niets uit je plan.
+              </td>
+              <td>Tot je de sitegegevens van je browser wist</td>
             </tr>
             <tr>
               <td><code>gezinsplan_page_size</code></td>

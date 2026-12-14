@@ -393,3 +393,34 @@ Nog open:
 1. **Wie leest de spec na** met security-ervaring (acceptatiecriterium). Tot dan blijft de status "Ontwerp" en gaat de PR niet uit draft. De bouw mag starten; wat de reviewer wijzigt aan §2 of §5 moet vóór de eerste release, omdat het bestandsformaat daarna vastligt.
 2. §1.2 punt 3: hoe goed beschermt een niet-exporteerbare `CryptoKey` in IndexedDB echt tegen een kopie van het volledige profiel, per browser? Dat is een vraag voor de reviewer, niet iets dat ik met zekerheid weet.
 3. Wie voert de manuele testmatrix (§8.3) uit, en op welke toestellen? Zonder Windows 11 met Hello en een Mac of iPhone met Touch ID of Face ID is het tweede acceptatiecriterium niet af te vinken.
+
+## 11. Bouwnotities (#12): afwijkingen en aanvullingen
+
+Wat de bouw anders of preciezer deed dan hierboven, met de reden. **Na te lezen door de security-reviewer**, samen met de rest van deze spec. Een aanvaarde ADR is nergens aangepast.
+
+1. **Waar `createEncryptedStore` staat** (§3.5 zegt `@binnenzak/core`): in `packages/connectors/src/encrypted.ts`. De wrapper implementeert `LocalStore` en gebruikt de fouten van de connectors; `@binnenzak/connectors` hangt al af van core, dus omgekeerd gaf een kring. De cryptografie zelf (`recordCrypto`, `keystore`, `passkey`, `fileCrypto`) staat wel in `packages/core/src/crypto/`.
+2. **`dekId`** (aanvulling op §3.2 en §3.3): elk sleutelrecord krijgt een willekeurig `dekId` (UUID, geen sleutelmateriaal), en de meta `dekId` zegt met welke DEK de records versleuteld zijn.
+   - Herstel na een onderbreking tussen stap 5 en 6: de app kiest het record waarvan het `dekId` gelijk is aan de meta, in plaats van "één record proberen te openen met `dek`". Dat werkt ook zonder records, en zonder te raden.
+   - Elke schrijfactie met versleutelde tekst controleert in dezelfde transactie dat de meta `dekId` nog die van de eigen sleutel is (`metaEquals`). Waarom: zet tabblad A de passkey aan terwijl tabblad B openstaat, dan zou B anders met de oude DEK blijven schrijven, en is dat record na de wissel onleesbaar. Nu krijgt B een conflict en vraagt het te herladen.
+   - Een `dek-nieuw` dat niet bij de meta hoort, laat de sleutelbron staan (een ander tabblad kan net in stap 4 of 5 zitten). Een volgende poging om aan te zetten ruimt het op. Restrisico: twee tabbladen die tegelijk de passkey aanzetten; stap 6 zet `dek-nieuw` dan terug als het verdween.
+3. **Een onversleuteld record na `encryptedV1`** (§3.5): de wrapper verplaatst het versleuteld naar de back-ups (reden `onversleuteld`) en geeft daarna `NotFoundError`, niet `StorageError('Onversleuteld')`. Zo volgt de app het pad van een onleesbaar record van #11 (lege start, kopie gemeld), wat test 7 vraagt. Een `StorageError` zou de hele opslag onbruikbaar maken.
+4. **Een record dat niet te ontsleutelen is** (andere sleutel, gewijzigd, ander id): code `sleutel-kwijt`. Het record wordt nooit verwijderd of overschreven. Een back-up die niet te ontsleutelen is, blijft zichtbaar (als ciphertext), zodat ze niet stil op het toestel achterblijft.
+5. **`replaceTexts`** vervangt de tekst van **alle** documenten en back-ups en weigert (ConflictError) bij elke afwijking: een etag, een document of back-up erbij of eraf. De etag blijft gelijk: de inhoud verandert niet, alleen de vorm.
+6. **Nieuwe codes** naast §6: `zin-te-lang` (§4.2 noemt een maximum van 1024 tekens maar geen code) en `vergrendeld` (intern signaal voor het ontgrendelscherm).
+7. **Leesgrens voor de salt:** hoogstens 1024 bytes (§5.1 zegt alleen "≥ 16 bytes").
+8. **Base64:** het schema en `isValidEnvelope` gebruiken het eenvoudige patroon `^[A-Za-z0-9+/]*={0,2}$`. Een strenger patroon met geneste herhaling liep vast (stack overflow) op een payload van ±10 MB. De strenge controle (lengte, padding, canonieke vorm) doet `crypto/base64.ts` vóór het ontsleutelen.
+9. **Ontsleutelen behoudt een BOM** in een record (`ignoreBOM`): de contractsuite van #11 vraagt een byte-gelijke back-up.
+10. **Bestandsnaam bij een versleutelde export:** `gezinsplan-versleuteld.binnenzak`, niet de naam van het kind. De naam blijft zichtbaar naast de ciphertext (§1.2 punt 7).
+11. **Bewaren na het versleutelen** gebeurt met een aparte klik: PBKDF2 duurt tot ±1 s, en de bestandskiezer vraagt een vers gebruikersgebaar.
+12. **Tweede PRF-bevestiging** (§3.4): als `create` geen uitvoer geeft, vraagt de UI de `get` met een eigen knop, niet automatisch. Zonder nieuwe klik kan Safari de tweede vraag weigeren. Dat is niet geverifieerd op een echt toestel (§8.3).
+13. **Wissen** ("Gegevens van dit toestel wissen") wist records, back-ups en meta, maar niet de sleutel. Waarom: een ander open tabblad gebruikt ze nog; zonder inhoud verraadt ze niets. "Opnieuw beginnen" op het ontgrendelscherm wist wel de sleutel. In de modus `shared` (#13) worden beide databases gewist.
+14. **Axe** (§8.2) draait niet: er is geen axe-dependency en dit issue voegt er geen toe. De E2E-tests controleren het toetsenbord expliciet.
+15. **WebKit** (§8.2) draait niet in de E2E-tests: de Playwright-config gebruikt bewust alleen de Chrome van het toestel (geen browserdownloads, ADR-0010). Safari zit in de manuele matrix (§8.3).
+
+## 12. Voor de DPIA (#32)
+
+- **Waar staat wat:** het plan en de kopieën in IndexedDB `binnenzak-gezinsplan`, versleuteld met AES-GCM. De sleutel in `binnenzak-gezinsplan-sleutels`: als niet-exporteerbare `CryptoKey` (laag 1), of omhuld met een sleutel uit de passkey (laag 2). Onversleuteld blijven alleen ID's en vlaggen (`current`, `migratedFromLocalStorage`, `encryptedV1`, `dekId`) en de recordnaam `gezinsplan`.
+- **Geen verwerking door binnenzak:** geen netwerkverkeer voor de versleuteling. WebAuthn praat met de authenticator van het toestel. Geen nieuwe dependency, geen nieuw domein, geen wijziging aan de CSP.
+- **Passkey:** bevat geen naam of e-mail (vaste naam "Gezinsplan op dit toestel"). Een gesynchroniseerde passkey (iCloud, Google) staat bij die leverancier, onder het account van de gebruiker; de omhulde sleutel staat alleen op dit toestel.
+- **Grenzen:** §1.2, in begrijpelijke taal ook in de privacyverklaring van de app ("Wat de versleuteling wel en niet doet").
+- **Geen herstel, geen escrow** (ADR-0004 alternatief D): verlies van de passkey, de browsergegevens of de wachtwoordzin is verlies van de gegevens. De back-upherinnering (B-03) blijft nodig.
