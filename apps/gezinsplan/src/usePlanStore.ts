@@ -10,6 +10,7 @@ import {
   APP_ID,
   commentsOf,
   historyOf,
+  mergeDocumentMeta,
   newDocumentMeta,
   serializePlan,
   withCollaboration,
@@ -140,7 +141,10 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
   const [removedImages, setRemovedImages] = useState(0)
   const [recovered, setRecovered] = useState<Recovered[]>([])
   const lastKey = useRef<{ key: string; at: number } | null>(null)
-  // Naam van wie nu bewerkt, in het geheugen en nooit bewaard (gedeelde toestellen, ADR-0007).
+  // Naam van wie nu bewerkt. Het veld zelf onthouden we niet tussen sessies (op een gedeeld
+  // toestel zou de volgende gebruiker anders met de naam van de vorige werken, ADR-0007). Let op:
+  // de naam komt wel als `by` in history[] en comments[] van het document, en dat document
+  // bewaart de autosave in IndexedDB (behalve in de modus `shared`). De UI zegt dat ook zo.
   // Zodra aanmelden bestaat, komt ze uit het M365- of Google-account (architectuur §6.4).
   const [author, setAuthorState] = useState<string | null>(null)
   const authorRef = useRef<string | null>(null)
@@ -280,16 +284,30 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
    * Replaces the whole plan (open file, new plan, example). Undoable. Without `meta` it is a new
    * document; with `meta` (from an opened file) its envelope fields and unknown fields are kept.
    * Leaves read-only mode. Ignored while loading: the loaded plan would overwrite it.
+   *
+   * Opent een bestand met hetzelfde document-id als het lopende plan, dan is het een andere
+   * versie van hetzelfde document (bv. de kopie van een collega). Waarom samenvoegen: anders
+   * verdwijnen de opmerkingen en geschiedenis van de versie die nu open staat (#24, ADR-0006
+   * laag 1). Alleen die twee lijsten worden samengevoegd, en dat is puur toevoegen. De inhoud
+   * van het plan komt uit het geopende bestand, zoals voorheen; kiezen tussen twee versies van de
+   * inhoud hoort bij het samenvoegscherm (laag 2) en niet bij dit issue. Ongedaan maken brengt de
+   * vorige toestand volledig terug.
    */
   const replace = useCallback((plan: FamilyPlan, meta?: DocumentMeta) => {
     if (statusRef.current !== 'ready') return
     lastKey.current = null
     setReadOnlyBoth(null)
-    setHistory((h) => ({
-      past: [...h.past, h.present].slice(-HISTORY_LIMIT),
-      present: { plan: normalizePlan(plan), meta: meta ?? newDocumentMeta() },
-      future: [],
-    }))
+    setHistory((h) => {
+      const sameDocument = meta !== undefined && plan.id === h.present.plan.id
+      return {
+        past: [...h.past, h.present].slice(-HISTORY_LIMIT),
+        present: {
+          plan: normalizePlan(plan),
+          meta: meta === undefined ? newDocumentMeta() : sameDocument ? mergeDocumentMeta(meta, h.present.meta) : meta,
+        },
+        future: [],
+      }
+    })
   }, [setReadOnlyBoth])
 
   /** Shows a plan from a newer version without making it editable, and without saving it. */
@@ -476,6 +494,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     storageUnavailable: unavailable,
     update,
     /** Opmerkingen en geschiedenis van het eigen document (#24). */
+    /** Envelopvelden van het eigen document (voor tests en samenvoegen). */
+    documentMeta: history.present.meta,
     comments: commentsOf(history.present.meta),
     fileHistory: historyOf(history.present.meta),
     author,
