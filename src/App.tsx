@@ -3,7 +3,7 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { emptyPlan, encodeGpl, examplePlan, findAspect, pageSizeMm, parseGpl, stepsFor, stripHtml } from './model'
+import { emptyPlan, encodeGpl, examplePlan, findAspect, pageSizeMm, parseGplReport, stepsFor, stripHtml } from './model'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
@@ -23,6 +23,10 @@ const isTyping = (el: EventTarget | null) =>
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
 const TEXT_OPEN_FAILED = 'Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?'
 const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
+const textImagesRemoved = (n: number) =>
+  n === 1
+    ? '1 afbeelding van een externe website werd verwijderd. Voeg ze opnieuw toe als bestand.'
+    : `${n} afbeeldingen van een externe website werden verwijderd. Voeg ze opnieuw toe als bestand.`
 
 function App() {
   return (
@@ -35,7 +39,13 @@ function App() {
 function PlanApp() {
   const notice = useNotice()
   const store = usePlanStore()
-  const { plan, update, replace, undo, redo } = store
+  const { plan, update, replace, undo, redo, loadRemovedImages } = store
+  const { notify: showNotice } = notice
+
+  // Images that were dropped from the autosave (#4): say so once instead of losing them silently.
+  useEffect(() => {
+    if (loadRemovedImages > 0) showNotice({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(loadRemovedImages) })
+  }, [loadRemovedImages, showNotice])
   const [mode, setMode] = useState<Mode>('overview')
   const [step, setStep] = useState(0)
   const [focusId, setFocusId] = useState<string | null>(null)
@@ -122,8 +132,10 @@ function PlanApp() {
       const reader = new FileReader()
       reader.onload = () => {
         try {
-          replace(parseGpl(String(reader.result)))
+          const { plan: opened, removedImages } = parseGplReport(String(reader.result))
+          replace(opened)
           setStep(0)
+          if (removedImages > 0) notice.notify({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(removedImages) })
         } catch (error) {
           // Alleen het fouttype loggen: een SyntaxError van JSON.parse bevat een stuk van de invoer (ADR-0001).
           console.error('Openen mislukt:', error instanceof Error ? error.name : 'onbekende fout')

@@ -84,10 +84,19 @@ purify.addHook('uponSanitizeAttribute', (node, data) => {
   }
 })
 
+/*
+ * Number of <img> elements removed during the current sanitize() call. DOMPurify runs
+ * synchronously and JS is single-threaded, so a module-level counter cannot mix up two calls.
+ * Why count at all: the removal itself is the security guarantee, but silently dropping
+ * images is data loss from the user's point of view (#4). The UI uses the count to say so.
+ */
+let removedImages = 0
+
 purify.addHook('afterSanitizeAttributes', (node) => {
   const tag = node.nodeName.toLowerCase()
   if (tag === 'img' && !node.hasAttribute('src')) {
     // An image without an allowed source is removed entirely instead of left as a broken box.
+    removedImages++
     node.remove()
   } else if (tag === 'a') {
     // Never give the opened page a handle to this window nor leak where the link was clicked.
@@ -96,9 +105,26 @@ purify.addHook('afterSanitizeAttributes', (node) => {
   }
 })
 
+export interface SanitizeReport {
+  html: string
+  /**
+   * <img> elements dropped because their source was not an embedded raster data-URL
+   * (external URL, SVG, missing src). Only <img> is counted: other image vectors (svg
+   * <image>, <picture>, CSS) are removed as well but are not something the editor produces.
+   */
+  removedImages: number
+}
+
+/** Like sanitizeHtml, but also reports how many images were removed. */
+export function sanitizeHtmlReport(html: unknown): SanitizeReport {
+  // Deliberately no String(html): an object's toString() could smuggle in markup.
+  if (typeof html !== 'string' || html === '') return { html: '', removedImages: 0 }
+  removedImages = 0
+  const clean = purify.sanitize(html, CONFIG)
+  return { html: clean, removedImages }
+}
+
 /** Returns `html` reduced to the safe subset the editor uses. Non-strings yield ''. */
 export function sanitizeHtml(html: unknown): string {
-  // Deliberately no String(html): an object's toString() could smuggle in markup.
-  if (typeof html !== 'string' || html === '') return ''
-  return purify.sanitize(html, CONFIG)
+  return sanitizeHtmlReport(html).html
 }

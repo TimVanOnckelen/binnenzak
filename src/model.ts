@@ -1,7 +1,7 @@
 import qrcode from 'qrcode-generator'
 import type { FamilyPlan, LifeAspect, Detail, DetailSection, PageOrientation, PageSize } from './types'
 import { COLORS } from './constants'
-import { isSafeImageDataUrl, sanitizeHtml } from './sanitize'
+import { isSafeImageDataUrl, sanitizeHtmlReport } from './sanitize'
 
 export const newId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -126,22 +126,36 @@ export const moveItem = <T,>(list: T[], index: number, delta: number) => {
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 const asArray = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
 
+export interface NormalizeReport {
+  plan: FamilyPlan
+  /** Images dropped because they were not embedded data-URLs (content and photo), see #4. */
+  removedImages: number
+}
+
 /**
  * Normalizes plans from localStorage/.gpl files (old string details, missing ids, dates).
  * Input is untrusted (a .gpl file can be crafted), so every field that ends up as
  * markup, URL or CSS is validated here. Rendering sanitizes again (defence in depth).
+ * Also reports how many images were removed, so the UI can tell the user instead of
+ * dropping them silently (#4).
  */
-export function normalizePlan(raw: FamilyPlan): FamilyPlan {
+export function normalizePlanReport(raw: FamilyPlan): NormalizeReport {
+  let removedImages = 0
+  const clean = (html: unknown) => {
+    const r = sanitizeHtmlReport(html)
+    removedImages += r.removedImages
+    return r.html
+  }
   const fixDetails = (details: (Detail | string)[]): Detail[] =>
     details.map((d) =>
       typeof d === 'string'
-        ? { id: newId(), content: sanitizeHtml(d) }
+        ? { id: newId(), content: clean(d) }
         : {
             ...d,
             id: d.id || newId(),
-            content: sanitizeHtml(d.content),
+            content: clean(d.content),
             sections: d.sections
-              ? asArray<DetailSection>(d.sections).map((s) => ({ ...s, id: s.id || newId(), content: sanitizeHtml(s.content) }))
+              ? asArray<DetailSection>(d.sections).map((s) => ({ ...s, id: s.id || newId(), content: clean(s.content) }))
               : undefined,
           },
     )
@@ -162,29 +176,40 @@ export function normalizePlan(raw: FamilyPlan): FamilyPlan {
     subAspects: a.subAspects ? asArray<LifeAspect>(a.subAspects).map(fixAspect) : undefined,
   })
   const member = raw.familyMember ?? { id: 'member-1', name: '' }
-  return {
+  // The photo is used as <img src>; an external URL would leak that the plan is opened.
+  const photo = isSafeImageDataUrl(member.photo) ? member.photo : undefined
+  if (!photo && member.photo) removedImages++
+  const plan: FamilyPlan = {
     ...raw,
-    familyMember: {
-      ...member,
-      // The photo is used as <img src>; an external URL would leak that the plan is opened.
-      photo: isSafeImageDataUrl(member.photo) ? member.photo : undefined,
-    },
+    familyMember: { ...member, photo },
     aspects: asArray<LifeAspect>(raw.aspects).map(fixAspect),
     createdAt: new Date(raw.createdAt ?? Date.now()),
     updatedAt: new Date(raw.updatedAt ?? Date.now()),
   }
+  return { plan, removedImages }
 }
 
-/** Serializes a plan to the .gpl file format (base64 of UTF-8 JSON). */
-export const encodeGpl = (plan: FamilyPlan): string => btoa(unescape(encodeURIComponent(JSON.stringify(plan))))
+/** normalizePlanReport without the count, for callers that have nothing to tell the user. */
+export const normalizePlan = (raw: FamilyPlan): FamilyPlan => normalizePlanReport(raw).plan
 
-/** Parses and normalizes (= sanitizes) the contents of a .gpl file. Throws on invalid input. */
-export function parseGpl(text: string): FamilyPlan {
+/**
+ * Serializes a plan to the .gpl file format (base64 of UTF-8 JSON).
+ * Normalizes first: the file is the sink that leaves the app, so it must never contain an
+ * external image even if some code path put one in the state (#4, defence in depth).
+ */
+export const encodeGpl = (plan: FamilyPlan): string =>
+  btoa(unescape(encodeURIComponent(JSON.stringify(normalizePlan(plan)))))
+
+/** Parses and normalizes (= sanitizes) a .gpl file and reports removed images. Throws on invalid input. */
+export function parseGplReport(text: string): NormalizeReport {
   const json = decodeURIComponent(escape(atob(text.trim())))
   const data: unknown = JSON.parse(json)
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Geen geldig plan')
-  return normalizePlan(data as FamilyPlan)
+  return normalizePlanReport(data as FamilyPlan)
 }
+
+/** Parses and normalizes (= sanitizes) the contents of a .gpl file. Throws on invalid input. */
+export const parseGpl = (text: string): FamilyPlan => parseGplReport(text).plan
 
 export function examplePlan(): FamilyPlan {
   const plan = emptyPlan()

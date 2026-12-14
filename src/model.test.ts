@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { encodeGpl, normalizePlan, parseGpl, qrImage } from './model'
+import { encodeGpl, normalizePlan, normalizePlanReport, parseGpl, parseGplReport, qrImage } from './model'
 import type { FamilyPlan } from './types'
 
 const PNG =
@@ -106,5 +106,74 @@ describe('qrImage', () => {
     expect(div.querySelectorAll('img').length).toBe(1)
     expect(div.querySelector('[onerror]')).toBeNull()
     expect(div.querySelector('img')?.getAttribute('alt')).toBe('QR-code: "><img src=x onerror=alert(1)>')
+  })
+})
+
+describe('#4: een plan bevat na opslaan geen externe afbeeldingen', () => {
+  const external = () => ({
+    id: 'p',
+    familyMember: { id: 'm', name: 'Sam', photo: 'https://tracker.example/foto.jpg' },
+    aspects: [
+      {
+        id: 'a',
+        title: 'School',
+        color: '#4ECDC4',
+        details: [
+          {
+            id: 'd',
+            content: `<p>x</p><img src="https://tracker.example/1.png"><img src="//tracker.example/2.png"><img src="${PNG}" srcset="http://tracker.example/3.png 2x">`,
+            sections: [{ id: 's', title: 'K', content: '<img src="http://tracker.example/4.png">' }],
+          },
+          '<img src="https://tracker.example/5.png">',
+        ],
+        subAspects: [{ id: 'b', title: 'Sub', color: '#4ECDC4', details: [{ id: 'e', content: '<img src="https://tracker.example/6.png">' }] }],
+      },
+    ],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  })
+
+  const expectNoExternal = (json: string) => {
+    expect(json).not.toMatch(/tracker\.example/)
+    expect(json).not.toMatch(/src=\\?"(?:https?:)?\/\//i)
+    expect(json).not.toMatch(/srcset/i)
+  }
+
+  it('normalizePlanReport verwijdert ze en telt ze (inhoud, kolommen, sub-domeinen en foto)', () => {
+    const { plan, removedImages } = normalizePlanReport(external() as unknown as FamilyPlan)
+    expectNoExternal(JSON.stringify(plan))
+    // 1, 2 (detail) + 4 (kolom) + 5 (oude string) + 6 (sub-domein) + foto = 6; de data-URL blijft.
+    expect(removedImages).toBe(6)
+    expect(plan.aspects[0].details[0].content).toContain(PNG)
+    expect(plan.familyMember.photo).toBeUndefined()
+  })
+
+  it('normalizePlan geeft hetzelfde plan als normalizePlanReport', () => {
+    const raw = external() as unknown as FamilyPlan
+    // Oude string-details krijgen een nieuw id, dus ids buiten beschouwing laten.
+    const withoutIds = (p: FamilyPlan) => JSON.stringify(p).replace(/"id":"[^"]*"/g, '')
+    expect(withoutIds(normalizePlan(raw))).toBe(withoutIds(normalizePlanReport(raw).plan))
+  })
+
+  it('telt een lege of ontbrekende foto niet als verwijderd', () => {
+    const raw = { ...external(), familyMember: { id: 'm', name: 'x', photo: '' }, aspects: [] }
+    expect(normalizePlanReport(raw as unknown as FamilyPlan).removedImages).toBe(0)
+    const raw2 = { ...raw, familyMember: { id: 'm', name: 'x' } }
+    expect(normalizePlanReport(raw2 as unknown as FamilyPlan).removedImages).toBe(0)
+  })
+
+  it('parseGplReport meldt hoeveel afbeeldingen verwijderd werden bij het openen', () => {
+    const file = btoa(unescape(encodeURIComponent(JSON.stringify(external()))))
+    const { plan, removedImages } = parseGplReport(file)
+    expect(removedImages).toBe(6)
+    expectNoExternal(JSON.stringify(plan))
+  })
+
+  it('encodeGpl schrijft nooit een externe afbeelding weg, ook niet als de state er toch een bevat', () => {
+    // Simuleert een codepad dat normalizePlan omzeilt: de sink zelf moet veilig zijn.
+    const file = encodeGpl(external() as unknown as FamilyPlan)
+    const json = decodeURIComponent(escape(atob(file)))
+    expectNoExternal(json)
+    expect(json).toContain(PNG)
   })
 })
