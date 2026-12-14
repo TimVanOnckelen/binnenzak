@@ -28,12 +28,27 @@ export interface NoticeInput {
    * is een gebruikersgebaar, zodat de knop een bestandskiezer mag openen. Sluit de melding niet
    * zelf: dat beslist de oproeper.
    */
-  action?: { label: string; onSelect: () => void }
+  action?: NoticeAction
+  /** Extra knoppen na `action` (bv. "Kopie verwijderen"), met dezelfde regels. */
+  actions?: NoticeAction[]
+}
+
+export interface NoticeAction {
+  label: string
+  onSelect: () => void
 }
 
 export interface NoticeApi {
+  /** Toont een melding. Een melding met een bestaand id wordt op haar plaats vervangen. */
   notify: (notice: NoticeInput) => void
+  /** Haalt een melding weg zonder iets aan de focus te doen (voor meldingen die vanzelf kloppen of niet). */
   dismiss: (id: string) => void
+  /**
+   * Haalt een melding weg na een handeling van de gebruiker in die melding (bv. een actieknop
+   * die slaagde). Stond de focus in de meldingen, dan gaat ze naar dezelfde plek als na de
+   * sluitknop, in plaats van op <body> te vallen (WCAG 2.4.3).
+   */
+  close: (id: string) => void
 }
 
 export const NoticeContext = createContext<NoticeApi | null>(null)

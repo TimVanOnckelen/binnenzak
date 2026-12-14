@@ -31,12 +31,14 @@ export function Notice({
   tone,
   text,
   action,
+  actions,
   onClose,
 }: {
   id?: string
   tone: NoticeTone
   text: string
   action?: NoticeInput['action']
+  actions?: NoticeInput['actions']
   onClose: () => void
 }) {
   // Escape op de hele melding, niet alleen op de sluitknop: de knop is het enige focusbare
@@ -52,11 +54,11 @@ export function Notice({
     <div className={`notice notice-${tone}`} data-notice-id={id} onKeyDown={onKeyDown}>
       <span className="notice-tone">{TONE_LABEL[tone]}</span>
       <span className="notice-text">{text}</span>
-      {action && (
-        <button type="button" className="link-btn inline notice-action" onClick={action.onSelect}>
-          {action.label}
+      {[...(action ? [action] : []), ...(actions ?? [])].map((a) => (
+        <button key={a.label} type="button" className="link-btn inline notice-action" onClick={a.onSelect}>
+          {a.label}
         </button>
-      )}
+      ))}
       <button type="button" className="icon-btn small" aria-label="Melding sluiten" onClick={onClose}>
         ×
       </button>
@@ -88,12 +90,39 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     const id = n.id ?? `notice-${++counter.current}`
     const { focus, ...rest } = n
     if (focus) pendingFocus.current = id
-    setNotices((list) => [...list.filter((x) => x.id !== id), { ...rest, id }].slice(-MAX_VISIBLE))
+    // Een bestaande melding op haar plaats vervangen: verplaatsen zou het DOM-element verhuizen,
+    // en een knop met de focus verliest die dan in sommige browsers (WCAG 2.4.3).
+    setNotices((list) =>
+      list.some((x) => x.id === id)
+        ? list.map((x) => (x.id === id ? { ...rest, id } : x))
+        : [...list, { ...rest, id }].slice(-MAX_VISIBLE),
+    )
   }, [])
 
   const dismiss = useCallback((id: string) => setNotices((list) => list.filter((x) => x.id !== id)), [])
 
-  const api: NoticeApi = useMemo(() => ({ notify, dismiss }), [notify, dismiss])
+  // Na sluiten mag de focus niet op <body> vallen (WCAG 2.4.3): eerst naar de eerste knop van een
+  // volgende melding, zodat iemand ze snel na elkaar kan afhandelen; is er geen meer, dan terug
+  // naar waar de gebruiker vandaan kwam; bestaat dat niet meer, naar de inhoud. Gedeeld door de
+  // sluitknop en door `close` (een actie die de melding afhandelt), zodat beide hetzelfde doen.
+  const close = useCallback((id: string) => {
+    const region = regionRef.current
+    const hadFocus = !!region && region.contains(document.activeElement)
+    dismiss(id)
+    if (!hadFocus || !region) return
+    requestAnimationFrame(() => {
+      const next = region.querySelector<HTMLButtonElement>('.notice button')
+      if (next) return next.focus()
+      const origin = lastOutside.current
+      if (origin && origin.isConnected && !origin.closest('[inert], [hidden]') && !(origin as HTMLButtonElement).disabled) {
+        origin.focus()
+        if (document.activeElement === origin) return
+      }
+      mainRef.current?.focus()
+    })
+  }, [dismiss])
+
+  const api: NoticeApi = useMemo(() => ({ notify, dismiss, close }), [notify, dismiss, close])
 
   // Een fout na een handeling van de gebruiker (afbeelding invoegen, foto kiezen, exporteren)
   // krijgt op vraag van de oproeper meteen de focus: de melding staat bovenaan, ver van de plek
@@ -138,28 +167,10 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('keydown', onKeyDown, true)
   }, [])
 
-  // Na sluiten met het toetsenbord mag de focus niet op <body> vallen (WCAG 2.4.3): eerst naar de
-  // sluitknop van een volgende melding, zodat iemand ze snel na elkaar kan wegklikken; is er geen
-  // meer, dan terug naar waar de gebruiker vandaan kwam; bestaat dat niet meer, naar de inhoud.
-  const closeByUser = (id: string) => {
-    const region = regionRef.current
-    const hadFocus = !!region && region.contains(document.activeElement)
-    dismiss(id)
-    if (!hadFocus || !region) return
-    requestAnimationFrame(() => {
-      const next = region.querySelector<HTMLButtonElement>('.notice button')
-      if (next) return next.focus()
-      const origin = lastOutside.current
-      if (origin && origin.isConnected && !origin.closest('[inert], [hidden]') && !(origin as HTMLButtonElement).disabled) {
-        origin.focus()
-        if (document.activeElement === origin) return
-      }
-      mainRef.current?.focus()
-    })
-  }
-
   const render = (list: ShownNotice[]) =>
-    list.map((n) => <Notice key={n.id} id={n.id} tone={n.tone} text={n.text} action={n.action} onClose={() => closeByUser(n.id)} />)
+    list.map((n) => (
+      <Notice key={n.id} id={n.id} tone={n.tone} text={n.text} action={n.action} actions={n.actions} onClose={() => close(n.id)} />
+    ))
 
   return (
     <NoticeContext.Provider value={api}>
