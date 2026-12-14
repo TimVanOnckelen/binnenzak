@@ -1,10 +1,39 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { wipeOrigin, type WipeResult } from '@binnenzak/core'
 import './index.css'
 import App from './App.tsx'
+import { DeviceSessionContext, browserWipeDeps, isSessionEndedUrl, readBuildPolicy, type DeviceSession } from './deviceMode'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+const policy = readBuildPolicy()
+
+/**
+ * Modus "gedeeld toestel" (#13, ADR-0007): eerst alle restanten van deze origin wissen, zonder ze
+ * te lezen, en pas daarna renderen. Waarom vóór de render: zo kan geen enkel onderdeel van de app
+ * een oud plan, een oude instelling of een oude cache inlezen en tonen. sessionStorage blijft
+ * (later de MSAL-cache, #21); die wordt bij afmelden en inactiviteit gewist.
+ */
+async function startWipe(): Promise<WipeResult | null> {
+  if (policy.mode !== 'shared') return null
+  try {
+    return await wipeOrigin(browserWipeDeps(false))
+  } catch {
+    // wipeOrigin vangt zelf alles op; dit is een vangnet. De app start dan toch, in het geheugen.
+    return { ok: false, failed: ['indexeddb'] }
+  }
+}
+
+void startWipe().then((wipe) => {
+  const session: DeviceSession = {
+    policy,
+    startWipe: wipe,
+    sessionEnded: policy.mode === 'shared' && isSessionEndedUrl(window.location.search),
+  }
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <DeviceSessionContext.Provider value={session}>
+        <App />
+      </DeviceSessionContext.Provider>
+    </StrictMode>,
+  )
+})
