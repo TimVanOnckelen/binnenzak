@@ -1,6 +1,6 @@
 # ADR-0008: Hosting bij een EU-provider
 
-- **Status:** Aanvaard (keuze van de provider open, Q-03)
+- **Status:** Vervangen door [ADR-0010](0010-europese-leveranciers.md): "echt Europees", niet alleen gehost in de EU
 - **Datum:** 2026-12-14
 - **Beslissers:** Tim
 - **Gerelateerd:** architectuur §8; ADR-0001, ADR-0005; B-05; [#2](https://github.com/TimVanOnckelen/gezinsplan/issues/2)

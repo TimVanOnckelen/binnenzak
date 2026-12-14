@@ -10,7 +10,9 @@
 | B-02 | **binnenzak is een werkinstrument, geen dossier.** Het eindresultaat gaat als PDF naar het officiële cliëntdossier. | Bewaartermijnen, inzagerecht en archivering blijven bij het dossiersysteem van de voorziening. De PDF-export is een kernfunctie en moet "dossierwaardig" zijn: datum, versie, auteur(s) en paginanummers. |
 | B-03 | **Met een organisatielicentie is cloudopslag (OneDrive/SharePoint) de standaard.** In de gratis versie werkt de gebruiker lokaal, en de app herinnert regelmatig aan een back-up. | Bij een licentie toont de opslagkeuze eerst de cloud. Lokaal kan alleen als de organisatie het toelaat. De gratis versie toont na 7 dagen zonder export een herinnering om een back-up te maken. |
 | B-04 | **Versleuteling zonder drempel.** Standaard gebruikt de app een niet-exporteerbare toestelsleutel (WebCrypto), en de gebruiker merkt daar niets van. Wie extra beveiliging wil, ontgrendelt met een passkey (Windows Hello, Touch ID of Face ID via de PRF-extensie van WebAuthn). Een wachtwoordzin is er alleen voor losse bestanden die je doorstuurt. | Er is geen verplichte wachtwoordzin, wat de toegankelijkheid ten goede komt. Waar de PRF-extensie ontbreekt, valt de app terug op enkel de toestelsleutel. Dat moet in de documentatie: de toestelsleutel beschermt tegen het kopiëren van bestanden, niet tegen iemand die in hetzelfde browserprofiel zit. Daarvoor dient B-01. |
-| B-05 | **Hosting bij een EU-provider** voor zowel de statische apps als de licentie-API. | We verlaten Vercel. Kandidaten zijn Scaleway, OVH en Bunny. De CSP-headers komen in de config van de gekozen host in plaats van in `vercel.json`. |
+| B-05 | *(Aangescherpt door B-23.)* **Hosting bij een EU-provider** voor zowel de statische apps als de licentie-API. | We verlaten Vercel. Kandidaten zijn Scaleway, OVH en Bunny. De CSP-headers komen in de config van de gekozen host in plaats van in `vercel.json`. |
+
+| B-23 | **Echt Europese leveranciers** (ADR-0010): een entiteit en hoofdzetel in de EU, geen toegang van buiten de EU, verwerking enkel in de EU (ook edge, CDN en logs), Europese subverwerkers, en een contract onder EU-recht. Alleen leveranciers zonder klantgegevens kunnen een gedocumenteerde uitzondering krijgen (GitHub, Anthropic). | [Leveranciersregister](leveranciers.md). Hosting: Bunny.net als Bunny E2 en E3 schriftelijk bevestigt, anders Scaleway. |
 
 ## Gebruik en toestellen
 
@@ -67,7 +69,8 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 | [0005 Licenties](../adr/0005-licenties-gescheiden-controlevlak-offline-jwt.md) | B-10, B-11, B-13, B-15 |
 | [0006 Samenwerken](../adr/0006-samenwerken-asynchroon-via-organisatiecloud.md) | Architectuur §6.4 |
 | [0007 Gedeelde toestellen](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md) | B-01 |
-| [0008 EU-hosting](../adr/0008-hosting-bij-eu-provider.md) | B-05 |
+| [0008 EU-hosting](../adr/0008-hosting-bij-eu-provider.md) | B-05 (vervangen door 0010) |
+| [0010 Europese leveranciers](../adr/0010-europese-leveranciers.md) | B-05, B-23 |
 | [0009 FSL](../adr/0009-source-available-onder-fsl.md) | B-12 |
 
 ## Scope van de pilot (eerste betaalde versie)
@@ -87,6 +90,6 @@ Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
 
 - **Q-01** De prijzen per staffel (bedragen) en de grenzen tussen de staffels.
 - **Q-02** Wie in de pilotorganisatie de beheerder voor Entra is en wie de DPO. Plan het overleg met de DPO vroeg, met het DPIA-sjabloon.
-- **Q-03** De keuze van de EU-host (Scaleway, OVH of Bunny), na een kostenvergelijking.
+- **Q-03** De hostkeuze: Bunny.net als die E2 en E3 schriftelijk bevestigt (ADR-0010), anders Scaleway. Zie het [leveranciersregister](leveranciers.md).
 - **Q-04** Welke startsjablonen we meeleveren, en of we de namen van methodieken mogen gebruiken.
 - **Q-05** De wettelijke status van een vzw onder de FSL-licentie: is intern gebruik door de voorziening volledig toegelaten? Laat dat nakijken.

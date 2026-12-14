@@ -9,6 +9,8 @@ Gezinsplan is de eerste app van **binnenzak**: kleine, privacy-first tools voor 
 - netwerkverkeer gaat alleen naar de toegestane domeinen (Microsoft, Google en onze licentie-API), en naar de licentie-API nooit met inhoud;
 - logs, foutmeldingen en diagnoserapporten bevatten nooit inhoud, namen of e-mailadressen.
 
+- **elke nieuwe externe dienst of leverancier moet echt Europees zijn** ([ADR-0010](docs/adr/0010-europese-leveranciers.md)) en eerst in het [leveranciersregister](docs/specs/leveranciers.md) staan.
+
 Twijfel je, stop dan en meld het in plaats van een workaround te bouwen.
 
 ## Waar staat wat
