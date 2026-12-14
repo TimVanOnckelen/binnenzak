@@ -1,3 +1,4 @@
+import { Button } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FiMinimize, FiZoomIn, FiZoomOut } from 'react-icons/fi'
@@ -444,15 +445,15 @@ export const PlanPreview = forwardRef<
       </div>
     </div>
     <div className="pv-zoom">
-      <button type="button" className="icon-btn" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} aria-disabled={zoom <= 1} onClick={() => zoom > 1 && zoomTo(zoom / ZOOM_STEP)}>
+      <Button variant="icon" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} aria-disabled={zoom <= 1} onClick={() => zoom > 1 && zoomTo(zoom / ZOOM_STEP)}>
         <FiZoomOut aria-hidden />
-      </button>
-      <button type="button" className="icon-btn" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1} onClick={() => zoom !== 1 && zoomTo(1)}>
+      </Button>
+      <Button variant="icon" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1} onClick={() => zoom !== 1 && zoomTo(1)}>
         <FiMinimize aria-hidden />
-      </button>
-      <button type="button" className="icon-btn" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} aria-disabled={zoom >= ZOOM_MAX} onClick={() => zoom < ZOOM_MAX && zoomTo(zoom * ZOOM_STEP)}>
+      </Button>
+      <Button variant="icon" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} aria-disabled={zoom >= ZOOM_MAX} onClick={() => zoom < ZOOM_MAX && zoomTo(zoom * ZOOM_STEP)}>
         <FiZoomIn aria-hidden />
-      </button>
+      </Button>
     </div>
     </div>
   )

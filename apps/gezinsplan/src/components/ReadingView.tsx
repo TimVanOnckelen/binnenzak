@@ -1,3 +1,4 @@
+import { Button } from '@binnenzak/ui'
 import { useEffect, useRef } from 'react'
 import { t } from '../i18n'
 import type { LifeAspect } from '../types'
@@ -23,9 +24,9 @@ function ReadSection({ aspect, sub, onEdit }: { aspect: LifeAspect; sub?: boolea
         <span className="swatch" style={{ background: aspect.color }} aria-hidden />
         <h2 className="read-title">{title}</h2>
         {onEdit && (
-          <button type="button" className="btn" data-edit-id={id} aria-label={t('reading.bewerkenVan', { titel: title })} onClick={onEdit}>
+          <Button data-edit-id={id} aria-label={t('reading.bewerkenVan', { titel: title })} onClick={onEdit}>
             {t('reading.bewerken')}
-          </button>
+          </Button>
         )}
       </header>
       {empty ? (
@@ -72,9 +73,9 @@ export function ReadingList({ editing, onEdit, onDone }: { editing: string | nul
         editing === a.id ? (
           <div key={a.id} className="read-editing">
             <DomainEditor aspect={a} index={i} count={plan.aspects.length} />
-            <button type="button" className="btn btn-ink" aria-label={t('reading.klaarVan', { titel: a.title || t('reading.naamloos') })} onClick={onDone}>
+            <Button variant="primary" aria-label={t('reading.klaarVan', { titel: a.title || t('reading.naamloos') })} onClick={onDone}>
               {t('reading.klaar')}
-            </button>
+            </Button>
           </div>
         ) : (
           <ReadSection key={a.id} aspect={a} onEdit={() => onEdit(a.id)} />

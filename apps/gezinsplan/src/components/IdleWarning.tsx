@@ -5,6 +5,7 @@
  * waarschuwing zien en met één toets kunnen verlengen (Enter of Esc), ook met een schermlezer.
  * Gewone activiteit verlengt tijdens de waarschuwing niet (idleTimer.ts): verlengen is een keuze.
  */
+import { Button } from '@binnenzak/ui'
 import { useEffect, useRef } from 'react'
 import { TEXT_IDLE_CONTINUE, TEXT_IDLE_TITLE, textIdleWarning } from './texts'
 
@@ -48,9 +49,9 @@ export function IdleWarning({ msLeft, onContinue }: { msLeft: number | null; onC
       <div className="info-body">
         <h2 id="idle-warning-title">{TEXT_IDLE_TITLE}</h2>
         <p id="idle-warning-text">{open ? textIdleWarning() : ''}</p>
-        <button ref={button} type="button" className="btn btn-ink" onClick={onContinue}>
+        <Button ref={button} variant="primary" onClick={onContinue}>
           {TEXT_IDLE_CONTINUE}
-        </button>
+        </Button>
       </div>
     </dialog>
   )

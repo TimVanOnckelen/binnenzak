@@ -1,3 +1,4 @@
+import { Button, type ButtonVariant } from '@binnenzak/ui'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 export interface MenuItem {
@@ -13,12 +14,14 @@ export function Menu({
   label,
   items,
   className,
+  variant = 'plain',
   align = 'right',
   ariaLabel,
 }: {
   label: ReactNode
   items: MenuItem[]
   className?: string
+  variant?: ButtonVariant
   align?: 'left' | 'right'
   ariaLabel?: string
 }) {
@@ -41,16 +44,16 @@ export function Menu({
 
   return (
     <div className="menu" ref={ref}>
-      <button
-        type="button"
-        className={className ?? 'btn-plain'}
+      <Button
+        variant={variant}
+        className={className}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((o) => !o)}
       >
         {label}
-      </button>
+      </Button>
       {open && (
         <div className={`menu-list menu-${align}`} role="menu">
           {items.map((item) => (

@@ -1,3 +1,4 @@
+import { Button } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { FiCheck } from 'react-icons/fi'
 import type { FamilyPlan } from '../types'
@@ -60,8 +61,8 @@ export function PersonFields() {
         />
       </div>
       {photo && (
-        <button type="button" className="link-btn muted" onClick={() => update((d) => { d.familyMember.photo = undefined })}>
-          {t('views.fotoWeg')}</button>
+        <Button variant="link-muted" onClick={() => update((d) => { d.familyMember.photo = undefined })}>
+          {t('views.fotoWeg')}</Button>
       )}
     </div>
   )
@@ -100,9 +101,7 @@ export function DomainPicker({ compact = false }: { compact?: boolean }) {
 export function AddDomainButton({ label = '+ Eigen domein' }: { label?: string }) {
   const { update } = usePlan()
   return (
-    <button
-      type="button"
-      className="link-btn"
+    <Button variant="link"
       onClick={() => {
         let id = ''
         update((d) => {
@@ -117,7 +116,7 @@ export function AddDomainButton({ label = '+ Eigen domein' }: { label?: string }
       }}
     >
       {label}
-    </button>
+    </Button>
   )
 }
 
@@ -144,8 +143,8 @@ export function OverviewView({ onLoadExample }: { onLoadExample: () => void }) {
           {plan.aspects.length === 0 && (
             <p className="muted">
               {t('views.eerstEensRondkijken')}{' '}
-              <button type="button" className="link-btn inline" onClick={onLoadExample}>
-                {t('views.laadEenVoorbeeldplan')}</button>
+              <Button variant="link" inline onClick={onLoadExample}>
+                {t('views.laadEenVoorbeeldplan')}</Button>
             </p>
           )}
         </div>
@@ -156,9 +155,9 @@ export function OverviewView({ onLoadExample }: { onLoadExample: () => void }) {
         plan.aspects.map((a, i) => <DomainEditor key={a.id} aspect={a} index={i} count={plan.aspects.length} />)
       )}
       {phone && plan.aspects.length > 0 && (
-        <button type="button" className="btn read-toggle" onClick={() => { setEditAll((v) => !v); setEditing(null) }}>
+        <Button className="read-toggle" onClick={() => { setEditAll((v) => !v); setEditing(null) }}>
           {editAll ? t('reading.lezen') : t('reading.alles')}
-        </button>
+        </Button>
       )}
       {!untouched && (
         <div className="doc-foot">
@@ -238,16 +237,16 @@ export function StepView({
 
       <div className="step-nav">
         {prev !== null ? (
-          <button type="button" className="btn" onClick={() => onGo(prev)}>
+          <Button onClick={() => onGo(prev)}>
             ← {label(prev)}
-          </button>
+          </Button>
         ) : (
           <span />
         )}
         {next !== null && (
-          <button type="button" className="btn btn-ink" onClick={() => onGo(next)}>
+          <Button variant="primary" onClick={() => onGo(next)}>
             {label(next)} →
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -341,16 +340,16 @@ function ReviewStep({
           {issues.map((it, i) => (
             <li key={i}>
               {it.text}{' '}
-              <button type="button" className="link-btn inline" onClick={() => onGo(it.step)}>
-                {t('views.gaNaarStap')}</button>
+              <Button variant="link" inline onClick={() => onGo(it.step)}>
+                {t('views.gaNaarStap')}</Button>
             </li>
           ))}
         </ul>
       )}
       <div className="review-actions">
-        <button type="button" className="btn btn-ink" onClick={onPrint}>{t('views.afdrukkenOfPdf')}</button>
-        <button type="button" className="btn" onClick={onExportPng}>{t('views.afbeeldingPng')}</button>
-        <button type="button" className="btn" onClick={onSaveFile}>{t('views.bewarenAlsBestand')}</button>
+        <Button variant="primary" onClick={onPrint}>{t('views.afdrukkenOfPdf')}</Button>
+        <Button onClick={onExportPng}>{t('views.afbeeldingPng')}</Button>
+        <Button onClick={onSaveFile}>{t('views.bewarenAlsBestand')}</Button>
       </div>
       <p className="muted small">
         {t('views.hetPlanStaatAlleenOp')}</p>

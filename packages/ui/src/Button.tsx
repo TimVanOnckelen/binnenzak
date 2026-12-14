@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, Ref } from 'react'
 
 export type ButtonVariant = 'default' | 'primary' | 'danger' | 'plain' | 'link' | 'link-muted' | 'icon'
 
@@ -19,6 +19,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   /** Zonder opvulling, om in een lopende zin te staan; voor `link` en `link-muted`. */
   inline?: boolean
   type?: 'button' | 'submit' | 'reset'
+  /** React 19: ref als gewone prop, bv. om de focus naar de knop te zetten. */
+  ref?: Ref<HTMLButtonElement>
 }
 
 /**

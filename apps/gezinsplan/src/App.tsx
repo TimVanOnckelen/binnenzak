@@ -578,7 +578,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           />
           <Menu
             label={t('app.bestand')}
-            className="btn"
+            variant="default"
             items={[
               { label: t('app.nieuwPlan'), onSelect: newPlan, disabled: loading },
               { label: t('app.openen'), onSelect: openFile, disabled: loading },
@@ -615,11 +615,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={() => saveFile()} />
             )}
             <footer className="legal">
-              <button type="button" className="link-btn inline muted" onClick={() => setInfo('privacy')}>{t('app.privacy')}</button>
+              <Button variant="link-muted" inline onClick={() => setInfo('privacy')}>{t('app.privacy')}</Button>
               <span aria-hidden>·</span>
-              <button type="button" className="link-btn inline muted" onClick={() => setInfo('cookies')}>{t('app.cookies')}</button>
+              <Button variant="link-muted" inline onClick={() => setInfo('cookies')}>{t('app.cookies')}</Button>
               <span aria-hidden>·</span>
-              <button type="button" className="link-btn inline muted" onClick={() => setInfo('over')}>{t('app.over')}</button>
+              <Button variant="link-muted" inline onClick={() => setInfo('over')}>{t('app.over')}</Button>
               <span className="legal-note">{shared ? TEXT_SHARED_LEGAL_NOTE : 'Je plan blijft op dit toestel. Wij bewaren niets.'}</span>
             </footer>
           </section>
@@ -643,9 +643,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               </label>
               <span className="muted small">{page.w} × {page.h} {t('app.mm')}</span>
               <div className="topbar-fill" />
-              <button type="button" className="icon-btn" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? 'Voorbeeld verkleinen' : 'Voorbeeld vergroten'} title={bigPreview ? 'Verkleinen' : 'Vergroten'}>
+              <Button variant="icon" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? 'Voorbeeld verkleinen' : 'Voorbeeld vergroten'} title={bigPreview ? 'Verkleinen' : 'Vergroten'}>
                 {bigPreview ? <FiMinimize2 aria-hidden /> : <FiMaximize2 aria-hidden />}
-              </button>
+              </Button>
             </div>
             <PlanPreview
               ref={previewRef}
