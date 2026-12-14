@@ -1,3 +1,4 @@
+import { Button } from '@binnenzak/ui'
 import { t, formatDate } from '../i18n'
 import { useEffect, useRef } from 'react'
 import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
@@ -54,14 +55,14 @@ export function InfoDialog({
               ['cookies', t('infoDialog.tabCookies')],
             ] as const
           ).map(([key, label]) => (
-            <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => onTab(key)}>
+            <Button variant="bare" key={key} role="tab" aria-selected={tab === key} onClick={() => onTab(key)}>
               {label}
-            </button>
+            </Button>
           ))}
         </div>
-        <button type="button" className="icon-btn" aria-label={t('infoDialog.sluiten')} onClick={onClose}>
+        <Button variant="icon" aria-label={t('infoDialog.sluiten')} onClick={onClose}>
           ×
-        </button>
+        </Button>
       </div>
       <div className="info-body">
         {tab === 'over' && <About />}
@@ -189,9 +190,9 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
 
       <h2>{t('infoDialog.jeGegevensWissen')}</h2>
       <p>{t('infoDialog.jeKuntAllesWatGezinsplan')}</p>
-      <button type="button" className="btn btn-danger" onClick={onWipe}>
+      <Button variant="danger" onClick={onWipe}>
         {shared ? TEXT_SHARED_LOGOUT : 'Gegevens van dit toestel wissen'}
-      </button>
+      </Button>
 
       <Contact />
     </article>
@@ -261,9 +262,9 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
       <h2>{t('infoDialog.wissen')}</h2>
       <p>
         {t('infoDialog.gebruikDeKnopHieronderOf')}</p>
-      <button type="button" className="btn btn-danger" onClick={onWipe}>
+      <Button variant="danger" onClick={onWipe}>
         {shared ? TEXT_SHARED_LOGOUT : 'Gegevens van dit toestel wissen'}
-      </button>
+      </Button>
 
       <Contact />
     </article>

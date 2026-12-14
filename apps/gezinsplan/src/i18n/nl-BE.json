@@ -176,6 +176,9 @@
   "domainEditor.titelVanKolom": "Titel van kolom",
   "domainEditor.inhoud": "Inhoud…",
   "app.weergave": "Weergave",
+  "app.themaSysteem": "Thema: volgt het toestel (wijzigen)",
+  "app.themaLicht": "Thema: licht (wijzigen)",
+  "app.themaDonker": "Thema: donker (wijzigen)",
   "app.overzicht": "Overzicht",
   "app.stapVoorStap": "Stap voor stap",
   "app.ongedaanMakenCtrlZ": "Ongedaan maken (Ctrl+Z)",
@@ -300,5 +303,7 @@
   "reading.leeg": "Nog niets ingevuld.",
   "reading.naamloos": "Naamloos domein",
   "reading.alles": "Alles bewerken",
-  "reading.lezen": "Terug naar lezen"
+  "reading.lezen": "Terug naar lezen",
+  "domainEditor.naamVanOnderdeel": "Naam van onderdeel",
+  "domainEditor.naamVanDomein": "Naam van domein"
 }

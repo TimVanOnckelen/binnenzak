@@ -1,6 +1,6 @@
-import type { ButtonHTMLAttributes } from 'react'
+import type { ButtonHTMLAttributes, Ref } from 'react'
 
-export type ButtonVariant = 'default' | 'primary' | 'danger' | 'plain' | 'link' | 'link-muted' | 'icon'
+export type ButtonVariant = 'default' | 'primary' | 'danger' | 'plain' | 'link' | 'link-muted' | 'icon' | 'bare'
 
 const CLASS: Record<ButtonVariant, string> = {
   default: 'btn',
@@ -10,6 +10,8 @@ const CLASS: Record<ButtonVariant, string> = {
   link: 'link-btn',
   'link-muted': 'link-btn muted',
   icon: 'icon-btn',
+  /** Geen eigen stijl: de omgeving (tabbalk, menu, stepper) bepaalt het uiterlijk via `className`. */
+  bare: '',
 }
 
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'> {
@@ -19,6 +21,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   /** Zonder opvulling, om in een lopende zin te staan; voor `link` en `link-muted`. */
   inline?: boolean
   type?: 'button' | 'submit' | 'reset'
+  /** React 19: ref als gewone prop, bv. om de focus naar de knop te zetten. */
+  ref?: Ref<HTMLButtonElement>
 }
 
 /**

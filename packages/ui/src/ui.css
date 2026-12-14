@@ -79,3 +79,5 @@
 
 /* Uitgeschakeld via aria-disabled: blijft focusbaar, zodat de focus niet wegvalt (WCAG 2.4.3). */
 .icon-btn[aria-disabled="true"], .btn[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

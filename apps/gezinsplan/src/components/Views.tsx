@@ -1,3 +1,4 @@
+import { Button, TextField } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { FiCheck } from 'react-icons/fi'
 import type { FamilyPlan } from '../types'
@@ -43,13 +44,14 @@ export function PersonFields() {
   const photo = isSafeImageDataUrl(plan.familyMember.photo) ? plan.familyMember.photo : undefined
   return (
     <div className="person">
-      <button type="button" className="photo" onClick={pickPhoto} aria-label={photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
+      <Button variant="bare" className="photo" onClick={pickPhoto} aria-label={photo ? 'Foto wijzigen' : 'Foto toevoegen'}>
         {photo ? <img src={photo} alt="" /> : <span>{t('views.foto')}</span>}
-      </button>
+      </Button>
       <div className="person-name">
-        <label htmlFor="member-name">{t('views.planVoor')}</label>
-        <input
+        <TextField
           id="member-name"
+          label={t('views.planVoor')}
+          bare
           autoComplete="off"
           value={plan.familyMember.name}
           placeholder={t('views.naamVanDeJongere')}
@@ -60,8 +62,8 @@ export function PersonFields() {
         />
       </div>
       {photo && (
-        <button type="button" className="link-btn muted" onClick={() => update((d) => { d.familyMember.photo = undefined })}>
-          {t('views.fotoWeg')}</button>
+        <Button variant="link-muted" onClick={() => update((d) => { d.familyMember.photo = undefined })}>
+          {t('views.fotoWeg')}</Button>
       )}
     </div>
   )
@@ -100,9 +102,7 @@ export function DomainPicker({ compact = false }: { compact?: boolean }) {
 export function AddDomainButton({ label = '+ Eigen domein' }: { label?: string }) {
   const { update } = usePlan()
   return (
-    <button
-      type="button"
-      className="link-btn"
+    <Button variant="link"
       onClick={() => {
         let id = ''
         update((d) => {
@@ -117,7 +117,7 @@ export function AddDomainButton({ label = '+ Eigen domein' }: { label?: string }
       }}
     >
       {label}
-    </button>
+    </Button>
   )
 }
 
@@ -144,8 +144,8 @@ export function OverviewView({ onLoadExample }: { onLoadExample: () => void }) {
           {plan.aspects.length === 0 && (
             <p className="muted">
               {t('views.eerstEensRondkijken')}{' '}
-              <button type="button" className="link-btn inline" onClick={onLoadExample}>
-                {t('views.laadEenVoorbeeldplan')}</button>
+              <Button variant="link" inline onClick={onLoadExample}>
+                {t('views.laadEenVoorbeeldplan')}</Button>
             </p>
           )}
         </div>
@@ -156,9 +156,9 @@ export function OverviewView({ onLoadExample }: { onLoadExample: () => void }) {
         plan.aspects.map((a, i) => <DomainEditor key={a.id} aspect={a} index={i} count={plan.aspects.length} />)
       )}
       {phone && plan.aspects.length > 0 && (
-        <button type="button" className="btn read-toggle" onClick={() => { setEditAll((v) => !v); setEditing(null) }}>
+        <Button className="read-toggle" onClick={() => { setEditAll((v) => !v); setEditing(null) }}>
           {editAll ? t('reading.lezen') : t('reading.alles')}
-        </button>
+        </Button>
       )}
       {!untouched && (
         <div className="doc-foot">
@@ -188,10 +188,10 @@ export function Stepper({ steps, current, onGo }: { steps: Step[]; current: numb
           const done = s.kind === 'domain' && filled(plan, s.id)
           return (
             <li key={s.kind === 'domain' ? s.id : s.kind}>
-              <button type="button" aria-current={i === current ? 'step' : undefined} onClick={() => onGo(i)}>
+              <Button variant="bare" aria-current={i === current ? 'step' : undefined} onClick={() => onGo(i)}>
                 <span className="step-num">{done ? <FiCheck aria-label={t('views.ingevuld')} /> : i + 1}</span>
                 {title}
-              </button>
+              </Button>
             </li>
           )
         })}
@@ -238,16 +238,16 @@ export function StepView({
 
       <div className="step-nav">
         {prev !== null ? (
-          <button type="button" className="btn" onClick={() => onGo(prev)}>
+          <Button onClick={() => onGo(prev)}>
             ← {label(prev)}
-          </button>
+          </Button>
         ) : (
           <span />
         )}
         {next !== null && (
-          <button type="button" className="btn btn-ink" onClick={() => onGo(next)}>
+          <Button variant="primary" onClick={() => onGo(next)}>
             {label(next)} →
-          </button>
+          </Button>
         )}
       </div>
     </div>
@@ -268,13 +268,16 @@ function DomainStep({ id }: { id: string }) {
     <div className="domain-step">
       <div className="step-head">
         <ColorSwatches aspect={aspect} palette={COLORS} />
-        <input
+        <TextField
           id={`title-${aspect.id}`}
+          label={t('views.naamVanDomein')}
+          labelHidden
+          bare
+          wrapperClassName="step-title-field"
           className="step-title-input"
           autoComplete="off"
           value={aspect.title}
           placeholder={t('views.naamVanDomein')}
-          aria-label={t('views.naamVanDomein')}
           onChange={(e) => {
             const title = e.target.value
             update((d) => { const f = findAspect(d, id); if (f) f.aspect.title = title }, `title-${id}`)
@@ -292,9 +295,9 @@ function DomainStep({ id }: { id: string }) {
             <ul>
               {questions.map((q) => (
                 <li key={q}>
-                  <button type="button" className="prompt" onClick={() => addPoint(aspect.id, `<p><strong>${q}:</strong>\u00a0</p>`)}>
+                  <Button variant="bare" className="prompt" onClick={() => addPoint(aspect.id, `<p><strong>${q}:</strong>\u00a0</p>`)}>
                     {q}?
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -341,16 +344,16 @@ function ReviewStep({
           {issues.map((it, i) => (
             <li key={i}>
               {it.text}{' '}
-              <button type="button" className="link-btn inline" onClick={() => onGo(it.step)}>
-                {t('views.gaNaarStap')}</button>
+              <Button variant="link" inline onClick={() => onGo(it.step)}>
+                {t('views.gaNaarStap')}</Button>
             </li>
           ))}
         </ul>
       )}
       <div className="review-actions">
-        <button type="button" className="btn btn-ink" onClick={onPrint}>{t('views.afdrukkenOfPdf')}</button>
-        <button type="button" className="btn" onClick={onExportPng}>{t('views.afbeeldingPng')}</button>
-        <button type="button" className="btn" onClick={onSaveFile}>{t('views.bewarenAlsBestand')}</button>
+        <Button variant="primary" onClick={onPrint}>{t('views.afdrukkenOfPdf')}</Button>
+        <Button onClick={onExportPng}>{t('views.afbeeldingPng')}</Button>
+        <Button onClick={onSaveFile}>{t('views.bewarenAlsBestand')}</Button>
       </div>
       <p className="muted small">
         {t('views.hetPlanStaatAlleenOp')}</p>

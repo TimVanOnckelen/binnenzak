@@ -1,3 +1,4 @@
+import { Button, TextField } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { FiMoreHorizontal } from 'react-icons/fi'
 import type { Detail, LifeAspect } from '../types'
@@ -67,13 +68,16 @@ export function DomainEditor({
       {showTitle && (
         <header className="domain-head">
           <ColorSwatches aspect={aspect} palette={isSub ? SUB_COLORS : COLORS} />
-          <input
+          <TextField
             id={`title-${aspect.id}`}
+            label={isSub ? t('domainEditor.naamVanOnderdeel') : t('domainEditor.naamVanDomein')}
+            labelHidden
+            bare
+            wrapperClassName="domain-title-field"
             className="domain-title"
             autoComplete="off"
             value={aspect.title}
-            placeholder={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
-            aria-label={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
+            placeholder={isSub ? t('domainEditor.naamVanOnderdeel') : t('domainEditor.naamVanDomein')}
             onChange={(e) => {
               const title = e.target.value
               update((d) => {
@@ -84,7 +88,7 @@ export function DomainEditor({
           />
           <Menu
             ariaLabel="Meer acties"
-            className="icon-btn"
+            variant="icon"
             label={<FiMoreHorizontal aria-hidden />}
             items={[
               { label: t('domainEditor.naarBoven'), disabled: index === 0, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, -1) }) },
@@ -105,11 +109,11 @@ export function DomainEditor({
       )}
 
       <div className="domain-actions">
-        <button type="button" className="link-btn" onClick={() => addPoint(aspect.id)}>
-          {t('domainEditor.punt')}</button>
+        <Button variant="link" onClick={() => addPoint(aspect.id)}>
+          {t('domainEditor.punt')}</Button>
         {!isSub && (
-          <button type="button" className="link-btn muted" onClick={addSub}>
-            {t('domainEditor.onderdeel')}</button>
+          <Button variant="link-muted" onClick={addSub}>
+            {t('domainEditor.onderdeel')}</Button>
         )}
       </div>
 
@@ -148,24 +152,25 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
             {detail.sections.map((section) => (
               <div className="column" key={section.id}>
                 <div className="column-head">
-                  <input
+                  <TextField
+                    label={t('domainEditor.titelVanKolom')}
+                    labelHidden
+                    bare
+                    wrapperClassName="column-title-field"
                     className="column-title"
                     autoComplete="off"
                     value={section.title}
-                    aria-label={t('domainEditor.titelVanKolom')}
                     onChange={(e) => {
                       const title = e.target.value
                       edit((d) => { const s = d.sections?.find((x) => x.id === section.id); if (s) s.title = title }, `col-${section.id}`)
                     }}
                   />
-                  <button
-                    type="button"
-                    className="icon-btn small"
+                  <Button variant="icon" small
                     aria-label={t('domainEditor.kolomVerwijderen', { titel: section.title })}
                     onClick={() => edit((d) => { d.sections = d.sections?.filter((x) => x.id !== section.id) })}
                   >
                     ×
-                  </button>
+                  </Button>
                 </div>
                 <RichText
                   value={section.content}
@@ -179,7 +184,8 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
       </div>
       <Menu
         ariaLabel="Acties voor dit punt"
-        className="icon-btn point-menu"
+        variant="icon"
+        className="point-menu"
         label={<FiMoreHorizontal aria-hidden />}
         items={[
           ...(index > 0

@@ -7,6 +7,18 @@
  */
 :root {
   color-scheme: light dark;
+  /* Het blad van het plan (voorbeeld, PNG, SVG en afdruk) is altijd licht, ook in het donkere thema. */
+  --sheet-bg: #fff;
+  --sheet-ink: #222;
+  --sheet-line: #33334d;
+  --sheet-line-soft: #8a8a96;
+  --sheet-rule: rgba(51, 51, 77, .28);
+  --sheet-th: rgba(255, 255, 255, .6);
+  --sheet-hover: rgba(29, 78, 216, .25);
+  --sheet-active: rgba(122, 31, 61, .35);
+  --sheet-shadow-1: rgba(0, 0, 0, .12);
+  --sheet-shadow-2: rgba(0, 0, 0, .06);
+  --backdrop: rgba(20, 20, 20, .4);
   --ink: #101828;
   --ink-2: #475467;
   --ink-3: #56637a;
