@@ -1,9 +1,17 @@
 import { defineConfig, configDefaults } from 'vitest/config'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import { fileURLToPath } from 'node:url'
 import { laadSecurityHeaders, metaCsp } from '../../scripts/security-headers.mjs'
+import { loadDeviceConfig, resolveOutDir } from './buildDeviceConfig'
 
 const securityHeaders = laadSecurityHeaders()
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
+
+// Toestelmodus van de organisatie (#13, ADR-0007): config.json bij de build, zie buildDeviceConfig.ts.
+// Gooit bij een ongeldige config, zodat de build faalt in plaats van stil `personal` te bouwen.
+const deviceConfig = loadDeviceConfig({ repoRoot, env: process.env })
+if (deviceConfig.path) console.info(`Toestelmodus: ${deviceConfig.policy.mode} (uit ${deviceConfig.path})`)
 
 /**
  * Zet de CSP uit hosting/security-headers.json ook als meta-tag in de gebouwde index.html (#2).
@@ -35,10 +43,14 @@ function cspMeta(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), cspMeta()],
+  define: {
+    __BINNENZAK_DEVICE_POLICY__: deviceConfig.define,
+  },
   build: {
     // De build landt in dist/ in de root van de repo: deploy, privacy-guard en de reproduceerbaarheidscheck
     // blijven zo ongewijzigd (#9). Elke app die er later bij komt, krijgt een eigen map.
-    outDir: '../../dist',
+    // BINNENZAK_OUTDIR alleen voor de tweede e2e-build in de modus `shared` (#13).
+    outDir: resolveOutDir(repoRoot, process.env),
     emptyOutDir: true,
   },
   // `vite preview` geeft dezelfde security-headers als Bunny (hosting/security-headers.json, #2),
