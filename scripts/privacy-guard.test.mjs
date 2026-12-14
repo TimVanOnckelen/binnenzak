@@ -211,6 +211,12 @@ describe('minified code zonder slashes (vals alarm DOMPurify)', () => {
   it('?ws:x.PARSER_MEDIA_TYPE is geen URL', () => {
     expect(vindHosts('ti=go.indexOf(x.PARSER_MEDIA_TYPE)===-1?ws:x.PARSER_MEDIA_TYPE', 'dist/a.js')).toEqual([])
   })
+  it('een RegExp-bron als "\\\\p{L}" is geen URL', () => {
+    expect(vindHosts('const Yc=new RegExp("\\\\p{L}","u")', 'dist/a.js')).toEqual([])
+  })
+  it('minified objectsleutel WS:$y is geen URL', () => {
+    expect(vindHosts('TLD:Qy,WORD:eo,WS:$y});', 'dist/a.js')).toEqual([])
+  })
   it('wss:evil.org wordt nog altijd gemeld', () => {
     expect(vindHosts("new WebSocket('wss:evil.org/s')", 'dist/a.js').map((t) => t.host)).toContain('evil.org')
   })
