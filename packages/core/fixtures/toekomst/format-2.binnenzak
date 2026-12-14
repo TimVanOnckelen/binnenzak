@@ -1,0 +1,20 @@
+{
+  "formatVersion": 2,
+  "app": "gezinsplan",
+  "schemaVersion": 2,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-00000000003b",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-00000000003a",
+      "name": "Sam"
+    },
+    "aspects": []
+  }
+}

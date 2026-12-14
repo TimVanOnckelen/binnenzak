@@ -22,7 +22,12 @@
     "noUnusedParameters": true,
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true,
-    "noUncheckedSideEffectImports": true
+    "noUncheckedSideEffectImports": true,
+
+    /* @binnenzak/core zonder workspaces tot #9 de monorepo opzet (bouwplan #10). */
+    "paths": {
+      "@binnenzak/core": ["./packages/core/src/index.ts"]
+    }
   },
-  "include": ["src"]
+  "include": ["src", "packages/core/src"]
 }

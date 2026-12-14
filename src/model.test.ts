@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { encodeGpl, normalizePlan, normalizePlanReport, parseGpl, parseGplReport, qrImage, shrinkPlanImages } from './model'
+import { normalizePlan, normalizePlanReport, parseGpl, parseGplReport, qrImage, shrinkPlanImages } from './model'
 import type { ImageCodec } from './imageUpload'
 import type { FamilyPlan } from './types'
 
@@ -26,6 +26,9 @@ const hostilePlan = () => ({
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-01T00:00:00.000Z',
 })
+
+/** Writes the old .gpl format (base64 of UTF-8 JSON); the app itself no longer does (#10). */
+const encodeGpl = (plan: unknown): string => btoa(unescape(encodeURIComponent(JSON.stringify(plan))))
 
 const allHtml = (plan: FamilyPlan) =>
   plan.aspects
@@ -170,13 +173,6 @@ describe('#4: een plan bevat na opslaan geen externe afbeeldingen', () => {
     expectNoExternal(JSON.stringify(plan))
   })
 
-  it('encodeGpl schrijft nooit een externe afbeelding weg, ook niet als de state er toch een bevat', () => {
-    // Simuleert een codepad dat normalizePlan omzeilt: de sink zelf moet veilig zijn.
-    const file = encodeGpl(external() as unknown as FamilyPlan)
-    const json = decodeURIComponent(escape(atob(file)))
-    expectNoExternal(json)
-    expect(json).toContain(PNG)
-  })
 })
 
 describe('shrinkPlanImages: geïmporteerde afbeeldingen tot 1600 px (#4, ADR-0003 punt 6)', () => {

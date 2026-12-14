@@ -3,7 +3,9 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { emptyPlan, encodeGpl, examplePlan, findAspect, pageSizeMm, parseGplReport, shrinkPlanImages, stepsFor, stripHtml } from './model'
+import { FILE_EXTENSION, FormatError, MIME_TYPE, READ_MAX_BYTES } from '@binnenzak/core'
+import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
+import { FORMAT_ERROR_TEXT, errorCode, openBytes, type OpenedPlan } from './format/gezinsplan'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
@@ -23,7 +25,10 @@ const isTyping = (el: EventTarget | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
 
 // Teksten als constanten, zodat ze later makkelijk naar i18n verhuizen.
-const TEXT_OPEN_FAILED = 'Dit bestand kon niet geopend worden. Is het een .gpl-bestand van Gezinsplan?'
+const TEXT_SAVE_FILE_FAILED = 'Bewaren als bestand is mislukt. Probeer het opnieuw, of exporteer het plan als PNG.'
+const TEXT_READ_ONLY = FORMAT_ERROR_TEXT['nieuwere-payload']
+const TEXT_STORAGE_BLOCKED =
+  'Op dit toestel staat een plan van een nieuwere versie van Gezinsplan. Automatisch bewaren staat uit, zodat dat plan niet overschreven wordt. Werk de app bij, of bewaar je werk als bestand.'
 const TEXT_EXPORT_FAILED = 'Exporteren is mislukt.'
 const TEXT_SAVE_FAILED =
   'Automatisch bewaren op dit toestel is mislukt, waarschijnlijk omdat het plan te groot is. Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.'
@@ -47,7 +52,7 @@ function App() {
 function PlanApp() {
   const notice = useNotice()
   const store = usePlanStore()
-  const { plan, update, replace, undo, redo, loadRemovedImages, saveError } = store
+  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked } = store
   const { notify: showNotice, dismiss: hideNotice } = notice
 
   // Stable getter on the latest plan: editors capture it once (see PlanContext.planBytes).
@@ -69,6 +74,12 @@ function PlanApp() {
     if (saveError) showNotice({ id: 'autosave', tone: 'error', text: TEXT_SAVE_FAILED })
     else hideNotice('autosave')
   }, [saveError, showNotice, hideNotice])
+
+  // Autosave staat uit omdat er een plan van een nieuwere versie bewaard is (spec §4).
+  useEffect(() => {
+    if (autosaveBlocked) showNotice({ id: 'autosave-blocked', tone: 'warning', text: TEXT_STORAGE_BLOCKED })
+    else hideNotice('autosave-blocked')
+  }, [autosaveBlocked, showNotice, hideNotice])
 
   // Images that were dropped from the autosave (#4): say so once instead of losing them silently.
   useEffect(() => {
@@ -123,8 +134,9 @@ function PlanApp() {
     return () => window.removeEventListener('keydown', onKey)
   }, [undo, redo])
 
+  // Kijkt naar het eigen plan, ook als er een alleen-lezenplan getoond wordt: dat eigen plan wordt vervangen.
   const confirmDiscard = (what: string) =>
-    !hasContent(plan) || window.confirm(`${what}\n\nHet huidige plan wordt vervangen. Bewaar het eerst als bestand als je het wilt houden. (Ongedaan maken kan met Ctrl+Z.)`)
+    !hasContent(store.documentPlan) || window.confirm(`${what}\n\nHet huidige plan wordt vervangen. Bewaar het eerst als bestand als je het wilt houden. (Ongedaan maken kan met Ctrl+Z.)`)
 
   const newPlan = () => {
     if (!confirmDiscard('Een nieuw, leeg plan starten?')) return
@@ -141,54 +153,86 @@ function PlanApp() {
   const fileName = (ext: string) =>
     `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan.${ext}`
 
+  // Bewaren als .binnenzak (ADR-0003, B-20). Alleen-lezen bewaart niet: dat zou een nieuwer
+  // bestand naar een oudere versie terugschrijven (spec §4).
   const saveFile = () => {
-    const base64 = encodeGpl(plan)
-    const url = URL.createObjectURL(new Blob([base64], { type: 'application/octet-stream' }))
+    if (readOnly) return
+    let text: string
+    try {
+      // Saniteert opnieuw: het bestand verlaat de app (#4, #51).
+      text = store.fileText()
+    } catch (error) {
+      console.error('Bewaren als bestand mislukt:', errorCode(error))
+      notice.notify({ id: 'save-file', tone: 'error', text: TEXT_SAVE_FILE_FAILED, focus: true })
+      return
+    }
+    // Een Blob van een string is UTF-8 zonder BOM (spec §1).
+    const url = URL.createObjectURL(new Blob([text], { type: MIME_TYPE }))
     const a = document.createElement('a')
     a.href = url
-    a.download = fileName('gpl')
+    a.download = fileName(FILE_EXTENSION.slice(1))
     a.click()
     URL.revokeObjectURL(url)
     notify('Bewaard als bestand in je downloads')
+  }
+
+  const showOpenError = (error: unknown) => {
+    const code = errorCode(error)
+    // Alleen de code loggen: nooit iets uit het bestand (ADR-0001, spec §7).
+    console.error('Openen mislukt:', code)
+    notice.notify({ id: 'open', tone: 'error', text: FORMAT_ERROR_TEXT[code], focus: true })
+  }
+
+  const editorPaneRef = useRef<HTMLElement>(null)
+  // Terug naar het eigen plan: de melding klopt dan niet meer, en de focus mag niet op <body> vallen (WCAG 2.4.3, 4.1.3).
+  const closeReadOnly = () => {
+    store.closeReadOnly()
+    hideNotice('read-only')
+    requestAnimationFrame(() => editorPaneRef.current?.focus())
+  }
+
+  const openOpened = async (opened: OpenedPlan) => {
+    if (opened.readOnly) {
+      store.openReadOnly(opened.plan)
+      notice.notify({ id: 'read-only', tone: 'warning', text: TEXT_READ_ONLY, focus: true })
+    } else {
+      setBusy(true)
+      try {
+        // Afbeeldingen uit een bestand van elders verkleinen tot 1600 px (ADR-0003 punt 6).
+        // Faalt nooit: een afbeelding die niet verkleind kan worden, blijft zoals ze is.
+        replace(await shrinkPlanImages(opened.plan), opened.meta)
+      } catch (error) {
+        // Verkleinen mislukt (bv. DOMParser of structuredClone): laad het al gesanitiseerde plan ongewijzigd.
+        console.error('Verkleinen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
+        replace(opened.plan, opened.meta)
+      } finally {
+        setBusy(false)
+      }
+    }
+    setStep(0)
+    if (opened.removedImages > 0) {
+      notice.notify({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(opened.removedImages) })
+    }
   }
 
   const openFile = () => {
     if (!confirmDiscard('Een plan openen?')) return
     const input = document.createElement('input')
     input.type = 'file'
-    input.accept = '.gpl'
-    input.onchange = () => {
+    // Oude .gpl-bestanden blijven te openen; bewaren gebeurt als .binnenzak (spec §5).
+    input.accept = `${FILE_EXTENSION},.gpl`
+    input.onchange = async () => {
       const file = input.files?.[0]
       if (!file) return
-      const reader = new FileReader()
-      reader.onload = async () => {
-        let report
-        try {
-          report = parseGplReport(String(reader.result))
-        } catch (error) {
-          // Alleen het fouttype loggen: een SyntaxError van JSON.parse bevat een stuk van de invoer (ADR-0001).
-          console.error('Openen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-          notice.notify({ id: 'open', tone: 'error', text: TEXT_OPEN_FAILED, focus: true })
-          return
-        }
-        setBusy(true)
-        try {
-          // Afbeeldingen uit een bestand van elders verkleinen tot 1600 px (ADR-0003 punt 6).
-          // Faalt nooit: een afbeelding die niet verkleind kan worden, blijft zoals ze is.
-          replace(await shrinkPlanImages(report.plan))
-        } catch (error) {
-          // Verkleinen mislukt (bv. DOMParser of structuredClone): laad het al gesanitiseerde plan ongewijzigd.
-          console.error('Verkleinen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-          replace(report.plan)
-        } finally {
-          setBusy(false)
-        }
-        setStep(0)
-        if (report.removedImages > 0) {
-          notice.notify({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(report.removedImages) })
-        }
+      // Vóór het inlezen: een bestand van honderden MB zou de tab laten vastlopen (spec §6).
+      if (file.size > READ_MAX_BYTES) return showOpenError(new FormatError('te-groot'))
+      let opened: OpenedPlan
+      try {
+        opened = openBytes(new Uint8Array(await file.arrayBuffer()))
+      } catch (error) {
+        return showOpenError(error)
       }
-      reader.readAsText(file)
+      await openOpened(opened)
     }
     input.click()
   }
@@ -285,7 +329,7 @@ function PlanApp() {
             items={[
               { label: 'Nieuw plan', onSelect: newPlan },
               { label: 'Openen…', onSelect: openFile },
-              { label: 'Bewaren als bestand', onSelect: saveFile },
+              { label: 'Bewaren als bestand', onSelect: saveFile, disabled: readOnly },
               { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true },
               { label: 'Exporteren als PNG', onSelect: exportPng, separatorBefore: true },
               { label: 'Exporteren als SVG', onSelect: exportSvg },
@@ -300,11 +344,13 @@ function PlanApp() {
           </button>
         </header>
 
-        {mode === 'steps' && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
+        {mode === 'steps' && !readOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 
         <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
-          <section className="editor-pane" aria-label="Plan bewerken">
-            {mode === 'overview' ? (
+          <section className="editor-pane" aria-label="Plan bewerken" ref={editorPaneRef} tabIndex={-1}>
+            {readOnly ? (
+              <ReadOnlyPanel onClose={closeReadOnly} ownPlanKept={!autosaveBlocked} />
+            ) : mode === 'overview' ? (
               <OverviewView onLoadExample={loadExample} />
             ) : (
               <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={saveFile} />
@@ -375,6 +421,24 @@ function PlanApp() {
         </div>
       )}
     </PlanContext.Provider>
+  )
+}
+
+/**
+ * Blijvende melding in plaats van de editors bij een plan van een nieuwere versie (spec §4).
+ * Waarom de editors weg en niet uitgeschakeld: een bewerkbaar ogend veld dat niets bewaart,
+ * misleidt, ook met een schermlezer. Het voorbeeld rechts blijft, net als afdrukken en exporteren.
+ */
+function ReadOnlyPanel({ onClose, ownPlanKept }: { onClose: () => void; ownPlanKept: boolean }) {
+  return (
+    <div className="read-only" role="region" aria-labelledby="read-only-title">
+      <h2 id="read-only-title">Alleen lezen</h2>
+      <p>{TEXT_READ_ONLY}</p>
+      {ownPlanKept && <p>Je eigen plan op dit toestel is niet gewijzigd.</p>}
+      <button type="button" className="btn" onClick={onClose}>
+        Terug naar mijn plan
+      </button>
+    </div>
   )
 }
 

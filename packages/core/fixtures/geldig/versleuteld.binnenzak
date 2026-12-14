@@ -1,0 +1,20 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 2,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000030",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": {
+    "alg": "AES-GCM",
+    "kdf": null,
+    "params": {},
+    "iv": "AAAAAAAAAAAAAAAA",
+    "keyRef": "toestel"
+  },
+  "payload": "bmVwLWNpcGhlcnRla3N0LWdlZW4tZWNodGUtZ2VnZXZlbnM="
+}

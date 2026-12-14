@@ -6,7 +6,7 @@
 // een URL die pas in runtime wordt opgebouwd, ziet een tekstscan niet. De echte garantie is
 // de CSP in de hosting-headers (#2, B-05).
 //
-//   node scripts/privacy-guard.mjs          bronbestanden (src/, public/, index.html, docs/*.html)
+//   node scripts/privacy-guard.mjs          bronbestanden (src/, packages/, public/, index.html, docs/*.html)
 //   node scripts/privacy-guard.mjs --dist   build-output (dist/), na `npm run build`
 //
 // Exitcodes: 0 = geen overtredingen, 1 = overtreding(en), 2 = configuratiefout of niets gescand.
@@ -308,7 +308,9 @@ function leesTekstbestanden(root, paden) {
 }
 
 /**
- * Bronbestanden: wat git volgt of zou volgen onder src/, public/, index.html en docs/*.html.
+ * Bronbestanden: wat git volgt of zou volgen onder src/, packages/, public/, index.html en docs/*.html.
+ * packages/ sinds #10: @binnenzak/core komt in de bundle, en de JSON Schema's en fixtures worden
+ * gepubliceerd (CC BY 4.0). Ook een fixture mag geen echt extern domein bevatten.
  * Via git, zodat node_modules en dist vanzelf wegvallen; met --others zodat een nieuw,
  * nog niet toegevoegd bestand lokaal ook gescand wordt.
  */
@@ -317,7 +319,7 @@ export function bronPaden(root = REPO_ROOT) {
   try {
     uitvoer = execFileSync(
       'git',
-      ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'src', 'public', 'index.html', 'docs'],
+      ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'src', 'packages', 'public', 'index.html', 'docs'],
       { cwd: root, encoding: 'utf8' },
     )
   } catch {

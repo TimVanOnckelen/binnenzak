@@ -3,8 +3,9 @@
  *
  * Interpretation (see the build plan of #4, to be confirmed by a human):
  * - "MB" is decimal (1 MB = 1 000 000 bytes).
- * - The size is measured on the UTF-8 JSON of the plan, i.e. the future .binnenzak payload.
- *   The current .gpl file is base64 of that JSON and therefore about 33% larger on disk.
+ * - The autosave measures the UTF-8 bytes of the whole .binnenzak file as it is written
+ *   (spec docs/specs/bestandsformaat.md §6). Adding an image checks the plan JSON plus the image,
+ *   which is a few hundred bytes smaller than the file (the envelope).
  * - The hard limit blocks *adding* images. An existing plan above it is still opened (with a
  *   warning): refusing to open it would be data loss.
  */

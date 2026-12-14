@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig, configDefaults } from 'vitest/config'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -35,6 +36,11 @@ function cspMeta(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), cspMeta()],
+  resolve: {
+    // @binnenzak/core woont voorlopig in packages/core, zonder workspaces. #9 maakt er een echt
+    // pakket van; de imports in de app veranderen dan niet (bouwplan #10).
+    alias: { '@binnenzak/core': fileURLToPath(new URL('./packages/core/src/index.ts', import.meta.url)) },
+  },
   // `vite preview` geeft dezelfde security-headers als Bunny (hosting/security-headers.json, #2),
   // zodat de Playwright-tests de app met de echte CSP aan controleren. De dev-server bewust niet:
   // HMR van Vite heeft inline scripts en een websocket nodig, die de CSP blokkeert.

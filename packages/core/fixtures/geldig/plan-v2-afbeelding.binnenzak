@@ -1,0 +1,74 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 2,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000014",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-00000000000b",
+      "name": "Sam",
+      "photo": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
+    },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-00000000000c",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "x": 120,
+        "y": 80,
+        "width": 320,
+        "height": 240,
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-00000000000d",
+            "content": "<p><strong>Situatie:</strong> 2de jaar, secundair onderwijs</p><img src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=\" alt=\"tekening\">"
+          },
+          {
+            "id": "00000000-0000-4000-8000-00000000000e",
+            "content": "<p><strong>Sterke punten:</strong> wiskunde, techniek</p>",
+            "startNewRow": false
+          }
+        ],
+        "subAspects": [
+          {
+            "id": "00000000-0000-4000-8000-00000000000f",
+            "title": "Vakken",
+            "color": "#FF8C8C",
+            "details": [
+              {
+                "id": "00000000-0000-4000-8000-000000000010",
+                "content": "<p>Wiskunde, tekenen</p>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000011",
+        "title": "Gezondheid & Welzijn",
+        "color": "#45B7D1",
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000012",
+            "content": "<p>Sport regelmatig</p>",
+            "startNewRow": true,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-000000000013",
+                "title": "CAW",
+                "content": "<p>Begeleiding bij welzijn.</p>"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

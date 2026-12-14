@@ -1,0 +1,45 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000036",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-000000000034",
+      "name": "Sam"
+    },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-000000000034",
+        "title": "Wonen",
+        "color": "#98D8C8",
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000035",
+            "content": "<p>Eén</p>"
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000035",
+            "content": "<p>Twee</p>"
+          }
+        ]
+      },
+      {
+        "title": "Zonder id",
+        "color": "#F7DC6F",
+        "details": [
+          {
+            "content": "<p>Drie</p>"
+          }
+        ]
+      }
+    ]
+  }
+}
