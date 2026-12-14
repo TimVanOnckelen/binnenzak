@@ -2,6 +2,10 @@ import qrcode from "qrcode-generator";
 import { allTranslations, t } from "../i18n";
 import type { FamilyPlan, LifeAspect, Detail, DetailSection } from "../types";
 
+/** Een waarde veilig in een HTML-attribuut zetten: de sanitizer is niet de enige verdediging (ADR-0001). */
+const escapeAttr = (v: string): string =>
+  v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
 export interface DSLParseError {
   line: number;
   message: string;
@@ -267,7 +271,7 @@ export function dslToPlan(dsl: string): {
         qr.addData(qrText);
         qr.make();
         const src = qr.createDataURL(6, 4);
-        currentDetail.content += `<img src="${src}" alt="${qrAlt(qrText)}" />`;
+        currentDetail.content += `<img src="${escapeAttr(src)}" alt="${escapeAttr(qrAlt(qrText))}" />`;
       }
       continue;
     }
