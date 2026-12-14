@@ -6,6 +6,7 @@ import { fontEmbedCSS } from '@binnenzak/ui'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
 import { pageSizeMm } from '../model'
+import { useIsPhone } from '../useIsPhone'
 import { ZOOM_MAX, ZOOM_STEP, clampZoom, pinchZoom, scrollForFocus, touchDistance } from '../zoom'
 
 /*
@@ -185,6 +186,7 @@ export const PlanPreview = forwardRef<
   PlanPreviewHandle,
   { plan: FamilyPlan; pageSize: PageSize; orientation: PageOrientation; onSelect?: (aspectId: string) => void; activeId?: string | null; fit?: 'width' | 'contain' }
 >(({ plan, pageSize, orientation, onSelect, activeId, fit = 'contain' }, ref) => {
+  const isPhone = useIsPhone()
   const sheetRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({})
@@ -336,7 +338,13 @@ export const PlanPreview = forwardRef<
     return b ? { left: b.x, top: b.y } : { left: 0, top: 0, visibility: 'hidden' }
   }
 
-  const card = (a: LifeAspect, sub: boolean) => (
+  // Op een smartphone zijn onderdeelkaarten in de verkleinde mindmap te klein als tikdoel (< 44 px).
+  // Daar gaan onderdelen via de leesweergave (gelijkwaardige bediening, WCAG 2.5.8); alleen de
+  // domeinkaarten blijven aantikbaar.
+  const selectFor = (sub: boolean) => (sub && isPhone ? undefined : onSelect)
+  const card = (a: LifeAspect, sub: boolean) => {
+    const onSelect = selectFor(sub)
+    return (
     <div
       key={a.id}
       data-measure={a.id}
@@ -380,6 +388,7 @@ export const PlanPreview = forwardRef<
       ))}
     </div>
   )
+  }
 
   const name = plan.familyMember.name || 'Naam'
 
