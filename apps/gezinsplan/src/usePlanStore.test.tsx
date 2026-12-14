@@ -368,6 +368,23 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     expect(await conn.list()).toEqual([])
   })
 
+  it('IndexedDB niet beschikbaar: het plan uit localStorage blijft tot de gebruiker wist, en wissen laat niets in localStorage achter (#76)', async () => {
+    const SEC = 'Fictief kind'
+    localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)
+    localStorage.setItem('gezinsplan_document', `{"kapot": "${SEC}"`)
+    localStorage.setItem('gezinsplan_page_size', 'A3')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const conn = createMemoryConnector()
+    const stuk = new DOMException('stuk', 'InvalidStateError')
+    for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
+    const { store } = await mount(conn)
+    expect(store.current.storageUnavailable).toBe('InvalidStateError')
+    expect(localStorage.getItem('gezinsplan_autosave')).not.toBeNull()
+    await act(() => store.current.wipe())
+    expect(localStorage.length).toBe(0)
+    expect(store.current.plan.familyMember.name).toBe('')
+  })
+
   it('wipe wacht op een lopende save, zodat die het plan niet terugzet', async () => {
     const { store, conn } = await mount()
     let release!: () => void

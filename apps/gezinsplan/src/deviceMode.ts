@@ -304,6 +304,16 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
  * - Met werk dat niet als bestand bewaard is, vraagt de browser om bevestiging voor het sluiten.
  *   `leaving` zet dat uit voor een navigatie die de app zelf start (afmelden, inactiviteit).
  */
+/**
+ * Haalt het getoonde plan uit de DOM. Bij `pagehide` aangeroepen, vóór de browser een momentopname
+ * voor de back/forward-cache neemt (#76): zonder dit staat het plan na "Vorige" kort op het
+ * scherm, vóór `pageshow` het wist en herlaadt. Het wegnavigeren is dan al onderweg; een
+ * volgende render voegt niets meer toe.
+ */
+export function clearRenderedPlan(doc: Document = document) {
+  doc.getElementById('root')?.replaceChildren()
+}
+
 export function useSharedLifecycle(enabled: boolean, hasUnsavedWork: boolean, leaving: { current: boolean }) {
   useEffect(() => {
     if (!enabled) return
@@ -312,8 +322,13 @@ export function useSharedLifecycle(enabled: boolean, hasUnsavedWork: boolean, le
       leaving.current = true
       void wipeOrigin(browserWipeDeps(true)).finally(() => window.location.replace(sessionEndedUrl('tabblad')))
     }
+    const onPageHide = () => clearRenderedPlan()
     window.addEventListener('pageshow', onPageShow)
-    return () => window.removeEventListener('pageshow', onPageShow)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.removeEventListener('pageshow', onPageShow)
+      window.removeEventListener('pagehide', onPageHide)
+    }
   }, [enabled, leaving])
 
   useEffect(() => {

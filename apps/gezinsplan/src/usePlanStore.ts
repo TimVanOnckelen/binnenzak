@@ -324,8 +324,10 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     // After a save that may still be running: otherwise it would write the plan back.
     const run = queue.current.then(() => store.clear())
     queue.current = run.catch(() => {})
-    await run
-  }, [store, storage, setReadOnlyBoth])
+    // IndexedDB is niet bruikbaar (#76): daar staat niets dat we kunnen wissen. Het plan stond in
+    // localStorage en dat is hierboven gewist, dus dit is geen mislukking om te melden.
+    await (unavailable ? run.catch((error: unknown) => console.error('Wissen in IndexedDB overgeslagen:', errorName(error))) : run)
+  }, [store, storage, setReadOnlyBoth, unavailable])
 
   const undo = useCallback(() => {
     if (readOnlyRef.current || statusRef.current !== 'ready') return
