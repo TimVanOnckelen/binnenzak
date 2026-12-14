@@ -324,10 +324,16 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     // After a save that may still be running: otherwise it would write the plan back.
     const run = queue.current.then(() => store.clear())
     queue.current = run.catch(() => {})
-    // IndexedDB is niet bruikbaar (#76): daar staat niets dat we kunnen wissen. Het plan stond in
-    // localStorage en dat is hierboven gewist, dus dit is geen mislukking om te melden.
-    await (unavailable ? run.catch((error: unknown) => console.error('Wissen in IndexedDB overgeslagen:', errorName(error))) : run)
-  }, [store, storage, setReadOnlyBoth, unavailable])
+    // Waarom alleen NotSupportedError ingeslikt wordt (#76, ADR-0007): dan heeft deze browser
+    // helemaal geen IndexedDB, dus er kan daar ook niets staan. De toestand `unavailable` zegt
+    // dat niet: die volgt ook uit een tijdelijke fout (geblokkeerde upgrade, UnknownError na een
+    // crash, een mislukte readback) terwijl een plan en back-ups nog in IndexedDB staan. Elke
+    // andere fout gaat dus door naar de aanroeper, die "wissen mislukt" meldt in plaats van een
+    // vals "alles gewist" op een gedeeld toestel. localStorage is hierboven al gewist.
+    await run.catch((error: unknown) => {
+      if (errorName(error) !== 'NotSupportedError') throw error
+    })
+  }, [store, storage, setReadOnlyBoth])
 
   const undo = useCallback(() => {
     if (readOnlyRef.current || statusRef.current !== 'ready') return
