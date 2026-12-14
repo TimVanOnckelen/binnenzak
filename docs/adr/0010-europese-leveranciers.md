@@ -37,7 +37,7 @@ Wetgeving zoals de Amerikaanse CLOUD Act kan een leverancier onder Amerikaanse j
 **Toepassing op de hosting** (vervangt de keuze in ADR-0008):
 - **Voorkeur: Bunny.net** (BunnyWay d.o.o., Slovenië) voor de app, met routingfilters die alleen servers in de EU gebruiken. Dat geldt **op voorwaarde** dat Bunny E2 schriftelijk bevestigt, en bevestigt dat Edge Scripting en Bunny Database (voor de licentie-API) aan E3 voldoen.
 - **Terugval: Scaleway** (Frankrijk) voor de app en de licentie-API, als Bunny E2 of E3 niet sluitend kan aantonen.
-- De beslissing en het antwoord van de leverancier komen in het register (Q-03).
+- **Beslist op 2026-12-14: Bunny.net.** De antwoorden van Bunny op E2 en E3 komen in het register. Bij een negatief antwoord herbekijken we de keuze.
 
 ## Overwogen alternatieven
 

@@ -12,7 +12,7 @@
 | B-04 | **Versleuteling zonder drempel.** Standaard gebruikt de app een niet-exporteerbare toestelsleutel (WebCrypto), en de gebruiker merkt daar niets van. Wie extra beveiliging wil, ontgrendelt met een passkey (Windows Hello, Touch ID of Face ID via de PRF-extensie van WebAuthn). Een wachtwoordzin is er alleen voor losse bestanden die je doorstuurt. | Er is geen verplichte wachtwoordzin, wat de toegankelijkheid ten goede komt. Waar de PRF-extensie ontbreekt, valt de app terug op enkel de toestelsleutel. Dat moet in de documentatie: de toestelsleutel beschermt tegen het kopiëren van bestanden, niet tegen iemand die in hetzelfde browserprofiel zit. Daarvoor dient B-01. |
 | B-05 | *(Aangescherpt door B-23.)* **Hosting bij een EU-provider** voor zowel de statische apps als de licentie-API. | We verlaten Vercel. Kandidaten zijn Scaleway, OVH en Bunny. De CSP-headers komen in de config van de gekozen host in plaats van in `vercel.json`. |
 
-| B-23 | **Echt Europese leveranciers** (ADR-0010): een entiteit en hoofdzetel in de EU, geen toegang van buiten de EU, verwerking enkel in de EU (ook edge, CDN en logs), Europese subverwerkers, en een contract onder EU-recht. Alleen leveranciers zonder klantgegevens kunnen een gedocumenteerde uitzondering krijgen (GitHub, Anthropic). | [Leveranciersregister](leveranciers.md). Hosting: Bunny.net als Bunny E2 en E3 schriftelijk bevestigt, anders Scaleway. |
+| B-23 | **Echt Europese leveranciers** (ADR-0010): een entiteit en hoofdzetel in de EU, geen toegang van buiten de EU, verwerking enkel in de EU (ook edge, CDN en logs), Europese subverwerkers, en een contract onder EU-recht. Alleen leveranciers zonder klantgegevens kunnen een gedocumenteerde uitzondering krijgen (GitHub, Anthropic). | [Leveranciersregister](leveranciers.md). Hosting: **Bunny.net gekozen** (2026-12-14), met de schriftelijke bevestiging van E2 en E3 als open actie. De uitzonderingen GitHub, Anthropic en npm zijn aanvaard. |
 
 ## Gebruik en toestellen
 
@@ -90,6 +90,6 @@ Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
 
 - **Q-01** De prijzen per staffel (bedragen) en de grenzen tussen de staffels.
 - **Q-02** Wie in de pilotorganisatie de beheerder voor Entra is en wie de DPO. Plan het overleg met de DPO vroeg, met het DPIA-sjabloon.
-- **Q-03** De hostkeuze: Bunny.net als die E2 en E3 schriftelijk bevestigt (ADR-0010), anders Scaleway. Zie het [leveranciersregister](leveranciers.md).
+- ~~**Q-03** De hostkeuze~~ Beslist: Bunny.net (B-23). Wat nog open is: de schriftelijke antwoorden van Bunny in het [leveranciersregister](leveranciers.md).
 - **Q-04** Welke startsjablonen we meeleveren, en of we de namen van methodieken mogen gebruiken.
 - **Q-05** De wettelijke status van een vzw onder de FSL-licentie: is intern gebruik door de voorziening volledig toegelaten? Laat dat nakijken.

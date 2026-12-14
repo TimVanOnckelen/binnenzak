@@ -18,7 +18,7 @@
 
 | Leverancier | Rol | Wat ziet de leverancier? | E1 | E2 | E3 | E4 | E5 | Status |
 |---|---|---|---|---|---|---|---|---|
-| **Bunny.net** (BunnyWay d.o.o., SI) | Hosting van de app (Storage en CDN). Mogelijk ook de licentie-API (Edge Scripting en Database) | IP-adressen en requests. Bij de API: pseudonieme ID's en tenant-ID's | ⏳ Sloveense d.o.o. Investeerders Runa Capital en Capital Genetics (2022): geen controlerend belang? | ⏳ er duikt een vermelding "bunnynet inc" op: bestaat er een entiteit buiten de EU met toegang? | ⏳ CDN: routingfilters beperken tot servers in de EU. Edge Scripting, Database en DNS: onbekend | ⏳ [lijst van subverwerkers](https://bunny.net/gdpr/) nakijken | ⏳ | **Voorkeur, onder voorbehoud** |
+| **Bunny.net** (BunnyWay d.o.o., SI) | Hosting van de app (Storage en CDN). Mogelijk ook de licentie-API (Edge Scripting en Database) | IP-adressen en requests. Bij de API: pseudonieme ID's en tenant-ID's | ⏳ Sloveense d.o.o. Investeerders Runa Capital en Capital Genetics (2022): geen controlerend belang? | ⏳ er duikt een vermelding "bunnynet inc" op: bestaat er een entiteit buiten de EU met toegang? | ⏳ CDN: routingfilters beperken tot servers in de EU. Edge Scripting, Database en DNS: onbekend | ⏳ [lijst van subverwerkers](https://bunny.net/gdpr/) nakijken | ⏳ | **Gekozen** (2026-12-14). De antwoorden op de vragen hieronder worden nog verwerkt. Bij een negatief antwoord op 1, 3 of 4 volgt een nieuwe beslissing |
 | **Scaleway** (Scaleway SAS, FR, Iliad-groep) | Terugval voor de app en de licentie-API | idem | ⏳ | ⏳ | ⏳ (Paris en Amsterdam) | ⏳ | ⏳ | **Terugval** |
 | Domeinregistrar | `binnenzak.be` en andere domeinen | WHOIS-gegevens (die van ons) | ⏳ | ⏳ | – | – | ⏳ | Nog te kiezen ([#34](https://github.com/TimVanOnckelen/gezinsplan/issues/34)) |
 | DNS | Opvragingen voor onze domeinen | IP-adressen van resolvers | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Bij de host of de registrar |
@@ -33,11 +33,11 @@ Vraag schriftelijk na, bij voorkeur als bijlage bij de verwerkersovereenkomst:
 4. Welke logs worden bijgehouden (IP-adressen?), hoe lang, waar, en kunnen ze uitgeschakeld of geanonimiseerd worden?
 5. Wie zijn de subverwerkers, waar zitten ze, en hebben colocatieproviders toegang tot gegevens?
 
-**Beslisregel:** zijn 1, 3 en 4 sluitend beantwoord, dan kiezen we Bunny. Anders kiezen we Scaleway, na dezelfde vragen.
+**Beslissing (2026-12-14):** we kiezen voor Bunny.net. De vragen blijven verplicht voor de livegang van de licentie-API en voor de DPIA. Is het antwoord op 1, 3 of 4 negatief, dan herbekijken we de keuze (terugval: Scaleway). Voor de statische app volstaan de routingfilters in de EU als minimum.
 
 ## Gedocumenteerde uitzonderingen
 
-Alleen voor leveranciers die **geen klantgegevens, metadata van eindgebruikers of licentiegegevens** zien (ADR-0010, regel 3). Herziening: jaarlijks.
+Alleen voor leveranciers die **geen klantgegevens, metadata van eindgebruikers of licentiegegevens** zien (ADR-0010, regel 3). **Aanvaard door de product owner op 2026-12-14.** Herziening: jaarlijks.
 
 | Leverancier | Rol | Waarom een uitzondering | Maatregelen | Herzien |
 |---|---|---|---|---|
