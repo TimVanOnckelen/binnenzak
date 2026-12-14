@@ -388,3 +388,15 @@ dialog.info::backdrop { background: rgba(20,20,20,.4); }
 dialog.idle-warning { width: min(480px, calc(100vw - 32px)); }
 .session-ended { max-width: 560px; margin: 15vh auto; padding: 0 16px; }
 .session-ended-error { color: var(--danger); font-weight: 600; }
+
+/* ---------- Wachtwoordzin (#12) ---------- */
+/* Alleen bestaande tokens. De fout staat in tekst én met een rand, niet alleen in kleur (WCAG 1.4.1). */
+dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
+.passphrase-dialog .field { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+.passphrase-dialog .field label { font-weight: 600; font-size: 14px; }
+.passphrase-dialog .field input { font: inherit; padding: 8px 10px; border: 1px solid var(--ink-2); border-radius: 4px; color: var(--ink); background: var(--paper); }
+.passphrase-dialog .field input[aria-invalid='true'] { border: 2px solid var(--danger); }
+.passphrase-dialog .check { border-bottom: 0; padding: 6px 0; font-size: 14px; }
+.passphrase-warning { border-left: 4px solid var(--accent); padding: 6px 10px; }
+.passphrase-error { color: var(--danger); font-weight: 600; border-left: 4px solid var(--danger); padding: 4px 10px; }
+.dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }

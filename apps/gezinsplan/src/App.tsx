@@ -3,9 +3,19 @@ import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { usePlanStore } from './usePlanStore'
-import { FILE_EXTENSION } from '@binnenzak/core'
+import { FILE_EXTENSION, isCryptoError } from '@binnenzak/core'
 import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
-import { FORMAT_ERROR_TEXT, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
+import {
+  CRYPTO_ERROR_TEXT,
+  FORMAT_ERROR_TEXT,
+  encryptPlanText,
+  errorCode,
+  needsPassphrase,
+  openEncryptedText,
+  openText,
+  type OpenedPlan,
+} from './format/gezinsplan'
+import { PassphraseDialog, type PassphraseRequest } from './components/PassphraseDialog'
 import { OLD_KEY_REASON, errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
@@ -45,6 +55,10 @@ import {
   TEXT_RECOVERED_OLD,
   TEXT_RECOVERED_SAVE,
   TEXT_RECOVERED_SAVED,
+  TEXT_ENCRYPTED_SAVED,
+  TEXT_ENCRYPTED_SAVED_DOWNLOADS,
+  TEXT_EXPORT_ENCRYPTED,
+  TEXT_PASSPHRASE_SAVE_PLAIN_CONFIRM,
   TEXT_SAVE_AS_NEW,
   TEXT_SAVE_FILE_FAILED,
   TEXT_SESSION_ENDING,
@@ -68,6 +82,8 @@ const isTyping = (el: EventTarget | null) =>
 const TEXT_READ_ONLY = FORMAT_ERROR_TEXT['nieuwere-payload']
 const TEXT_STORAGE_BLOCKED =
   'Op dit toestel staat een plan van een nieuwere versie van Gezinsplan. Automatisch bewaren staat uit, zodat dat plan niet overschreven wordt. Werk de app bij, of bewaar je werk als bestand.'
+const TEXT_STORAGE_BLOCKED_ENCRYPTED =
+  'Op dit toestel staat een plan als versleuteld bestand. Automatisch bewaren staat uit, zodat het niet overschreven wordt. Bewaar je werk als bestand.'
 const TEXT_STORAGE_BLOCKED_BROKEN =
   'Je bewaarde plan kon niet geopend worden, en we konden er geen kopie van maken. Automatisch bewaren staat uit, zodat het niet overschreven wordt. Bewaar je werk als bestand.'
 const TEXT_CONFLICT =
@@ -148,7 +164,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {
     if (autosaveBlocked) {
-      const text = autosaveBlocked === 'ongeldig' ? TEXT_STORAGE_BLOCKED_BROKEN : TEXT_STORAGE_BLOCKED
+      const text =
+        autosaveBlocked === 'ongeldig'
+          ? TEXT_STORAGE_BLOCKED_BROKEN
+          : autosaveBlocked === 'versleuteld'
+            ? TEXT_STORAGE_BLOCKED_ENCRYPTED
+            : TEXT_STORAGE_BLOCKED
       showNotice({ id: 'autosave-blocked', tone: 'warning', text })
     } else hideNotice('autosave-blocked')
   }, [autosaveBlocked, showNotice, hideNotice])
@@ -180,6 +201,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [files] = useState(createGezinsplanFileConnector)
   const [fileLink, setFileLink] = useState<FileLink | null>(null)
   const linkedFile = activeLink(fileLink, store.documentId, files)
+  // Versleutelen met een zin (#12, versleuteling.md §4). `encryptedDocId`: het document kwam uit
+  // een versleuteld bestand. Dan stelt "Bewaren als bestand" opnieuw de versleutelde export
+  // voor, zodat er nooit stil een klare kopie ontstaat (§4.1).
+  const [passphrase, setPassphrase] = useState<{ request: PassphraseRequest; fileText?: string } | null>(null)
+  const [encryptedDocId, setEncryptedDocId] = useState<string | null>(null)
+  const encryptingPlan = useRef<FamilyPlan | null>(null)
   const previewRef = useRef<PlanPreviewHandle>(null)
   const [printSrc, setPrintSrc] = useState<string | null>(null)
 
@@ -351,8 +378,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // niet: dat zou een nieuwer bestand naar een oudere versie terugschrijven (spec §4).
   // Waarom geen await vóór `files.save`: de bestandskiezer en de schrijftoestemming vragen een
   // gebruikersgebaar (de klik). Serialiseren gebeurt daarom synchroon.
-  const saveFile = (asNew = false) => {
+  const saveFile = (asNew = false, plainChosen = false) => {
     if (readOnly || loading) return
+    if (!plainChosen && encryptedDocId === store.documentId) {
+      setPassphrase({ request: { mode: 'export', reopened: true } })
+      return
+    }
     let text: string
     try {
       // Saniteert opnieuw: het bestand verlaat de app (#4, #51).
@@ -383,6 +414,64 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       },
       showFileSaveError,
     )
+  }
+
+  /** "Exporteren als versleuteld bestand": de dialoog vraagt de zin (versleuteling.md §4.1). */
+  const exportEncrypted = () => {
+    if (readOnly || loading) return
+    setPassphrase({ request: { mode: 'export' } })
+  }
+
+  // Waarom geen "Bewaar als nieuw bestand" na een fout hier: die knop bewaart onversleuteld.
+  const showEncryptedSaveError = (error: unknown) => {
+    const shown = saveFileErrorNotice(error)
+    if (!shown) return
+    console.error('Versleuteld bewaren mislukt:', errorName(error))
+    notice.notify({ id: 'save-file', tone: 'error', text: shown.text, focus: true })
+  }
+
+  const encryptForExport = async (zin: string): Promise<string> => {
+    // Dezelfde gesaniteerde tekst als "Bewaren als bestand" (#4, #51), daarna versleuteld.
+    encryptingPlan.current = store.documentPlan
+    return encryptPlanText(store.fileText(), zin)
+  }
+
+  // Binnen de klik op "Bestand bewaren": geen await vóór files.save (gebruikersgebaar).
+  // Een neutrale bestandsnaam: de naam van het kind zou anders leesbaar naast de ciphertext
+  // staan (versleuteling.md §1.2 punt 7, bestandsnamen blijven zichtbaar).
+  // Nooit gekoppeld (setFileLink): een latere "Bewaren als bestand" zou het anders als klare
+  // tekst overschrijven.
+  const saveEncrypted = (text: string) => {
+    const savedPlan = encryptingPlan.current
+    encryptingPlan.current = null
+    files.save(text, { name: `gezinsplan-versleuteld${FILE_EXTENSION}` }).then((ref) => {
+      hideNotice('save-file')
+      if (savedPlan) setFileSavedPlan(savedPlan)
+      notify(files.hasHandle(ref) ? TEXT_ENCRYPTED_SAVED : TEXT_ENCRYPTED_SAVED_DOWNLOADS)
+    }, showEncryptedSaveError)
+  }
+
+  const savePlainAfterEncrypted = () => {
+    if (!window.confirm(TEXT_PASSPHRASE_SAVE_PLAIN_CONFIRM)) return
+    setPassphrase(null)
+    saveFile(true, true)
+  }
+
+  const openWithPassphrase = async (zin: string) => {
+    const text = passphrase?.fileText
+    if (text === undefined) return
+    const opened = await openEncryptedText(text, zin)
+    await openOpened(opened)
+    setFileLink(null)
+    setEncryptedDocId(opened.plan.id)
+  }
+
+  const passphraseFailed = (error: unknown) => {
+    const opening = passphrase?.request.mode === 'open'
+    setPassphrase(null)
+    console.error(opening ? 'Openen mislukt:' : 'Versleutelen mislukt:', errorName(error))
+    const text = isCryptoError(error) ? CRYPTO_ERROR_TEXT[error.code] : opening ? openFileErrorText(error) : TEXT_SAVE_FILE_FAILED
+    if (text) notice.notify({ id: opening ? 'open' : 'save-file', tone: 'error', text, focus: true })
   }
 
   const showOpenError = (error: unknown) => {
@@ -434,9 +523,13 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         try {
           opened = openText(text)
         } catch (error) {
+          // Versleuteld: eerst de zin vragen (versleuteling.md §5.5). De tekst blijft alleen in
+          // de state van de dialoog tot die sluit.
+          if (needsPassphrase(error)) return setPassphrase({ request: { mode: 'open' }, fileText: text })
           return showOpenError(error)
         }
         await openOpened(opened)
+        setEncryptedDocId(null)
         // Het geopende bestand onthouden, zodat "Bewaren als bestand" ernaar terugschrijft.
         setFileLink(files.hasHandle(ref) && canLinkOpenedFile(text, opened) ? { ref, docId: opened.plan.id } : null)
       },
@@ -547,6 +640,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: 'Nieuw plan', onSelect: newPlan, disabled: loading },
               { label: 'Openen…', onSelect: openFile, disabled: loading },
               { label: 'Bewaren als bestand', onSelect: () => saveFile(), disabled: readOnly || loading },
+              { label: TEXT_EXPORT_ENCRYPTED, onSelect: exportEncrypted, disabled: readOnly || loading },
               { label: 'Voorbeeldplan laden', onSelect: loadExample, separatorBefore: true, disabled: loading },
               { label: 'Exporteren als PNG', onSelect: exportPng, separatorBefore: true },
               { label: 'Exporteren als SVG', onSelect: exportSvg },
@@ -644,6 +738,17 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           shared={shared ? { idleMinutes: Math.round(device.policy.idleTimeoutMs / 60_000) } : null}
         />
         <IdleWarning msLeft={idle.warningMsLeft} onContinue={idle.extend} />
+        {passphrase && (
+          <PassphraseDialog
+            request={passphrase.request}
+            onEncrypt={encryptForExport}
+            onSave={saveEncrypted}
+            onSavePlain={savePlainAfterEncrypted}
+            onOpen={openWithPassphrase}
+            onFail={passphraseFailed}
+            onClose={() => setPassphrase(null)}
+          />
+        )}
       </div>
 
       {printSrc && (

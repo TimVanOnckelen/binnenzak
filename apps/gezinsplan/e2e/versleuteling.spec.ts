@@ -1,0 +1,105 @@
+import { readFileSync } from 'node:fs'
+import { expect, test, type Page } from '@playwright/test'
+import { zonderFsa } from './fsa'
+
+/*
+ * #12, laag 3 (spec docs/specs/versleuteling.md §8.2): een plan exporteren met een
+ * wachtwoordzin en openen in een NIEUWE browsercontext (een ander "toestel", zonder gedeelde
+ * opslag), met de juiste en met een verkeerde zin. Volledig met het toetsenbord, met de CSP aan.
+ * Alleen fictieve gegevens.
+ *
+ * Zonder File System Access (zonderFsa): de terugval met download en upload, het pad van Safari
+ * en iOS. WebKit draait hier niet: de config gebruikt bewust alleen de Chrome van het toestel
+ * (geen browserdownloads, ADR-0010). De manuele testmatrix (§8.3) dekt Safari.
+ */
+
+const ZIN = 'paars konijn fietst traag'
+
+async function voorbereiden(page: Page) {
+  await zonderFsa(page)
+  await page.addInitScript(() => {
+    ;(window as unknown as { __violations: unknown[] }).__violations = []
+    document.addEventListener('securitypolicyviolation', (e) => {
+      ;(window as unknown as { __violations: unknown[] }).__violations.push(e.effectiveDirective)
+    })
+  })
+  page.on('dialog', (d) => d.accept())
+}
+
+const violations = (page: Page) => page.evaluate(() => (window as unknown as { __violations: unknown[] }).__violations)
+
+async function menu(page: Page, item: string) {
+  await page.getByRole('button', { name: 'Bestand' }).click()
+  await page.getByRole('menuitem', { name: item }).click()
+}
+
+test('versleuteld exporteren en openen op een ander toestel, met een verkeerde en de juiste zin', async ({ page, browser }) => {
+  await voorbereiden(page)
+  await page.goto('/')
+  await menu(page, 'Voorbeeldplan laden')
+  await expect(page.locator('.pv-card').first()).toBeVisible()
+  const kaarten = await page.locator('.pv-card').count()
+
+  await menu(page, 'Exporteren als versleuteld bestand')
+  const dialoog = page.getByRole('dialog', { name: 'Versleuteld bestand maken' })
+  await expect(dialoog).toBeVisible()
+  await expect(dialoog).toContainText('Wij kunnen deze wachtwoordzin niet herstellen.')
+  // Toetsenbord: de focus staat op de zin, Tab naar de herhaling, Enter verstuurt.
+  await expect(dialoog.getByLabel('Wachtwoordzin', { exact: true })).toBeFocused()
+  await page.keyboard.type('te kort')
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('te kort')
+  await page.keyboard.press('Enter')
+  await expect(dialoog.getByRole('alert')).toHaveText('Kies een wachtwoordzin van minstens 12 tekens. Een paar losse woorden werkt goed.')
+
+  await dialoog.getByLabel('Wachtwoordzin', { exact: true }).fill(ZIN)
+  await dialoog.getByLabel('Wachtwoordzin herhalen').fill(ZIN)
+  await dialoog.getByLabel('Wachtwoordzin herhalen').press('Enter')
+  const bewaren = dialoog.getByRole('button', { name: 'Bestand bewaren' })
+  await expect(bewaren).toBeFocused({ timeout: 15_000 })
+  const download = page.waitForEvent('download')
+  await page.keyboard.press('Enter')
+  const bestand = await download
+  // Neutrale naam: niet de naam van het kind (§1.2 punt 7).
+  expect(bestand.suggestedFilename()).toBe('gezinsplan-versleuteld.binnenzak')
+  const pad = await bestand.path()
+  const tekst = readFileSync(pad, 'utf8')
+  const json = JSON.parse(tekst)
+  expect(json).toMatchObject({ formatVersion: 1, app: 'gezinsplan', history: [], comments: [], lock: null })
+  expect(json.encryption).toMatchObject({ alg: 'AES-GCM-256', kdf: 'PBKDF2-SHA256', keyRef: null })
+  expect(tekst).not.toContain('Sam')
+  expect(await violations(page)).toEqual([])
+
+  // Een ander "toestel": een nieuwe context deelt geen opslag of sleutels met de eerste.
+  const ander = await browser.newContext()
+  const page2 = await ander.newPage()
+  await voorbereiden(page2)
+  await page2.goto('/')
+  await expect(page2.locator('.pv-card')).toHaveCount(0)
+
+  const kiezer = page2.waitForEvent('filechooser')
+  await menu(page2, 'Openen…')
+  await (await kiezer).setFiles(pad)
+  const open = page2.getByRole('dialog', { name: 'Versleuteld bestand openen' })
+  await expect(open).toBeVisible()
+  await expect(open.getByLabel('Wachtwoordzin', { exact: true })).toBeFocused()
+  await page2.keyboard.type('dit is niet de juiste zin')
+  await page2.keyboard.press('Enter')
+  await expect(open.getByRole('alert')).toHaveText('De wachtwoordzin klopt niet, of het bestand is beschadigd. Probeer opnieuw.', { timeout: 15_000 })
+  await expect(page2.locator('.pv-card')).toHaveCount(0)
+
+  await page2.keyboard.type(ZIN)
+  await page2.keyboard.press('Enter')
+  await expect(open).toBeHidden({ timeout: 15_000 })
+  await expect(page2.locator('.pv-card')).toHaveCount(kaarten)
+  await expect(page2.locator('#member-name')).toHaveValue('Sam')
+
+  // Geen stille klare kopie (§4.1): "Bewaren als bestand" stelt opnieuw de versleutelde export voor.
+  await menu(page2, 'Bewaren als bestand')
+  const opnieuw = page2.getByRole('dialog', { name: 'Versleuteld bestand maken' })
+  await expect(opnieuw).toContainText('Je opende een versleuteld bestand.')
+  await page2.keyboard.press('Escape')
+  await expect(opnieuw).toBeHidden()
+  expect(await violations(page2)).toEqual([])
+  await ander.close()
+})

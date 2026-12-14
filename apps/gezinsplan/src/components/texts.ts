@@ -61,3 +61,32 @@ export const textIdleWarning = () => {
   return `Je was een tijd niet actief. Binnen een minuut wordt alles gewist, omdat dit een gedeeld toestel is. Werk je nog verder, kies dan "Ik werk verder". Niet bewaard werk gaat anders verloren.`
 }
 export const TEXT_IDLE_CONTINUE = 'Ik werk verder'
+
+// Versleuteling met een wachtwoordzin (#12, spec docs/specs/versleuteling.md §4).
+export const TEXT_EXPORT_ENCRYPTED = 'Exporteren als versleuteld bestand'
+export const TEXT_PASSPHRASE_EXPORT_TITLE = 'Versleuteld bestand maken'
+export const TEXT_PASSPHRASE_EXPORT_INTRO =
+  'Wie het bestand krijgt, heeft de wachtwoordzin nodig om het te openen. Geef de zin nooit mee in dezelfde mail of op dezelfde USB-stick.'
+/** Verplichte waarschuwing van §4.1, letterlijk. */
+export const TEXT_PASSPHRASE_NO_RECOVERY =
+  'Wij kunnen deze wachtwoordzin niet herstellen. Vergeet je ze, dan kan niemand dit bestand nog openen.'
+export const TEXT_PASSPHRASE_HINT = 'Minstens 12 tekens. Een goede zin is bijvoorbeeld vier of meer losse woorden.'
+export const TEXT_PASSPHRASE_LABEL = 'Wachtwoordzin'
+export const TEXT_PASSPHRASE_REPEAT_LABEL = 'Wachtwoordzin herhalen'
+export const TEXT_PASSPHRASE_SHOW = 'Wachtwoordzin tonen'
+export const TEXT_PASSPHRASE_ENCRYPT = 'Versleutelen'
+export const TEXT_PASSPHRASE_ENCRYPTING = 'Bezig met versleutelen…'
+export const TEXT_PASSPHRASE_READY = 'Het bestand is versleuteld. Bewaar het nu.'
+export const TEXT_PASSPHRASE_SAVE = 'Bestand bewaren'
+export const TEXT_PASSPHRASE_CANCEL = 'Annuleren'
+export const TEXT_PASSPHRASE_SAVE_PLAIN = 'Toch onversleuteld bewaren'
+export const TEXT_PASSPHRASE_REOPENED =
+  'Je opende een versleuteld bestand. Bewaar het opnieuw versleuteld, of kies bewust om het onversleuteld te bewaren.'
+export const TEXT_PASSPHRASE_SAVE_PLAIN_CONFIRM =
+  'Onversleuteld bewaren? Wie het bestand heeft, kan het dan lezen zonder wachtwoordzin.'
+export const TEXT_PASSPHRASE_OPEN_TITLE = 'Versleuteld bestand openen'
+export const TEXT_PASSPHRASE_OPEN_INTRO = 'Dit bestand is versleuteld. Typ de wachtwoordzin om het te openen.'
+export const TEXT_PASSPHRASE_OPEN = 'Openen'
+export const TEXT_PASSPHRASE_OPENING = 'Bezig met openen…'
+export const TEXT_ENCRYPTED_SAVED = 'Versleuteld bestand bewaard'
+export const TEXT_ENCRYPTED_SAVED_DOWNLOADS = 'Versleuteld bestand bewaard in je downloads'

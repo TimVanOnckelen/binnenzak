@@ -18,7 +18,7 @@
  * Privacy (ADR-0001): we loggen alleen een fouttype of foutcode, nooit inhoud. Een SyntaxError
  * van JSON.parse citeert een stuk van het plan.
  */
-import { FormatError, isFormatError, isUuid, type FormatErrorCode } from '@binnenzak/core'
+import { FormatError, isCryptoError, isFormatError, isUuid, type FormatErrorCode } from '@binnenzak/core'
 import { NotFoundError, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import { openEnvelopeValue, openLegacyPlan, type OpenedPlan, type ReadOptions } from './gezinsplan'
 
@@ -71,7 +71,7 @@ export interface StartOptions extends ReadOptions {
 
 /** Naam van een fout, zonder boodschap: DOMException is niet overal een Error-subklasse. */
 export const errorName = (error: unknown): string => {
-  if (isFormatError(error)) return error.code
+  if (isFormatError(error) || isCryptoError(error)) return error.code
   const name = (error as { name?: unknown } | null)?.name
   // Zelfde allowlist als toConnectorError: een eigen `name` kan in theorie inhoud bevatten (ADR-0001).
   return typeof name === 'string' && /^[A-Za-z]{1,64}$/.test(name) ? name : 'onbekende fout'
