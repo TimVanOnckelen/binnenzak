@@ -21,6 +21,23 @@ export default defineConfig([
     },
   },
   {
+    // Ajv compileert schema's met `new Function`; de CSP laat geen unsafe-eval toe. Ajv en de
+    // testkit (die Ajv laadt) mogen dus alleen in tests (#10, spec bestandsformaat §8.2).
+    files: ['src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts'],
+    ignores: ['**/*.test.{ts,tsx}', 'packages/core/src/testkit.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            { group: ['ajv', 'ajv/*'], message: 'Ajv alleen in tests: de CSP laat geen eval toe (spec bestandsformaat §8.2).' },
+            { group: ['**/testkit'], message: 'De testkit laadt Ajv en is alleen voor tests.' },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // CI-scripts (privacy-guard) draaien in Node, niet in de browser.
     files: ['scripts/**/*.mjs'],
     extends: [js.configs.recommended],

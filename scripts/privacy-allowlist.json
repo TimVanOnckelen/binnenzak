@@ -17,6 +17,11 @@
       "reden": "Link in een foutmelding van ProseMirror (editor van Tiptap). Alleen tekst."
     },
     {
+      "domein": "json-schema.org",
+      "soort": "tekst",
+      "reden": "Dialect-identifier in \"$schema\" van de JSON Schema's van het bestandsformaat (packages/core/schema/, #10, spec bestandsformaat §8.3). Een identifier, geen verwijzing: de lezer haalt nooit iets op en de schema's gaan niet in de bundle."
+    },
+    {
       "domein": "xeweb.be",
       "soort": "tekst",
       "reden": "Website van de uitgever, als gewone link in het info-venster (src/components/InfoDialog.tsx). De gebruiker opent die zelf; de app laadt er niets van."
