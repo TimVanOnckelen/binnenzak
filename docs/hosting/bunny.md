@@ -2,6 +2,8 @@
 
 > De app draait op **Bunny.net** (BunnyWay d.o.o., Slovenië): opslag in een Storage Zone, levering via een Pull Zone (CDN) met alleen servers in de EU/EER. Keuze en toets: [B-23](../specs/beslissingen.md), [ADR-0010](../adr/0010-europese-leveranciers.md), [leveranciersregister](../specs/leveranciers.md). Uitvoering: [#2](https://github.com/TimVanOnckelen/binnenzak/issues/2).
 >
+> De publieke website `binnenzak.be` heeft een eigen Storage Zone en Pull Zone: zie [§10](#10-publieke-website-binnenzakbe-110) ([#110](https://github.com/TimVanOnckelen/binnenzak/issues/110), ADR-0014).
+>
 > Legende: ✅ aangetoond · ⏳ te verifiëren · ❌ niet voldaan
 
 Dit document is de handleiding voor wie de Pull Zone instelt of nakijkt. De **headers** staan als data in [`hosting/security-headers.json`](../../hosting/security-headers.json): dat bestand is de enige bron. De Edge Rules hieronder zijn er een letterlijke kopie van. `apps/gezinsplan/src/securityHeaders.test.ts` faalt zodra dit document afwijkt van de JSON, en na elke deploy vergelijkt de job `controle-live` de live headers met de JSON.
@@ -199,3 +201,141 @@ Is 2026-12-31 niet haalbaar, dan beslist de PO over een nieuwe datum, en blijft 
 - Een CSP-rapportage-endpoint (`report-to`): zou een extra dienst of extra verkeer betekenen.
 - Preview-deploys per PR.
 - Edge Rules automatisch aanmaken via de API: vraagt een account-API-sleutel in CI.
+
+## 10. Publieke website binnenzak.be (#110)
+
+> De publieke website (`apps/site/`) staat in een **aparte Storage Zone en Pull Zone**, los van de app ([ADR-0014](../adr/0014-publieke-website-aparte-statische-origin.md) punt 1 en 4, [spec website](../specs/website.md) §4.6). Enige bron voor de headers: [`hosting/site-security-headers.json`](../../hosting/site-security-headers.json). De Edge Rules hieronder zijn er een letterlijke kopie van; `apps/site/src/siteHeaders.test.ts` (T11) faalt zodra deze paragraaf afwijkt, en de site-guard (H1 tot H5) faalt als het bestand ruimer is dan ADR-0014.
+>
+> **Geen tweede laag:** anders dan de app heeft de site geen meta-CSP (spec §4.3). De site laadt geen script en maakt geen verbinding, en de site-guard controleert de build vóór de upload. Een ontbrekende Edge Rule ziet `controle-live` na de upload.
+
+### 10.0 Poort vóór de livegang
+
+Een upload staat meteen publiek op `https://binnenzak-site.b-cdn.net`, ook zonder DNS. De deployjob van de site uploadt niets zolang de repo-variabele `BUNNY_SITE_LIVEGANG_KLAAR` niet exact `ja` is (`deploy-site.yml`, job `build-en-upload`; `apps/site/src/deploySiteWorkflow.test.ts` bewaakt dat). Een merge op `main` geeft dan alleen een waarschuwing in de job `poort-livegang`.
+
+**Poort 1: vóór de eerste upload.** Zet de variabele pas als **alles** hieronder afgevinkt is, met datum en initialen in de PR of het issue:
+
+- [ ] Environment `site-production` bestaat, is beperkt tot de branch `main` en bevat het secret `BUNNY_SITE_STORAGE_PASSWORD` als environment-secret (§10.7).
+- [ ] Storage Zone `binnenzak-site`: hoofdregio in de EU (Falkenstein, DE), **geen** replicatieregio's buiten de EU, met screenshot.
+- [ ] Pull Zone `binnenzak-site`: routingfilter alleen **EU/EER**, met screenshot.
+- [ ] Pull Zone `binnenzak-site`: **Logging uit** (niet *geanonimiseerd*) en **permanente logopslag uit**, met screenshot (zoals §6).
+- [ ] Bunny Optimizer **uit**, Force SSL **aan**, cachetijd 5 minuten (§10.5).
+- [ ] Edge Rules 1 tot en met 7 aangemaakt (§10.2), met de actie *Set Response Header*.
+- [ ] **Mailbox van het contactadres** (`hallo@binnenzak.be`, spec §6.4): de mailprovider en de MX-records staan in het [leveranciersregister](../specs/leveranciers.md) en voldoen aan ADR-0010 regel 1. Die mailbox ontvangt persoonsgegevens van bezoekers (naam, e-mailadres, wat ze schrijven). Zolang dit niet beslist is, blijft de poort dicht.
+- [ ] De pagina's hebben hun echte teksten ([#111](https://github.com/TimVanOnckelen/binnenzak/issues/111)). De skeletten uit #110 zijn niet bedoeld om publiek te staan.
+- [ ] Daarna: repo-variabele `BUNNY_SITE_LIVEGANG_KLAAR` = `ja`, en *Run workflow* van *Website binnenzak.be naar Bunny* op `main`.
+
+**Poort 2: vóór de DNS van `binnenzak.be` naar Bunny** ([#102](https://github.com/TimVanOnckelen/binnenzak/issues/102)).
+
+- [ ] Na de eerste upload is `controle-live` groen op `https://binnenzak-site.b-cdn.net` (L1 tot L3).
+- [ ] De PO heeft de DNS van de apex beslist (ALIAS/flattening bij Vimexx, of een andere EU-oplossing uit het register) en de uitzondering voor Let's Encrypt in het register uitgebreid naar `binnenzak.be` en `www.binnenzak.be`. **Geen livegang op `binnenzak.be` zonder die beslissing.**
+- [ ] Hostnamen en certificaten (§10.4) en de redirect van `www` (§10.3) ingesteld.
+- [ ] Repo-variabele `SITE_URL` = `https://binnenzak.be`. Vanaf dan controleert `controle-live` ook de 301 van `www` en de omleiding van `http` naar `https` (L4).
+
+Wordt de logging ooit weer aangezet zonder nieuwe beslissing, verandert de routingfilter, of toont `controle-live` een verzoek buiten de eigen host: zet `BUNNY_SITE_LIVEGANG_KLAAR` meteen terug op `nee` en zoek de oorzaak (spec §9). Wat al online staat, blijft staan tot de instelling hersteld is.
+
+### 10.1 Opzet
+
+| Onderdeel | Instelling | Stand |
+|---|---|---|
+| Storage Zone | `binnenzak-site`, hoofdregio Falkenstein (DE), **geen** replicatieregio's buiten de EU. Apart van `binnenzak` (de app): het wachtwoord van de ene kan de andere niet schrijven | ⏳ PO maakt ze aan |
+| Upload-host | `storage.bunnycdn.com` (hoort bij Falkenstein) | ⏳ |
+| Pull Zone | `binnenzak-site` → `binnenzak-site.b-cdn.net`, origin = Storage Zone `binnenzak-site` | ⏳ PO maakt ze aan |
+| Routingfilter | Alleen EU/EER (zoals §3) | ⏳ screenshot vóór de eerste upload |
+| Logging | **Uit**, en permanente logopslag uit (zoals §6, B-23) | ⏳ screenshot vóór de eerste upload |
+| Hostnamen | `binnenzak.be` en `www.binnenzak.be` (§10.4) | ⏳ na #102 |
+| Certificaat | Let's Encrypt via Bunny, per hostnaam, **Force SSL** aan | ⏳ na #102 (uitzondering in het register uit te breiden) |
+
+### 10.2 Edge Rules (manueel aan te maken in de Pull Zone van de site)
+
+Maak de regels aan in *Pull Zone `binnenzak-site` → Edge Rules → Add Edge Rule*, zoals in §2: actie ***Set Response Header*** (niet *Add Request Header*), trigger **Request URL** met patroon `*`, *Match Any*. Kopieer elke waarde **letterlijk** uit de codeblokken. Je mag de 7 headers als 7 acties in één regel zetten.
+
+De CSP verschilt van die van de app (strenger: geen script, geen verbinding); de andere zes zijn gelijk aan §2.
+
+1. **CSP**. Actie *Set Response Header*, naam `Content-Security-Policy`, waarde:
+   ```
+   default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'none'; object-src 'none'
+   ```
+2. **HSTS**. Actie *Set Response Header*, naam `Strict-Transport-Security`, waarde:
+   ```
+   max-age=31536000
+   ```
+3. Actie *Set Response Header*, naam `X-Content-Type-Options`, waarde:
+   ```
+   nosniff
+   ```
+4. Actie *Set Response Header*, naam `X-Frame-Options`, waarde:
+   ```
+   DENY
+   ```
+5. Actie *Set Response Header*, naam `Referrer-Policy`, waarde:
+   ```
+   no-referrer
+   ```
+6. Actie *Set Response Header*, naam `Permissions-Policy`, waarde:
+   ```
+   camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+   ```
+7. Actie *Set Response Header*, naam `Cross-Origin-Opener-Policy`, waarde:
+   ```
+   same-origin
+   ```
+
+Geen andere headers: geen `Set-Cookie`, geen `Access-Control-Allow-*`, geen `Link`, geen rapportage-eindpunt (`report-uri`, `report-to`, `Reporting-Endpoints`, `NEL`). De site-guard faalt als het headersbestand er een bevat (H3, H4).
+
+### 10.3 Redirect van `www` naar de apex (Edge Rule 8)
+
+In dezelfde Pull Zone, geen derde dienst en geen redirect bij de registrar (ADR-0014 punt 5):
+
+- Trigger: **Request URL** met patroon `https://www.binnenzak.be/*` (en `http://www.binnenzak.be/*`), *Match Any*.
+- Actie: **Redirect**, status **301**, doel `https://binnenzak.be` + hetzelfde pad (de padvariabele van Bunny, bv. `https://binnenzak.be{{path}}`).
+- ⏳ Niet geweten (spec §11): of de actie *Redirect* een echte 301 geeft (en niet alleen 302) en het pad behoudt. Kijk dat na bij het aanmaken. `controle-live` (L4) controleert dat `https://www.binnenzak.be/privacy.html` een **301** geeft met `Location: https://binnenzak.be/privacy.html`. Lukt een 301 met pad niet, dan beslist de PO vóór de livegang; geen workaround met een derde dienst.
+
+### 10.4 Hostnamen en certificaten
+
+- *Pull Zone `binnenzak-site` → Hostnames*: voeg `binnenzak.be` en `www.binnenzak.be` toe, elk met het gratis certificaat (Let's Encrypt) en **Force SSL** aan.
+- DNS volgt #102: de apex via ALIAS/flattening bij Vimexx (of een andere EU-oplossing uit het register), `www` als CNAME naar `binnenzak-site.b-cdn.net`.
+- Let's Encrypt (ISRG, VS) ziet alleen de domeinnamen. De uitzondering in het register noemt nu alleen `app.binnenzak.be`; de PO breidt ze uit vóór het certificaat aangevraagd wordt.
+- HSTS zonder `includeSubDomains` en `preload` (§9). HSTS op de apex geldt alleen voor de apex.
+
+### 10.5 Instellingen van de Pull Zone van de site
+
+| Instelling | Waarde | Waarom |
+|---|---|---|
+| Force SSL | **aan** | Geen enkele pagina over http. L4 controleert `http://binnenzak.be/` → `https://`. |
+| HSTS-optie van Bunny | **uit** | HSTS komt uit Edge Rule 2; twee bronnen geven een dubbele header. |
+| Bunny Optimizer (minify, afbeeldingen) | **uit** | Mag HTML en CSS niet herschrijven of iets injecteren. L1 vergelijkt de live `index.html` met de build (SHA-256), L3 faalt bij een verzoek buiten de eigen host. |
+| CORS-headers toevoegen | **uit** | De site heeft geen CORS nodig. |
+| Perma-Cache, Origin Shield buiten de EU | **uit** | Verwerking enkel in de EU (E3). |
+| Cache Expiration Time en Browser Cache Expiration | **5 minuten** | Zoals §2, Cache. Geen purge vanuit CI. |
+
+⏳ Niet geweten (spec §11): hoe Bunny een eigen 404-pagina toont (vermoedelijk een bestand `bunnycdn_errors/404.html` in de Storage Zone) en of de Edge Rules ook op een 404 gelden. De build bevat `404.html`; kijk de rest na bij het instellen. `controle-live` controleert alleen antwoorden met status 200.
+
+### 10.6 Logs
+
+Zoals §6: de logging van de Pull Zone van de site staat **uit**. De site heeft geen formulieren, geen querystrings en geen cookies; Bunny ziet bij het leveren alleen wat elke webserver ziet (IP-adres, user-agent, pad). De tekst op `/privacy.html` (spec §3.3) zegt dat, en ook dat het antwoord van Bunny op Q-03 vraag 4 (operationele logs) nog openstaat.
+
+### 10.7 GitHub
+
+| Soort | Naam | Waarde |
+|---|---|---|
+| Variabele | `BUNNY_SITE_STORAGE_ZONE` | `binnenzak-site` |
+| Variabele | `BUNNY_SITE_STORAGE_HOST` | `storage.bunnycdn.com` |
+| Variabele | `BUNNY_SITE_LIVEGANG_KLAAR` | `ja`, **pas** als poort 1 van §10.0 volledig afgevinkt is. Een repo-variabele, geen environment-variabele (zie §4). |
+| Variabele | `SITE_URL` | Leeg tot de livegang op de apex (dan test `controle-live` `https://binnenzak-site.b-cdn.net`); daarna `https://binnenzak.be` (poort 2). |
+| Secret | `BUNNY_SITE_STORAGE_PASSWORD` | Het wachtwoord van de Storage Zone `binnenzak-site` (*Storage Zone → FTP & API Access → Password*), als **environment-secret** van `site-production`. **Nooit** de API-sleutel van het account, en niet het wachtwoord van de zone van de app. |
+
+Maak de environment `site-production` aan vóór de eerste run (*Settings → Environments → New environment*), met *Deployment branches and tags* = **Selected branches**, alleen `main`. Waarom: zie §4. `scripts/bunny-upload.sh` controleert host en zone voordat het wachtwoord vertrekt.
+
+### 10.8 Deploy
+
+[`.github/workflows/deploy-site.yml`](../../.github/workflows/deploy-site.yml), bij een push op `main` die de site raakt en manueel (*workflow_dispatch*, alleen `main`), en alleen als `BUNNY_SITE_LIVEGANG_KLAAR` = `ja`:
+
+1. Audit, lint, tests, privacy-guard op de bron, build, site-guard (bron, build en headers) en de browsertests van de site (E1 tot E7).
+2. Upload met `scripts/bunny-upload.sh apps/site/dist`: eerst alles wat geen HTML is, dan de pagina's, `index.html` als laatste. Niets wordt verwijderd.
+3. Job `controle-live`: L1 (de live `index.html` is de build, tot 10 minuten wachten), L2 (de headers van `/`, `/index.html`, `/privacy.html`, het CSS-bestand en `/favicon.svg` zijn exact die van `hosting/site-security-headers.json`), L3 (Chrome opent elke pagina en faalt bij één verzoek buiten de eigen host of een CSP-fout) en, zodra `SITE_URL` = `https://binnenzak.be`, L4 (301 van `www`, `http` → `https`).
+
+### 10.9 Rollback
+
+- **Gewone weg:** `git revert` van de foute commit op `main` (via een PR). De deploy uploadt dan de vorige versie; oude assets staan er nog.
+- **Een verwijderde pagina blijft live:** de upload verwijdert niets. Wis een pagina die uit de bron verdwenen is manueel in *Storage Zone `binnenzak-site` → File Manager*, en wacht 5 minuten (cache).
+- **Iets klopt live niet** (headers, een verzoek buiten de eigen host, logging weer aan): zet `BUNNY_SITE_LIVEGANG_KLAAR` op `nee`, herstel de instelling in de Pull Zone en draai de workflow opnieuw. In het uiterste geval: verwijder de hostnamen uit de Pull Zone, dan is de site onbereikbaar. De app staat in een andere Pull Zone en merkt daar niets van.
