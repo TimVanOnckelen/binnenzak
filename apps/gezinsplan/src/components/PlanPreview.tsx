@@ -290,8 +290,8 @@ export const PlanPreview = forwardRef<
     if (!canDrag || !layout || e.button !== 0 || !e.isPrimary) return
     const target = e.target as HTMLElement
     if (target.closest('.pv-menu, .pv-menubtn')) return
-    // Op touch alleen via de greep: een vinger elders op de kaart scrolt, zoals nu (spec §8.2).
-    if (e.pointerType === 'touch' && !target.closest('.pv-grip')) return
+    // Op touch en pen alleen via de greep (alleen die heeft touch-action: none): een vinger of pen elders op de kaart scrolt, zoals nu (spec §8.2).
+    if (e.pointerType !== 'mouse' && !target.closest('.pv-grip')) return
     const start = currentPosition(plan, layout, id)
     if (!start) return
     dragRef.current = {
@@ -425,7 +425,7 @@ export const PlanPreview = forwardRef<
       data-card={a.id}
       className={`pv-card ${sub ? 'pv-sub' : ''} ${activeId === a.id ? 'pv-active' : ''} ${drag?.id === a.id ? 'pv-dragging' : ''} ${canDrag ? 'pv-draggable' : ''}`}
       style={{ ...pos(a.id), width: sub ? SUB_W : CARD_W, background: mixWithWhite(a.color, 0.62) }}
-      onClick={onSelect ? () => !suppressClick.current && onSelect(a.id) : undefined}
+      onClick={onSelect ? (e) => !suppressClick.current && !(e.target as HTMLElement).closest('.pv-tools') && onSelect(a.id) : undefined}
       onDragStart={canDrag ? (e) => e.preventDefault() : undefined}
       onPointerDown={canDrag ? (e) => onCardPointerDown(e, a.id) : undefined}
       onPointerMove={canDrag ? onCardPointerMove : undefined}

@@ -161,6 +161,29 @@ describe('bubbles verplaatsen zonder slepen', () => {
     expect(onMove).not.toHaveBeenCalled()
   })
 
+  it('met een pen sleept alleen de greep, de rest van de kaart niet', () => {
+    const { onMove } = mount()
+    pointer(card(), 'pointerdown', 100, 100, { pointerType: 'pen' })
+    pointer(card(), 'pointermove', 200, 100, { pointerType: 'pen' })
+    expect(card().className).not.toContain('pv-dragging')
+    pointer(host.querySelector('.pv-grip')!, 'pointerdown', 100, 100, { pointerType: 'pen' })
+    pointer(card(), 'pointermove', 200, 100, { pointerType: 'pen' })
+    expect(card().className).toContain('pv-dragging')
+    pointer(card(), 'pointerup', 200, 100, { pointerType: 'pen' })
+    expect(onMove).toHaveBeenCalledTimes(1)
+  })
+
+  it('een klik op de menuknop of een verplaatsknop selecteert het onderdeel niet', () => {
+    const onSelect = vi.fn()
+    mount({ plan: plan({ x: 100, y: 100 }), onSelect })
+    const menuBtn = host.querySelector<HTMLButtonElement>('.pv-menubtn')!
+    act(() => menuBtn.click())
+    act(() => host.querySelectorAll<HTMLButtonElement>('.pv-menu button')[0].click())
+    expect(onSelect).not.toHaveBeenCalled()
+    act(() => card().click())
+    expect(onSelect).toHaveBeenCalledWith('a')
+  })
+
   it('de verplaatsknoppen staan in het menu, hebben een naam uit i18n en verplaatsen met 10', () => {
     const { onMove } = mount({ plan: plan({ x: 100, y: 100 }) })
     const menuBtn = host.querySelector<HTMLButtonElement>('.pv-menubtn')!
