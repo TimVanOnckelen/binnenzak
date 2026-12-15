@@ -430,6 +430,9 @@ export const PlanPreview = forwardRef<
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Sneltoetsen met één teken niet afvangen tijdens typen (WCAG 2.1.4): alleen als de viewport zelf of een kaart focus heeft.
+    const el = e.target as HTMLElement
+    if (el.closest('input, textarea, select, [contenteditable]')) return
     if (e.key === '+' || e.key === '=') zoomTo(zoom * ZOOM_STEP)
     else if (e.key === '-') zoomTo(zoom / ZOOM_STEP)
     else if (e.key === '0') refit()
@@ -543,7 +546,8 @@ export const PlanPreview = forwardRef<
               : { role: 'button' }),
             tabIndex: 0,
             onKeyDown: (e: React.KeyboardEvent) => {
-              if (editing && e.key === 'Escape') {
+              // Escape in de rich-text-editor sluit alleen die editor (RichText doet dat zelf); de kaart blijft open.
+              if (editing && e.key === 'Escape' && !(e.target as HTMLElement).closest('[contenteditable="true"]')) {
                 e.preventDefault()
                 e.stopPropagation()
                 closeEdit(true)
