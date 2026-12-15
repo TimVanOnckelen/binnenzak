@@ -9,7 +9,6 @@ import {
   endSharedSession,
   escalateToShared,
   isSessionEndedMessage,
-  parseActivityMessage,
   isSharedModeMessage,
   needsSharedEscalation,
   policyWithLicense,
@@ -402,10 +401,10 @@ describe('modus uit de licentietoken', () => {
 describe('useIdleWipe', () => {
   beforeEach(() => vi.useFakeTimers())
 
-  function mount(enabled: boolean, onExpire: () => void, open?: () => SessionChannel | undefined) {
+  function mount(enabled: boolean, onExpire: () => void) {
     const ref: { current?: ReturnType<typeof useIdleWipe> } = {}
     function Probe() {
-      const idle = useIdleWipe(enabled, 15 * 60_000, onExpire, open)
+      const idle = useIdleWipe(enabled, 15 * 60_000, onExpire)
       useEffect(() => {
         ref.current = idle
       })
@@ -446,109 +445,70 @@ describe('useIdleWipe', () => {
     expect(onExpire).toHaveBeenCalledTimes(1)
   })
 
-  describe('activiteit delen tussen tabbladen (#76)', () => {
-    const msg = (type: string, at = Date.now()) => ({ data: { type, at } }) as MessageEvent
-
-    it('activiteit in een ander tabblad houdt dit tabblad open, en bevat alleen een soort en een tijdstip', async () => {
-      const onExpire = vi.fn()
-      const ch = fakeChannel([])
-      mount(true, onExpire, () => ch)
-      await advance(10 * 60_000)
-      act(() => { ch.onmessage?.(msg('activiteit')) })
-      await advance(14 * 60_000 + 59_000)
-      expect(onExpire).not.toHaveBeenCalled()
-      await advance(1_000)
-      expect(onExpire).toHaveBeenCalledTimes(1)
-    })
-
-    it('eigen activiteit wordt gedeeld (hoogstens eens per 5 s), zonder inhoud', async () => {
-      const ch = fakeChannel([])
-      mount(true, vi.fn(), () => ch)
-      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Geheim' })) })
-      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' })) })
-      expect(ch.posted).toEqual([{ type: 'activiteit', at: Date.now() }])
-      await advance(5_000)
-      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' })) })
-      expect(ch.posted).toHaveLength(2)
-      expect(JSON.stringify(ch.posted)).not.toContain('Geheim')
-    })
-
-    it('tijdens de waarschuwing wordt gewone activiteit niet gedeeld en een bericht verlengt niet', async () => {
-      const onExpire = vi.fn()
-      const ch = fakeChannel([])
-      const idle = mount(true, onExpire, () => ch)
-      await advance(14 * 60_000)
-      expect(idle.current.warningMsLeft).not.toBeNull()
-      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })) })
-      expect(ch.posted).toEqual([])
-      act(() => { ch.onmessage?.(msg('activiteit')) })
-      expect(idle.current.warningMsLeft).not.toBeNull()
-      await advance(60_000)
-      expect(onExpire).toHaveBeenCalledTimes(1)
-    })
-
-    it('"Ik werk verder" wordt gedeeld, en verlengt een tabblad in waarschuwing', async () => {
-      const a = fakeChannel([])
-      const idleA = mount(true, vi.fn(), () => a)
-      await advance(14 * 60_000)
-      act(() => idleA.current.extend())
-      expect(a.posted).toEqual([{ type: 'verlengd', at: Date.now() }])
-      act(() => root?.unmount())
-      const onExpire = vi.fn()
-      const b = fakeChannel([])
-      const idleB = mount(true, onExpire, () => b)
-      await advance(14 * 60_000)
-      expect(idleB.current.warningMsLeft).not.toBeNull()
-      act(() => { b.onmessage?.(msg('verlengd')) })
-      expect(idleB.current.warningMsLeft).toBeNull()
-      expect(onExpire).not.toHaveBeenCalled()
-    })
-
-    it('valse, vervalste of verouderde berichten worden genegeerd', async () => {
-      const onExpire = vi.fn()
-      const ch = fakeChannel([])
-      mount(true, onExpire, () => ch)
-      await advance(10 * 60_000)
-      for (const data of [
-        { type: 'activiteit' },
-        { type: 'activiteit', at: Date.now(), extra: 'x' },
-        { type: 'andere', at: Date.now() },
-        { type: 'activiteit', at: Date.now() - 5 * 60_000 },
-        { type: 'activiteit', at: 'nu' },
-        'activiteit',
-        null,
-      ]) act(() => { ch.onmessage?.({ data } as MessageEvent) })
-      await advance(5 * 60_000)
-      expect(onExpire).toHaveBeenCalledTimes(1)
-    })
-
-    it('sluit het kanaal bij het ontkoppelen, en zonder BroadcastChannel werkt het wissen gewoon', async () => {
-      const ch = fakeChannel([])
-      mount(true, vi.fn(), () => ch)
-      act(() => root?.unmount())
-      root = undefined
-      expect(ch.closed).toBe(true)
-      expect(ch.onmessage).toBeNull()
-      const onExpire = vi.fn()
-      mount(true, onExpire, () => undefined)
-      await advance(15 * 60_000)
-      expect(onExpire).toHaveBeenCalledTimes(1)
-    })
-
-    it('parseActivityMessage: alleen exact { type, at } met een tijdstip dichtbij nu', () => {
-      expect(parseActivityMessage({ type: 'activiteit', at: 1000 }, 1000)).toBe('activiteit')
-      expect(parseActivityMessage({ type: 'verlengd', at: 1000 }, 30_000)).toBe('verlengd')
-      expect(parseActivityMessage({ type: 'verlengd', at: 1000 }, 100_000)).toBeNull()
-      expect(parseActivityMessage({ type: 'activiteit', at: NaN }, 0)).toBeNull()
-      expect(parseActivityMessage([], 0)).toBeNull()
-    })
-  })
-
   it('in personal gebeurt er niets', async () => {
     const onExpire = vi.fn()
     mount(false, onExpire)
     await advance(60 * 60_000)
     expect(onExpire).not.toHaveBeenCalled()
+  })
+
+  // B-46: activiteit wordt niet gedeeld tussen tabbladen. Een vergeten tabblad van een vorige
+  // gebruiker mag niet openblijven omdat iemand anders in een ander tabblad werkt.
+  describe('elk tabblad apart (B-46)', () => {
+    // Een minimale BroadcastChannel die berichten tussen instanties met dezelfde naam aflevert,
+    // zoals de browser tussen tabbladen doet.
+    function installFakeBroadcastChannel() {
+      const opened: string[] = []
+      const live = new Set<FakeBC>()
+      class FakeBC {
+        onmessage: ((e: MessageEvent) => void) | null = null
+        readonly name: string
+        constructor(name: string) {
+          this.name = name
+          opened.push(name)
+          live.add(this)
+        }
+        postMessage(data: unknown) {
+          for (const other of live) {
+            if (other !== this && other.name === this.name) other.onmessage?.({ data } as MessageEvent)
+          }
+        }
+        close() {
+          live.delete(this)
+        }
+      }
+      vi.stubGlobal('BroadcastChannel', FakeBC)
+      return { opened, FakeBC }
+    }
+
+    it('opent geen kanaal voor activiteit', async () => {
+      const { opened } = installFakeBroadcastChannel()
+      const idle = mount(true, vi.fn())
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })) })
+      await advance(14 * 60_000)
+      act(() => idle.current.extend())
+      expect(opened).toEqual([])
+    })
+
+    it('activiteit en "Ik werk verder" in een ander tabblad verlengen dit tabblad niet', async () => {
+      const { FakeBC } = installFakeBroadcastChannel()
+      const onExpire = vi.fn()
+      mount(true, onExpire)
+      // Het andere tabblad stuurt elke minuut activiteit en een verlenging, op het oude
+      // activiteitskanaal en op het sessiekanaal, in elke vorm die vroeger gebruikt werd.
+      const others = ['binnenzak-activiteit', SESSION_CHANNEL].map((n) => new FakeBC(n))
+      for (let minute = 0; minute < 14; minute++) {
+        await advance(60_000)
+        for (const ch of others) {
+          ch.postMessage({ type: 'activiteit', at: Date.now() })
+          ch.postMessage({ type: 'verlengd', at: Date.now() })
+        }
+      }
+      await advance(59_000)
+      expect(onExpire).not.toHaveBeenCalled()
+      await advance(1_000)
+      expect(onExpire).toHaveBeenCalledTimes(1)
+    })
   })
 })
 
