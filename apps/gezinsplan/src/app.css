@@ -228,9 +228,11 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* margin:auto op de scaler centreert, en laat bij inzoomen toch het begin van de inhoud bereikbaar
    (justify-content:center zou links en boven afknippen). Slepen met een vinger = scrollen. */
-.pv-viewport { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px; overscroll-behavior: contain; }
+.pv-stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+/* Het blad ligt op een verzonken vlak (B-53): in het donkere thema blijft het blad wit, het vlak eromheen niet. */
+.pv-viewport { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px; overscroll-behavior: contain; background: var(--sunken); }
 .pv-scaler { position: relative; flex-shrink: 0; margin: auto; }
-.pv-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; padding: 4px; background: var(--paper); border: 1px solid var(--line-2); border-radius: 6px; box-shadow: 0 2px 8px var(--shadow); }
+.pv-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; padding: 4px; background: var(--paper); border: 1px solid var(--ink-3); border-radius: 6px; box-shadow: 0 2px 8px var(--shadow); }
 .pv-zoom .icon-btn { width: 44px; height: 44px; font-size: 20px; }
 .pv-sheet {
   position: absolute; left: 0; top: 0; transform-origin: 0 0; background: var(--sheet-bg);
@@ -248,6 +250,29 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-card:hover { box-shadow: 0 0 0 3px var(--sheet-hover); }
 .pv-active { box-shadow: 0 0 0 4px var(--sheet-active); }
 .pv-exporting .pv-card { box-shadow: none !important; }
+.pv-exporting .pv-tools { display: none; }
+/* Kaarten verplaatsen (#131). De kaart die gefocust, versleept of in gebruik is staat bovenaan (2.4.11). */
+.pv-card:focus-within { z-index: 5; }
+.pv-draggable { user-select: none; } /* anders selecteert slepen tekst en start de browser een eigen sleepactie (pointercancel) */
+.pv-card.pv-dragging { z-index: 6; cursor: grabbing; box-shadow: 0 6px 18px var(--sheet-shadow-1), 0 0 0 3px var(--sheet-active); user-select: none; }
+/* Op het witte blad is de focusring donker, in beide thema's: tegen wit minstens 3:1 (1.4.11). */
+.pv-card:focus-visible, .pv-btn:focus-visible, .pv-bar .btn:focus-visible { outline: 3px solid var(--sheet-line); outline-offset: 2px; box-shadow: 0 0 0 2px var(--sheet-bg); }
+/* De bediening schaalt niet mee met de zoom: --pv-inv maakt de schaal van het blad ongedaan, zodat
+   de doelen 24 CSS-pixels blijven (WCAG 2.5.8), en 44 bij touch. Ze staan los in de rechterbovenhoek van de kaart:
+   de maat van de kaart (en dus de indeling) verandert er niet door. */
+.pv-tools { --pv-target: 24px; position: absolute; right: 4px; top: 4px; z-index: 2; display: flex; align-items: flex-start; gap: 4px; transform: scale(var(--pv-inv, 1)); transform-origin: top right; }
+/* 44 px als doel op een tablet. Op een smartphone is de verkleinde mindmap te klein voor 44: daar blijft 24 de
+   ondergrens (spec §7.2), anders overlappen de doelen van twee kaarten onder elkaar. */
+@media (pointer: coarse) and (min-width: 601px) { .pv-tools { --pv-target: 44px; } }
+.pv-grip, .pv-btn { display: inline-flex; align-items: center; justify-content: center; width: var(--pv-target); height: var(--pv-target); box-sizing: border-box; background: var(--sheet-bg); color: var(--sheet-ink); border: 1px solid var(--sheet-line); border-radius: 6px; padding: 0; font-size: 15px; }
+.pv-grip { cursor: grab; touch-action: none; }
+.pv-btn { cursor: pointer; }
+.pv-btn:hover { background: var(--sheet-th); box-shadow: 0 0 0 2px var(--sheet-hover); }
+.pv-chrome { position: relative; }
+.pv-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 7; display: flex; gap: 4px; padding: 4px; background: var(--sheet-bg); border: 1px solid var(--sheet-line); border-radius: 6px; box-shadow: 0 4px 12px var(--sheet-shadow-1); }
+.pv-menu[hidden] { display: none; }
+.pv-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; }
+.pv-status { margin: 0; min-height: 1.5em; padding: 2px 14px 6px; font-size: 13px; color: var(--ink-2); }
 .pv-sub { border-width: 1.5px; border-radius: 11px; font-size: 12px; padding: 8px 12px 10px; }
 .pv-title {
   font-weight: 700; text-transform: uppercase; letter-spacing: .4px; text-align: center; font-size: 14px;

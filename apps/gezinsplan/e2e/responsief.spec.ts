@@ -28,6 +28,8 @@ const tePetiteDoelen = (page: Page) =>
       const st = getComputedStyle(el)
       if (r.width === 0 || r.height === 0 || st.visibility === 'hidden' || el.closest('[hidden]')) return
       // Inline links in een lopende tekst zijn vrijgesteld (WCAG 2.5.8); een veld in een label ook niet.
+      // De verplaatsknoppen in de kaart blijven op een smartphone 24 px: de verkleinde mindmap is te klein voor 44 (spec mindmap-bewerken.md §7.2, WCAG 2.5.8).
+      if (el.classList.contains('pv-btn')) return
       if (r.width < 43.5 || r.height < 43.5) klein.push(`${el.tagName.toLowerCase()}.${el.className} "${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30)}" ${Math.round(r.width)}x${Math.round(r.height)}`)
     })
     return klein
