@@ -55,6 +55,16 @@
 .notice-error .notice-tone { color: var(--danger); }
 .notice-text { flex: 1; }
 
+/* ---------- TierSummaryView (#20) ---------- */
+/* De status staat in woorden; rood en vet zijn alleen een extra signaal (WCAG 1.4.1). */
+.tier-summary { display: flex; flex-direction: column; gap: 12px; }
+.tier-summary-heading { font-size: 18px; margin: 0; color: var(--ink); }
+.tier-summary-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin: 0; }
+.tier-summary-list > div { background: var(--paper); border: 1px solid var(--line-2); border-radius: 4px; padding: 10px 12px; }
+.tier-summary-list dt { font-size: 13px; color: var(--ink-3); }
+.tier-summary-list dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; color: var(--ink); }
+.tier-summary-status[data-status='overschreden'], .tier-summary-status[data-status='zwaar-overschreden'] { color: var(--danger); }
+
 /* ---------- TextField ---------- */
 .field { display: flex; flex-direction: column; gap: 4px; }
 .field-label { font-size: 13px; color: var(--ink-3); }
