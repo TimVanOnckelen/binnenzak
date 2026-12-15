@@ -8,7 +8,7 @@ import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { useIsPhone } from './useIsPhone'
 import { NEXT_THEME, useTheme, type Theme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
-import { CRYPTO_ERROR_CODES, FILE_EXTENSION, isCryptoError, type CryptoErrorCode } from '@binnenzak/core'
+import { CRYPTO_ERROR_CODES, FILE_EXTENSION, browserWebAuthn, isCryptoError, prfSupport, type CryptoErrorCode } from '@binnenzak/core'
 import { emptyPlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import {
   cryptoErrorText,
@@ -68,6 +68,7 @@ import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
 import { useBackupReminder } from './backupReminder'
+import { appBuild, appVersion, buildDiagnose, recentErrors } from './diagnose'
 import { isLicenseReadOnly, licenseDeviceMode, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
 import { ReadOnlyList } from './components/ReadingView'
 import {
@@ -398,6 +399,30 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // kiest daar 'Ik werk verder'.
   const endIdle = useCallback(() => endSession('tabblad'), [endSession])
   const idle = useIdleWipe(shared, device.policy.idleTimeoutMs, endIdle)
+  // Diagnoserapport zonder inhoud (#30, B-16): alleen naar het klembord, nooit naar een server.
+  const copyDiagnose = async () => {
+    const prf = await prfSupport(browserWebAuthn()).catch(() => null)
+    const report = buildDiagnose({
+      version: appVersion(),
+      build: appBuild(),
+      userAgent: navigator.userAgent,
+      connector: shared ? 'geheugen' : linkedFile ? 'indexeddb+bestand' : 'indexeddb',
+      license:
+        license.kind === 'gratis'
+          ? { kind: 'gratis' }
+          : { kind: 'organisatie', state: license.status.state, reason: license.status.reason },
+      deviceMode: device.policy.mode,
+      prf,
+      fileSystemAccess: 'showOpenFilePicker' in window,
+      errors: recentErrors(),
+    })
+    try {
+      await navigator.clipboard.writeText(report)
+      notify(t('app.diagnoseGekopieerd'))
+    } catch {
+      notice.notify({ id: 'diagnose', tone: 'error', text: t('app.diagnoseMislukt'), focus: true })
+    }
+  }
   const logout = () => {
     if (!window.confirm(unsavedWork ? textSharedLogoutConfirmUnsaved() : textSharedLogoutConfirm())) return
     endSession('afgemeld')
@@ -1079,6 +1104,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.overGezinsplan'), onSelect: () => setInfo('over'), separatorBefore: true },
               { label: t('app.privacyverklaring'), onSelect: () => setInfo('privacy') },
               { label: t('app.cookieverklaring'), onSelect: () => setInfo('cookies') },
+              { label: t('app.diagnoseKopieren'), onSelect: copyDiagnose },
               // In de modus `shared` vervangt "Afmelden en wissen" het gewone wissen (#13): dat wist
               // alles van de origin en beëindigt de sessie, in plaats van alleen het plan.
               shared

@@ -21,6 +21,7 @@
 import { FormatError, isCryptoError, isFormatError, isUuid, type FormatErrorCode } from '@binnenzak/core'
 import { NotFoundError, type BackupRecord, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import { openEnvelopeValue, openLegacyPlan, type OpenedPlan, type ReadOptions } from './gezinsplan'
+import { recordErrorCode } from '../diagnose'
 
 /** Oude sleutels in localStorage. Sinds #11 alleen nog gelezen (eenmalig) en gewist. */
 export const DOCUMENT_KEY = 'gezinsplan_document'
@@ -81,6 +82,12 @@ export interface StartOptions extends ReadOptions {
 
 /** Naam van een fout, zonder boodschap: DOMException is niet overal een Error-subklasse. */
 export const errorName = (error: unknown): string => {
+  const code = errorNameOnly(error)
+  // Elke fout die zo gelogd wordt, komt ook (als code) in het diagnoserapport (#30).
+  recordErrorCode(code)
+  return code
+}
+const errorNameOnly = (error: unknown): string => {
   if (isFormatError(error) || isCryptoError(error)) return error.code
   const name = (error as { name?: unknown } | null)?.name
   // Zelfde allowlist als toConnectorError: een eigen `name` kan in theorie inhoud bevatten (ADR-0001).
