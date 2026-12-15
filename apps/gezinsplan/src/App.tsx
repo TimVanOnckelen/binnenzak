@@ -86,6 +86,7 @@ import {
   textPasskeyDisabledNotice,
   textPasskeyEnabledNotice,
   textPasskeyMenu,
+  textBackupTrimmed,
   textRecovered,
   textRecoveredDelete,
   textRecoveredDeleteConfirm,
@@ -117,7 +118,10 @@ const textReadOnly = () => formatErrorText('nieuwere-payload')
 const textStorageBlocked = () => t('app.storageBlocked')
 const textStorageBlockedBroken = () => t('app.storageBlockedBroken')
 const textConflict = () => t('app.conflict')
-const textStorageUnavailable = () => t('app.storageUnavailable')
+// De lege variant belooft dat er niets achterblijft: alleen als localStorage én IndexedDB
+// aantoonbaar leeg zijn. Anders de variant met "Gegevens van dit toestel wissen" (ADR-0007).
+const textStorageUnavailable = (deviceContent: boolean) =>
+  t(deviceContent ? 'app.storageUnavailable' : 'app.storageUnavailableEmpty')
 const textWipeFailed = () => t('app.wipeFailed')
 const textExportFailed = () => t('app.exportFailed')
 const textSaveFailed = () => t('app.saveFailed')
@@ -203,7 +207,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const license = useAppLicense()
   const licenseReadOnly = isLicenseReadOnly(license)
   const store = usePlanStore(stores.store, stores.storage, { licenseReadOnly })
-  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable } = store
+  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable, storageDeviceContent } = store
   const loading = store.status === 'loading'
   const { notify: showNotice, dismiss: hideNotice, close: closeNotice } = notice
 
@@ -253,11 +257,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       showNotice({
         id: 'autosave',
         tone: 'error',
-        text: cryptoCode ? cryptoErrorText(cryptoCode) : storageUnavailable ? textStorageUnavailable() : textSaveFailed(),
+        text: cryptoCode ? cryptoErrorText(cryptoCode) : storageUnavailable ? textStorageUnavailable(storageDeviceContent) : textSaveFailed(),
         action: cryptoCode === 'sleutel-kwijt' ? { label: textStartOver(), onSelect: startOver } : undefined,
       })
     } else hideNotice('autosave')
-  }, [saveError, storageUnavailable, cryptoCode, startOver, showNotice, hideNotice])
+  }, [saveError, storageUnavailable, storageDeviceContent, cryptoCode, startOver, showNotice, hideNotice])
 
   // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {
@@ -282,6 +286,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   useEffect(() => {
     if (loadRemovedImages > 0) showNotice({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(loadRemovedImages) })
   }, [loadRemovedImages, showNotice])
+  // B-32: hoogstens 3 back-ups per toestel; viel er een weg, dan zeggen we dat (zonder inhoud).
+  const backupTrimmed = store.backupTrimmed
+  useEffect(() => {
+    if (backupTrimmed) showNotice({ id: 'backups-trimmed', tone: 'info', text: textBackupTrimmed() })
+    else hideNotice('backups-trimmed')
+  }, [backupTrimmed, showNotice, hideNotice])
   const [mode, setMode] = useState<Mode>('overview')
   // Startscherm (#104, spec startscherm §1): vanzelf bij de start zonder bewaard plan, en later via
   // Bestand > Start. `closed` zodra de gebruiker iets koos.
@@ -374,7 +384,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   )
   // Inactiviteit wist alleen dit tabblad: elk tabblad heeft zijn eigen timer. Waarom niet alle
   // tabbladen: in een ander tabblad kan iemand net aan het werk zijn, en dat werk zou zonder
-  // waarschuwing verdwijnen. Dat tabblad wist zich na zijn eigen inactiviteit.
+  // waarschuwing verdwijnen. Dat tabblad wist zich na zijn eigen inactiviteit. Activiteit wordt niet
+  // gedeeld (B-46): wie in twee tabbladen werkt, krijgt in het stille tabblad een waarschuwing en
+  // kiest daar 'Ik werk verder'.
   const endIdle = useCallback(() => endSession('tabblad'), [endSession])
   const idle = useIdleWipe(shared, device.policy.idleTimeoutMs, endIdle)
   const logout = () => {

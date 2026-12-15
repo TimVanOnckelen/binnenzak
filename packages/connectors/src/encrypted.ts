@@ -203,6 +203,7 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
       return inner.id
     },
     capabilities: () => inner.capabilities(),
+    onBackupsTrimmed: (listener) => inner.onBackupsTrimmed(listener),
 
     async list() {
       await ready()

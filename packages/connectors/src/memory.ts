@@ -6,6 +6,7 @@
  * zodat de app in beide gevallen dezelfde code volgt.
  */
 import { ConflictError, NotFoundError } from './errors'
+import { MAX_BACKUPS } from './types'
 import type { AtomicExtra, BackupRecord, Capabilities, DocumentRef, LocalStore, OpenResult, SaveOptions } from './types'
 
 interface StoredDoc {
@@ -49,6 +50,8 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
     }
   }
 
+  const trimListeners = new Set<(dropped: number) => void>()
+
   function checkRemove(extra: AtomicExtra, keepId?: string) {
     for (const k of extra.metaAbsent ?? []) if (data.meta.has(k)) throw new ConflictError()
     for (const [k, v] of Object.entries(extra.metaEquals ?? {})) if (data.meta.get(k) !== v) throw new ConflictError()
@@ -58,9 +61,24 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
     }
   }
 
+  /** B-32: hoogstens MAX_BACKUPS; de oudste (laagste id) valt weg. */
+  function trimBackups() {
+    data.backups.sort((a, b) => a.id - b.id)
+    if (data.backups.length <= MAX_BACKUPS) return
+    const dropped = data.backups.splice(0, data.backups.length - MAX_BACKUPS).length
+    for (const l of [...trimListeners]) {
+      try {
+        l(dropped)
+      } catch {
+        // Een luisteraar mag de opslag nooit breken.
+      }
+    }
+  }
+
   function applyExtra(extra: AtomicExtra, keepId?: string) {
     for (const r of extra.remove ?? []) if (r.id !== keepId) data.documents.delete(r.id)
     for (const b of extra.backups ?? []) data.backups.push({ id: nextBackup++, text: b.text, reason: b.reason, at: new Date().toISOString() })
+    trimBackups()
     setMetaSync(extra.meta ?? {})
   }
 
@@ -122,9 +140,17 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
       if (!d) throw new NotFoundError()
       const id = nextBackup++
       data.backups.push({ id, text: d.text, reason, at: new Date().toISOString() })
+      trimBackups()
       data.documents.delete(ref.id)
       for (const k of clearMeta) data.meta.delete(k)
       return id
+    },
+
+    onBackupsTrimmed(listener) {
+      trimListeners.add(listener)
+      return () => {
+        trimListeners.delete(listener)
+      }
     },
 
     async listBackups() {

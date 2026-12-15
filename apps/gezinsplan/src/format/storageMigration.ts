@@ -62,7 +62,17 @@ export type StartState =
    * IndexedDB is niet bruikbaar (privémodus, quota, …). Een plan uit localStorage wordt getoond
    * maar niet gewist; automatisch bewaren kan niet.
    */
-  | { kind: 'unavailable'; name: string; opened?: OpenedPlan; recovered: Recovered[] }
+  | {
+      kind: 'unavailable'
+      name: string
+      opened?: OpenedPlan
+      recovered: Recovered[]
+      /**
+       * Kan er (nog) inhoud van een plan op dit toestel staan? Alleen false als localStorage leeg is
+       * én IndexedDB aantoonbaar geen documenten of back-ups bevat. Bij twijfel true.
+       */
+      deviceContent: boolean
+    }
 
 export interface StartOptions extends ReadOptions {
   /** Schrijft een plan als envelop-tekst. Geïnjecteerd, zodat deze module de store niet kent. */
@@ -167,18 +177,43 @@ function removeLeftovers(storage: StorageLike) {
   }
 }
 
+/**
+ * Is IndexedDB aantoonbaar leeg (geen documenten, geen back-ups)? Elke fout telt als "misschien
+ * niet leeg". Waarom zo streng: de melding zonder wis-verwijzing zegt dat er niets van het plan
+ * achterblijft. Op een gedeelde pc mag dat nooit vals geruststellen (ADR-0007, ADR-0001): de
+ * toestand 'unavailable' ontstaat ook als IndexedDB wel inhoud bevat maar `open` of `getMeta`
+ * faalt (bv. UnknownError, QuotaExceededError of InvalidStateError na de migratie).
+ */
+async function idbKnownEmpty(store: LocalStore): Promise<boolean> {
+  try {
+    const [refs, backups] = await Promise.all([store.list(), store.listBackups()])
+    return refs.length === 0 && backups.length === 0
+  } catch {
+    return false
+  }
+}
+
 /** Wat we zonder IndexedDB nog kunnen tonen: het plan uit localStorage, alleen in het geheugen. */
-function unavailable(error: unknown, storage: StorageLike, opts: StartOptions): StartState {
+async function unavailable(error: unknown, storage: StorageLike, store: LocalStore, opts: StartOptions): Promise<StartState> {
   const name = errorName(error)
   console.error('Lokale opslag niet beschikbaar:', name)
   let opened: OpenedPlan | undefined
+  // Wat er echt in localStorage staat, ook als het onleesbaar of nieuwer is: alleen de aanwezigheid.
+  // Kunnen we localStorage niet lezen, dan weten we het niet, en gaan we uit van inhoud.
+  let localContent = true
+  try {
+    localContent = storage.getItem(DOCUMENT_KEY) !== null || storage.getItem(LEGACY_KEY) !== null
+  } catch {
+    // Zie hierboven: bij twijfel blijft de wis-verwijzing in de melding.
+  }
   try {
     const c = planMigration(storage.getItem(DOCUMENT_KEY), storage.getItem(LEGACY_KEY), opts).primary?.classified
     if (c?.kind === 'valid') opened = c.opened
   } catch (e) {
     console.error('Kon het bewaarde plan niet lezen:', errorName(e))
   }
-  return { kind: 'unavailable', name, opened, recovered: [] }
+  const deviceContent = localContent || !(await idbKnownEmpty(store))
+  return { kind: 'unavailable', name, opened, recovered: [], deviceContent }
 }
 
 const refFor = (store: LocalStore, id: string): DocumentRef => ({ connector: store.id, id, name: RECORD_NAME, etag: '' })
@@ -203,7 +238,7 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
       await store.setMeta({ [CURRENT_KEY]: undefined }).catch(() => {})
       return { kind: 'empty', recovered }
     }
-    return unavailable(error, storage, opts)
+    return unavailable(error, storage, store, opts)
   }
 
   const c = classify(opened.text, opts)
@@ -222,11 +257,21 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
 /**
  * Een mislukte migratie terugdraaien (#76): het record, de meta en de back-ups van déze poging
  * verdwijnen weer, zodat de volgende start schoon opnieuw begint en localStorage de enige bron
- * blijft. Best effort: elke stap faalt los van de andere.
- * Waarom `delete` als terugval: de strikte `remove` van `commit` faalt (en draait dan ook de
- * meta niet terug) als het record een andere etag heeft of al weg is. Zonder terugval bleef een
- * record zonder `current` achter, waardoor de volgende `saveAtomic` op hetzelfde id een
- * conflict gaf en de app blijvend "niet beschikbaar" bleek.
+ * blijft.
+ *
+ * Waarom zo voorzichtig: zodra `saveAtomic` slaagde, staat de marker en kan een ander tabblad al
+ * gestart zijn. Dat tabblad wist dan de restanten in localStorage en kan het plan intussen bewaard
+ * hebben. Vanaf dan zijn het record en de back-ups misschien de enige kopie. Daarom:
+ * - Record en meta gaan samen terug, in één transactie, en alleen als het record nog de etag van
+ *   deze poging heeft (`remove` met etag) én de meta nog van deze poging is (`metaEquals`). Zo
+ *   verdwijnt nooit een tussentijdse save van een ander tabblad, en blijft er nooit een record
+ *   zonder meta of meta zonder record achter door deze stap.
+ * - Faalt dat, dan kijken we één keer (`list`) of het record nog van deze poging is. Kunnen we dat
+ *   niet nagaan, of hoort het record niet meer bij ons (andere etag, of al weg), dan raken we
+ *   niets aan: geen record, geen meta, geen back-ups.
+ * - De back-ups van deze poging ruimen we alleen op als het record door deze poging verwijderd is.
+ *   Anders kunnen ze, met een lege localStorage, de enige kopie zijn. Te veel back-ups laten staan
+ *   is herstelbaar (de gebruiker ziet ze bij elke start); te veel wissen niet.
  */
 async function rollbackMigration(
   store: LocalStore,
@@ -234,13 +279,28 @@ async function rollbackMigration(
   added: { text: string; reason: string }[],
   before: ReadonlySet<number>,
 ) {
-  const unset = { [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined }
-  await store
-    .commit({ remove: [{ id: ref.id, etag: ref.etag }], meta: unset })
-    .catch(async () => {
-      await store.delete(ref).catch(() => {})
-      await store.setMeta(unset).catch(() => {})
-    })
+  const undo = () =>
+    store
+      .commit({
+        remove: [{ id: ref.id, etag: ref.etag }],
+        meta: { [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined },
+        metaEquals: { [MIGRATED_KEY]: true, [CURRENT_KEY]: ref.id },
+      })
+      .then(
+        () => true,
+        () => false,
+      )
+  let removed = await undo()
+  if (!removed) {
+    const refs = await store.list().catch(() => null)
+    if (!refs) return
+    const present = refs.find((r) => r.id === ref.id)
+    if (!present || present.etag !== ref.etag) return
+    // Nog van deze poging: één herhaling (bv. na een tijdelijke fout). Dezelfde voorwaarden, dus
+    // een save of meta-wijziging van een ander tabblad tussen `list` en hier blijft staan.
+    removed = await undo()
+  }
+  if (!removed) return
   try {
     for (const b of await store.listBackups()) {
       if (!before.has(b.id) && added.some((a) => a.text === b.text && a.reason === b.reason)) await store.deleteBackup(b.id)
@@ -277,7 +337,7 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
   try {
     migrated = await store.getMeta(MIGRATED_KEY)
   } catch (error) {
-    return unavailable(error, storage, opts)
+    return unavailable(error, storage, store, opts)
   }
   if (migrated) {
     // Restanten van een oudere versie (na een rollback) of van een ander tabblad: niet lezen.
@@ -291,7 +351,15 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
   // Back-ups die al bestaan (een eerdere, teruggedraaide poging): niet nog eens toevoegen, zodat
   // een herhaalde start geen kopieën opstapelt (#76). `before` dient om bij een terugdraaiing
   // precies de back-ups van déze poging weer te verwijderen.
-  const existing = await store.listBackups().catch(() => [] as BackupRecord[])
+  // Faalt het lezen van de back-ups, dan voegen we er geen toe (we kunnen niet dedupliceren) en
+  // laten we localStorage staan: de inhoud verdwijnt dus niet, en de volgende start probeert opnieuw.
+  let existing: BackupRecord[]
+  try {
+    existing = await store.listBackups()
+  } catch (error) {
+    if (plan.backups.length > 0) return unavailable(error, storage, store, opts)
+    existing = []
+  }
   const before = new Set(existing.map((b) => b.id))
   plan.backups = plan.backups.filter((b) => !existing.some((e) => e.text === b.text && e.reason === b.reason))
   try {
@@ -317,7 +385,7 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
       removeLeftovers(storage)
       return loadCurrent(store, storage, opts, [])
     }
-    return unavailable(error, storage, opts)
+    return unavailable(error, storage, store, opts)
   }
 
   removeLeftovers(storage)
