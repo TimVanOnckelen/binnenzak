@@ -544,11 +544,12 @@
   "infoDialog.overdrachtDoel": "Welk plan Gezinsplan moet openen als je het kiest in de lijst van binnenzak: alleen een willekeurig ID, nooit een titel. Niet op een gedeeld toestel.",
   "infoDialog.overdrachtDuur": "Wordt meteen gewist zodra Gezinsplan opent, en anders als je het tabblad sluit.",
   "pdf.kop": "{naam} \u00b7 Gezinsplan",
-  "pdf.titel": "Gezinsplan van {naam}",
+  "pdf.titel": "Gezinsplan",
   "pdf.onderwerp": "Gezinsplan voor het dossier",
   "pdf.pagina": "Pagina {n} van {totaal}",
   "pdf.gemaakt": "Gemaakt op {datum} om {tijd}",
   "pdf.versie": "Versie van {datum} om {tijd}",
   "pdf.auteurs": "Auteur(s): {namen}",
-  "pdf.geenAuteur": "Auteur(s): niet ingevuld"
+  "pdf.geenAuteur": "Auteur(s): niet ingevuld",
+  "pdf.tekensVervangen": "De PDF kan niet alle tekens tonen: {tekens}. Op het blad staat een gelijkende letter (bv. S voor \u015e). Zoeken en kopi\u00ebren in de PDF geven wel de juiste tekst. Kijk de namen na voor je de PDF in het dossier zet."
 }

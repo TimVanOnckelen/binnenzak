@@ -1,5 +1,6 @@
 import { formatDate, formatTime, t } from '../i18n'
-import { buildPdf, type Op } from './pdfWriter'
+import { helveticaWidth } from './helvetica'
+import { buildPdf, replacedCharacters, toWinAnsi, type Op, type PdfPage } from './pdfWriter'
 import { fitSheet, type Transform } from './sheetToPdf'
 
 /*
@@ -15,7 +16,7 @@ const FOOTER_SIZE = 8
 const MAX_AUTHORS = 4
 
 export interface DossierInfo {
-  /** Naam in de voettekst en de titel. Mag leeg zijn. */
+  /** Naam in de voettekst (alleen zichtbaar op het blad, niet in de metadata). Mag leeg zijn. */
   name: string
   created: Date
   /** Laatste wijziging van het plan: de "versie" van het dossierstuk. */
@@ -23,13 +24,14 @@ export interface DossierInfo {
   authors: string[]
 }
 
-/** Benaderde breedte in Helvetica, genoeg om af te kappen en rechts uit te lijnen. */
-const approxWidth = (s: string, size: number) => s.length * size * 0.52
+/** Breedte in Helvetica zoals de PDF-lezer ze tekent, om af te kappen en rechts uit te lijnen. */
+const textWidth = (s: string, size: number, bold = false) => helveticaWidth(toWinAnsi(s), size, bold)
 
-function fit(s: string, size: number, width: number): string {
-  if (approxWidth(s, size) <= width) return s
-  const keep = Math.max(1, Math.floor(width / (size * 0.52)) - 1)
-  return s.slice(0, keep) + '…'
+function fit(s: string, size: number, width: number, bold = false): string {
+  if (textWidth(s, size, bold) <= width) return s
+  const chars = [...s]
+  while (chars.length > 1 && textWidth(chars.join('') + '…', size, bold) > width) chars.pop()
+  return chars.join('') + '…'
 }
 
 const stamp = (d: Date) => ({ datum: formatDate(d), tijd: formatTime(d) })
@@ -41,22 +43,32 @@ export function authorsLine(authors: string[]): string {
   return t('pdf.auteurs', { namen: clean.length > MAX_AUTHORS ? `${shown}, …` : shown })
 }
 
-export function footerOps(pageW: number, pageH: number, info: DossierInfo, nr: number, total: number): Op[] {
+/**
+ * De voettekst. `firstId` is het eerste vrije structuur-id: de voettekst komt in de leesvolgorde na het blad.
+ *
+ * Waarom de dossiergegevens (kop, datum, versie, auteurs) als inhoud (P) getagd zijn en niet als Artifact:
+ * ze zijn wat de PDF dossierwaardig maakt (B-02), dus een screenreadergebruiker moet ze ook horen. Het
+ * paginanummer en de scheidingslijn zijn wel paginering of opmaak (Artifact).
+ */
+export function footerOps(pageW: number, pageH: number, info: DossierInfo, nr: number, total: number, firstId = 0): Op[] {
   const gray = [0.25, 0.25, 0.3] as const
   const left = MARGIN
   const width = pageW - 2 * MARGIN
   const top = pageH - MARGIN - FOOTER_H + 6
   const pageLabel = t('pdf.pagina', { n: nr, totaal: total })
-  const head = fit(t('pdf.kop', { naam: info.name || t('preview.naam') }), FOOTER_SIZE, width - approxWidth(pageLabel, FOOTER_SIZE) - 12)
+  const labelW = textWidth(pageLabel, FOOTER_SIZE)
+  const head = fit(t('pdf.kop', { naam: info.name || t('preview.naam') }), FOOTER_SIZE, width - labelW - 12, true)
   const made = t('pdf.gemaakt', stamp(info.created))
   const version = t('pdf.versie', stamp(info.version))
   const lines = [fit(`${made} · ${version}`, FOOTER_SIZE, width), fit(authorsLine(info.authors), FOOTER_SIZE, width)]
   const ops: Op[] = [
     { k: 'line', x1: left, y1: top, x2: left + width, y2: top, color: [0.6, 0.6, 0.65], width: 0.5 },
-    { k: 'text', x: left, y: top + 11, text: head, size: FOOTER_SIZE, bold: true, color: gray },
-    { k: 'text', x: left + width - approxWidth(pageLabel, FOOTER_SIZE), y: top + 11, text: pageLabel, size: FOOTER_SIZE, color: gray },
+    { k: 'text', x: left, y: top + 11, text: head, size: FOOTER_SIZE, bold: true, color: gray, tag: { role: 'P', id: firstId } },
+    { k: 'text', x: left + width - labelW, y: top + 11, text: pageLabel, size: FOOTER_SIZE, color: gray },
   ]
-  lines.forEach((text, i) => ops.push({ k: 'text', x: left, y: top + 22 + i * 11, text, size: FOOTER_SIZE, color: gray }))
+  lines.forEach((text, i) =>
+    ops.push({ k: 'text', x: left, y: top + 22 + i * 11, text, size: FOOTER_SIZE, color: gray, tag: { role: 'P', id: firstId + 1 + i } }),
+  )
   return ops
 }
 
@@ -71,16 +83,26 @@ export function dossierTransform(pageMm: { w: number; h: number }, sheetW: numbe
   return fitSheet(sheetArea(pageMm).area, sheetW, sheetH)
 }
 
-export function buildDossierPdf(pageMm: { w: number; h: number }, sheet: Op[], info: DossierInfo): Uint8Array {
+/**
+ * De PDF voor het dossier. `replaced` somt de tekens op die de PDF niet kan tonen en door een gelijkende
+ * letter verving (zie `encodeWinAnsi`): de aanroeper moet de gebruiker daarvoor waarschuwen.
+ *
+ * Waarom geen namen in de documenteigenschappen (/Title, /Author): die metadata is onzichtbaar op het blad,
+ * maar dossiersystemen, zoekindexen en mailvoorbeelden lezen ze wel. Een titel of auteur kan een
+ * persoonsgegeven zijn, en zulke metadata mag alleen opt-in (ADR-0003 punt 9, B-22, website.md §10).
+ * De naam van de cliënt en de auteurs staan alleen zichtbaar in de voettekst, waar de gebruiker ze ziet.
+ */
+export function buildDossierPdf(pageMm: { w: number; h: number }, sheet: Op[], info: DossierInfo): { bytes: Uint8Array; replaced: string[] } {
   const { pageW, pageH } = sheetArea(pageMm)
-  const title = t('pdf.titel', { naam: info.name || t('preview.naam') })
-  return buildPdf({
-    title,
-    author: [...new Set(info.authors.map((a) => a.trim()).filter(Boolean))].join(', '),
+  const firstFooterId = sheet.reduce((m, op) => ((op.k === 'text' || op.k === 'image') && op.tag ? Math.max(m, op.tag.id + 1) : m), 0)
+  const pages: PdfPage[] = [{ width: pageW, height: pageH, ops: [...sheet, ...footerOps(pageW, pageH, info, 1, 1, firstFooterId)] }]
+  const bytes = buildPdf({
+    title: t('pdf.titel'),
     subject: t('pdf.onderwerp'),
     creator: 'binnenzak Gezinsplan',
     created: info.created,
     lang: 'nl-BE',
-    pages: [{ width: pageW, height: pageH, ops: [...sheet, ...footerOps(pageW, pageH, info, 1, 1)] }],
+    pages,
   })
+  return { bytes, replaced: replacedCharacters(pages) }
 }

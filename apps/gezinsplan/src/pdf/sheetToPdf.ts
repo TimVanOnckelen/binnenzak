@@ -1,6 +1,7 @@
 import type { Layout } from '../components/mindmapLayout'
 import { linkPath } from '../components/mindmapLayout'
-import type { Op, PathSeg, Rgb } from './pdfWriter'
+import { helveticaWidth } from './helvetica'
+import { toWinAnsi, type Op, type PathSeg, type Rgb, type StructRole, type StructTag } from './pdfWriter'
 
 /*
  * Zet het getoonde blad om naar tekenbewerkingen voor de PDF (#28).
@@ -12,6 +13,10 @@ import type { Op, PathSeg, Rgb } from './pdfWriter'
  * Bediening (greep, verplaatsknoppen, menu, "Klaar", bladrand) staat niet in de uitvoer: de aanroeper
  * zet vooraf `pv-exporting` op het blad, en verborgen elementen slaan we over.
  * Alles gebeurt lokaal in het geheugen; er is geen netwerkverkeer (ADR-0001).
+ *
+ * Structuur (review #28, toegankelijkheid): de naam in het midden is de H1 en komt eerst in de
+ * leesvolgorde, kaarttitels zijn H2, kolomtitels H3, en elk blok tekst (alinea, lijstitem, ...) is een P.
+ * De volgorde volgt de DOM, dus dezelfde volgorde als de leesweergave en de screenreader in de app.
  */
 
 export interface Transform {
@@ -115,7 +120,7 @@ export function linkOps(layout: Layout, t: Transform): Op[] {
   return ops
 }
 
-type Ctx = { origin: DOMRect; k: number; t: Transform; ops: Op[] }
+type Ctx = { origin: DOMRect; k: number; t: Transform; ops: Op[]; nextId: number }
 
 const px = (v: string) => parseFloat(v) || 0
 
@@ -169,7 +174,7 @@ function paintBox(ctx: Ctx, el: Element, cs: CSSStyleDeclaration, r: DOMRect) {
 }
 
 /** JPEG van een afbeelding uit het blad (data-URL), eventueel bijgesneden naar `object-fit: cover` en rond. */
-function imageOp(ctx: Ctx, img: HTMLImageElement, cs: CSSStyleDeclaration, r: DOMRect): Op | null {
+function imageOp(ctx: Ctx, img: HTMLImageElement, cs: CSSStyleDeclaration, r: DOMRect, tag: StructTag | undefined): Op | null {
   if (!img.complete || !img.naturalWidth || typeof document === 'undefined') return null
   const b = box(ctx, r)
   const maxPx = 1400
@@ -199,10 +204,11 @@ function imageOp(ctx: Ctx, img: HTMLImageElement, cs: CSSStyleDeclaration, r: DO
   if (!url.startsWith('data:image/jpeg') || !b64) return null
   const bin = atob(b64)
   const jpeg = Uint8Array.from(bin, (c) => c.charCodeAt(0))
-  return { k: 'image', x: b.x, y: b.y, w: b.w, h: b.h, jpeg, pxW: w, pxH: h }
+  return { k: 'image', x: b.x, y: b.y, w: b.w, h: b.h, jpeg, pxW: w, pxH: h, tag }
 }
 
-function pushText(ctx: Ctx, text: string, r: DOMRect, cs: CSSStyleDeclaration) {
+/** `measured`: de rechthoek is de echte maat van de tekst op het scherm; dan schaalt de PDF het woord ernaar. */
+function pushText(ctx: Ctx, text: string, r: DOMRect, cs: CSSStyleDeclaration, tag: StructTag | undefined, measured = true) {
   const col = parseColor(cs.color)?.rgb ?? ([0, 0, 0] as const)
   const sizePx = px(cs.fontSize) || 13
   const b = box(ctx, r)
@@ -211,46 +217,47 @@ function pushText(ctx: Ctx, text: string, r: DOMRect, cs: CSSStyleDeclaration) {
   // De grondlijn ligt op ongeveer 80 % van de tekstrechthoek (stijging van Helvetica).
   const y = b.y + b.h * 0.81
   const bold = (parseInt(cs.fontWeight, 10) || (cs.fontWeight === 'bold' ? 700 : 400)) >= 600
-  ctx.ops.push({ k: 'text', x: b.x, y, text: shown, size, bold, italic: cs.fontStyle === 'italic' || cs.fontStyle === 'oblique', color: col })
+  ctx.ops.push({ k: 'text', x: b.x, y, text: shown, size, bold, italic: cs.fontStyle === 'italic' || cs.fontStyle === 'oblique', color: col, w: measured ? b.w : undefined, tag })
   if (cs.textDecorationLine.includes('underline')) {
     ctx.ops.push({ k: 'line', x1: b.x, y1: y + size * 0.12, x2: b.x + b.w, y2: y + size * 0.12, color: col, width: Math.max(0.4, size * 0.06) })
   }
 }
 
-function paintText(ctx: Ctx, node: Text, cs: CSSStyleDeclaration) {
+function paintText(ctx: Ctx, node: Text, cs: CSSStyleDeclaration, tag: StructTag | undefined) {
   const data = node.data
   const range = document.createRange()
   for (const m of data.matchAll(/\S+/g)) {
     range.setStart(node, m.index)
     range.setEnd(node, m.index + m[0].length)
     const rects = [...range.getClientRects()].filter((q) => q.width > 0 && q.height > 0)
-    if (rects.length === 1) pushText(ctx, m[0], rects[0], cs)
+    if (rects.length === 1) pushText(ctx, m[0], rects[0], cs, tag)
     else if (rects.length > 1) {
       // Een woord dat zelf afbreekt: teken per teken, zodat elk stuk op zijn eigen regel staat.
       for (let i = 0; i < m[0].length; i++) {
         range.setStart(node, m.index! + i)
         range.setEnd(node, m.index! + i + 1)
         const q = range.getClientRects()[0]
-        if (q && q.width > 0) pushText(ctx, m[0][i], q, cs)
+        if (q && q.width > 0) pushText(ctx, m[0][i], q, cs, tag)
       }
     }
   }
 }
 
-function paintInput(ctx: Ctx, input: HTMLInputElement | HTMLTextAreaElement, cs: CSSStyleDeclaration, r: DOMRect) {
+function paintInput(ctx: Ctx, input: HTMLInputElement | HTMLTextAreaElement, cs: CSSStyleDeclaration, r: DOMRect, tag: StructTag) {
   if (!input.value) return
   const b = box(ctx, r)
   const size = px(cs.fontSize) * ctx.t.s
   const bold = (parseInt(cs.fontWeight, 10) || 400) >= 600
   const text = cs.textTransform === 'uppercase' ? input.value.toUpperCase() : input.value
-  const approx = text.length * size * (bold ? 0.6 : 0.52)
+  // Binnen een invoerveld meten we geen woorden; de breedte in Helvetica is genoeg om te centreren.
+  const approx = helveticaWidth(toWinAnsi(text), size, bold)
   const inner = b.w - (px(cs.paddingLeft) + px(cs.paddingRight)) * ctx.t.s
   const left = b.x + px(cs.paddingLeft) * ctx.t.s
   const x = cs.textAlign === 'center' ? left + Math.max(0, (inner - approx) / 2) : left
-  ctx.ops.push({ k: 'text', x, y: b.y + b.h * 0.5 + size * 0.35, text, size, bold, color: parseColor(cs.color)?.rgb ?? [0, 0, 0] })
+  ctx.ops.push({ k: 'text', x, y: b.y + b.h * 0.5 + size * 0.35, text, size, bold, color: parseColor(cs.color)?.rgb ?? [0, 0, 0], tag })
 }
 
-function paintListMarker(ctx: Ctx, li: HTMLElement, cs: CSSStyleDeclaration) {
+function paintListMarker(ctx: Ctx, li: HTMLElement, cs: CSSStyleDeclaration, tag: StructTag) {
   const parent = li.parentElement
   if (!parent || cs.display !== 'list-item' || cs.listStyleType === 'none') return
   const walker = document.createTreeWalker(li, NodeFilter.SHOW_TEXT)
@@ -271,10 +278,23 @@ function paintListMarker(ctx: Ctx, li: HTMLElement, cs: CSSStyleDeclaration) {
   const label = ordered ? `${index}.` : '•'
   const sizePx = px(cs.fontSize) || 13
   const rect = new DOMRect(q.left - sizePx * ctx.k * (ordered ? 1.3 : 0.9), q.top, sizePx * ctx.k, q.height)
-  pushText(ctx, label, rect, cs)
+  pushText(ctx, label, rect, cs, tag, false)
 }
 
-function walk(ctx: Ctx, el: Element) {
+/** De rol van een element in de structuur; `null` voor inline-elementen, die bij hun ouder horen. */
+export function structRole(el: Element, display: string): StructRole | null {
+  const cl = el.classList
+  if (cl.contains('pv-name')) return 'H1'
+  if (cl.contains('pv-title') || cl.contains('pv-title-input')) return 'H2'
+  if (cl.contains('pv-col-title') || cl.contains('pv-col-input')) return 'H3'
+  const h = /^h([1-6])$/i.exec(el.tagName)
+  // Koppen in de inhoud van een kaart staan onder de kaarttitel (H2): ze schuiven twee niveaus op.
+  if (h) return `H${Math.min(6, Number(h[1]) + 2)}` as StructRole
+  if (display === 'inline' || display === 'contents') return null
+  return 'P'
+}
+
+function walk(ctx: Ctx, el: Element, parent: StructTag | undefined) {
   const cs = getComputedStyle(el)
   if (cs.display === 'none' || cs.visibility === 'hidden') return
   const tag = el.tagName.toLowerCase()
@@ -282,18 +302,24 @@ function walk(ctx: Ctx, el: Element) {
   const r = el.getBoundingClientRect()
   paintBox(ctx, el, cs, r)
   if (tag === 'img') {
-    const op = imageOp(ctx, el as HTMLImageElement, cs, r)
+    // Een afbeelding met een beschrijving is een Figure; met alt="" (zoals de foto in het midden) is ze
+    // versiering en wordt ze een Artifact. We verzinnen zelf geen beschrijving.
+    const alt = (el as HTMLImageElement).alt.trim()
+    const op = imageOp(ctx, el as HTMLImageElement, cs, r, alt ? { role: 'Figure', id: ctx.nextId++, alt } : undefined)
     if (op) ctx.ops.push(op)
     return
   }
+  const role = structRole(el, cs.display)
+  // De H1 (naam in het midden) heeft id 0: eerst in de leesvolgorde, ook al staat ze als laatste in de DOM.
+  const own: StructTag | undefined = role ? { role, id: role === 'H1' ? 0 : ctx.nextId++ } : (parent ?? { role: 'P', id: ctx.nextId++ })
   if (tag === 'input' || tag === 'textarea') {
-    paintInput(ctx, el as HTMLInputElement, cs, r)
+    paintInput(ctx, el as HTMLInputElement, cs, r, own)
     return
   }
-  if (tag === 'li') paintListMarker(ctx, el as HTMLElement, cs)
+  if (tag === 'li') paintListMarker(ctx, el as HTMLElement, cs, own)
   el.childNodes.forEach((n) => {
-    if (n.nodeType === 1) walk(ctx, n as Element)
-    else if (n.nodeType === 3) paintText(ctx, n as Text, cs)
+    if (n.nodeType === 1) walk(ctx, n as Element, own)
+    else if (n.nodeType === 3) paintText(ctx, n as Text, cs, own)
   })
 }
 
@@ -304,9 +330,10 @@ function walk(ctx: Ctx, el: Element) {
 export function sheetOps(sheet: HTMLElement, layout: Layout, t: Transform): Op[] {
   const origin = sheet.getBoundingClientRect()
   const k = origin.width / Math.max(1, sheet.offsetWidth) || 1
-  const ctx: Ctx = { origin, k, t, ops: linkOps(layout, t) }
+  // Id 0 is voor de H1; verbindingen (linkOps) zijn opmaak en krijgen geen id.
+  const ctx: Ctx = { origin, k, t, ops: linkOps(layout, t), nextId: 1 }
   sheet.childNodes.forEach((n) => {
-    if (n.nodeType === 1) walk(ctx, n as Element)
+    if (n.nodeType === 1) walk(ctx, n as Element, undefined)
   })
   return ctx.ops
 }

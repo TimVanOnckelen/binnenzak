@@ -132,6 +132,7 @@ const textSize = (): Record<Exclude<PlanSizeLevel, 'ok'>, string> => ({
   over: t('app.sizeOver'),
 })
 const textImagesRemoved = (n: number) => t('app.imagesRemoved', { n })
+const textPdfReplaced = (chars: string[]) => t('pdf.tekensVervangen', { tekens: chars.join(' ') })
 const textStorageBlockedEncrypted = () => t('versleuteling.storageBlockedEncrypted')
 const textStartOver = () => t('versleuteling.startOver')
 const textStartOverConfirm = () => t('versleuteling.startOverConfirm')
@@ -908,7 +909,14 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const exportPdf = () => {
     if (!plainCopyAllowed()) return
     const authors = [...store.fileHistory.map((h) => h.by), store.author].filter((x): x is string => !!x)
-    void run(async () => previewRef.current?.exportPdf({ authors }))
+    void run(async () => {
+      const result = await previewRef.current?.exportPdf({ authors })
+      // Waarom een waarschuwing: een naam als Şeyma staat op het blad als Seyma. In een dossierstuk mag
+      // dat niet ongemerkt gebeuren (review #28). Het bericht blijft lokaal en noemt alleen de tekens.
+      if (result?.replaced.length) {
+        notice.notify({ id: 'pdf-tekens', tone: 'warning', text: textPdfReplaced(result.replaced), focus: true })
+      }
+    })
   }
 
   // Printing uses a print-resolution image of the sheet so paper matches the preview exactly.

@@ -76,8 +76,9 @@ describe('PDF-export', () => {
     document.body.appendChild(host)
     act(() => createRoot(host).render(<PlanPreview ref={ref} plan={plan} pageSize="A3" orientation="portrait" />))
 
+    let result: { replaced: string[] } | undefined
     await act(async () => {
-      await ref.current!.exportPdf({ authors: ['An'], now: new Date('2026-12-15T10:00:00Z') })
+      result = await ref.current!.exportPdf({ authors: ['An'], now: new Date('2026-12-15T10:00:00Z') })
     })
 
     expect(names).toEqual(['Sam-gezinsplan.pdf'])
@@ -86,6 +87,14 @@ describe('PDF-export', () => {
     expect(text).toContain('(School)')
     expect(text).toContain('Auteur\\(s\\): An')
     expect(text).toMatch(/MediaBox \[0 0 841\.89\d* 1190\.55\d*\]/)
+    expect(result).toEqual({ replaced: [] })
+    // Getagd, met de naam in het midden als H1; geen namen in de documenteigenschappen (ADR-0003 punt 9).
+    expect(text).toContain('/MarkInfo << /Marked true >>')
+    expect(text).toMatch(/\/H1 << \/MCID \d+ >> BDC\nBT[^]*?\(Sam\) Tj/)
+    const infoId = /\/Info (\d+) 0 R/.exec(text)![1]
+    const infoObj = new RegExp(`\n${infoId} 0 obj\n(.*)\nendobj`).exec(text)![1].toLowerCase()
+    expect(infoObj).not.toContain('/author')
+    expect(infoObj).not.toContain('00530061006d') // "Sam" in UTF-16BE
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(beacon).not.toHaveBeenCalled()
     vi.unstubAllGlobals()

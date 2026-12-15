@@ -105,7 +105,8 @@ export interface PlanPreviewHandle {
   exportPng: () => Promise<void>
   exportSvg: () => Promise<void>
   /** PDF voor het dossier (#28): echte tekst, dezelfde indeling als het scherm, met datum, versie, auteur(s) en paginanummer. */
-  exportPdf: (info: { authors: string[]; now?: Date }) => Promise<void>
+  /** Geeft de tekens terug die de PDF door een gelijkende letter verving (leeg: alles klopt). */
+  exportPdf: (info: { authors: string[]; now?: Date }) => Promise<{ replaced: string[] } | undefined>
   /** PNG data-url at print resolution, used for printing. */
   renderPng: () => Promise<string | null>
 }
@@ -523,18 +524,19 @@ export const PlanPreview = forwardRef<
       if (url) download(url, `${fileBase}.svg`)
     },
     exportPdf: async ({ authors, now = new Date() }) => {
-      if (!layout) return
+      if (!layout) return undefined
       const l = layout
       const tr = dossierTransform(page, l.width, l.height)
       const ops = await capture(async (node) => sheetOps(node, l, tr))
-      if (!ops) return
-      const bytes = buildDossierPdf(page, ops, { name: plan.familyMember.name, created: now, version: new Date(plan.updatedAt), authors })
+      if (!ops) return undefined
+      const { bytes, replaced } = buildDossierPdf(page, ops, { name: plan.familyMember.name, created: now, version: new Date(plan.updatedAt), authors })
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
       try {
         download(url, `${fileBase}.pdf`)
       } finally {
         setTimeout(() => URL.revokeObjectURL(url), 10_000)
       }
+      return { replaced }
     },
   }))
 
