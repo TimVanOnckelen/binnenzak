@@ -153,7 +153,11 @@ export default function App({
           <h2 id="apps-kop" className="sr-only">
             {t('shell.tegels.titel')}
           </h2>
-          <Tiles apps={apps} status={(app) => appStatus(app, { gebruik, snapshot: licentie })} />
+          <Tiles
+            apps={apps}
+            status={(app) => appStatus(app, { gebruik, snapshot: licentie })}
+            alleenLezen={kop?.state === 'readonly'}
+          />
         </section>
         <RecentList key={generation} mode={modeSource} apps={apps} knownEmpty={generation > 0} {...recent} />
       </main>

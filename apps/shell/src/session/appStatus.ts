@@ -25,7 +25,9 @@ export function appStatus(app: Pick<AppEntry, 'id'> | string, { gebruik, snapsho
   if (gebruik !== 'organisatie') return 'actief'
   const apps = snapshot?.claims?.apps
   // Geen geldige token (ontbrekend, kapot, verlopen of zonder `apps`, B-39): de app start zelf in
-  // alleen-lezen. Hier geen strengere status dan die van de app.
+  // alleen-lezen. Hier geen strengere status dan die van de app: de tegel blijft een link, want
+  // openen, afdrukken en exporteren mogen. Dat de app dan alleen-lezen is, zeggen de kop
+  // (kopStatus) en de tegel zelf (Tiles, `alleenLezen`), zodat ze elkaar niet tegenspreken.
   if (!Array.isArray(apps)) return 'actief'
   return apps.includes(id) ? 'actief' : 'niet-in-abonnement'
 }

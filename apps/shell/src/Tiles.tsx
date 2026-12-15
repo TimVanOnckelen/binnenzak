@@ -20,9 +20,15 @@ export interface TilesProps {
   apps: readonly AppEntry[]
   /** De licentiestatus per app (session/appStatus.ts). Zonder: alles actief (gratis, B-10). */
   status?: (app: AppEntry) => AppStatus
+  /**
+   * Organisatie zonder geldige (of met een verlopen) licentie: de app opent in alleen-lezen.
+   * Waarom op de tegel en niet alleen in de kop: een actieve tegel naast een kop "alleen lezen"
+   * spreekt zichzelf anders tegen. De tegel blijft een link, want openen en exporteren mogen (B-39).
+   */
+  alleenLezen?: boolean
 }
 
-export function Tiles({ apps, status = () => 'actief' }: TilesProps) {
+export function Tiles({ apps, status = () => 'actief', alleenLezen = false }: TilesProps) {
   return (
     // role=list: Safari leest een lijst met list-style: none anders niet als lijst voor.
     <ul className="tiles" role="list">
@@ -43,6 +49,8 @@ export function Tiles({ apps, status = () => 'actief' }: TilesProps) {
               <a className="tile-body tile-link" href={app.pad}>
                 {icon}
                 <span className="tile-name">{t(app.naamKey)}</span>
+                {/* In de link, zodat een schermlezer het bij de naam van de tegel voorleest. */}
+                {alleenLezen && <span className="tile-status">{t('shell.tegel.alleenLezen')}</span>}
               </a>
             ) : (
               <div className="tile-body tile-soon">

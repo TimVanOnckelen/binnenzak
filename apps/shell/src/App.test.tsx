@@ -276,6 +276,28 @@ describe('App: tegels en kop volgens de licentie', () => {
     expect(container.querySelector('a[href="/gezinsplan/"]')).not.toBeNull()
   })
 
+  it('organisatie, readonly: de tegel zegt dat je de app kan openen om te lezen en te exporteren', () => {
+    const { container } = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims: claims(['gezinsplan']) }, now: at(T0 + 30 * DAY) })
+    const link = container.querySelector('a[href="/gezinsplan/"]')!
+    // In de link zelf: zo hoort ook een schermlezer het bij de naam van de tegel.
+    expect(link.textContent).toContain(t('shell.tegel.alleenLezen'))
+    expect(container.querySelector('.shell-licentie')!.textContent).toMatch(/openen/)
+  })
+
+  it('organisatie zonder geldige token: kop en tegel zeggen alleen lezen, de tegel blijft een link', () => {
+    const { container } = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims: null }, now: at(T0) })
+    expect(container.querySelector('.shell-licentie')!.textContent).toBe(t('shell.licentie.alleenLezen'))
+    expect(container.querySelector('a[href="/gezinsplan/"]')!.textContent).toContain(t('shell.tegel.alleenLezen'))
+  })
+
+  it('organisatie, active en grace: geen alleen-lezen op de tegel', () => {
+    for (const sec of [T0 + DAY, T0 + 10 * DAY]) {
+      const { container, unmount } = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims: claims(['gezinsplan']) }, now: at(sec) })
+      expect(container.querySelector('a[href="/gezinsplan/"]')!.textContent).not.toContain(t('shell.tegel.alleenLezen'))
+      unmount()
+    }
+  })
+
   it('gratis (B-10): geen licentiemelding en Gezinsplan is een link, ook met een token zonder gezinsplan', () => {
     const { container } = mount(PERSONAL, { gebruik: 'gratis', licentie: { claims: claims([]) }, now: at(T0) })
     expect(container.querySelector('.shell-licentie')).toBeNull()

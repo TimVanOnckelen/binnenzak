@@ -64,4 +64,15 @@ describe('Tiles', () => {
     const verwacht = APPS.map((a) => t(a.naamKey) + (a.beschikbaar ? '' : t('shell.tegel.binnenkort'))).join('')
     expect(container.textContent).toBe(verwacht)
   })
+
+  // #107: zonder geldige licentie of na het verlopen ervan blijft de tegel een link (de app opent in
+  // alleen-lezen), en zegt de tegel dat ook.
+  it('alleenLezen: de link blijft, met de uitleg in de link', () => {
+    const { container } = render(<Tiles apps={APPS} alleenLezen />)
+    const link = container.querySelector<HTMLAnchorElement>('li[data-app="gezinsplan"] a')!
+    expect(link.getAttribute('href')).toBe('/gezinsplan/')
+    expect(link.textContent).toBe(t('shell.app.gezinsplan') + t('shell.tegel.alleenLezen'))
+    // Niet op een tegel die binnenkort komt of niet in het abonnement zit.
+    expect(container.querySelector('li[data-app="netwerkkaart"]')!.textContent).not.toContain(t('shell.tegel.alleenLezen'))
+  })
 })

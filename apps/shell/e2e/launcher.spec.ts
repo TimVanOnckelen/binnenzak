@@ -147,7 +147,10 @@ test('een vervalste token zonder gezinsplan in apps: de tegel blijft een link, d
   }, vals)
   await page.goto('/')
   await expect(page.getByRole('heading', { level: 1, name: 'Je apps' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Gezinsplan', exact: true })).toHaveAttribute('href', '/gezinsplan/')
+  // Alleen lezen (B-39): de tegel blijft een link en zegt dat je de app kan openen om te lezen.
+  const tegel = page.getByRole('link', { name: /^Gezinsplan/ })
+  await expect(tegel).toHaveAttribute('href', '/gezinsplan/')
+  await expect(tegel).toContainText('Alleen lezen: openen om te lezen en te exporteren')
   await expect(page.getByText('Niet in het abonnement van je organisatie')).toHaveCount(0)
   // Organisatie zonder geldige token (B-39): één melding in de kop, zonder ID of tier.
   await expect(page.locator('.shell-licentie')).toHaveCount(1)
