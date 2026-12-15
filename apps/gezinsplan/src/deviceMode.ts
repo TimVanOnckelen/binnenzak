@@ -9,13 +9,21 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
   LICENSE_SHARED_KEY,
-  createIdleTimer,
+  SESSION_CHANNEL,
+  SESSION_MSG_ENDED,
+  SESSION_MSG_SHARED,
+  isSessionEndedMessage,
+  isSharedModeMessage,
+  openSessionChannel,
+  postSessionMessage,
+  watchIdle,
+  type SessionChannel,
   readBuildPolicy as readCoreBuildPolicy,
   readLicenseShared as readCoreLicenseShared,
   resolveDevicePolicy,
   wipeOrigin,
   type DevicePolicy,
-  type IdleTimer,
+  type IdleWatch,
   type WipeDeps,
   type WipeResult,
 } from '@binnenzak/core'
@@ -99,65 +107,17 @@ export function sessionEndReason(search: string): SessionEndReason | null {
 }
 export const isSessionEndedUrl = (search: string) => sessionEndReason(search) !== null
 
-/**
- * Kanaal tussen de tabbladen van deze origin (#13, ADR-0007 §3). Alleen voor afmelden en de
- * escalatie naar `shared`, nooit voor activiteit (B-46). De naam is app-specifiek, zodat een andere
- * binnenzak-app op dezelfde origin (bv. lokaal of bij een zelfhoster) dit tabblad niet laat wissen.
- * Waarom een kanaal: elk tabblad houdt zijn plan in zijn eigen geheugen, en dat kan wipeOrigin niet wissen. Bij "Afmelden en wissen" zegt
- * dit tabblad de andere dat ze moeten stoppen; die wissen dan zelf hun geheugen en hun
- * sessionStorage. BroadcastChannel blijft binnen de browser en deze origin: geen netwerk, geen
- * CSP-uitzondering, en het bericht bevat geen inhoud.
- * Waarom geen storage-event als terugval: dat vraagt een schrijfactie in localStorage, en in de
- * modus `shared` staat daar niets. Alle browsers die de app ondersteunt, kennen BroadcastChannel.
+/*
+ * Het kanaal tussen de tabbladen van deze origin (#13, ADR-0007 §3) staat sinds #106 in
+ * @binnenzak/core (sessionChannel.ts), gedeeld met de shell. Waarom gedeeld: de shell staat op
+ * dezelfde origin en moet een escalatie naar `shared` of een afmelding in dit tabblad ook horen,
+ * met exact dezelfde parser. Waarom het kanaal nog steeds nodig is: elk tabblad houdt zijn plan in
+ * zijn eigen geheugen, en dat kan wipeOrigin niet wissen. Activiteit gaat er nooit over (B-46).
  */
-export const SESSION_CHANNEL = 'gezinsplan-sessie'
-const MSG_ENDED = 'beeindigd'
-/** Een ander tabblad werd door de licentie `shared`: tabbladen in `personal` moeten ook wissen (#19). */
-const MSG_SHARED = 'gedeeld'
+export { SESSION_CHANNEL, isSessionEndedMessage, isSharedModeMessage, openSessionChannel, type SessionChannel }
 
-/** Het deel van BroadcastChannel dat de app gebruikt; injecteerbaar voor tests. */
-export interface SessionChannel {
-  onmessage: ((e: MessageEvent) => void) | null
-  postMessage(message: unknown): void
-  close(): void
-}
-
-export function openSessionChannel(): SessionChannel | undefined {
-  return safe(() => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(SESSION_CHANNEL) : undefined))
-}
-
-/**
- * Een bericht van een ander tabblad is onbetrouwbare invoer (elk script op deze origin kan het
- * sturen): alleen exact `{ type: 'beeindigd' }` telt. Een vals bericht kan hoogstens een sessie
- * beëindigen, wat de veilige kant is; het kan nooit iets tonen of bewaren.
- */
-function isExactMessage(data: unknown, type: string): boolean {
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) return false
-  const keys = Object.keys(data)
-  return keys.length === 1 && keys[0] === 'type' && (data as { type: unknown }).type === type
-}
-
-export const isSessionEndedMessage = (data: unknown) => isExactMessage(data, MSG_ENDED)
-
-/**
- * Idem voor "de licentie legde `shared` op". Een vals bericht kan hoogstens dit tabblad naar
- * `shared` zetten en de lokale opslag wissen: de veilige kant voor de privacy. Een script op deze
- * origin kan dat ook rechtstreeks; de CSP laat geen scripts van elders toe.
- */
-export const isSharedModeMessage = (data: unknown) => isExactMessage(data, MSG_SHARED)
-
-function postToOtherTabs(openChannel: () => SessionChannel | undefined, type: string) {
-  const channel = safe(openChannel)
-  if (!channel) return
-  try {
-    channel.postMessage({ type })
-  } catch {
-    // Het wissen van dit tabblad mag hier nooit op vastlopen.
-  } finally {
-    // Berichten die al verstuurd zijn, komen ook na close aan.
-    safe(() => channel.close())
-  }
-}
+const postToOtherTabs = (openChannel: () => SessionChannel | undefined, type: typeof SESSION_MSG_ENDED | typeof SESSION_MSG_SHARED) =>
+  postSessionMessage(type, openChannel)
 
 /** Luistert op het sessiekanaal naar één soort bericht. */
 function useChannelMessage(
@@ -299,7 +259,7 @@ export async function endSharedSession({
   navigate = (url) => window.location.replace(url),
   openChannel = openSessionChannel,
 }: EndSessionOptions = {}): Promise<WipeResult> {
-  if (announce) postToOtherTabs(openChannel, MSG_ENDED)
+  if (announce) postToOtherTabs(openChannel, SESSION_MSG_ENDED)
   // Waarom de markering van de licentie bewaren: ook sessionStorage wordt gewist, maar dit
   // tabblad moet `shared` blijven, anders toont het geen eindscherm en bewaart het weer lokaal.
   const licenseShared = readLicenseShared()
@@ -334,7 +294,7 @@ export async function escalateToShared({
   openChannel = openSessionChannel,
 }: EscalateOptions = {}): Promise<WipeResult> {
   markLicenseShared()
-  if (announce) postToOtherTabs(openChannel, MSG_SHARED)
+  if (announce) postToOtherTabs(openChannel, SESSION_MSG_SHARED)
   const result = await wipeOrigin(browserWipeDeps(false))
   navigate(sessionEndedUrl('gedeeld'))
   return result
@@ -378,9 +338,6 @@ export function useLicenseSharedEscalation(
   return byToken || byOtherTab
 }
 
-/** Activiteit voor de inactiviteitstimer. Bewust geen mousemove: een bewegende muis is geen werk. */
-const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart', 'input'] as const
-
 /**
  * Wissen na inactiviteit, met een waarschuwing vooraf (WCAG 2.2.1).
  * `warningMsLeft` is null zonder waarschuwing, anders de resterende tijd bij het begin ervan.
@@ -388,10 +345,11 @@ const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart', 'input
  * bewust niet gedeeld. Waarom: anders blijft een vergeten tabblad van een vorige gebruiker open
  * zolang iemand anders in een ander tabblad werkt (ADR-0007, B-01). Wie in twee tabbladen werkt,
  * krijgt in het stille tabblad een waarschuwing en kan daar 'Ik werk verder' kiezen.
+ * De bedrading (events, controles) staat sinds #106 in @binnenzak/core (watchIdle), gedeeld met de shell.
  */
 export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () => void) {
   const [warningMsLeft, setWarningMsLeft] = useState<number | null>(null)
-  const timerRef = useRef<IdleTimer | null>(null)
+  const watchRef = useRef<IdleWatch | null>(null)
   const expireRef = useRef(onExpire)
   useEffect(() => {
     expireRef.current = onExpire
@@ -399,9 +357,8 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
 
   useEffect(() => {
     if (!enabled) return
-    const timer = createIdleTimer({
+    const watch = watchIdle({
       timeoutMs,
-      now: () => Date.now(),
       onWarn: (ms) => setWarningMsLeft(ms),
       onResume: () => setWarningMsLeft(null),
       onExpire: () => {
@@ -409,38 +366,14 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
         expireRef.current()
       },
     })
-    timerRef.current = timer
-    let handle: ReturnType<typeof setTimeout> | undefined
-    // Een korte timeout naar het volgende overgangsmoment (hoogstens 15 s). Waarom niet één
-    // setTimeout tot de deadline: zie idleTimer.ts (vertraagde timers op de achtergrond).
-    const schedule = () => {
-      clearTimeout(handle)
-      if (timer.state() === 'expired') return
-      handle = setTimeout(tick, Math.max(50, timer.nextCheckInMs()))
-    }
-    const tick = () => {
-      timer.check()
-      schedule()
-    }
-    const onActivity = () => timer.activity()
-    const onWake = () => tick()
-    for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { capture: true, passive: true })
-    document.addEventListener('visibilitychange', onWake)
-    window.addEventListener('focus', onWake)
-    window.addEventListener('pageshow', onWake)
-    schedule()
+    watchRef.current = watch
     return () => {
-      clearTimeout(handle)
-      timer.stop()
-      timerRef.current = null
-      for (const e of ACTIVITY_EVENTS) window.removeEventListener(e, onActivity, { capture: true })
-      document.removeEventListener('visibilitychange', onWake)
-      window.removeEventListener('focus', onWake)
-      window.removeEventListener('pageshow', onWake)
+      watch.stop()
+      watchRef.current = null
     }
   }, [enabled, timeoutMs])
 
-  const extend = useCallback(() => timerRef.current?.extend(), [])
+  const extend = useCallback(() => watchRef.current?.extend(), [])
   return { warningMsLeft, extend }
 }
 

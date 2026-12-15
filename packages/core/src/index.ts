@@ -6,6 +6,9 @@ export * from './collaboration'
 // Toestelmodus `shared` (#13, ADR-0007, B-01).
 export * from './devicePolicy'
 export * from './idleTimer'
+export * from './idleWatch'
+// Het sessiekanaal tussen tabbladen, gedeeld door Gezinsplan en de shell (#106).
+export * from './sessionChannel'
 export * from './wipe'
 // Versleuteling (#12, ADR-0004, ADR-0012, spec docs/specs/versleuteling.md).
 export { CryptoError, isCryptoError, requireSubtle, CRYPTO_ERROR_CODES, type CryptoErrorCode } from './crypto/errors'
