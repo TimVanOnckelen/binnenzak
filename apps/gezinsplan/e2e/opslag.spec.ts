@@ -51,9 +51,10 @@ const bewaardeNaam = (page: Page) =>
       }),
   )
 
+// Een gewoon plan met een naam: het voorbeeld wordt nooit bewaard (#104, B-18), dus daarmee test je geen autosave.
 async function voorbeeldMetNaam(page: Page, naam: string) {
   await openApp(page)
-  await bestand(page, 'Voorbeeldplan laden')
+  await bestand(page, 'Nieuw plan')
   await naamVeld(page).fill(naam)
   await expect.poll(() => bewaardeNaam(page)).toBe(naam)
   await expect(badge(page)).toContainText('bewaard om')
@@ -85,7 +86,8 @@ test('een plan uit een oudere versie (gezinsplan_autosave) wordt gemigreerd en l
 test('de pagina-instellingen blijven als enige in localStorage', async ({ page }) => {
   await openApp(page)
   await page.getByRole('combobox', { name: 'Papierformaat' }).selectOption('A3')
-  await bestand(page, 'Voorbeeldplan laden')
+  await bestand(page, 'Nieuw plan')
+  await naamVeld(page).fill('Sam')
   await expect.poll(() => bewaardeNaam(page)).toBe('Sam')
   expect((await localStorageSleutels(page)).sort()).toEqual(['gezinsplan_backup_since', 'gezinsplan_page_orientation', 'gezinsplan_page_size'])
 })

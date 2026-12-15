@@ -105,6 +105,9 @@ async function recordCounts() {
   }
   return out
 }
+/** Zonder het migratiemerkteken (meta): dat is geen inhoud. */
+const withoutMeta = (counts: Record<string, number>) =>
+  Object.fromEntries(Object.entries(counts).filter(([key]) => key !== `${APP_DATABASE}/meta`))
 const noNetwork = () => {
   expect(network.fetch).not.toHaveBeenCalled()
   expect(network.beacon).not.toHaveBeenCalled()
@@ -157,7 +160,7 @@ describe('voorbeeld bekijken', () => {
     // Na ruim de autosave-tijd staat er niets in de documentopslag en niets in de recente lijst.
     await new Promise((r) => setTimeout(r, 1500))
     // Alleen het migratiemerkteken (meta) mag er staan: geen document en geen recente verwijzing.
-    const { [`${APP_DATABASE}/meta`]: _meta, ...rest } = await recordCounts()
+    const rest = withoutMeta(await recordCounts())
     expect(rest).toEqual({})
     noNetwork()
   })
@@ -261,7 +264,7 @@ describe('startscherm: privacy, Escape en wisselen (#104 review)', () => {
     await act(async () => menuItem(t('app.voorbeeldplanLaden')).click())
     expect([...host.querySelectorAll('.notice')].some((n) => n.textContent?.includes(t('voorbeeld.melding')))).toBe(true)
     await new Promise((r) => setTimeout(r, 1500))
-    const { [`${APP_DATABASE}/meta`]: _meta, ...rest } = await recordCounts()
+    const rest = withoutMeta(await recordCounts())
     expect(rest).toEqual({})
   })
 })

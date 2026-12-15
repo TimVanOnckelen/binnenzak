@@ -40,7 +40,7 @@ test('bewaren als .binnenzak en opnieuw openen geeft hetzelfde plan', async ({ p
   const download = page.waitForEvent('download')
   await page.getByRole('menuitem', { name: 'Bewaren als bestand' }).click()
   const bestand = await download
-  expect(bestand.suggestedFilename()).toBe('Sam-gezinsplan.binnenzak')
+  expect(bestand.suggestedFilename()).toBe('Mika-gezinsplan.binnenzak')
   const tekst = readFileSync(await bestand.path(), 'utf8')
   expect(tekst.charCodeAt(0)).not.toBe(0xfeff)
   expect(tekst.endsWith('}\n')).toBe(true)
@@ -55,7 +55,7 @@ test('bewaren als .binnenzak en opnieuw openen geeft hetzelfde plan', async ({ p
   await page.getByRole('menuitem', { name: 'Openen…' }).click()
   await (await kiezer).setFiles(await bestand.path())
   await expect(page.locator('.pv-card')).toHaveCount(kaarten)
-  await expect(page.locator('#member-name')).toHaveValue('Sam')
+  await expect(page.locator('#member-name')).toHaveValue('Mika')
   expect(await violations(page)).toEqual([])
 })
 
