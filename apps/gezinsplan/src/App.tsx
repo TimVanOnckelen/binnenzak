@@ -414,7 +414,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   })
 
   // Bevestigingen zijn gewone Notices in de paginastroom (#134): geen vaste laag, geen tijdslimiet (WCAG 2.2.1).
-  const notify = useConfirm(notice, undo)
+  const notify = useConfirm(notice, undo, store.documentPlan)
 
   // Kopieën in de back-ups van IndexedDB (opvolgpunt #10/PR #72): een bewaard plan dat niet te
   // openen was, of een restant van een oudere versie. Eén melding per kopie, de oudste eerst, bij

@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { act, useEffect } from 'react'
+import { act, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { NoticeProvider } from './Notice'
 import { useNotice } from './useNotice'
@@ -18,11 +18,14 @@ afterEach(() => {
 })
 
 type Confirm = ReturnType<typeof useConfirm>
+let setVersion: (v: number) => void = () => {}
 function mount(undo: () => void): Confirm {
   let confirm: Confirm | undefined
   function Grab() {
     const notice = useNotice()
-    const c = useConfirm(notice, undo)
+    const [version, sv] = useState(0)
+    setVersion = sv
+    const c = useConfirm(notice, undo, version)
     useEffect(() => { confirm = c }, [c])
     return null
   }
@@ -60,5 +63,13 @@ describe('useConfirm', () => {
     expect(notices()).toHaveLength(1)
     expect(notices()[0]).not.toBe(first)
     expect(first.isConnected).toBe(false)
+  })
+
+  it('sluit de undo-melding zodra het plan verder wijzigt', () => {
+    const confirm = mount(() => {})
+    act(() => { setVersion(1); confirm('Punt verwijderd', { undo: true }) })
+    expect(notices()).toHaveLength(1)
+    act(() => setVersion(2))
+    expect(notices()).toHaveLength(0)
   })
 })
