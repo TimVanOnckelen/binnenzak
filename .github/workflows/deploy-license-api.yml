@@ -146,7 +146,7 @@ jobs:
           echo "## Deploy licentie-API: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
 
       # Rollback alleen naar een commit die ooit geslaagd gedeployd werd (#96, spec §8.2): volgens
-      # de eigen deployment-records (task license-api-upload, ref = de echt gedeployde commit). De
+      # de eigen deployment-records (task license-api-upload, ref = main, de echt gedeployde commit staat in payload.commit). De
       # automatische deployment van de environment-job draagt github.sha en zegt dus niets. Vóór de
       # audit en vóór elke secret. Een defense-in-depth: wie schrijfrechten heeft, kan een record
       # vervalsen, maar dan nog alleen naar een strikte voorouder van main (kies-commit.sh).

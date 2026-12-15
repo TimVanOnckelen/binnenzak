@@ -271,6 +271,7 @@ Elke `user_id`, `actor_user_id` en `subject_user_id` moet in de code door dezelf
 
 - **Geen naam van de organisatie, geen facturatieadres, btw-nummer of contactpersoon.** Architectuur §7.5 noemt die wel. Ze zijn nodig voor facturatie, niet voor licenties, en horen in de boekhouding (leverancier "Facturatie en mail" in het register, nog te kiezen). Zo bevat deze database **geen enkele naam**, wat de test in §10 eenvoudig en hard maakt. De koppeling gebeurt via `invoice_ref`.
 - Geen IP-adressen, user-agents, tijdstippen van aanmelding (alleen de dag), tokens of claims buiten `tid` en `oid`. Concreet: `seat-bezet` (een aanmelding) staat in `audit_log` met `at` = `<dag>T00:00:00Z`; andere acties (`seat-vrijgegeven` door een beheerder, `seat-verwijderd` door het systeem) zijn geen aanmelding en staan op de minuut (#96).
+- **Restrisico (bewust, #96):** `GET /v1/audit` sorteert op de oplopende `id`. Een `seat-bezet`-regel staat daardoor tussen de `seat-vrijgegeven`-regels van dezelfde dag, en die staan op de minuut. Een beheerder van de klant kan zo de volgorde en een ruw tijdvenster van eerste aanmeldingen afleiden. Opvolging: sorteren binnen een dag op (`at`, `id`), of de regels van een dag samen teruggeven (#20).
 - Geen tabel `admins` (§3.3).
 
 ### 5.3 Bewaartermijnen
