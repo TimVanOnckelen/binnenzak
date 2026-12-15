@@ -81,21 +81,71 @@ test.describe('Chrome op een computer', () => {
     await expect(page.getByRole('button', { name: 'Automatisch schikken' })).toBeEnabled()
   })
 
-  test('de bediening ligt niet over de titel, ook niet bij een lange titel of op een onderdeelkaart', async ({ page }) => {
+  test('de bediening staat in de kop van elke kaart: binnen die kaart, niet over een andere en niet over de titel', async ({ page }) => {
     await laadVoorbeeld(page)
     await page.locator('.domain-title').first().fill('Wonen en dagelijkse zorg')
     await expect(page.locator('.pv-card:not(.pv-sub) .pv-title').first()).toHaveText('Wonen en dagelijkse zorg')
+    type Box = { x: number; y: number; width: number; height: number }
+    const raakt = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+    const binnen = (a: Box, b: Box) => a.x >= b.x - 1 && a.y >= b.y - 1 && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1
     const controle = async () => {
-      for (const k of [page.locator('.pv-card:not(.pv-sub)').first(), page.locator('.pv-card.pv-sub').first()]) {
-        const tools = (await k.locator('.pv-tools').boundingBox())!
-        const kaart = (await k.boundingBox())!
-        // De bediening staat boven de kaart, dus nooit over titel of tekst (afronding: 1 px).
-        expect(tools.y + tools.height).toBeLessThanOrEqual(kaart.y + 1)
+      // Geen hover en geen focus: de kaarten zijn niet actief, dus de bediening heeft haar kaartschaal.
+      await page.mouse.move(0, 0)
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+      const kaarten = page.locator('.pv-card')
+      const n = await kaarten.count()
+      expect(n).toBeGreaterThan(4)
+      const boxes: Box[] = []
+      for (let i = 0; i < n; i++) boxes.push((await kaarten.nth(i).boundingBox())!)
+      for (let i = 0; i < n; i++) {
+        const k = kaarten.nth(i)
+        const titel = (await k.locator('.pv-title').boundingBox())!
+        const knoppen = [(await k.locator('.pv-grip').boundingBox())!, (await k.locator('.pv-menubtn').boundingBox())!]
+        for (const doel of knoppen) {
+          expect(binnen(doel, boxes[i])).toBe(true)
+          expect(raakt(doel, titel)).toBe(false)
+          boxes.forEach((andere, j) => j !== i && expect(raakt(doel, andere)).toBe(false))
+        }
+        expect(raakt(knoppen[0], knoppen[1])).toBe(false)
       }
     }
-    await controle()
+    await controle() // standaardinpassing
+    await page.setViewportSize({ width: 1000, height: 600 })
+    await controle() // sterker uitgezoomd
     await page.getByRole('button', { name: 'Inzoomen' }).click()
     await controle()
+  })
+
+  test('bij focus of hover wordt de bediening van die ene kaart minstens 24 px (2.5.8)', async ({ page }) => {
+    await laadVoorbeeld(page)
+    const k = kaart(page)
+    await k.focus()
+    for (const doel of [k.locator('.pv-grip'), k.locator('.pv-menubtn')]) {
+      const b = (await doel.boundingBox())!
+      expect(b.width).toBeGreaterThanOrEqual(23.5)
+      expect(b.height).toBeGreaterThanOrEqual(23.5)
+    }
+    // Een andere kaart blijft klein.
+    const andere = (await page.locator('.pv-card:not(.pv-sub)').nth(1).locator('.pv-menubtn').boundingBox())!
+    expect(andere.width).toBeLessThan(24)
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+    const kb = (await page.locator('.pv-card:not(.pv-sub)').nth(1).boundingBox())!
+    await page.mouse.move(kb.x + kb.width / 2, kb.y + 4)
+    const gehoverd = (await page.locator('.pv-card:not(.pv-sub)').nth(1).locator('.pv-menubtn').boundingBox())!
+    expect(gehoverd.width).toBeGreaterThanOrEqual(23.5)
+  })
+
+  test('bij het exporteren is er geen bediening', async ({ page }) => {
+    await laadVoorbeeld(page)
+    const zichtbaar = await page.evaluate(() => {
+      const sheet = document.querySelector('.pv-sheet')!
+      sheet.classList.add('pv-exporting')
+      const r = [...document.querySelectorAll('.pv-grip, .pv-chrome')].map((e) => getComputedStyle(e).display)
+      sheet.classList.remove('pv-exporting')
+      return r
+    })
+    expect(zichtbaar.length).toBeGreaterThan(0)
+    expect(zichtbaar.every((d) => d === 'none')).toBe(true)
   })
 
   test('na het loslaten verspringt het blad niet: de schaal blijft staan tot je opnieuw inpast', async ({ page }) => {

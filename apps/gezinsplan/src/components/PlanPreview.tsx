@@ -482,13 +482,14 @@ export const PlanPreview = forwardRef<
           }
         : {})}
     >
-      {canMove && (
-        <div className="pv-tools">
-          {canDrag && (
-            <span className="pv-grip" aria-hidden="true">
-              <GripIcon />
-            </span>
-          )}
+      <div className={`pv-head ${canMove ? 'pv-head-tools' : ''}`}>
+        {canMove && canDrag && (
+          <span className="pv-grip" aria-hidden="true">
+            <GripIcon />
+          </span>
+        )}
+        <div className="pv-title" id={titleId}>{title}</div>
+        {canMove && (
           <div
             className="pv-chrome"
             onBlur={(e) => {
@@ -528,9 +529,8 @@ export const PlanPreview = forwardRef<
               ))}
             </div>
           </div>
-        </div>
-      )}
-      <div className="pv-title" id={titleId}>{a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback'))}</div>
+        )}
+      </div>
       {groupRows(a.details).map((row) => (
         <div className="pv-row" key={row[0].id}>
           {row.map((d) => (
