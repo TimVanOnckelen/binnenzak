@@ -3,6 +3,14 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build",
+    "sleutel": "node scripts/sleutel-maken.mjs",
+    "smoketest": "node scripts/smoketest.mjs"
+  },
+  "dependencies": {
+    "@binnenzak/license": "*"
+  },
   "exports": {
     ".": "./src/index.ts"
   }

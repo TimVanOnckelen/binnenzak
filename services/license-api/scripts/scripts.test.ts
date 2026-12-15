@@ -1,0 +1,197 @@
+import { describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseJwks } from '@binnenzak/license'
+// @ts-expect-error .mjs zonder types; alleen in deze test
+import { smoketest } from './smoketest.mjs'
+// @ts-expect-error .mjs zonder types; alleen in deze test
+import { main, maakSleutel } from './sleutel-maken.mjs'
+// @ts-expect-error .mjs zonder types; alleen in deze test
+import { controleerBundel } from './controleer-bundel.mjs'
+// @ts-expect-error .mjs zonder types; alleen in deze test
+import { malwareAdvisories } from './audit-rollback.mjs'
+import { createSigner } from '../src/sign'
+import { createSigningKey, createTestEnv } from '../src/testkit'
+
+// Spec licentie-API §7.3 (sleutel maken) en §8.3 (smoketest na de deploy).
+
+const BASE = 'https://api.binnenzak.be'
+
+function fetchVia(env: Awaited<ReturnType<typeof createTestEnv>>) {
+  return (async (input: RequestInfo | URL, init?: RequestInit) => env.app.handle(new Request(String(input), init), { clientIp: null })) as typeof fetch
+}
+
+describe('smoketest.mjs', () => {
+  it('slaagt tegen een correct geconfigureerde API', async () => {
+    const env = await createTestEnv()
+    expect(await smoketest({ baseUrl: BASE, fetchFn: fetchVia(env), jwksText: env.signing.jwksText })).toEqual([])
+  })
+
+  it('faalt als de live JWKS verschilt van packages/license/jwks.json', async () => {
+    const env = await createTestEnv()
+    const other = await createSigningKey('ander')
+    expect(await smoketest({ baseUrl: BASE, fetchFn: fetchVia(env), jwksText: other.jwksText })).toContain('1 jwks byte voor byte')
+  })
+
+  it('faalt als de tekensleutel niet in de JWKS staat (POST /v1/token geeft 503)', async () => {
+    const signing = await createSigningKey('a')
+    const other = await createSigningKey('b')
+    const env = await createTestEnv({ signing, jwksText: other.jwksText })
+    expect(await smoketest({ baseUrl: BASE, fetchFn: fetchVia(env), jwksText: other.jwksText })).toContain('2 token zonder Authorization geeft 401')
+  })
+
+  it('faalt als de API extra velden of een vreemde origin zou aanvaarden', async () => {
+    const env = await createTestEnv()
+    const loose = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await fetchVia(env)(input, init)
+      if (init?.method === 'POST' && init.body) return new Response('{"token":"a.b.c"}', { status: 200, headers: { 'Cache-Control': 'no-store' } })
+      if (init?.method === 'OPTIONS') return new Response(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*' } })
+      return res
+    }) as typeof fetch
+    const fouten = await smoketest({ baseUrl: BASE, fetchFn: loose, jwksText: env.signing.jwksText })
+    expect(fouten).toContain('3 body met extra veld geeft 400')
+    expect(fouten).toContain('4 preflight vreemde origin geeft 403')
+  })
+
+  it('weigert een URL die geen https-origin is', async () => {
+    for (const baseUrl of ['http://api.binnenzak.be', 'https://api.binnenzak.be/pad', 'geen-url']) {
+      await expect(smoketest({ baseUrl, fetchFn: fetch, jwksText: '' })).rejects.toThrow()
+    }
+  })
+})
+
+describe('sleutel-maken.mjs', () => {
+  it('maakt een publieke JWK die parseJwks aanvaardt, en een privé-JWK waarmee de API kan tekenen', async () => {
+    const { publicJwk, privateJwk } = await maakSleutel('bz-2027-01')
+    const jwksText = JSON.stringify({ keys: [publicJwk] })
+    expect(parseJwks(JSON.parse(jwksText)).keys[0].kid).toBe('bz-2027-01')
+    expect(publicJwk).not.toHaveProperty('d')
+    const signer = await createSigner(JSON.stringify(privateJwk), jwksText)
+    expect(signer.kid).toBe('bz-2027-01')
+  })
+
+  it('weigert een ongeldige kid', async () => {
+    for (const kid of ['', 'met spatie', '../x', 'a'.repeat(65)]) await expect(maakSleutel(kid)).rejects.toThrow()
+  })
+
+  it('schrijft de privé-JWK met rechten 0600, nooit naar stdout, en overschrijft geen bestaand bestand', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sleutel-'))
+    const pad = join(dir, 'prive.jwk')
+    let stdout = ''
+    const out = { write: (s: string) => (stdout += s) }
+    expect(await main(['bz-2027-02', pad], out)).toBe(0)
+    expect(statSync(pad).mode & 0o777).toBe(0o600)
+    const priv = JSON.parse(readFileSync(pad, 'utf8'))
+    expect(stdout).not.toContain(priv.d)
+    expect(JSON.parse(stdout)).toEqual({ kty: 'EC', crv: 'P-256', x: priv.x, y: priv.y, kid: 'bz-2027-02', use: 'sig', alg: 'ES256' })
+
+    writeFileSync(join(dir, 'bestaat'), 'oud')
+    await expect(main(['bz-2027-03', join(dir, 'bestaat')], out)).rejects.toThrow()
+    expect(readFileSync(join(dir, 'bestaat'), 'utf8')).toBe('oud')
+  })
+})
+
+describe('kies-commit.sh (rollback alleen naar een voorouder van main)', () => {
+  const script = new URL('./kies-commit.sh', import.meta.url).pathname
+
+  function repo() {
+    const dir = mkdtempSync(join(tmpdir(), 'kies-commit-'))
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }).trim()
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.email', 'ci@voorbeeld.test')
+    git('config', 'user.name', 'ci')
+    git('config', 'commit.gpgsign', 'false')
+    git('commit', '-q', '--allow-empty', '-m', 'een')
+    const oud = git('rev-parse', 'HEAD')
+    git('commit', '-q', '--allow-empty', '-m', 'twee')
+    const main = git('rev-parse', 'HEAD')
+    git('checkout', '-q', '-b', 'zijtak', oud)
+    git('commit', '-q', '--allow-empty', '-m', 'niet op main')
+    const zijtak = git('rev-parse', 'HEAD')
+    git('checkout', '-q', 'main')
+    const run = (invoer: string) => {
+      try {
+        return { code: 0, out: execFileSync('bash', [script, invoer, 'main', main], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
+      } catch (e) {
+        return { code: (e as { status: number }).status, out: '' }
+      }
+    }
+    return { oud, main, zijtak, run }
+  }
+
+  it('lege invoer: de huidige commit', () => {
+    const r = repo()
+    expect(r.run('')).toEqual({ code: 0, out: r.main })
+  })
+
+  it('een voorouder van main: die commit', () => {
+    const r = repo()
+    expect(r.run(r.oud)).toEqual({ code: 0, out: r.oud })
+  })
+
+  it('de huidige main zelf is geen rollback: stopt (anders omzeilt de invoer de blokkerende audit)', () => {
+    // Review #18: `git merge-base --is-ancestor X X` slaagt, dus zonder deze regel deployt wie de
+    // SHA van main invult de nieuwste code met alleen een waarschuwing van de audit.
+    const r = repo()
+    expect(r.run(r.main).code).toBe(1)
+  })
+
+  it('een commit die geen voorouder van main is: stopt', () => {
+    const r = repo()
+    expect(r.run(r.zijtak).code).toBe(1)
+  })
+
+  it.each(['main', 'zijtak', 'HEAD~1', 'abc123', '$(touch /tmp/pwned)', '; echo x'])('invoer %j die geen volledige SHA is: stopt', (invoer) => {
+    const r = repo()
+    expect(r.run(invoer).code).toBe(1)
+  })
+
+  it('een volledige SHA in hoofdletters of een onbestaande SHA: stopt', () => {
+    const r = repo()
+    expect(r.run(r.oud.toUpperCase()).code).toBe(1)
+    expect(r.run('0'.repeat(40)).code).toBe(1)
+  })
+})
+
+describe('audit-rollback.mjs (malware blokkeert ook een rollback)', () => {
+  const advisory = (title: string, severity = 'critical') => ({ source: 1, name: 'x', title, url: 'https://github.com/advisories/GHSA-xxxx', severity, range: '*' })
+  const rapport = (vulns: Record<string, unknown>) => ({ auditReportVersion: 2, vulnerabilities: vulns, metadata: {} })
+
+  it('vindt een malware-advisory, ook op een dev-dependency en ongeacht de ernst', () => {
+    const r = rapport({
+      'boos-pakket': { name: 'boos-pakket', severity: 'critical', via: [advisory('Malware in boos-pakket')] },
+      'ander-pakket': { name: 'ander-pakket', severity: 'low', via: [advisory('Embedded malicious code in ander-pakket', 'low')] },
+    })
+    expect(malwareAdvisories(r)).toEqual(['boos-pakket: Malware in boos-pakket', 'ander-pakket: Embedded malicious code in ander-pakket'])
+  })
+
+  it('een gewone kwetsbaarheid of een verwijzing naar een ander pakket is geen malware', () => {
+    const r = rapport({
+      a: { name: 'a', severity: 'critical', via: [advisory('Prototype pollution in a')] },
+      b: { name: 'b', severity: 'critical', via: ['a'] },
+    })
+    expect(malwareAdvisories(r)).toEqual([])
+  })
+
+  it('een onleesbaar rapport telt als vondst: niet vastgesteld is niet veilig', () => {
+    expect(() => malwareAdvisories(null)).toThrow()
+    expect(() => malwareAdvisories({ error: { code: 'ENOAUDIT' } })).toThrow()
+    expect(() => malwareAdvisories(rapport({ a: { via: 'geen lijst' } }))).toThrow()
+  })
+})
+
+describe('controleer-bundel.mjs', () => {
+  it('aanvaardt alleen de twee toegelaten domeinen', () => {
+    expect(controleerBundel('const a = "https://api.binnenzak.be"; fetch("https://login.microsoftonline.com/common/x")')).toEqual([])
+    expect(controleerBundel('fetch("https://telemetrie.example.com/x")')).toEqual(['domein telemetrie.example.com'])
+    expect(controleerBundel('import x from "https://esm.sh/@bunny.net/edgescript-sdk"')).toEqual(['domein esm.sh'])
+  })
+
+  it('weigert eval, new Function en node-imports', () => {
+    expect(controleerBundel('eval("1")')).toEqual(['eval of new Function'])
+    expect(controleerBundel('new Function("return 1")')).toEqual(['eval of new Function'])
+    expect(controleerBundel('import { DatabaseSync } from "node:sqlite"')).toEqual(['node-import of require'])
+  })
+})

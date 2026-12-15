@@ -78,6 +78,12 @@ jobs:
       - name: Meta-CSP in de build (tweede laag naast de Edge Rules, #2)
         run: npm run headers:build
 
+      - name: Bundel van de licentie-API (domeinen, eval, node-imports, #18)
+        # `npm run build` bouwt ook services/license-api (lint en tests lopen al via de root).
+        # De privacy-guard --dist kijkt alleen naar dist/ van de app; dit kijkt naar de bundel
+        # die naar het Edge Script gaat, met de code van de dependencies erbij.
+        run: node services/license-api/scripts/controleer-bundel.mjs services/license-api/dist/license-api.mjs
+
   audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

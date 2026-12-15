@@ -27,7 +27,7 @@ export default defineConfig([
     // De contractsuite van de connectors en fake-indexeddb zijn testcode (#11): in de bundle
     // zou een nep-IndexedDB de echte vervangen en zou vitest mee geladen worden.
     files: ['apps/*/src/**/*.{ts,tsx}', 'packages/*/src/**/*.ts', 'services/*/src/**/*.ts'],
-    ignores: ['**/*.test.{ts,tsx}', 'packages/core/src/testkit.ts', 'packages/connectors/src/contract.ts'],
+    ignores: ['**/*.test.{ts,tsx}', 'packages/core/src/testkit.ts', 'packages/connectors/src/contract.ts', 'services/license-api/src/testkit.ts'],
     rules: {
       'no-restricted-imports': [
         'error',

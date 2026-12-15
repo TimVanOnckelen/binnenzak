@@ -1,0 +1,588 @@
+# Contract van de licentie-API (#18). Bron van de waarheid voor het contract; het gedrag staat in
+# docs/specs/licentie-api.md. Verschillen tussen dit bestand, de spec en de code zijn een bug, en
+# de tests openapi.test.ts (S11, S12) en de antwoordcontrole (S13) houden ze gelijk.
+#
+# Strikt (spec §2): elk request-schema heeft additionalProperties: false, elk endpoint somt al zijn
+# queryparameters op, en een onbekende, dubbele of ongeldige parameter geeft 400. De API ontvangt
+# nooit inhoud, namen of e-mailadressen (ADR-0001, ADR-0005).
+openapi: 3.1.0
+info:
+  title: binnenzak licentie-API
+  version: 1.0.0
+  summary: Controlevlak voor licenties. SSO-token in, licentietoken uit.
+  description: |
+    Ontvangt nooit inhoud (ADR-0001). Bewaart alleen tenant-ID's, pseudonieme gebruikers-ID's
+    (de Entra `oid`), seats, abonnementen en een audit-log (ADR-0005). Geen namen, geen
+    e-mailadressen, geen IP-adressen.
+
+    Algemene regels (spec §2), voor elk endpoint:
+    - body hoogstens 2 KB (anders 413), `Authorization` hoogstens 8 KB (anders 431), URL
+      hoogstens 2 KB (anders 413);
+    - een `POST` heeft geen body of exact `{}`; een body vraagt `Content-Type: application/json`
+      (anders 415);
+    - CORS alleen voor de geconfigureerde origins, zonder credentials; een preflight met een andere
+      origin, methode of header krijgt 403. Alleen de JWKS heeft `Access-Control-Allow-Origin: *`;
+    - een fout is altijd exact `{ "code": "<foutcode>" }`.
+  license:
+    name: FSL-1.1-ALv2
+    identifier: FSL-1.1-ALv2
+servers:
+  - url: https://api.binnenzak.be
+security:
+  - entra: []
+paths:
+  /v1/token:
+    post:
+      operationId: issueLicenseToken
+      summary: Een licentietoken (ES256) voor de aangemelde gebruiker
+      description: |
+        Vereist de app-rol `Binnenzak.User`. Bezet of verlengt de seat van de gebruiker
+        (geen blokkering op het aantal seats, B-11). De token volgt spec licentietoken §2.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyBody'
+      responses:
+        '200':
+          description: De licentietoken
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400':
+          $ref: '#/components/responses/OngeldigVerzoek'
+        '401':
+          $ref: '#/components/responses/OngeldigSsoToken'
+        '403':
+          $ref: '#/components/responses/Geweigerd'
+        '405':
+          $ref: '#/components/responses/MethodeNietToegelaten'
+        '413':
+          $ref: '#/components/responses/TeGroot'
+        '415':
+          $ref: '#/components/responses/VerkeerdType'
+        '429':
+          $ref: '#/components/responses/TeVeelVerzoeken'
+        '431':
+          $ref: '#/components/responses/TeGroot'
+        '500':
+          $ref: '#/components/responses/InterneFout'
+        '503':
+          $ref: '#/components/responses/NietBeschikbaar'
+
+  /.well-known/jwks.json:
+    get:
+      operationId: getJwks
+      summary: De publieke sleutels die licentietokens tekenen
+      description: |
+        Byte voor byte de inhoud van `packages/license/jwks.json` (spec licentietoken §4.1).
+        Geen authenticatie. Cachebaar.
+      security: []
+      responses:
+        '200':
+          description: De JWKS
+          headers:
+            Cache-Control:
+              description: public, max-age=3600
+              schema:
+                type: string
+                const: public, max-age=3600
+            Access-Control-Allow-Origin:
+              schema:
+                type: string
+                const: '*'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Jwks'
+        '400':
+          $ref: '#/components/responses/OngeldigVerzoek'
+        '405':
+          $ref: '#/components/responses/MethodeNietToegelaten'
+        '413':
+          $ref: '#/components/responses/TeGroot'
+        '429':
+          $ref: '#/components/responses/TeVeelVerzoeken'
+        '503':
+          $ref: '#/components/responses/NietBeschikbaar'
+
+  /v1/tenant:
+    get:
+      operationId: getTenant
+      summary: Status van de eigen tenant (beheerder)
+      description: Vereist de app-rol `Binnenzak.Admin`. Ook toegelaten als het abonnement verlopen is.
+      responses:
+        '200':
+          description: De tenant
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantResponse'
+        '400':
+          $ref: '#/components/responses/OngeldigVerzoek'
+        '401':
+          $ref: '#/components/responses/OngeldigSsoToken'
+        '403':
+          $ref: '#/components/responses/Geweigerd'
+        '405':
+          $ref: '#/components/responses/MethodeNietToegelaten'
+        '413':
+          $ref: '#/components/responses/TeGroot'
+        '429':
+          $ref: '#/components/responses/TeVeelVerzoeken'
+        '431':
+          $ref: '#/components/responses/TeGroot'
+        '500':
+          $ref: '#/components/responses/InterneFout'
+        '503':
+          $ref: '#/components/responses/NietBeschikbaar'
+
+  /v1/seats:
+    get:
+      operationId: listSeats
+      summary: Seats van de eigen tenant (beheerder)
+      description: Vereist `Binnenzak.Admin`. Gesorteerd op `id`, oplopend.
+      parameters:
+        - $ref: '#/components/parameters/SeatsLimit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Een pagina seats
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeatList'
+        '400':
+          $ref: '#/components/responses/OngeldigVerzoek'
+        '401':
+          $ref: '#/components/responses/OngeldigSsoToken'
+        '403':
+          $ref: '#/components/responses/Geweigerd'
+        '405':
+          $ref: '#/components/responses/MethodeNietToegelaten'
+        '413':
+          $ref: '#/components/responses/TeGroot'
+        '429':
+          $ref: '#/components/responses/TeVeelVerzoeken'
+        '431':
+          $ref: '#/components/responses/TeGroot'
+        '500':
+          $ref: '#/components/responses/InterneFout'
+        '503':
+          $ref: '#/components/responses/NietBeschikbaar'
+
+  /v1/seats/{id}/release:
+    post:
+      operationId: releaseSeat
+      summary: Een seat vrijgeven (beheerder)
+      description: |
+        Vereist `Binnenzak.Admin`. Idempotent. Een seat van een andere tenant geeft 404, net als
+        een onbestaand ID. Vrijgeven blokkeert de gebruiker niet; toegang intrekken gebeurt in Entra.
+      parameters:
+        - $ref: '#/components/parameters/SeatId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyBody'
+      responses:
+        '200':
+          description: De seat na het vrijgeven
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Seat'
+        '400':
+          $ref: '#/components/responses/OngeldigVerzoek'
+        '401':
+          $ref: '#/components/responses/OngeldigSsoToken'
+        '403':
+          $ref: '#/components/responses/Geweigerd'
+        '404':
+          $ref: '#/components/responses/NietGevonden'
+        '405':
+          $ref: '#/components/responses/MethodeNietToegelaten'
+        '413':
+          $ref: '#/components/responses/TeGroot'
+        '415':
+          $ref: '#/components/responses/VerkeerdType'
+        '429':
+          $ref: '#/components/responses/TeVeelVerzoeken'
+        '431':
+          $ref: '#/components/responses/TeGroot'
+        '500':
+          $ref: '#/components/responses/InterneFout'
+        '503':
+          $ref: '#/components/responses/NietBeschikbaar'
+
+  /v1/audit:
+    get:
+      operationId: listAudit
+      summary: Audit-log van de eigen tenant (beheerder)
+      description: Vereist `Binnenzak.Admin`. Nieuwste eerst; `at` op de minuut.
+      parameters:
+        - $ref: '#/components/parameters/AuditLimit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Een pagina auditregels
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditList'
+        '400':
+          $ref: '#/components/responses/OngeldigVerzoek'
+        '401':
+          $ref: '#/components/responses/OngeldigSsoToken'
+        '403':
+          $ref: '#/components/responses/Geweigerd'
+        '405':
+          $ref: '#/components/responses/MethodeNietToegelaten'
+        '413':
+          $ref: '#/components/responses/TeGroot'
+        '429':
+          $ref: '#/components/responses/TeVeelVerzoeken'
+        '431':
+          $ref: '#/components/responses/TeGroot'
+        '500':
+          $ref: '#/components/responses/InterneFout'
+        '503':
+          $ref: '#/components/responses/NietBeschikbaar'
+
+components:
+  securitySchemes:
+    entra:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Een access token van Microsoft Entra ID (v2.0, RS256) met onze API als audience, de scope
+        `license.read` en de app-rol `Binnenzak.User` of `Binnenzak.Admin` (spec §3.1). Nooit
+        gelogd, nooit bewaard.
+
+  parameters:
+    SeatsLimit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 100
+    AuditLimit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Ondoorzichtig; de waarde van `nextCursor` uit het vorige antwoord.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9_-]{1,64}$'
+    SeatId:
+      name: id
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/SeatId'
+
+  headers:
+    NoStore:
+      schema:
+        type: string
+        const: no-store
+
+  responses:
+    OngeldigVerzoek:
+      description: Onbekend veld, onbekende/dubbele/ongeldige queryparameter, ongeldig pad-ID of een body die niet leeg of `{}` is
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    OngeldigSsoToken:
+      description: Geen, kapot, vervalst of verlopen Entra-token, of een verkeerde issuer, audience, versie of scope
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            const: Bearer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Geweigerd:
+      description: geen-app-rol, tenant-onbekend, geen-abonnement, licentie-verlopen of origin-niet-toegelaten
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NietGevonden:
+      description: Onbekend pad, of een seat die niet in deze tenant bestaat
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    MethodeNietToegelaten:
+      description: Bekend pad, verkeerde methode. Met de header `Allow`.
+      headers:
+        Allow:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TeGroot:
+      description: Body of URL groter dan 2 KB (413), of `Authorization` groter dan 8 KB (431)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    VerkeerdType:
+      description: "Een body zonder `Content-Type: application/json`"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TeVeelVerzoeken:
+      description: Rate limit (spec §7.2)
+      headers:
+        Retry-After:
+          description: Seconden
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    InterneFout:
+      description: Onverwacht. Nooit details.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NietBeschikbaar:
+      description: JWKS van Microsoft of database niet bereikbaar, configuratie onvolledig, of tekensleutel niet in de JWKS
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    EmptyBody:
+      description: Een POST heeft geen body of exact `{}`. Elk veld wordt geweigerd.
+      type: object
+      additionalProperties: false
+      maxProperties: 0
+
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum:
+            - ongeldig-verzoek
+            - ongeldig-sso-token
+            - geen-app-rol
+            - tenant-onbekend
+            - geen-abonnement
+            - licentie-verlopen
+            - origin-niet-toegelaten
+            - niet-gevonden
+            - methode-niet-toegelaten
+            - te-groot
+            - verkeerd-type
+            - te-veel-verzoeken
+            - interne-fout
+            - tijdelijk-niet-beschikbaar
+
+    Guid:
+      type: string
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+
+    Date:
+      type: string
+      pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+
+    Name:
+      type: string
+      pattern: '^[a-z0-9-]{1,32}$'
+
+    SeatId:
+      type: string
+      pattern: '^s_[A-Za-z0-9_-]{22}$'
+
+    TokenResponse:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          maxLength: 4096
+          pattern: '^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
+
+    Jwks:
+      type: object
+      additionalProperties: false
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [kty, crv, x, y, kid, use, alg]
+            properties:
+              kty: { const: EC }
+              crv: { const: P-256 }
+              x: { type: string }
+              y: { type: string }
+              kid: { type: string, pattern: '^[A-Za-z0-9._-]{1,64}$' }
+              use: { const: sig }
+              alg: { const: ES256 }
+
+    Subscription:
+      type: object
+      additionalProperties: false
+      required: [tier, apps, features, startsOn, endsOn, status, graceUntil]
+      properties:
+        tier:
+          $ref: '#/components/schemas/Name'
+        apps:
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/Name'
+        features:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/Name'
+        startsOn:
+          $ref: '#/components/schemas/Date'
+        endsOn:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+          enum: [actief, gratie, verlopen, opgezegd]
+        graceUntil:
+          $ref: '#/components/schemas/Date'
+
+    SeatCounts:
+      type: object
+      additionalProperties: false
+      required: [active, inactive, released]
+      properties:
+        active: { type: integer, minimum: 0 }
+        inactive: { type: integer, minimum: 0 }
+        released: { type: integer, minimum: 0 }
+
+    TenantResponse:
+      type: object
+      additionalProperties: false
+      required: [tenantId, provider, deviceMode, subscription, seats]
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/Guid'
+        provider:
+          type: string
+          const: entra
+        deviceMode:
+          type: string
+          enum: [personal, shared]
+        subscription:
+          oneOf:
+            - $ref: '#/components/schemas/Subscription'
+            - type: 'null'
+        seats:
+          $ref: '#/components/schemas/SeatCounts'
+
+    Seat:
+      type: object
+      additionalProperties: false
+      required: [id, userId, assignedOn, lastActiveOn, status]
+      properties:
+        id:
+          $ref: '#/components/schemas/SeatId'
+        userId:
+          $ref: '#/components/schemas/Guid'
+        assignedOn:
+          $ref: '#/components/schemas/Date'
+        lastActiveOn:
+          $ref: '#/components/schemas/Date'
+        status:
+          type: string
+          enum: [actief, inactief, vrijgegeven]
+
+    SeatList:
+      type: object
+      additionalProperties: false
+      required: [seats, nextCursor]
+      properties:
+        seats:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/Seat'
+        nextCursor:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
+
+    AuditEntry:
+      type: object
+      additionalProperties: false
+      required: [id, at, actorUserId, action, seatId, subjectUserId]
+      properties:
+        id:
+          type: string
+          pattern: '^a_[0-9]{12}$'
+        at:
+          type: string
+          pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z$'
+        actorUserId:
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+        action:
+          type: string
+          enum: [seat-bezet, seat-vrijgegeven, seat-verwijderd]
+        seatId:
+          oneOf:
+            - $ref: '#/components/schemas/SeatId'
+            - type: 'null'
+        subjectUserId:
+          oneOf:
+            - $ref: '#/components/schemas/Guid'
+            - type: 'null'
+
+    AuditList:
+      type: object
+      additionalProperties: false
+      required: [entries, nextCursor]
+      properties:
+        entries:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+        nextCursor:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'

@@ -2,6 +2,8 @@
 // spec docs/specs/licentietoken.md, ADR-0005). De testkit wordt bewust niet geëxporteerd.
 export * from './types'
 export { LICENSE_ISSUER, MAX_TOKEN_LENGTH, verifyLicenseToken, type VerifyOptions } from './verify'
+// Formaatcode die de licentie-API (#18) hergebruikt, zodat er maar één base64url-implementatie is.
+export { KID_PATTERN, base64urlDecode, base64urlEncode } from './encoding'
 export { licenseState, isAtLeastAsPermissive, type StateOptions } from './state'
 export { JwksError, TRUSTED_JWKS, parseJwks, type JwksErrorCode, type PublicJwk, type TrustedJwks } from './jwks'
 export { LICENSE_TOKEN_KEY, createLicenseCache, type LicenseCache } from './cache'
