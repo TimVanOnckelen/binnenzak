@@ -65,12 +65,14 @@ export function loadDeviceConfig(opts: { repoRoot: string; env: Env; cwd?: strin
 /**
  * Waar de build landt. Standaard `dist/` in de root (deploy, privacy-guard, reproduceerbaarheid).
  * `BINNENZAK_OUTDIR` dient voor de tweede e2e-build (#13).
+ * `fallback`: de map zonder BINNENZAK_OUTDIR. De shell bouwt naar apps/shell/dist (#106), tot #108
+ * de samengevoegde deploy opzet.
  * Waarom de controle: de build zet `emptyOutDir` aan, dus een verkeerde waarde (`..`, `/`) zou
  * een hele map wissen. Alleen een submap van de repo is toegelaten.
  */
-export function resolveOutDir(repoRoot: string, env: Env, cwd: string = process.cwd()): string {
+export function resolveOutDir(repoRoot: string, env: Env, cwd: string = process.cwd(), fallback: string = resolve(repoRoot, 'dist')): string {
   const raw = env.BINNENZAK_OUTDIR?.trim()
-  if (!raw) return resolve(repoRoot, 'dist')
+  if (!raw) return fallback
   const dir = resolve(cwd, raw)
   const rel = relative(resolve(repoRoot), dir)
   if (!rel || rel.startsWith('..') || isAbsolute(rel)) {
