@@ -3,7 +3,7 @@ import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createIndexedDbConnector, createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
 import { IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
-import { openText } from './format/gezinsplan'
+import { commentsOf, historyOf, openText, serializePlan, withCollaboration } from './format/gezinsplan'
 import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
 import { BACKUP_SINCE_KEY, useBackupReminder } from './backupReminder'
@@ -550,5 +550,68 @@ describe('privacy: geen inhoud meer in localStorage (acceptatiecriterium #11)', 
     await act(() => store.current.wipe())
     expect(setItem).not.toHaveBeenCalled()
     for (let i = 0; i < localStorage.length; i++) expect(LOCAL_STORAGE_KEYS).toContain(localStorage.key(i))
+  })
+})
+
+describe('usePlanStore: opmerkingen en geschiedenis (#24)', () => {
+  it('plaatst een opmerking met auteur, tijdstip en geschiedenisregel zonder inhoud', async () => {
+    const { store } = await mount()
+    act(() => store.current.setAuthor('An'))
+    const node = store.current.documentPlan.familyMember.id
+    act(() => store.current.addComment(node, '  Let op de overgang  '))
+    const [c] = store.current.comments
+    expect(c).toMatchObject({ nodeId: node, by: 'An', text: 'Let op de overgang', resolved: false })
+    expect(store.current.fileHistory.at(-1)).toMatchObject({ by: 'An', summary: 'Opmerking geplaatst' })
+    expect(JSON.stringify(store.current.fileHistory)).not.toContain('overgang')
+    act(() => store.current.resolveComment(c.id, true))
+    expect(store.current.comments[0].resolved).toBe(true)
+    expect(store.current.fileHistory.at(-1)?.summary).toBe('Opmerking opgelost')
+  })
+
+  it('negeert een lege opmerking en noteert bewerkingen als één regel per ronde', async () => {
+    const { store } = await mount()
+    act(() => store.current.addComment(store.current.documentPlan.familyMember.id, '   '))
+    expect(store.current.comments).toEqual([])
+    act(() => store.current.update((d) => { d.familyMember.name = 'A' }))
+    act(() => store.current.update((d) => { d.familyMember.name = 'AB' }))
+    expect(store.current.fileHistory.filter((e) => e.summary === 'Plan bewerkt')).toHaveLength(1)
+    expect(JSON.stringify(store.current.fileHistory)).not.toContain('AB')
+  })
+
+  it('voegt opmerkingen en geschiedenis samen als een andere versie van hetzelfde document opent (review #24 punt 1)', async () => {
+    const { store } = await mount()
+    const plan = store.current.documentPlan
+    act(() => store.current.setAuthor('An'))
+    act(() => store.current.addComment(plan.familyMember.id, 'van An'))
+    // De kopie van Bo: hetzelfde document (zelfde id), met een eigen opmerking.
+    const theirs = openText(
+      serializePlan(plan, withCollaboration(store.current.documentMeta, [{ by: 'Bo', at: '2026-01-01T09:00:00.000Z', summary: 'Plan bewerkt' }], [
+        { id: '00000000-0000-4000-8000-000000000b0b', nodeId: plan.familyMember.id, by: 'Bo', at: '2026-01-01T09:00:00.000Z', text: 'van Bo', resolved: false },
+      ])),
+    )
+    act(() => store.current.replace(theirs.plan, theirs.meta))
+    expect(store.current.comments.map((c) => c.text).sort()).toEqual(['van An', 'van Bo'])
+    expect(store.current.fileHistory.map((e) => e.by)).toEqual(['Bo', 'An'])
+    // Ongedaan maken brengt de vorige toestand terug, zoals bij elke replace.
+    act(() => store.current.undo())
+    expect(store.current.comments.map((c) => c.text)).toEqual(['van An'])
+  })
+
+  it('voegt niets samen bij een ander document of een nieuw plan', async () => {
+    const { store } = await mount()
+    act(() => store.current.addComment(store.current.documentPlan.familyMember.id, 'eigen'))
+    const other = openText(serializePlan(emptyPlan(), withCollaboration(store.current.documentMeta, [], [])))
+    expect(other.plan.id).not.toBe(store.current.documentPlan.id)
+    act(() => store.current.replace(other.plan, other.meta))
+    expect(store.current.comments).toEqual([])
+    expect(commentsOf(store.current.documentMeta)).toEqual([])
+    expect(historyOf(store.current.documentMeta)).toEqual([])
+  })
+
+  it('bewaart opmerkingen in het bestand maar laat ze weg in een kopie zonder opmerkingen', async () => {
+    const { store } = await mount()
+    act(() => store.current.addComment(store.current.documentPlan.familyMember.id, SECRET))
+    expect(store.current.fileText()).toContain(SECRET)
+    expect(store.current.fileText({ withoutComments: true })).not.toContain(SECRET)
   })
 })

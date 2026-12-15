@@ -1,6 +1,6 @@
 import { t, useLocale } from './i18n'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMinimize2 } from 'react-icons/fi'
+import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMessageSquare, FiMinimize2 } from 'react-icons/fi'
 import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
@@ -15,6 +15,7 @@ import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
+import { CommentsPanel } from './components/CommentsPanel'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { NoticeProvider } from './components/Notice'
 import { StorageBadge } from './components/StorageBadge'
@@ -178,6 +179,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [toast, setToast] = useState<string | null>(null)
   const [info, setInfo] = useState<InfoTab | null>(null)
   const [bigPreview, setBigPreview] = useState(false)
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  // De knop Opmerkingen krijgt de focus terug als het paneel sluit (WCAG 2.4.3).
+  const commentsButtonRef = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   // In de modus `shared` leven de pagina-instellingen alleen in deze state (pageStorage bewaart niets).
   const { pageStorage } = stores
@@ -409,6 +413,24 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     )
   }
 
+  // Een kopie zonder opmerkingen en geschiedenis (#24), voor wie buiten het team staat. Altijd een
+  // nieuw bestand en nooit de koppeling met het werkbestand: het is geen back-up van het plan.
+  const saveCopyWithoutComments = () => {
+    if (readOnly || loading) return
+    let text: string
+    try {
+      text = store.fileText({ withoutComments: true })
+    } catch (error) {
+      console.error('Bewaren als bestand mislukt:', errorCode(error))
+      notice.notify({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
+      return
+    }
+    files.save(text, { name: fileName(FILE_EXTENSION.slice(1)) }).then(() => {
+      hideNotice('save-file')
+      notify(t('opmerkingen.kopieZonderBewaard'))
+    }, showFileSaveError)
+  }
+
   // De knop in de melding roept de nieuwste saveFile aan, zonder dat de melding bij elke render opnieuw getoond wordt.
   const saveFileRef = useRef(saveFile)
   useEffect(() => {
@@ -576,6 +598,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           <Button variant="icon" aria-label={t('app.opnieuwCtrlShiftZ')} title={t('app.opnieuwCtrlShiftZ')} disabled={!store.canRedo} onClick={redo}>
             <AppIcon icon={FiCornerUpRight} size={16} />
           </Button>
+          <Button ref={commentsButtonRef} variant="icon" aria-label={t('opmerkingen.open')} title={t('opmerkingen.open')} aria-expanded={commentsOpen} disabled={loading} onClick={() => setCommentsOpen((o) => !o)}>
+            <AppIcon icon={FiMessageSquare} size={16} />
+          </Button>
           {shared && <SharedDeviceBadge idleMinutes={Math.round(device.policy.idleTimeoutMs / 60_000)} />}
           <StorageBadge
             shared={shared}
@@ -592,6 +617,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.nieuwPlan'), onSelect: newPlan, disabled: loading },
               { label: t('app.openen'), onSelect: openFile, disabled: loading },
               { label: t('app.bewarenAlsBestand'), onSelect: () => saveFile(), disabled: readOnly || loading },
+              { label: t('opmerkingen.kopieZonder'), onSelect: saveCopyWithoutComments, disabled: readOnly || loading },
               { label: t('app.voorbeeldplanLaden'), onSelect: loadExample, separatorBefore: true, disabled: loading },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
@@ -667,6 +693,22 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             />
             <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
           </section>
+          {/* In de flow van de werkruimte, naast het plan: nooit een laag erover (WCAG 2.4.11, 1.4.10). */}
+          {commentsOpen && !loading && (
+            <CommentsPanel
+              plan={store.documentPlan}
+              comments={store.comments}
+              history={store.fileHistory}
+              author={store.author}
+              readOnly={readOnly}
+              shared={shared}
+              returnFocusRef={commentsButtonRef}
+              onAuthor={store.setAuthor}
+              onAdd={store.addComment}
+              onResolve={store.resolveComment}
+              onClose={() => setCommentsOpen(false)}
+            />
+          )}
         </main>
 
         <p className="sr-only" role="status">{themeStatus}</p>
