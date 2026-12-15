@@ -94,7 +94,7 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 
 | ID | Voorstel | Gevolg voor de bouw |
 |---|---|---|
-| B-30 | **Voorstel (#103), nog te beslissen door de PO:** recente documenten zijn lokale verwijzingen **zonder titel, bestandsnaam of inhoud** (alleen app, soort, een UUID en een tijdstip), hoogstens 10 per app, in een eigen IndexedDB-database `binnenzak-recent`. De titel leest de app bij het tonen uit het document zelf. In de modus `shared` wordt niets bewaard (B-01). Bestandshandles worden niet bewaard (ADR-0015, Voorgesteld). | Spec [`startscherm.md`](startscherm.md). Een module `recent.ts` in `@binnenzak/core`, zonder netwerk en zonder dependency. Omdat de lijst geen persoonsgegevens bevat, hoeft ze niet apart versleuteld te worden met de toestelsleutel (ADR-0004); een nieuw veld met persoonsgegevens vraagt wel versleuteling. |
+| B-30 | **Aanvaard door de PO (2026-12-15, PR #114):** recente documenten zijn lokale verwijzingen **zonder titel, bestandsnaam of inhoud** (alleen app, soort, een UUID en een tijdstip), hoogstens 10 per app, in een eigen IndexedDB-database `binnenzak-recent`. De titel leest de app bij het tonen uit het document zelf. In de modus `shared` wordt niets bewaard (B-01). Bestandshandles worden niet bewaard (ADR-0015, aanvaard). | Spec [`startscherm.md`](startscherm.md). Een module `recent.ts` in `@binnenzak/core`, zonder netwerk en zonder dependency. Omdat de lijst geen persoonsgegevens bevat, hoeft ze niet apart versleuteld te worden met de toestelsleutel (ADR-0004); een nieuw veld met persoonsgegevens vraagt wel versleuteling. |
 
 ## Scope van de pilot (eerste betaalde versie)
 

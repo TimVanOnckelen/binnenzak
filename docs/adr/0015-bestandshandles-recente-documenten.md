@@ -1,8 +1,8 @@
 # ADR-0015: Bestandshandles voor recente documenten bewaren we niet (in v1)
 
-- **Status:** Voorgesteld
+- **Status:** Aanvaard
 - **Datum:** 2026-12-15
-- **Beslissers:** Tim (product owner), na advies van een privacy-reviewer
+- **Beslissers:** Tim (product owner), aanvaard op 2026-12-15 met een comment op PR #114
 - **Gerelateerd:** ADR-0001, ADR-0004, ADR-0007; B-06, B-22, B-30 (voorstel); spec [`startscherm.md`](../specs/startscherm.md) §7.3; [#103](https://github.com/TimVanOnckelen/binnenzak/issues/103), [#104](https://github.com/TimVanOnckelen/binnenzak/issues/104), [#11](https://github.com/TimVanOnckelen/binnenzak/issues/11), [#12](https://github.com/TimVanOnckelen/binnenzak/issues/12)
 
 ## Context
