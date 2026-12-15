@@ -76,7 +76,25 @@ describe('AppIcon', () => {
 describe('AppHeader', () => {
   it('is een banner met de naam', () => {
     const html = renderToStaticMarkup(<AppHeader name="Gezinsplan"><span>x</span></AppHeader>)
-    expect(html).toMatch(/^<header class="topbar"><span class="wordmark">Gezinsplan<\/span><span>x<\/span><\/header>$/)
+    expect(html).toMatch(/^<header class="topbar"><span class="wordmark">.*<\/span><span>x<\/span><\/header>$/)
+    expect(html).toContain('<header class="topbar">')
+  })
+
+  it('toont het logo (decoratief) en "binnenzak | Gezinsplan"', () => {
+    const host = mount(<AppHeader name="Gezinsplan" />)
+    expect(host.querySelector('svg.logo')?.getAttribute('aria-hidden')).toBe('true')
+    expect(host.querySelector('.wordmark')!.textContent).toBe('binnenzak | Gezinsplan')
+    expect(host.querySelector('svg.logo path')?.getAttribute('fill')).toBe('var(--voering)')
+  })
+
+  it('zet het merk er één keer als de naam het merk zelf is', () => {
+    const host = mount(<AppHeader name="binnenzak" />)
+    expect(host.querySelector('.wordmark')!.textContent).toBe('binnenzak')
+  })
+
+  it('zet geen title-attribuut op de kop', () => {
+    const html = renderToStaticMarkup(<AppHeader name="Gezinsplan" />)
+    expect(html).not.toContain('title=')
   })
 })
 

@@ -391,7 +391,7 @@ describe('integratie: de echte repo', () => {
     expect(bestanden.length).toBeGreaterThan(20)
     expect(bestanden).toContain('apps/gezinsplan/index.html')
     expect(bestanden).toContain('docs/seats.html')
-    expect(bestanden).toContain('apps/gezinsplan/public/vite.svg')
+    expect(bestanden).toContain('apps/gezinsplan/public/favicon.svg')
     expect(bestanden).toContain('apps/gezinsplan/src/app.css')
     // #106: de bronscan dekt de shell (via git ls-files apps), maar niet haar config of e2e.
     expect(bestanden).toContain('apps/shell/index.html')

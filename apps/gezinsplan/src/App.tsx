@@ -320,7 +320,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }
   const [step, setStep] = useState(0)
   const [focusId, setFocusId] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
   const [info, setInfo] = useState<InfoTab | null>(null)
   const [bigPreview, setBigPreview] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
@@ -413,12 +412,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     plan: store.documentPlan,
   })
 
-  const notify = useCallback((message: string) => setToast(message), [])
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 6000)
-    return () => clearTimeout(t)
-  }, [toast])
+  // Bevestigingen zijn gewone Notices in de paginastroom (#134): geen vaste laag, geen tijdslimiet (WCAG 2.2.1).
+  const notify = useCallback((message: string) => notice.notify({ id: 'bevestiging', tone: 'info', text: message }), [notice])
 
   // Kopieën in de back-ups van IndexedDB (opvolgpunt #10/PR #72): een bewaard plan dat niet te
   // openen was, of een restant van een oudere versie. Eén melding per kopie, de oudste eerst, bij
@@ -1183,17 +1178,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         )}
 
         <p className="sr-only" role="status">{themeStatus}</p>
-
-        {toast && (
-          <div className="toast" role="status">
-            <span>{toast}</span>
-            {store.canUndo && toast.includes('verwijderd') && (
-              <Button variant="link" inline onClick={() => { undo(); setToast(null) }}>
-                {t('app.ongedaanMaken')}</Button>
-            )}
-            <Button variant="icon" small aria-label={t('app.meldingSluiten')} onClick={() => setToast(null)}>×</Button>
-          </div>
-        )}
 
         <InfoDialog
           tab={info}

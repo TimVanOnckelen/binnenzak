@@ -25,13 +25,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- App frame ---------- */
 .app { height: 100%; display: flex; flex-direction: column; }
-.tabs { display: flex; gap: 2px; align-self: stretch; }
+/* Weergaveknoppen (#134): rustig, zonder onderstreping. De actieve weergave heeft een vlak, een
+   rand en vet; kleur alleen is dus nooit het enige verschil (WCAG 1.4.1). Doelen minstens 24x24 (2.5.8). */
+.tabs { display: inline-flex; gap: 2px; padding: 2px; background: var(--sunken); border-radius: var(--radius-md); }
 .tabs button {
-  border: 0; background: none; cursor: pointer; padding: 0 12px; font-size: 14px; color: var(--ink-2);
-  border-bottom: 2px solid transparent; margin-bottom: -7px;
+  border: 1px solid transparent; background: none; cursor: pointer; padding: 4px 12px; min-height: 28px; min-width: 24px;
+  font-size: 14px; color: var(--ink-2); border-radius: var(--radius-sm);
 }
-.tabs button:hover { color: var(--ink); }
-.tabs button[aria-pressed='true'] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
+.tabs button:hover { color: var(--ink); background: var(--hover-2); }
+.tabs button[aria-pressed='true'] { color: var(--ink); font-weight: 600; background: var(--paper); border-color: var(--line-2); }
 .loading { margin: 0; padding: 32px 24px; color: var(--ink-2); }
 
 .workspace { flex: 1; display: flex; min-height: 0; }
@@ -43,7 +45,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .workspace { flex-direction: column; overflow-y: auto; }
   .editor-pane { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
   .preview-pane { min-height: 70vh; }
-  .tabs button { padding: 8px 10px; margin-bottom: 0; }
+  .tabs button { padding: 8px 10px; }
   .topbar { position: sticky; top: var(--notices-h, 0px); z-index: 20; padding: 6px 10px; }
   .saved { display: none; }
   .wordmark { margin-right: 8px; }
@@ -264,14 +266,7 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-cols > div { flex: 1; min-width: 0; }
 .pv-col-title { font-weight: 700; font-size: 11px; }
 
-/* ---------- Toast & dialog ---------- */
-.toast {
-  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 100;
-  display: flex; align-items: center; gap: 14px; background: var(--ink); color: var(--on-ink); padding: 8px 8px 8px 16px; border-radius: 4px; font-size: 14px;
-}
-.toast .link-btn { color: var(--accent-on-ink); }
-.toast .icon-btn { color: var(--on-ink); }
-.toast .icon-btn:hover { background: var(--ink-2); color: var(--on-ink); }
+/* ---------- Dialog & meldingen ---------- */
 
 /* Notice (#4): blijft staan tot ze gesloten wordt. De weergave van één melding staat in
    @binnenzak/ui; hier alleen de plaatsing.
@@ -312,7 +307,7 @@ dialog.info::backdrop { background: var(--backdrop); }
 .print-area { display: none; }
 @media print {
   body { background: var(--sheet-bg); }
-  .notice-main > .app, .toast, .notices, dialog { display: none !important; }
+  .notice-main > .app, .notices, dialog { display: none !important; }
   .print-area { display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; }
   .print-area img { max-width: 100%; max-height: 100%; }
 }
@@ -375,7 +370,7 @@ dialog.idle-warning { width: min(480px, calc(100vw - 32px)); }
   .read-only { margin: 16px 12px; }
   .wordmark { margin-right: 4px; }
   .topbar { gap: 4px; padding: 6px 8px; }
-  .tabs { flex-basis: 100%; order: 2; }
+  .tabs { display: flex; flex-basis: 100%; order: 2; }
   .tabs button { flex: 1; }
   .storage-badge { max-width: 100%; }
   .storage-badge-file { max-width: 16ch; }
