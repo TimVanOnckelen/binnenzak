@@ -1,4 +1,5 @@
 import { t, useLocale } from './i18n'
+import { useConfirm } from './components/useConfirm'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMessageSquare, FiMinimize2 } from 'react-icons/fi'
 import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
@@ -44,7 +45,7 @@ import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { CommentsPanel } from './components/CommentsPanel'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
-import { NoticeProvider } from './components/Notice'
+import { NoticeProvider, NoticeSlot } from './components/Notice'
 import { StorageBadge } from './components/StorageBadge'
 import { StartScreen } from './components/StartScreen'
 import { useRecentPlans, type LastPlan } from './recentPlans'
@@ -320,7 +321,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }
   const [step, setStep] = useState(0)
   const [focusId, setFocusId] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
   const [info, setInfo] = useState<InfoTab | null>(null)
   const [bigPreview, setBigPreview] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
@@ -413,12 +413,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     plan: store.documentPlan,
   })
 
-  const notify = useCallback((message: string) => setToast(message), [])
-  useEffect(() => {
-    if (!toast) return
-    const t = setTimeout(() => setToast(null), 6000)
-    return () => clearTimeout(t)
-  }, [toast])
+  // Bevestigingen zijn gewone Notices in de paginastroom (#134): geen vaste laag, geen tijdslimiet (WCAG 2.2.1).
+  const notify = useConfirm(notice, undo, store.documentPlan)
 
   // Kopieën in de back-ups van IndexedDB (opvolgpunt #10/PR #72): een bewaard plan dat niet te
   // openen was, of een restant van een oudere versie. Eén melding per kopie, de oudste eerst, bij
@@ -1084,6 +1080,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             {t('app.afdrukken')}</Button>
         </AppHeader>
 
+        <NoticeSlot />
+
         {mode === 'steps' && !showStart && !readOnly && !licenseReadOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 
         {showStart ? (
@@ -1183,17 +1181,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         )}
 
         <p className="sr-only" role="status">{themeStatus}</p>
-
-        {toast && (
-          <div className="toast" role="status">
-            <span>{toast}</span>
-            {store.canUndo && toast.includes('verwijderd') && (
-              <Button variant="link" inline onClick={() => { undo(); setToast(null) }}>
-                {t('app.ongedaanMaken')}</Button>
-            )}
-            <Button variant="icon" small aria-label={t('app.meldingSluiten')} onClick={() => setToast(null)}>×</Button>
-          </div>
-        )}
 
         <InfoDialog
           tab={info}

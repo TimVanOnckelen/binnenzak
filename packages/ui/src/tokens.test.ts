@@ -51,6 +51,12 @@ describe('tokens', () => {
     expect(Object.keys(darkForced).sort()).toEqual(Object.keys(light).filter((k) => k in darkForced).sort())
   })
 
+  it('het briefje van het merkteken is wit en staat niet in de donkere blokken', () => {
+    expect(light.briefje).toBe('#ffffff')
+    expect(lum(light.briefje)).toBe(1)
+    expect('briefje' in darkMedia || 'briefje' in darkForced).toBe(false)
+  })
+
   for (const [name, theme] of [['licht', light], ['donker', { ...light, ...darkForced }]] as const) {
     describe(`thema ${name}`, () => {
       for (const [fg, bg] of PAIRS) {

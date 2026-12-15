@@ -76,7 +76,36 @@ describe('AppIcon', () => {
 describe('AppHeader', () => {
   it('is een banner met de naam', () => {
     const html = renderToStaticMarkup(<AppHeader name="Gezinsplan"><span>x</span></AppHeader>)
-    expect(html).toMatch(/^<header class="topbar"><span class="wordmark">Gezinsplan<\/span><span>x<\/span><\/header>$/)
+    expect(html).toMatch(/^<header class="topbar"><span class="wordmark">.*<\/span><span>x<\/span><\/header>$/)
+    expect(html).toContain('<header class="topbar">')
+  })
+
+  it('toont het logo (decoratief) en "binnenzak" met de app-naam', () => {
+    const host = mount(<AppHeader name="Gezinsplan" />)
+    expect(host.querySelector('svg.logo')?.getAttribute('aria-hidden')).toBe('true')
+    expect(host.querySelector('.wordmark')!.textContent).toBe('binnenzak Gezinsplan')
+    expect(host.querySelector('svg.logo path')?.getAttribute('fill')).toBe('var(--voering)')
+  })
+
+  it('verbergt het scheidingsteken voor schermlezers en gebruikt een token voor het briefje', () => {
+    const host = mount(<AppHeader name="Gezinsplan" />)
+    // Geen ' | ' in de tekst: de lijn is CSS, dus een schermlezer leest "binnenzak Gezinsplan".
+    expect(host.querySelector('.wordmark')!.textContent).toBe('binnenzak Gezinsplan')
+    expect(host.querySelector('.wordmark-sep')).toBeNull()
+    expect(host.querySelector('.wordmark-app')!.textContent).toBe('Gezinsplan')
+    const fills = [...host.querySelectorAll('svg.logo [fill]')].map((n) => n.getAttribute('fill'))
+    expect(fills).toContain('var(--briefje)')
+    expect(fills.filter((f) => /^#/.test(f!))).toEqual([])
+  })
+
+  it('zet het merk er één keer als de naam het merk zelf is', () => {
+    const host = mount(<AppHeader name="binnenzak" />)
+    expect(host.querySelector('.wordmark')!.textContent).toBe('binnenzak')
+  })
+
+  it('zet geen title-attribuut op de kop', () => {
+    const html = renderToStaticMarkup(<AppHeader name="Gezinsplan" />)
+    expect(html).not.toContain('title=')
   })
 })
 
