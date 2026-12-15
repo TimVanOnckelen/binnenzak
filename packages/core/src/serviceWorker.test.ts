@@ -81,8 +81,8 @@ describe('registreerWorker', () => {
   })
 
   it('lopendeWorkerRegistratie wacht tot een lopende registratie afgerond is, en gooit nooit', async () => {
-    let klaar!: (v: unknown) => void
-    const sw = nepContainer(vi.fn(() => new Promise((r) => (klaar = r))))
+    let klaar!: (v: object) => void
+    const sw = nepContainer(vi.fn(() => new Promise<object>((r) => (klaar = r))))
     const reg = registreerWorker({ mode: 'personal', serviceWorker: sw })
     let gewacht = false
     const wacht = lopendeWorkerRegistratie().then(() => (gewacht = true))
