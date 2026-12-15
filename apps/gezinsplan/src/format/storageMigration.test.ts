@@ -363,6 +363,42 @@ describe.each(stores)('#76: een mislukte migratie in %s laat niets achter en her
     expect((await store.listBackups()).map((b) => b.text)).toEqual(['b2', 'b3', 'b4'])
   })
 
+  it('race bij het terugdraaien: een ander tabblad schreef het record opnieuw, dan blijven record en meta van dat tabblad staan (#76)', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    const spy = mismatch(store)
+    vi.spyOn(store, 'commit').mockImplementationOnce(async () => {
+      // Het andere tabblad migreert net opnieuw: zelfde id, andere etag, meta gezet.
+      const [mine] = await store.list()
+      await store.save((await store.open(mine)).text, { ref: mine, ifMatch: mine.etag, name: 'gezinsplan' })
+      throw new Error('conflict')
+    })
+    const state = await startFromStores(storage, store, opts)
+    spy.mockRestore()
+    // Het andere tabblad had de migratie al gedaan: dit tabblad laadt dat plan.
+    expect(state.kind).toBe('loaded')
+    expect(await store.list()).toHaveLength(1)
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+    expect(await store.getMeta(CURRENT_KEY)).toBe((await store.list())[0].id)
+  })
+
+  it('terugdraaien met een weggevallen record zet de meta alleen terug als ze nog van deze poging is', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    const spy = mismatch(store)
+    vi.spyOn(store, 'commit').mockImplementationOnce(async () => {
+      // Een ander tabblad zet current op een ander document: de reset mag dat niet wissen.
+      await store.setMeta({ [CURRENT_KEY]: 'ander-document' })
+      throw new Error('conflict')
+    })
+    await startFromStores(storage, store, opts)
+    spy.mockRestore()
+    // Een blinde reset had de marker van het andere tabblad gewist.
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+  })
+
   it('de strikte remove faalt bij het terugdraaien: het record verdwijnt toch, en er blijft geen record zonder current', async () => {
     const storage = new MemoryStorage()
     storage.setItem(DOCUMENT_KEY, PLAN_V2)

@@ -258,7 +258,8 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
  * Een mislukte migratie terugdraaien (#76): het record, de meta en de back-ups van déze poging
  * verdwijnen weer, zodat de volgende start schoon opnieuw begint en localStorage de enige bron
  * blijft. Best effort: elke stap faalt los van de andere.
- * Waarom `delete` als terugval: de strikte `remove` van `commit` faalt (en draait dan ook de
+ * Waarom `delete` als terugval (met een voorwaardelijke reset van de meta, zodat een ander tabblad
+ * niet overschreven wordt): de strikte `remove` van `commit` faalt (en draait dan ook de
  * meta niet terug) als het record een andere etag heeft of al weg is. Zonder terugval bleef een
  * record zonder `current` achter, waardoor de volgende `saveAtomic` op hetzelfde id een
  * conflict gaf en de app blijvend "niet beschikbaar" bleek.
@@ -273,8 +274,16 @@ async function rollbackMigration(
   await store
     .commit({ remove: [{ id: ref.id, etag: ref.etag }], meta: unset })
     .catch(async () => {
+      // Een ander tabblad kan intussen hetzelfde plan (opnieuw) gemigreerd hebben. Dan hoort het
+      // record bij dat tabblad (andere etag) en blijven record en meta ongemoeid. De meta
+      // resetten we alleen voorwaardelijk: nooit blind over de toestand van een ander tabblad.
+      const refs = await store.list().catch(() => null)
+      const present = refs?.find((r) => r.id === ref.id)
+      if (present && present.etag !== ref.etag) return
       await store.delete(ref).catch(() => {})
-      await store.setMeta(unset).catch(() => {})
+      await store
+        .commit({ meta: unset, metaEquals: { [MIGRATED_KEY]: true, [CURRENT_KEY]: ref.id } })
+        .catch(() => {})
     })
   try {
     for (const b of await store.listBackups()) {
