@@ -22,7 +22,10 @@
 | **Scaleway** (Scaleway SAS, FR, Iliad-groep) | Terugval voor de app en de licentie-API | idem | ⏳ | ⏳ | ⏳ (Paris en Amsterdam) | ⏳ | ⏳ | **Terugval** |
 | **Vimexx** (NL) | Domeinregistrar voor `binnenzak.be` en andere domeinen | WHOIS-gegevens (die van ons) | ⏳ Nederlandse onderneming. Eigendomsstructuur nakijken | ⏳ | – | – | ⏳ algemene voorwaarden en verwerkersovereenkomst | **Gekozen** (2026-12-14) ([#34](https://github.com/TimVanOnckelen/binnenzak/issues/34)) |
 | **Vimexx** (NL) | DNS voor onze domeinen. `app.` en later `api.` verwijzen via een CNAME naar Bunny | DNS-opvragingen (meestal van resolvers, niet van eindgebruikers) | ⏳ | ⏳ | ⏳ waar staan de nameservers? | ⏳ | ⏳ | **Gekozen** (2026-12-14). Geen Bunny DNS, waardoor vraag 3 aan Bunny voor DNS vervalt |
-| Facturatie en mail | Facturen en contact met organisaties | Gegevens van de klantorganisaties | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Nog te kiezen |
+| **Mailgun** (Sinch AB, SE; dienst door Mailgun Technologies, Inc., VS) | Kandidaat voor de staffelmails (ADR-0013), voorkeur van de PO | E-mailadressen en namen van de facturatiecontacten, de inhoud van de mail | ⏳ Sinch AB (SE) | ⏳ **Waarschijnlijk niet voldaan:** de dienst wordt uitgebaat door een Amerikaanse entiteit. Schriftelijk laten bevestigen | ⏳ EU-regio (DE en BE) | ⏳ | ⏳ welke entiteit is de contractpartij? | Kandidaat |
+| **Scaleway Transactional Email** (FR) | Terugval voor de staffelmails | idem | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Kandidaat |
+| **Brevo** (FR) | Alternatief voor de staffelmails | idem | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Kandidaat |
+| Facturatie (boekhouding) | Facturen en betalingen van organisaties | Gegevens van de klantorganisaties | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Nog te kiezen |
 
 ### Vragen aan Bunny.net (Q-03)
 

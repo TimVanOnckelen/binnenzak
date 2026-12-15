@@ -81,6 +81,13 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 | B-25 | **Alleen PBKDF2-SHA256 (≥ 600.000 iteraties) in v1**, geen Argon2id. | Geen `'wasm-unsafe-eval'` in de CSP, geen nieuwe runtime-dependency. `kdf: "argon2id"` blijft gereserveerd. |
 | B-26 | **De wachtwoordzin heeft minstens 12 tekens** (na NFC), zonder regels over hoofdletters of cijfers. | Toegankelijk, volgens NIST SP 800-63B. |
 
+
+## Meldingen
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-27 | **Geautomatiseerde staffelmails via een aparte meldingsdienst** (ADR-0013). De licentie-API berekent de staffelstatus maar mailt niet. De meldingsdienst kent alleen de facturatiecontacten en aggregaten. | Een intern endpoint met aggregaten in de licentie-API (#20). Een meldingsdienst als nieuw issue. Mailprovider: Mailgun als voorkeur van de PO, maar enkel na een sluitende toets aan ADR-0010 (E2). Terugval: Scaleway TEM of Brevo. |
+
 ## Scope van de pilot (eerste betaalde versie)
 
 Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
