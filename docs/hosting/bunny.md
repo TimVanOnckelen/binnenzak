@@ -113,7 +113,7 @@ Zo is een nieuwe deploy na hoogstens ±5 minuten overal zichtbaar, zonder purge 
 | Perma-Cache, Origin Shield buiten de EU | **uit** | Verwerking enkel in de EU (E3). |
 | Browser cache expiration | 5 minuten, of *Match server cache expiration* | Zie §2, Cache. |
 
-⏳ Niet geweten: hoeveel Edge Rules het plan van Bunny toelaat, en of Edge Rules ook gelden voor de foutpagina (404). Kijk dat na bij het aanmaken; `controle-live` controleert alleen antwoorden met status 200.
+⏳ Niet geweten: hoeveel Edge Rules het plan van Bunny toelaat, en of Edge Rules ook gelden voor de foutpagina (404). Kijk dat na bij het aanmaken. `controle-live` (L2) eist de verwachte headers alleen op antwoorden met status 200; op een echt 404-antwoord controleert het enkel dat er geen verboden header (cookie, rapportage-eindpunt, …) meekomt.
 
 ## 3. Controlelijst EU/EER (E3)
 
@@ -308,7 +308,7 @@ In dezelfde Pull Zone, geen derde dienst en geen redirect bij de registrar (ADR-
 | Perma-Cache, Origin Shield buiten de EU | **uit** | Verwerking enkel in de EU (E3). |
 | Cache Expiration Time en Browser Cache Expiration | **5 minuten** | Zoals §2, Cache. Geen purge vanuit CI. |
 
-⏳ Niet geweten (spec §11): hoe Bunny een eigen 404-pagina toont (vermoedelijk een bestand `bunnycdn_errors/404.html` in de Storage Zone) en of de Edge Rules ook op een 404 gelden. De build bevat `404.html`; kijk de rest na bij het instellen. `controle-live` controleert alleen antwoorden met status 200.
+⏳ Niet geweten (spec §11): hoe Bunny een eigen 404-pagina toont (vermoedelijk een bestand `bunnycdn_errors/404.html` in de Storage Zone) en of de Edge Rules ook op een 404 gelden. De build bevat `404.html`; kijk de rest na bij het instellen. `controle-live` (L2) vraagt een niet-bestaand pad op, eist status 404 en faalt als dat antwoord een verboden header meestuurt (`NEL`, `Report-To`, `Set-Cookie`, …). Zet dus geen Edge Rule of foutpagina-instelling die zulke headers toevoegt, ook niet alleen voor fouten.
 
 ### 10.6 Logs
 
@@ -332,7 +332,7 @@ Maak de environment `site-production` aan vóór de eerste run (*Settings → En
 
 1. Audit, lint, tests, privacy-guard op de bron, build, site-guard (bron, build en headers) en de browsertests van de site (E1 tot E7).
 2. Upload met `scripts/bunny-upload.sh apps/site/dist`: eerst alles wat geen HTML is, dan de pagina's, `index.html` als laatste. Niets wordt verwijderd.
-3. Job `controle-live`: L1 (de live `index.html` is de build, tot 10 minuten wachten), L2 (de headers van `/`, `/index.html`, `/privacy.html`, het CSS-bestand en `/favicon.svg` zijn exact die van `hosting/site-security-headers.json`, en met `--streng` komt er geen verboden extra header mee: `Set-Cookie`, `NEL`, `Report-To`, `Reporting-Endpoints`, `Link`, `Refresh`, `Access-Control-Allow-*`, `Content-Security-Policy-Report-Only`, `Clear-Site-Data`; faalt L2 daarop, zet dan de Bunny-functie of Edge Rule uit die de header toevoegt, bv. Bunny Shield, een bot-challenge of de CORS-optie), L3 (Chrome opent elke pagina en faalt bij één verzoek buiten de eigen host, een CSP-fout of een cookie in de browser na het laden) en, zodra `SITE_URL` = `https://binnenzak.be`, L4 (301 van `www`, `http` → `https`).
+3. Job `controle-live`: L1 (de live `index.html` is de build, tot 10 minuten wachten), L2 (op `/`, `/index.html`, elke pagina uit de sitemap, het CSS-bestand en `/favicon.svg` zijn de headers uit `hosting/site-security-headers.json` aanwezig met dezelfde waarde, en met `--streng` komt er geen verboden extra header mee; op een echt 404-antwoord (`--fout-pad`) geldt alleen die denylist. Dat is "verwachte headers gelijk plus een denylist", niet letterlijk "exact": de eigen headers van Bunny zoals `Server` en `CDN-Cache` zijn toegestaan, zie spec website §12.3. Verboden: `Set-Cookie`, `NEL`, `Report-To`, `Reporting-Endpoints`, `Link`, `Refresh`, `Access-Control-Allow-*`, `Content-Security-Policy-Report-Only`, `Clear-Site-Data`; faalt L2 daarop, zet dan de Bunny-functie of Edge Rule uit die de header toevoegt, bv. Bunny Shield, een bot-challenge of de CORS-optie), L3 (Chrome opent elke pagina en faalt bij één verzoek buiten de eigen host, een CSP-fout of een cookie in de browser na het laden) en, zodra `SITE_URL` = `https://binnenzak.be`, L4 (301 van `www`, `http` → `https`).
 
 ### 10.9 Rollback
 

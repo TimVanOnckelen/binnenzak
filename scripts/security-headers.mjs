@@ -13,6 +13,15 @@
 // opt-in: de app had die controle niet; ze daar aanzetten hoort in een eigen issue, zodat een
 // deploy van de app niet onverwacht rood wordt.
 //
+// --fout-pad (#110, tweede review): een pad dat niet bestaat. Verwacht een echt 404-antwoord van
+// de Pull Zone en past daarop de denylist van --streng toe. Waarom: een Edge Rule of foutpagina
+// van Bunny die alleen op een 404 een NEL- of Report-To-header zet, laat de browser rapporten
+// buiten binnenzak.be sturen; Playwright (L3) ziet die niet als verzoek van de pagina. Waarom
+// alleen de denylist en niet de verwachte headers: of Bunny de Edge Rules ook op een 404 toepast,
+// is nog niet geweten (spec website §11); een ontbrekende CSP op een statische foutpagina lekt
+// niets, een rapportage-eindpunt wel. Alleen samen met --streng: zonder denylist zou een foutpad
+// niets controleren en toch groen geven.
+//
 // --config (#110): de publieke website heeft een eigen headersbestand (ADR-0014). Zonder --config
 // is het altijd hosting/security-headers.json van de app, zoals voorheen.
 //
@@ -238,7 +247,14 @@ export function verbodenLiveHeaders(ontvangen) {
  */
 export async function controleerLive(
   basis,
-  { config = laadSecurityHeaders(), paden = ['/', '/index.html'], fetch: f = fetch, bron = 'hosting/security-headers.json', streng = false } = {},
+  {
+    config = laadSecurityHeaders(),
+    paden = ['/', '/index.html'],
+    foutPaden = [],
+    fetch: f = fetch,
+    bron = 'hosting/security-headers.json',
+    streng = false,
+  } = {},
 ) {
   let url
   try {
@@ -247,9 +263,22 @@ export async function controleerLive(
     throw new ConfigFout('ongeldig adres')
   }
   if (url.protocol !== 'https:') throw new ConfigFout('alleen https-adressen')
-  const fouten = []
-  for (const pad of paden) {
+  if (foutPaden.length && !streng) throw new ConfigFout('foutpaden vragen streng: zonder denylist controleren ze niets')
+  for (const pad of [...paden, ...foutPaden]) {
     if (!pad.startsWith('/')) throw new ConfigFout(`pad moet met / beginnen: ${pad}`)
+  }
+  const fouten = []
+  for (const pad of foutPaden) {
+    const res = await f(new URL(pad, url).href, { method: 'GET', redirect: 'manual', cache: 'no-store' })
+    if (res.status !== 404) {
+      // Geen Location of andere waarde in de log: alleen pad en status.
+      fouten.push(`${pad} gaf status ${res.status}, verwacht 404 (echt foutantwoord van de Pull Zone)`)
+    } else {
+      for (const naam of verbodenLiveHeaders(res.headers)) fouten.push(`${pad} ${naam}: verboden header op het 404-antwoord (ADR-0014), zet de Bunny-functie of Edge Rule uit`)
+    }
+    await res.body?.cancel()
+  }
+  for (const pad of paden) {
     const res = await f(new URL(pad, url).href, { method: 'GET', redirect: 'manual', cache: 'no-store' })
     if (res.status !== 200) {
       fouten.push(`${pad} gaf status ${res.status}`)
@@ -276,7 +305,7 @@ export async function controleerLive(
   return fouten
 }
 
-const MET_WAARDE = new Set(['--controleer', '--build', '--pad', '--config'])
+const MET_WAARDE = new Set(['--controleer', '--build', '--pad', '--fout-pad', '--config'])
 const ZONDER_WAARDE = new Set(['--streng'])
 
 /**
@@ -288,6 +317,7 @@ const ZONDER_WAARDE = new Set(['--streng'])
 export function leesArgumenten(args, cwd = process.cwd()) {
   const enkel = {}
   const paden = []
+  const foutPaden = []
   for (let i = 0; i < args.length; i++) {
     const optie = args[i]
     if (ZONDER_WAARDE.has(optie)) {
@@ -301,6 +331,10 @@ export function leesArgumenten(args, cwd = process.cwd()) {
     i++
     if (optie === '--pad') {
       paden.push(waarde)
+      continue
+    }
+    if (optie === '--fout-pad') {
+      foutPaden.push(waarde)
       continue
     }
     if (optie in enkel) throw new ConfigFout(`${optie} staat er twee keer`)
@@ -322,9 +356,12 @@ export function leesArgumenten(args, cwd = process.cwd()) {
   if (build !== undefined) {
     // --streng gaat over live antwoorden; bij --build zou het stil niets doen.
     if (streng) throw new ConfigFout('--streng hoort bij --controleer, niet bij --build')
+    if (foutPaden.length) throw new ConfigFout('--fout-pad hoort bij --controleer, niet bij --build')
     return { modus: 'build', bestand: build, paden, configPad, bron }
   }
-  return { modus: 'controleer', basis: controleer, paden, configPad, bron, streng }
+  // Zonder denylist zou een foutpad niets controleren en toch groen geven.
+  if (foutPaden.length && !streng) throw new ConfigFout('--fout-pad vraagt --streng')
+  return { modus: 'controleer', basis: controleer, paden, configPad, bron, streng, foutPaden }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -348,13 +385,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         console.log('security-headers: de build heeft de volledige meta-CSP vóór het eerste script.')
       }
     } else {
-      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], bron: a.bron, streng: a.streng })
+      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], foutPaden: a.foutPaden, bron: a.bron, streng: a.streng })
       if (fouten.length) {
         for (const f of fouten) console.error(`security-headers: ${f}`)
         console.error(`security-headers: de live headers wijken af van ${a.bron}. Pas de Edge Rules aan volgens docs/hosting/bunny.md.`)
         process.exitCode = 1
       } else {
-        console.log(`security-headers: ${2 + a.paden.length} paden gecontroleerd, alle headers gelijk aan ${a.bron}.`)
+        console.log(
+          `security-headers: ${2 + a.paden.length} paden gecontroleerd, alle headers gelijk aan ${a.bron}` +
+            (a.streng ? `, geen verboden extra headers; ${a.foutPaden.length} foutpad(en) gaven 404 zonder verboden headers.` : '.'),
+        )
       }
     }
   } catch (e) {

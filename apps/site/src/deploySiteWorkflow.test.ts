@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import deployYml from '../../../.github/workflows/deploy-site.yml?raw'
+import { PAGINAS } from '../delen'
 
 // T12 (spec website §4.6, §12.1, #110). De upload zet de site meteen publiek op het Bunny-domein.
 // Zolang de PO de poort niet open zet (logging uit, routingfilter EU/EER, Edge Rules, mailbox in
@@ -80,6 +81,26 @@ describe('deploy-site.yml (T12)', () => {
     expect(blok).toContain('npm run e2e:site') // L3
     expect(blok).toContain('SITE_URL') // L3 met de live site
     expect(blok).toContain('https://www.binnenzak.be/privacy.html') // L4
+  })
+
+  // #110, tweede review: een Edge Rule die alleen op één pad (of op het 404-antwoord) een NEL- of
+  // Report-To-header zet, valt anders buiten L2. L3 ziet zulke rapporten niet als verzoek.
+  it('L2 controleert elke pagina uit de sitemap en een echt 404-antwoord met --streng', () => {
+    const l2 = jobBlok('controle-live')
+      .split('\n')
+      .find((x) => x.includes('scripts/security-headers.mjs') && x.includes('--controleer'))
+    expect(l2, 'L2-regel').toBeDefined()
+    const paden = [...(l2 as string).matchAll(/\s--pad\s+"?([^\s"]+)"?/g)].map((m) => m[1])
+    // "/" en "/index.html" controleert het script altijd; de rest moet er expliciet staan.
+    for (const p of PAGINAS) {
+      if (p.href === '/') continue
+      expect(paden, `L2 controleert ${p.href}`).toContain(p.href)
+    }
+    expect(paden).toContain('$CSS')
+    expect(paden).toContain('/favicon.svg')
+    const foutPaden = [...(l2 as string).matchAll(/\s--fout-pad\s+"?([^\s"]+)"?/g)].map((m) => m[1])
+    expect(foutPaden.length).toBeGreaterThan(0)
+    for (const f of foutPaden) expect(PAGINAS.some((p) => p.href === f), `${f} is geen bestaande pagina`).toBe(false)
   })
 
   it('SITE_URL staat alleen in controle-live: anders test Playwright vóór de upload de live site', () => {

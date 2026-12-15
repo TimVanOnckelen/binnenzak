@@ -20,11 +20,12 @@ export declare function cacheControlVoor(pad: string, cache: CacheRegel[]): stri
 export declare function vergelijkHeaders(verwacht: Record<string, string>, ontvangen: Headers, bron?: string): string[]
 export declare function controleerLive(
   basis: string,
-  opties?: { config?: SecurityHeaders; paden?: string[]; fetch?: typeof fetch; bron?: string },
+  opties?: { config?: SecurityHeaders; paden?: string[]; foutPaden?: string[]; fetch?: typeof fetch; bron?: string; streng?: boolean },
 ): Promise<string[]>
 export type Argumenten =
-  | { modus: 'controleer'; basis: string; paden: string[]; configPad: string; bron: string }
+  | { modus: 'controleer'; basis: string; paden: string[]; configPad: string; bron: string; streng: boolean; foutPaden: string[] }
   | { modus: 'build'; bestand: string; paden: string[]; configPad: string; bron: string }
 export declare function leesArgumenten(args: string[], cwd?: string): Argumenten
 export declare function metaCsp(policy: string): string
 export declare function controleerMetaCsp(html: string, policy: string): string[]
+export declare function verbodenLiveHeaders(ontvangen: Headers): string[]

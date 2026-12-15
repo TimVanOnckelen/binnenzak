@@ -207,6 +207,51 @@ describe('verbodenLiveHeaders en controleerLive met streng', () => {
   })
 })
 
+// #110, tweede review: de denylist moet ook gelden op een echt 404-antwoord van de Pull Zone.
+// Een Edge Rule of foutpagina van Bunny die alleen op een 404 een NEL- of Report-To-header zet,
+// laat de browser rapporten (IP, URL, tijdstip) buiten binnenzak.be sturen; L3 ziet dat niet.
+describe('controleerLive met foutPaden (echt 404-antwoord)', () => {
+  const config = valideerSecurityHeaders({ headers: GELDIG.headers })
+  const BASIS = 'https://site.binnenzak.example'
+  const stub = (status, extra = {}) => async () => new Response('', { status, headers: extra })
+
+  it('groen: een 404 zonder verboden headers, ook zonder de verwachte headers', async () => {
+    expect(await controleerLive(BASIS, { config, paden: [], foutPaden: ['/bestaat-niet'], fetch: stub(404, { Server: 'BunnyCDN-DE1' }), streng: true })).toEqual([])
+  })
+
+  it.each([
+    ['NEL', '{"report_to":"x","max_age":1}'],
+    ['Report-To', '{"group":"x","endpoints":[{"url":"https://r.example.org"}]}'],
+    ['Reporting-Endpoints', 'x="https://r.example.org"'],
+    ['Content-Security-Policy-Report-Only', "default-src 'none'; report-uri https://r.example.org"],
+    ['Set-Cookie', '__bunny=abc; Path=/'],
+  ])('rood: %s op het 404-antwoord, met pad en naam maar zonder waarde', async (naam, waarde) => {
+    const fouten = await controleerLive(BASIS, { config, paden: [], foutPaden: ['/bestaat-niet'], fetch: stub(404, { [naam]: waarde }), streng: true })
+    expect(fouten.some((f) => f.startsWith(`/bestaat-niet ${naam.toLowerCase()}: verboden`))).toBe(true)
+    expect(fouten.join('\n')).not.toContain(waarde)
+    expect(fouten.join('\n')).not.toMatch(/example\.org/)
+  })
+
+  it('rood: een foutpad dat 200 geeft (dan controleren we het 404-antwoord niet echt)', async () => {
+    const fouten = await controleerLive(BASIS, { config, paden: [], foutPaden: ['/bestaat-niet'], fetch: stub(200), streng: true })
+    expect(fouten.join('\n')).toMatch(/\/bestaat-niet gaf status 200, verwacht 404/)
+  })
+
+  it('rood: een foutpad dat doorverwijst (een redirect verbergt het 404-antwoord)', async () => {
+    const fouten = await controleerLive(BASIS, { config, paden: [], foutPaden: ['/bestaat-niet'], fetch: stub(302, { Location: 'https://elders.example/' }), streng: true })
+    expect(fouten.join('\n')).toMatch(/302/)
+    expect(fouten.join('\n')).not.toContain('elders.example')
+  })
+
+  it('weigert foutPaden zonder streng: zonder denylist zou het foutpad niets controleren', async () => {
+    await expect(controleerLive(BASIS, { config, paden: [], foutPaden: ['/x'], fetch: stub(404) })).rejects.toThrow(ConfigFout)
+  })
+
+  it('weigert een foutpad dat niet met / begint', async () => {
+    await expect(controleerLive(BASIS, { config, paden: [], foutPaden: ['x'], fetch: stub(404), streng: true })).rejects.toThrow(ConfigFout)
+  })
+})
+
 // Tweede laag (#2, review): ontbreekt de Edge Rule met de CSP, dan moet de meta-CSP in de
 // build nog altijd connect-src, script-src en de rest afdwingen (architectuur §8.1).
 const VOLLEDIG =
@@ -281,7 +326,7 @@ describe('leesArgumenten (--config, #110)', () => {
 
   it('zonder --config: het bestand van de app, zoals voorheen', () => {
     const a = leesArgumenten(['--controleer', 'https://x.example', '--pad', '/a.svg'], ROOT)
-    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false })
+    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false, foutPaden: [] })
   })
 
   it('met --config: het opgegeven bestand, relatief tegenover de werkmap', () => {
@@ -300,6 +345,19 @@ describe('leesArgumenten (--config, #110)', () => {
     ['geen --controleer en geen --build', ['--config', 'a.json']],
     ['--streng twee keer', ['--streng', '--streng', '--controleer', 'https://x.example']],
     ['--streng met --build (geen live antwoord om te controleren)', ['--streng', '--build', 'dist/index.html']],
+  ])('weigert %s', (_naam, args) => {
+    expect(() => leesArgumenten(args, ROOT)).toThrow(ConfigFout)
+  })
+
+  it('--fout-pad verzamelt paden voor een echt 404-antwoord', () => {
+    const a = leesArgumenten(['--streng', '--controleer', 'https://x.example', '--fout-pad', '/a', '--fout-pad', '/b'], ROOT)
+    expect(a.modus === 'controleer' && a.foutPaden).toEqual(['/a', '/b'])
+  })
+
+  it.each([
+    ['--fout-pad zonder --streng (zonder denylist controleert het niets)', ['--controleer', 'https://x.example', '--fout-pad', '/x']],
+    ['--fout-pad zonder waarde', ['--streng', '--controleer', 'https://x.example', '--fout-pad']],
+    ['--fout-pad met --build', ['--build', 'dist/index.html', '--fout-pad', '/x']],
   ])('weigert %s', (_naam, args) => {
     expect(() => leesArgumenten(args, ROOT)).toThrow(ConfigFout)
   })
