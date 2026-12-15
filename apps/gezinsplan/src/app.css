@@ -436,7 +436,14 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 .unlock-screen h2 { font-size: 15px; margin-top: 28px; }
 
 /* Startscherm (#104): één kolom, ook op 360 px zonder horizontaal scrollen. */
-.start { flex: 1; overflow-y: auto; padding: 32px 24px; max-width: 720px; width: 100%; box-sizing: border-box; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; background: var(--paper); }
+.start { flex: 1; overflow-y: auto; padding: 32px 24px; max-width: 1000px; width: 100%; box-sizing: border-box; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; background: var(--paper); }
+.start-grid { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.start-side, .start-main { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.start-art { width: 100%; max-width: 240px; height: auto; }
+@media (min-width: 961px) {
+  .start-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: start; }
+  .start-art { max-width: 320px; }
+}
 .start h1 { margin: 0; font-size: 24px; }
 .start h1:focus { outline: none; }
 .start h1:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }

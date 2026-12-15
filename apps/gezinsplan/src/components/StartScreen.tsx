@@ -8,7 +8,7 @@
  * of `document.title` (spec §2).
  */
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { Button } from '@binnenzak/ui'
+import { Button, JasIllustration } from '@binnenzak/ui'
 import { getLocale, t } from '../i18n'
 import type { LastPlan } from '../recentPlans'
 
@@ -111,9 +111,12 @@ export function StartScreen({
           {t('start.terug')}
         </Button>
       )}
+      <div className="start-grid">
+      <div className="start-side">
       <h1 id="start-title" ref={heading} tabIndex={-1}>
         {t('start.titel')}
       </h1>
+      <JasIllustration className="start-art" />
       {/* WCAG 4.1.3: de live region staat er altijd; alleen de tekst komt erbij, anders leest een schermlezer ze niet voor. */}
       <p className="start-gone" role="status">
         {handoffGone === 'weg'
@@ -138,6 +141,8 @@ export function StartScreen({
           {t('start.overdrachtVerwijderen')}
         </Button>
       )}
+      </div>
+      <div className="start-main">
       <div className="start-choices" role="group" aria-label={t('start.keuzes')}>
         {last && (
           <Button variant="primary" className="start-choice" onClick={onContinue}>
@@ -169,6 +174,8 @@ export function StartScreen({
           {t('start.lijstWissen')}
         </Button>
       )}
+      </div>
+      </div>
     </main>
   )
 }

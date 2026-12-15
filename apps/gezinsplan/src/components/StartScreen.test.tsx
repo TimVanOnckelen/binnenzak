@@ -33,6 +33,18 @@ function render(props: Partial<StartScreenProps> & { storage: StorageKind }) {
 const rules = (el: HTMLElement) => [...el.querySelectorAll('.start-rules li')].map((li) => li.textContent)
 const labels = (el: HTMLElement) => [...el.querySelectorAll('button')].map((b) => b.textContent)
 
+describe('StartScreen: illustratie (#135)', () => {
+  it('is decoratief: verborgen voor schermlezers en niet in de tabvolgorde', () => {
+    const el = render({ storage: 'lokaal' })
+    const svg = el.querySelector('svg.start-art')!
+    expect(svg.getAttribute('aria-hidden')).toBe('true')
+    expect(svg.getAttribute('focusable')).toBe('false')
+    expect(svg.getAttribute('tabindex')).toBe('-1')
+    expect(svg.querySelector('title, desc, a, button')).toBeNull()
+    expect(svg.querySelector('image, [href], [src]')).toBeNull()
+  })
+})
+
 describe('StartScreen: de drie regels', () => {
   it('gratis lokaal', () => {
     expect(rules(render({ storage: 'lokaal' }))).toEqual([
