@@ -29,7 +29,7 @@ const GEDEELD_SPEC = /gedeeld-toestel\.spec\.ts$/
  * een leverancier die niet in docs/specs/leveranciers.md staat (ADR-0010). Een mens beslist of CI
  * die download toestaat; tot dan draait dit project alleen lokaal, op een toestel waar WebKit staat.
  */
-const WEBKIT_SPEC = /(startscherm|verplaatsen)\.spec\.ts$/
+const WEBKIT_SPEC = /(startscherm|verplaatsen|afdruk-touch)\.spec\.ts$/
 const metWebkit = process.env.PLAYWRIGHT_WEBKIT === '1'
 
 export default defineConfig({

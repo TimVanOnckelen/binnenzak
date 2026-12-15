@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { keepActiveLineInView, scrollDeltaFor, visibleBand } from './keepInView'
+
+describe('scrollDeltaFor', () => {
+  const zichtbaar = { top: 0, bottom: 400 } // iPad met schermtoetsenbord: maar 400 px over
+  it('doet niets als de regel in beeld is', () => {
+    expect(scrollDeltaFor({ top: 100, bottom: 120 }, zichtbaar)).toBe(0)
+  })
+  it('scrolt omlaag als het toetsenbord de regel bedekt', () => {
+    expect(scrollDeltaFor({ top: 380, bottom: 404 }, zichtbaar, 12)).toBe(16)
+  })
+  it('scrolt omhoog als de regel boven het zichtbare deel valt', () => {
+    expect(scrollDeltaFor({ top: -30, bottom: -10 }, zichtbaar, 12)).toBe(-42)
+  })
+  it('houdt rekening met de verschuiving van de visuele viewport', () => {
+    expect(scrollDeltaFor({ top: 100, bottom: 120 }, { top: 300, bottom: 700 })).toBeLessThan(0)
+  })
+})
+
+describe('keepActiveLineInView', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+    vi.unstubAllGlobals()
+  })
+  const veld = (top: number, height = 24) => {
+    const input = document.createElement('input')
+    document.body.append(input)
+    input.focus()
+    input.getBoundingClientRect = () => ({ top, bottom: top + height, left: 0, right: 100, width: 100, height, x: 0, y: top, toJSON() {} })
+    input.scrollIntoView = vi.fn()
+    return input
+  }
+
+  it('scrolt het veld in beeld als het onder het schermtoetsenbord valt', () => {
+    vi.stubGlobal('visualViewport', { offsetTop: 0, height: 380 })
+    const input = veld(500)
+    expect(keepActiveLineInView()).toBe(true)
+    expect(input.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+  })
+
+  it('doet niets voor een veld dat al zichtbaar is', () => {
+    vi.stubGlobal('visualViewport', { offsetTop: 0, height: 380 })
+    const input = veld(100)
+    expect(keepActiveLineInView()).toBe(false)
+    expect(input.scrollIntoView).not.toHaveBeenCalled()
+  })
+
+  it('valt terug op de hoogte van het venster zonder visualViewport', () => {
+    vi.stubGlobal('visualViewport', null)
+    expect(visibleBand(window)).toEqual({ top: 0, bottom: window.innerHeight })
+  })
+})

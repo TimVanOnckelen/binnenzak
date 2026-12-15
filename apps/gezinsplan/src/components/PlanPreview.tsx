@@ -9,6 +9,7 @@ import { localizeQrAlts } from '../types/planDSL'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
 import { findAspect, pageSizeMm } from '../model'
 import { useIsPhone } from '../useIsPhone'
+import { keepActiveLineInView } from '../keepInView'
 import { hasPositions, type Position } from '../positions'
 import { STEP, arrowDelta, dragPosition, passedThreshold, stepPosition, type Point } from '../mindmapDrag'
 import { RichText } from './RichText'
@@ -320,6 +321,35 @@ export const PlanPreview = forwardRef<
     }
     document.addEventListener('pointerdown', onDown, true)
     return () => document.removeEventListener('pointerdown', onDown, true)
+  }, [editId])
+
+  // Tablet en smartphone (#133): het schermtoetsenbord krimpt het zichtbare deel. De actieve tekstregel blijft in beeld,
+  // bij typen, bij een andere cursorplek en als het toetsenbord opent of sluit (visualViewport).
+  useEffect(() => {
+    if (!editId) return
+    let raf = 0
+    const run = () => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (active && sheetRef.current?.querySelector(`[data-card="${editId}"]`)?.contains(active)) keepActiveLineInView()
+      })
+    }
+    const vv = window.visualViewport
+    document.addEventListener('focusin', run)
+    document.addEventListener('input', run, true)
+    document.addEventListener('selectionchange', run)
+    vv?.addEventListener('resize', run)
+    vv?.addEventListener('scroll', run)
+    run()
+    return () => {
+      cancelAnimationFrame(raf)
+      document.removeEventListener('focusin', run)
+      document.removeEventListener('input', run, true)
+      document.removeEventListener('selectionchange', run)
+      vv?.removeEventListener('resize', run)
+      vv?.removeEventListener('scroll', run)
+    }
   }, [editId])
 
   // Wordt het plan alleen-lezen of verdwijnt de kaart, dan sluit de bewerkmodus.
