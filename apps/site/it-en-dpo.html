@@ -16,19 +16,39 @@
     <h1>Voor IT en DPO</h1>
     <section class="blok">
       <h2>Nagaan in plaats van geloven</h2>
-      <p class="plaatshouder">Tekst volgt (#111).</p>
+      <p>Je kan zelf controleren wat we beloven. Open de app en de website met de netwerktab van je browser: je ziet geen verzoek naar een extern domein, behalve naar de cloud van je eigen organisatie (Microsoft) en, voor de licentie, naar onze licentie-API. Naar die API gaat nooit inhoud.</p>
+      <ol>
+        <li>Open de ontwikkelaarstools van je browser (F12) en kies de netwerktab.</li>
+        <li>Laad de pagina opnieuw en kijk naar de lijst met verzoeken.</li>
+        <li>Bekijk bij het eerste verzoek de antwoordheaders, met onder meer de Content-Security-Policy.</li>
+      </ol>
+      <p>Op deze website komt geen JavaScript en geen formulier voor, en ze zet geen cookies. De broncode wordt openbaar onder de Functional Source License zodra de juridische controle daarvan klaar is.</p>
     </section>
     <section class="blok">
       <h2>Domeinen en headers</h2>
-      <p class="plaatshouder">Tekst volgt (#111).</p>
+      <ul>
+        <li><strong>binnenzak.be:</strong> deze publieke website, een statische site.</li>
+        <li><strong>app.binnenzak.be:</strong> de app. Een aparte origin, zodat de website nooit in dezelfde omgeving draait als je plan.</li>
+        <li><strong>Microsoft:</strong> de aanmelding en de opslag in OneDrive of SharePoint, rechtstreeks vanuit de browser.</li>
+        <li><strong>Onze licentie-API:</strong> alleen licentiegegevens, nooit inhoud.</li>
+      </ul>
+      <p>De pagina's sturen strikte headers mee, waaronder een Content-Security-Policy die externe bronnen blokkeert. Je ziet ze in de netwerktab.</p>
     </section>
     <section class="blok">
       <h2>Microsoft 365</h2>
-      <p class="plaatshouder">Tekst volgt (#111).</p>
+      <p>De app praat rechtstreeks met Microsoft, namens de aangemelde begeleider. Voor de goedkeuring in Microsoft 365 is er een handleiding voor IT: admin consent geven, de toegang beperken tot een groep en, voor SharePoint, per site toegang geven. Er is niets te installeren.</p>
+      <p>Op gedeelde toestellen blijft er niets achter; je organisatie zet die modus aan.</p>
+      <p>De handleiding is beschikbaar op aanvraag via <a href="mailto:hallo@binnenzak.be">hallo@binnenzak.be</a>. Een PDF-versie volgt bij de pilot. Ze beschrijft het ontwerp waarmee we bouwen en kan nog wijzigen.</p>
     </section>
     <section class="blok">
       <h2>Leveranciers</h2>
-      <p class="plaatshouder">Tekst volgt (#111).</p>
+      <p>We werken met Europese leveranciers. Elke leverancier staat in een publiek leveranciersregister, getoetst aan vijf criteria: entiteit in de EU, geen toegang van buiten de EU, verwerking in de EU, Europese subverwerkers en een contract onder EU-recht. Wat niet aantoonbaar is, tellen we als niet voldaan.</p>
+      <ul>
+        <li><strong>Bunny.net</strong> (Slovenië): hosting van app en website. Nog te bevestigen bij de leverancier: welke entiteiten toegang hebben, waar de logs staan en wie de subverwerkers zijn.</li>
+        <li><strong>Vimexx</strong> (Nederland): domeinnamen en DNS.</li>
+        <li><strong>Uitzonderingen</strong> zonder toegang tot klantgegevens: GitHub, Anthropic, npm en Let's Encrypt. Het register zegt waarom.</li>
+      </ul>
+      <p>Het volledige register vraag je op via <a href="mailto:hallo@binnenzak.be">hallo@binnenzak.be</a>. Voor de licentie verwerken we alleen pseudonieme gegevens, met een verwerkersovereenkomst.</p>
     </section>
   </main>
   <!-- deel:voet -->
