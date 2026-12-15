@@ -197,7 +197,7 @@ export function afmelden(): Promise<void>
 ```
 
 - `GraphScope` is een vaste unie (`'Files.ReadWrite.AppFolder'`, `'Sites.Selected'`, ADR-0002), geen vrije string.
-- Wijzigingen (afmelden, wissen, nieuwe licentiestate) gaan tussen tabbladen via het bestaande `BroadcastChannel` `binnenzak-sessie` (`SESSION_CHANNEL` in `deviceMode.ts`). Dat kanaal blijft binnen de browser en de origin: geen netwerk. Berichten bevatten alleen een vast type (`afgemeld`, `gewist`, `licentie`), geen token, ID of naam.
+- Wijzigingen (afmelden, wissen, nieuwe licentiestate) gaan tussen tabbladen via het `BroadcastChannel` `gezinsplan-sessie` (`SESSION_CHANNEL` in `@binnenzak/core/sessionChannel`). Dat kanaal blijft binnen de browser en de origin: geen netwerk. Berichten bevatten alleen een vast type, geen token, ID of naam: `beeindigd` (afmelden of wissen in de modus `shared`) en `gedeeld` (de licentie legt `shared` op). Een `beeindigd` wordt in `personal` genegeerd, zodat een vals bericht geen plannen wist. Activiteit gaat nooit over het kanaal (B-46).
 - Gezinsplan vervangt `useOrganisationLicense`/`createAppLicenseSession` door `startSession({ app: 'gezinsplan' })` en geeft het resultaat aan de bestaande `LicenseContext` (via `toAppLicense`). De bestaande regels voor `active`, `grace`, `readonly`, B-39 en de meldingen blijven ongewijzigd.
 
 ### 4.3 De aanmelding (redirect, geen popup)
@@ -211,7 +211,7 @@ export function afmelden(): Promise<void>
 
 ### 4.4 Afmelden
 
-- `personal`: MSAL-cache wissen (`clearCache`), `binnenzak_license_token` en `binnenzak_gebruik` verwijderen, bericht `afgemeld` op het kanaal. Plannen blijven staan. Of ook de Entra-sessie beëindigd wordt (`logoutRedirect`), beslist #21.
+- `personal`: MSAL-cache wissen (`clearCache`), `binnenzak_license_token` en `binnenzak_gebruik` verwijderen, geen bericht op het kanaal (andere tabbladen in `personal` hoeven niets te wissen). Plannen blijven staan. Of ook de Entra-sessie beëindigd wordt (`logoutRedirect`), beslist #21.
 - `shared`: `logoutRedirect` (beëindigt ook de sessie bij Entra in deze browser) met `postLogoutRedirectUri` `https://app.binnenzak.be/`, voorafgegaan door `wipeOrigin` mét `sessionStorage`. Zo blijft er niets in de browser en kan de volgende gebruiker niet stil verder als de vorige.
 
 ### 4.5 De eisen van architectuur §5.4 blijven gelden
@@ -219,7 +219,7 @@ export function afmelden(): Promise<void>
 | Eis (architectuur §5.4, ADR-0007, B-01) | Hoe ze blijft gelden met de shell |
 |---|---|
 | In `shared` staat de MSAL-cache in `sessionStorage`, nooit in `localStorage`. | De module kiest `cacheLocation` op basis van `deviceMode`: `sessionStorage` in `shared`. `sessionStorage` is per tabblad en per origin, dus shell en app in **hetzelfde tabblad** delen ze. Daarom openen tegels in `shared` in hetzelfde tabblad (geen `target="_blank"`). Een nieuw tabblad betekent opnieuw aanmelden. |
-| Bij afmelden en inactiviteit wordt `sessionStorage` gewist. | Afmelden: §4.4. Inactiviteit: elke pagina (shell en app) start de bestaande `idleTimer` uit `@binnenzak/core` (standaard 15 minuten); navigeren telt als activiteit. Na de timer: `wipeOrigin` mét `sessionStorage`, bericht `gewist` op het kanaal, en de andere tabbladen wissen ook. |
+| Bij afmelden en inactiviteit wordt `sessionStorage` gewist. | Afmelden: §4.4. Inactiviteit: elke pagina (shell en app) start de bestaande `idleTimer` uit `@binnenzak/core` (standaard 15 minuten); navigeren telt als activiteit. Elk tabblad heeft zijn eigen timer (`watchIdle` in `@binnenzak/core`); activiteit en 'Ik werk verder' gelden alleen voor dat tabblad (B-46). Na de timer: `wipeOrigin` mét `sessionStorage` in dat tabblad, zonder bericht op het kanaal. Een ander tabblad wist na zijn eigen inactiviteit. |
 | Bij de start wordt `sessionStorage` niet gewist, zodat herladen de aanmelding niet verliest. | Ongewijzigd: de start in `shared` wist IndexedDB, `localStorage` en Cache Storage, niet `sessionStorage`. Dat geldt nu ook voor de navigatie shell → app, die voor de browser een nieuwe start is. |
 | Chrome herstelt `sessionStorage` bij "gesloten tabblad heropenen". | Voorstel voor #107 (definitief bij #21): de module houdt in `shared` `binnenzak_laatst_actief` bij. Is dat bij de start ouder dan de inactiviteitstermijn, dan wist de start ook `sessionStorage`. |
 | In `shared`: geen IndexedDB- of `localStorage`-cache van inhoud of tokens. | Ongewijzigd. De licentietoken staat in het geheugen; `binnenzak_gebruik`, `binnenzak_thema`, `binnenzak_opslag` en `binnenzak_open` worden in `shared` niet geschreven (§2.2). |
@@ -413,7 +413,7 @@ Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite p
 | Gebruiker zonder app-rol (#21) | Vaste melding uit i18n; geen naam of tenant in de tekst. |
 | Licentie-API onbereikbaar | Gecachete token blijft gelden (`licentietoken.md` §5.4); offline zonder ooit een token: alleen-lezen (B-39). |
 | Stil token vernieuwen vraagt interactie in een app | Melding met knop "Opnieuw aanmelden"; in `shared` eerst bewaren (§4.3 punt 6). |
-| Twee tabbladen, één meldt af of wist | `BroadcastChannel` `binnenzak-sessie`; het andere tabblad wist en toont het einde van de sessie (bestaand `SessionEnded`). |
+| Twee tabbladen, één meldt af of wist | `BroadcastChannel` `gezinsplan-sessie` (bericht `beeindigd`, alleen in `shared`); het andere tabblad wist en toont het einde van de sessie (bestaand `SessionEnded`). |
 | Wissen geblokkeerd door een open tabblad | Bestaande melding van `wipeOrigin` (`blockedTimeoutMs`). |
 | Oude `index.html` uit de cache na de deploy | Werkt door: oude assets blijven op Bunny (§1.3). |
 
