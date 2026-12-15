@@ -214,4 +214,114 @@ describe('bewerken in de bubble (#132)', () => {
     await tick()
     expect(titleInput()).toBeNull()
   })
+  it('opent geen bewerkmodus bij een klik op de sleepgreep, wel bij een klik elders op de kaart (spec §6.5)', async () => {
+    mount()
+    const grip = card().querySelector<HTMLElement>('.pv-grip')!
+    expect(grip).not.toBeNull()
+    act(() => void grip.click())
+    await tick()
+    expect(titleInput()).toBeNull()
+    expect(document.activeElement).toBe(card())
+    act(() => void card().querySelector<HTMLElement>('.pv-head')!.click())
+    await tick()
+    expect(titleInput()).not.toBeNull()
+  })
+
+  const openEditor = async () => {
+    act(() => void card().click())
+    await tick()
+    act(() => void card().querySelector<HTMLElement>('.pv-point .rt-view')!.click())
+    await tick()
+    const ce = card().querySelector<HTMLElement>('[contenteditable="true"]')!
+    expect(ce).not.toBeNull()
+    return ce
+  }
+  const paste = (ce: HTMLElement, html: string) => {
+    const e = new Event('paste', { bubbles: true, cancelable: true })
+    const data: Record<string, string> = { 'text/html': html, 'text/plain': 'plakken' }
+    Object.defineProperty(e, 'clipboardData', { value: { getData: (t: string) => data[t] ?? '', types: Object.keys(data), files: [], items: [] } })
+    act(() => void ce.dispatchEvent(e))
+  }
+
+  it('plakt gevaarlijke HTML in de editor in de bubble: niets onveiligs in de store of de live DOM', async () => {
+    const { latest } = mount()
+    const ce = await openEditor()
+    ce.focus()
+    paste(
+      ce,
+      '<p>veilig</p><script>window.__pwned=3</script><img src="https://tracker.example/x.png" onerror="window.__pwned=4"><img src=x onerror="window.__pwned=5"><a href="javascript:alert(1)" onclick="x()">link</a>',
+    )
+    await tick()
+    const stored = latest.plan.aspects[0].details[0].content
+    expect(stored).toContain('veilig')
+    expect(stored).not.toMatch(/<script|onerror|onclick|javascript:|tracker\.example|<img/i)
+    const live = card().querySelector('[contenteditable="true"]')!
+    expect(live.textContent).toContain('veilig')
+    expect(live.querySelector('script')).toBeNull()
+    for (const img of live.querySelectorAll('img')) expect(img.getAttribute('src') ?? '').not.toMatch(/^(https?:)?\/\//i)
+    expect(live.innerHTML).not.toMatch(/onerror|onclick|tracker\.example/i)
+    expect((window as { __pwned?: number }).__pwned).toBeUndefined()
+  })
+
+  it('maakt een tekstwijziging in de bubble met Ctrl+Z in één stap ongedaan', async () => {
+    const { latest } = mount()
+    const ce = await openEditor()
+    ce.focus()
+    const before = latest.plan.aspects[0].details[0].content
+    paste(ce, '<p>extra</p>')
+    await tick()
+    const after = latest.plan.aspects[0].details[0].content
+    expect(after).toContain('extra')
+    expect(after).not.toBe(before)
+    key(card().querySelector<HTMLElement>('[contenteditable="true"]')!, 'z', { ctrlKey: true })
+    await tick()
+    expect(latest.plan.aspects[0].details[0].content).toBe(before)
+    expect(card().querySelector('[contenteditable="true"]')!.textContent).not.toContain('extra')
+  })
+
+  it('sluit de bewerkmodus en schrijft niets meer als readOnly aangaat terwijl de bubble openstaat', async () => {
+    let setRo!: (v: boolean) => void
+    const onEdit = vi.fn()
+    const latest = { plan: base() }
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    function H() {
+      const [ro, setR] = useState(false)
+      setRo = setR
+      const [plan, setPlan] = useState(base)
+      return (
+        <NoticeContext.Provider value={{ notify: () => {}, dismiss: () => {}, close: () => {} }}>
+          <PlanPreview
+            plan={plan}
+            pageSize="A4"
+            orientation="landscape"
+            readOnly={ro}
+            onMove={vi.fn()}
+            onEdit={(recipe, k) => {
+              onEdit(k)
+              const next = structuredClone(plan)
+              recipe(next)
+              latest.plan = next
+              setPlan(next)
+            }}
+          />
+        </NoticeContext.Provider>
+      )
+    }
+    act(() => root!.render(<H />))
+    const ce = await openEditor()
+    ce.focus()
+    expect(titleInput()).not.toBeNull()
+    act(() => setRo(true))
+    await tick()
+    expect(titleInput()).toBeNull()
+    expect(card().querySelector('[contenteditable="true"]')).toBeNull()
+    const calls = onEdit.mock.calls.length
+    act(() => void card().click())
+    key(card(), 'Enter')
+    await tick()
+    expect(titleInput()).toBeNull()
+    expect(onEdit.mock.calls.length).toBe(calls)
+  })
 })

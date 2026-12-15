@@ -508,6 +508,11 @@ export const PlanPreview = forwardRef<
               if (editing || suppressClick.current) return
               const target = e.target as HTMLElement
               if (target.closest('.pv-chrome, a')) return
+              // Een klik op de sleepgreep (zonder slepen) opent geen bewerkmodus (spec §6.5): ze focust alleen de kaart.
+              if (target.closest('.pv-grip')) {
+                e.currentTarget.focus()
+                return
+              }
               openEdit(a.id)
             }
           : onSelect
