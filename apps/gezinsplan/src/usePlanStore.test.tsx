@@ -3,7 +3,7 @@ import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createIndexedDbConnector, createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
 import { IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
-import { commentsOf, historyOf, openText, serializePlan, withCollaboration } from './format/gezinsplan'
+import { commentsOf, historyOf, newDocumentMeta, openText, serializePlan, withCollaboration } from './format/gezinsplan'
 import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
 import { BACKUP_SINCE_KEY, useBackupReminder } from './backupReminder'
@@ -702,6 +702,41 @@ describe('usePlanStore: voorbeeld en startscherm (#104)', () => {
     await flush()
     expect(await storedText(conn)).toContain(SECRET)
     expect(store.current.storedId).toBe(store.current.documentId)
+  })
+
+  it('ongedaan maken na Nieuw plan brengt het voorbeeld terug als voorbeeld, en bewaart het niet', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = 'Eigen plan' }))
+    await flush()
+    const ownId = store.current.documentId
+    act(() => store.current.openExample(emptyPlan()))
+    act(() => store.current.update((d) => { d.familyMember.name = 'Voorbeeld aangepast' }))
+    act(() => store.current.replace(emptyPlan()))
+    expect(store.current.isExample).toBe(false)
+    act(() => store.current.undo())
+    expect(store.current.plan.familyMember.name).toBe('Voorbeeld aangepast')
+    expect(store.current.isExample).toBe(true)
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    expect(store.current.isExample).toBe(true)
+    await flush(2000)
+    const text = await storedText(conn)
+    expect(text).toContain('Eigen plan')
+    expect(text).not.toContain(SECRET)
+    expect(store.current.storedId).toBe(ownId)
+  })
+
+  it('ongedaan maken na een geopend bestand en opnieuw doen houden de markering per document', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.openExample(emptyPlan()))
+    const opened = openText(serializePlan(emptyPlan(), newDocumentMeta()))
+    act(() => store.current.replace(opened.plan, opened.meta))
+    act(() => store.current.undo())
+    expect(store.current.isExample).toBe(true)
+    act(() => store.current.redo())
+    expect(store.current.isExample).toBe(false)
+    act(() => store.current.undo())
+    await flush(2000)
+    expect(await storedText(conn)).toBeUndefined()
   })
 
   it('het bestand van het voorbeeld heeft geen markering en opent als gewoon plan', async () => {

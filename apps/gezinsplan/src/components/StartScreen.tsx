@@ -7,7 +7,7 @@
  * DOM). De titel staat alleen als zichtbare tekst in de knop: nooit in `title`, `aria-describedby`
  * of `document.title` (spec §2).
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Button } from '@binnenzak/ui'
 import { getLocale, t } from '../i18n'
 import type { LastPlan } from '../recentPlans'
@@ -78,6 +78,22 @@ export function StartScreen({
       ? t('start.verderDetail', { titel: last.title, tijdstip: formatTimestamp(last.at) })
       : t('start.verderDetailZonderTitel', { tijdstip: formatTimestamp(last.at) })
     : null
+
+  // WCAG 2.4.3 en 2.4.11: "Verder" en "Lijst wissen" verdwijnen uit de DOM als de verwijzing weg
+  // is (na wissen, of als het plan niet meer gevonden werd), vaak terwijl een van beide de focus
+  // heeft. De browser zet de focus dan op <body> en een toetsenbord- of schermlezergebruiker
+  // begint opnieuw bovenaan. Waarom de h1: die kondigt het scherm opnieuw aan, en een melding
+  // "staat niet meer op dit toestel" (role=status) staat er meteen onder. Waarom alleen bij
+  // <body>: heeft een andere knop de focus, dan blijft die staan. Waarom useLayoutEffect: vóór
+  // de browser tekent, zodat de focus nooit zichtbaar wegvalt.
+  const hadLast = useRef(last !== null)
+  useLayoutEffect(() => {
+    const had = hadLast.current
+    hadLast.current = last !== null
+    if (!had || last !== null) return
+    const active = document.activeElement
+    if (active === null || active === document.body) heading.current?.focus()
+  }, [last])
 
   return (
     <main className="start" aria-labelledby="start-title">

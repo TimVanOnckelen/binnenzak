@@ -58,6 +58,14 @@ function noteEdit(meta: DocumentMeta, by: string | null, now: Date): DocumentMet
 interface Doc {
   plan: FamilyPlan
   meta: DocumentMeta
+  /**
+   * Het niet-opgeslagen voorbeeldplan (#104, B-18). Waarom op het Doc en niet als losse waarde:
+   * ongedaan maken en opnieuw doen brengen een Doc uit de geschiedenis terug, en de markering moet
+   * mee terugkomen. Anders zou de autosave een teruggehaald voorbeeld in IndexedDB bewaren (en het
+   * eigen plan vervangen) zonder melding. Alleen in het geheugen: serializePlan krijgt enkel `plan`
+   * en `meta`, dus een bewaard bestand heeft nooit een markering.
+   */
+  example?: true
 }
 
 /** Read-only view of a file from a newer version (spec §4). Never in the undo history, never saved. */
@@ -167,14 +175,6 @@ export function usePlanStore(
   // Id van het document dat nu in IndexedDB staat (na laden of een geslaagde autosave), voor de
   // recente verwijzingen (#104). Null zolang er niets bewaard is.
   const [storedId, setStoredId] = useState<string | null>(null)
-  // Id van het niet-opgeslagen voorbeeldplan (#104). Het plan zelf draagt geen markering, zodat
-  // een bewaard bestand er nooit een heeft; de markering leeft alleen in dit geheugen.
-  const [exampleId, setExampleId] = useState<string | null>(null)
-  const exampleIdRef = useRef<string | null>(null)
-  const setExampleBoth = useCallback((id: string | null) => {
-    exampleIdRef.current = id
-    setExampleId(id)
-  }, [])
   // Naam van wie nu bewerkt. Het veld zelf onthouden we niet tussen sessies (op een gedeeld
   // toestel zou de volgende gebruiker anders met de naam van de vorige werken, ADR-0007). Let op:
   // de naam komt wel als `by` in history[] en comments[] van het document, en dat document
@@ -280,7 +280,8 @@ export function usePlanStore(
       lastKey.current = key ? { key, at: now } : null
       return {
         past: coalesce ? h.past : [...h.past, h.present].slice(-HISTORY_LIMIT),
-        present: { plan: draft, meta: noteEdit(h.present.meta, authorRef.current, draft.updatedAt) },
+        // Een aangepast voorbeeld blijft een voorbeeld: het wordt nooit bewaard.
+        present: { ...h.present, plan: draft, meta: noteEdit(h.present.meta, authorRef.current, draft.updatedAt) },
         future: [],
       }
     })
@@ -294,7 +295,7 @@ export function usePlanStore(
       const now = new Date()
       return {
         past: [...h.past, h.present].slice(-HISTORY_LIMIT),
-        present: { plan: { ...h.present.plan, updatedAt: now }, meta: recipe(h.present.meta, now) },
+        present: { ...h.present, plan: { ...h.present.plan, updatedAt: now }, meta: recipe(h.present.meta, now) },
         future: [],
       }
     })
@@ -367,12 +368,12 @@ export function usePlanStore(
     if (meta === undefined && licenseReadOnlyRef.current) return
     lastKey.current = null
     setReadOnlyBoth(null)
-    // Een bestand met het id van het voorbeeld is een bewaarde kopie, geen voorbeeld meer.
-    if (meta !== undefined || plan.id !== exampleIdRef.current) setExampleBoth(null)
     setHistory((h) => {
       const sameDocument = meta !== undefined && plan.id === h.present.plan.id
       return {
         past: [...h.past, h.present].slice(-HISTORY_LIMIT),
+        // Geen `example`: een geopend bestand (ook een bewaarde kopie van het voorbeeld) of een
+        // nieuw plan is altijd een gewoon plan dat bewaard wordt.
         present: {
           plan: normalizePlan(plan),
           meta: meta === undefined ? newDocumentMeta() : sameDocument ? mergeDocumentMeta(meta, h.present.meta) : meta,
@@ -380,7 +381,7 @@ export function usePlanStore(
         future: [],
       }
     })
-  }, [setReadOnlyBoth, setExampleBoth])
+  }, [setReadOnlyBoth])
 
   /** Shows a plan from a newer version without making it editable, and without saving it. */
   const openReadOnly = useCallback((plan: FamilyPlan) => {
@@ -400,13 +401,12 @@ export function usePlanStore(
     if (statusRef.current !== 'ready') return
     lastKey.current = null
     setReadOnlyBoth(null)
-    setExampleBoth(plan.id)
     setHistory((h) => ({
       past: [...h.past, h.present].slice(-HISTORY_LIMIT),
-      present: { plan: normalizePlan(plan), meta: newDocumentMeta() },
+      present: { plan: normalizePlan(plan), meta: newDocumentMeta(), example: true },
       future: [],
     }))
-  }, [setReadOnlyBoth, setExampleBoth])
+  }, [setReadOnlyBoth])
 
   /**
    * Leest alleen de titel van een bewaard document, zonder het te openen (#104, spec startscherm
@@ -439,7 +439,6 @@ export function usePlanStore(
       const doc: Doc = { plan: opened.plan, meta: opened.meta }
       lastKey.current = null
       setReadOnlyBoth(null)
-      setExampleBoth(null)
       currentRef.current = ref
       persisted.current = doc
       setStoredId(ref.id)
@@ -450,7 +449,7 @@ export function usePlanStore(
       console.error('Opnieuw openen mislukt:', errorName(error))
       return error instanceof NotFoundError ? 'niet-gevonden' : 'mislukt'
     }
-  }, [store, openReadOnly, setReadOnlyBoth, setExampleBoth])
+  }, [store, openReadOnly, setReadOnlyBoth])
 
   /** One autosave. Runs inside the queue, so never two at the same time. */
   const saveOne = useCallback(async (doc: Doc) => {
@@ -547,7 +546,6 @@ export function usePlanStore(
     stopped.current = false
     setHistory({ past: [], present: fresh, future: [] })
     setReadOnlyBoth(null)
-    setExampleBoth(null)
     setStoredId(null)
     // The protected document is gone, so autosave may write again; also after a conflict.
     setBlocked(null)
@@ -570,7 +568,7 @@ export function usePlanStore(
     await run.catch((error: unknown) => {
       if (errorName(error) !== 'NotSupportedError') throw error
     })
-  }, [store, storage, setReadOnlyBoth, setExampleBoth])
+  }, [store, storage, setReadOnlyBoth])
 
   const undo = useCallback(() => {
     if (editBlocked()) return
@@ -609,14 +607,15 @@ export function usePlanStore(
   // Autosave shortly after the last change. Only to IndexedDB, never to a file.
   useEffect(() => {
     if (status !== 'ready' || blocked || conflict || unavailable) return
-    // Het voorbeeld wordt nooit bewaard, ook niet als iemand het aanpast (#104).
-    if (exampleId !== null && history.present.plan.id === exampleId) return
+    // Het voorbeeld wordt nooit bewaard, ook niet als iemand het aanpast of als ongedaan maken het
+    // terugbrengt (#104, B-18): de markering hangt aan het Doc zelf.
+    if (history.present.example) return
     // Nothing changed since loading or the last save: do not rewrite what is stored.
     if (history.present === persisted.current) return
     const doc = history.present
     const timer = setTimeout(() => scheduleSave(doc), AUTOSAVE_MS)
     return () => clearTimeout(timer)
-  }, [history.present, status, blocked, conflict, unavailable, exampleId, scheduleSave])
+  }, [history.present, status, blocked, conflict, unavailable, scheduleSave])
 
   return {
     /** 'loading' until the stored plan is known; nothing is editable or saved before that. */
@@ -653,7 +652,7 @@ export function usePlanStore(
     openStored,
     peekStored,
     /** Is het getoonde eigen plan het niet-opgeslagen voorbeeld? (#104) */
-    isExample: exampleId !== null && history.present.plan.id === exampleId,
+    isExample: history.present.example === true,
     /** Was er bij de start geen bewaard plan? Null tot de start klaar is. */
     startedEmpty,
     /** Id van het document dat in IndexedDB staat, of null (#104). */

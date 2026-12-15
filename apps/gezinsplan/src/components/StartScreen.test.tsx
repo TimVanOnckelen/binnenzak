@@ -122,4 +122,32 @@ describe('StartScreen: keuzes', () => {
     const disabled = [...el.querySelectorAll('button')].filter((b) => b.disabled).map((b) => b.textContent)
     expect(disabled).toEqual(['Nieuw plan', 'Voorbeeld bekijken'])
   })
+
+  // WCAG 2.4.3: een knop die verdwijnt terwijl ze de focus heeft, laat de focus niet op <body> vallen.
+  const rerender = (props: Partial<StartScreenProps>) =>
+    act(() => root!.render(
+      <StartScreen storage="lokaal" lastPlan={null} onNew={noop} onOpen={noop} onExample={noop} onContinue={noop} onClearList={noop} {...props} />,
+    ))
+  const button = (el: HTMLElement, text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!
+
+  it('zet de focus op de h1 als "Lijst wissen" verdwijnt terwijl ze de focus heeft', () => {
+    const el = render({ storage: 'lokaal', lastPlan: last })
+    button(el, 'Lijst met recente').focus()
+    rerender({ lastPlan: null })
+    expect(document.activeElement).toBe(el.querySelector('h1'))
+  })
+
+  it('zet de focus op de h1 als "Verder" mislukt en verdwijnt', () => {
+    const el = render({ storage: 'lokaal', lastPlan: last })
+    button(el, 'Verder met').focus()
+    rerender({ lastPlan: null, lastPlanGone: true })
+    expect(document.activeElement).toBe(el.querySelector('h1'))
+  })
+
+  it('laat de focus staan als een andere knop ze heeft', () => {
+    const el = render({ storage: 'lokaal', lastPlan: last })
+    button(el, 'Plan openen').focus()
+    rerender({ lastPlan: null })
+    expect(document.activeElement).toBe(button(el, 'Plan openen'))
+  })
 })
