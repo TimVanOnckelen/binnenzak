@@ -130,6 +130,7 @@ Beslist door de PO in een quiz op 15 december 2026.
 | B-50 | **Geen SPA-fallback onder `/gezinsplan/`:** een onbekend pad (bv. `/gezinsplan/iets`) geeft een 404, zoals `shell.md` §1.1. | #108: het acceptatiecriterium over diepe paden wordt "geeft een 404". |
 | B-51 | **Oude links met `?sessie=` worden strikt doorgestuurd** van `/` naar `/gezinsplan/` op dezelfde origin, met de parameter ongewijzigd en gevalideerd; nooit naar een andere host (geen open redirect). | #108, `shell.md` §1. Test per voorbeeld. |
 | B-52 | **WebKit-e2e in CI mag de browser downloaden van het CDN van Playwright (Microsoft)**, als gedocumenteerde uitzondering in het leveranciersregister: alleen CI, geen gebruikersgegevens. | #108, #31. `PLAYWRIGHT_WEBKIT` mag aan in CI. |
+| B-53 | **De bewerkbare mindmap is een vrij werkvlak** (variant 2 op het [canvas](https://claude.ai/artifact/Ue5yU4twNWq3YbgA2y4QPz), gekozen door de PO op 2026-12-15): een rustig vlak met stippen, witte kaarten met een gekleurde bovenrand en een stippellijn die de rand van het afdrukblad toont. Kaarten versleep je vrij, met muis, pen, touch en de pijltjestoetsen. Een klik of Enter bewerkt de kaart in de kaart zelf. "Automatisch schikken" zet alle kaarten terug. | #129 (design, af), #130 tot #133. De afdruk blijft het witte blad met de zachte kleuren; het werkvlak is de bewerkweergave. |
 
 ## Scope van de pilot (eerste betaalde versie)
 
