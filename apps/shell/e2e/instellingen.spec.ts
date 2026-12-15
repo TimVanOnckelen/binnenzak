@@ -78,7 +78,11 @@ test('Alles wissen vraagt bevestiging en laat IndexedDB, beide storages en Cache
     void d.accept()
   })
   await dialoog.getByRole('button', { name: 'Alles wissen op dit toestel' }).click()
-  await expect(dialoog.getByRole('status')).toHaveText('Alles van binnenzak op dit toestel is gewist.')
+  // Na een gelukt wissen sluit de dialoog en volgt meteen het kiesscherm met de melding (#107):
+  // ook de keuze gratis is weg.
+  await expect(dialoog).toBeHidden()
+  await expect(page.getByRole('heading', { level: 1, name: 'Hoe wil je binnenzak gebruiken?' })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Alles van binnenzak op dit toestel is gewist.')
   expect(vraag).toContain('OneDrive')
   expect(await databases(page)).toEqual([])
   expect(
