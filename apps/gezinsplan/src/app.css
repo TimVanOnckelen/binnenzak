@@ -272,7 +272,11 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-card:hover { box-shadow: 0 0 0 3px var(--sheet-hover); }
 .pv-active { box-shadow: 0 0 0 4px var(--sheet-active); }
 .pv-exporting .pv-card { box-shadow: none !important; }
-.pv-exporting :is(.pv-grip, .pv-chrome) { display: none; }
+.pv-exporting :is(.pv-grip, .pv-chrome, .pv-menu, .pv-done, .pv-edge, .rt-toolbar) { display: none !important; }
+/* Ook in bewerkmodus of met een geselecteerde kaart (#133): geen selectie-, focus- of veldranden in de export. */
+.pv-exporting .pv-card { outline: none !important; }
+.pv-exporting :is(.pv-title-input, .pv-col-input) { border-color: transparent !important; background: transparent !important; outline: none !important; }
+.pv-exporting .ProseMirror { outline: none !important; caret-color: transparent; }
 /* Kaarten verplaatsen (#131). De kaart die gefocust, versleept of in gebruik is staat bovenaan (2.4.11). */
 .pv-card:focus-within { z-index: 5; }
 .pv-draggable { user-select: none; } /* anders selecteert slepen tekst en start de browser een eigen sleepactie (pointercancel) */
@@ -301,7 +305,10 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 @media (pointer: coarse) { .pv-grip, .pv-chrome { --pv-k: 1.84; } }
 .pv-grip { left: 0; transform-origin: top left; }
 .pv-chrome { right: 0; transform-origin: top right; }
-.pv-card:is(:hover, :focus-within, .pv-active, .pv-dragging) :is(.pv-grip, .pv-chrome) { transform: scale(max(1, calc(var(--pv-inv, 1) * var(--pv-k)))); }
+.pv-card:is(:focus-within, .pv-active, .pv-dragging) :is(.pv-grip, .pv-chrome) { transform: scale(max(1, calc(var(--pv-inv, 1) * var(--pv-k)))); }
+/* Alleen waar echt gehoverd kan worden (#133): op touch blijft :hover na een tik plakken, en de vergrote bediening
+   (44 px) zou dan op een kleine kaart de hele kaart bedekken voordat de tik de bewerkmodus opent. */
+@media (hover: hover) { .pv-card:hover :is(.pv-grip, .pv-chrome) { transform: scale(max(1, calc(var(--pv-inv, 1) * var(--pv-k)))); } }
 .pv-card:hover { z-index: 5; }
 .pv-grip, .pv-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; box-sizing: border-box; background: var(--sheet-bg); color: var(--sheet-ink); border: 1px solid var(--sheet-line); border-radius: 6px; padding: 0; font-size: 15px; }
 .pv-grip { cursor: grab; touch-action: none; }
@@ -373,6 +380,8 @@ dialog.info::backdrop { background: var(--backdrop); }
 @media print {
   body { background: var(--sheet-bg); }
   .notice-main > .app, .notices, dialog { display: none !important; }
+  /* Dezelfde bediening als bij de export (.pv-exporting) verdwijnt ook als het blad zelf op papier komt (#133). */
+  :is(.pv-grip, .pv-chrome, .pv-menu, .pv-done, .pv-edge, .rt-toolbar) { display: none !important; }
   .print-area { display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; }
   .print-area img { max-width: 100%; max-height: 100%; }
 }
@@ -425,6 +434,8 @@ dialog.idle-warning { width: min(480px, calc(100vw - 32px)); }
   .tb { padding: 3px 10px; }
   /* 16 px voorkomt dat iOS Safari inzoomt zodra een veld focus krijgt. */
   input, select, textarea, .ProseMirror { font-size: 16px; }
+  /* Ook de velden in de bubble zelf (#133): de kaart schaalt met een transform, iOS kijkt naar de berekende lettergrootte. */
+  .pv-card .pv-title-input, .pv-sub .pv-title-input, .pv-card .pv-col-input, .pv-card .ProseMirror { font-size: 16px; }
   .point-menu { opacity: 1; }
 }
 
