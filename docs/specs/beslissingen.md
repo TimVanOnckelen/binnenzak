@@ -97,6 +97,12 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 |---|---|---|
 | B-30 | **Aanvaard door de PO (2026-12-15, PR #114):** recente documenten zijn lokale verwijzingen **zonder titel, bestandsnaam of inhoud** (alleen app, soort, een UUID en een tijdstip), hoogstens 10 per app, in een eigen IndexedDB-database `binnenzak-recent`. De titel leest de app bij het tonen uit het document zelf. In de modus `shared` wordt niets bewaard (B-01). Bestandshandles worden niet bewaard (ADR-0015, aanvaard). | Spec [`startscherm.md`](startscherm.md). Een module `recent.ts` in `@binnenzak/core`, zonder netwerk en zonder dependency. De lijst bevat geen inhoud en geen namen; het tijdstip is wel een beperkt gebruiksgegeven (spec §4.2). Ze wordt niet apart versleuteld met de toestelsleutel (ADR-0004). Die uitzondering staat in [`versleuteling.md`](versleuteling.md) §1.2, §3.5 en §12 (DPIA, #32). Een nieuw veld met persoonsgegevens vraagt wel versleuteling. |
 
+## Website
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-31 | **De website binnenzak.be volgt richting B, "De binnenzak"** (gekozen door de PO op 2026-12-15 uit drie richtingen, [design-canvas](https://claude.ai/artifact/SAYY2WAWd6eTAfDday63B3)). De hero is een opengeslagen jas in `merk` met de voering in `voering` en een briefje in de zak, met de kop "Wat in je binnenzak zit, is van jou." Daarna volgen de app-familie met de vier voeringen, een vergelijking "Wie ziet wat?", een donker blok voor IT en DPO ("Nagaan in plaats van geloven"), de prijzen zonder bedragen en een voettekst. | Het design is richtinggevend, de spec (#110) beslist. Op de echte site gelden de regels van ADR-0014 (nog voorgesteld, PR #113) en #110: het lettertype wordt zelf gehost (het design laadt het via Google Fonts, dat mag alleen op het canvas), er zijn geen inline stijlen (één extern CSS-bestand met de tokens uit `@binnenzak/ui`) en de illustratie is een lokaal SVG-bestand. Elke belofte in de teksten krijgt een bron (#111). Apps die nog niet bestaan, krijgen geen verzonnen naam. |
+
 ## Scope van de pilot (eerste betaalde versie)
 
 Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
