@@ -1,9 +1,9 @@
 # Spec: de licentie-API (controlevlak)
 
 - **Status:** Ontwerp, bij [#18](https://github.com/TimVanOnckelen/binnenzak/issues/18) (`tier:kritiek`). Vraagt een menselijke review van de security- en privacykeuzes (werkwijze, menselijke poort 3) en antwoorden op de open vragen in §11.
-- **Bron van de beslissingen:** [ADR-0005](../adr/0005-licenties-gescheiden-controlevlak-offline-jwt.md) (apart controlevlak, vier tabellen, strikte API, ES256-token, app-rol `Binnenzak.User`, zachte afdwinging), [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md) (nooit inhoud), [ADR-0010](../adr/0010-europese-leveranciers.md) en B-23 (Bunny.net, onder voorbehoud van E2/E3), B-11 (niemand geblokkeerd door een volle staffel), B-13 (klein, serverless, manuele facturatie), B-15 (14 dagen gratie). Bij twijfel wint een aanvaarde ADR.
+- **Bron van de beslissingen:** [ADR-0005](../adr/0005-licenties-gescheiden-controlevlak-offline-jwt.md) (apart controlevlak, vier tabellen, strikte API, ES256-token, app-rol `Binnenzak.User`, zachte afdwinging), [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md) (nooit inhoud), [ADR-0010](../adr/0010-europese-leveranciers.md) en B-23 (Bunny.net, onder voorbehoud van E2/E3), B-11 (niemand geblokkeerd door een volle staffel), B-13 (klein, serverless, manuele facturatie), B-15 (14 dagen gratie). Voor #20: [ADR-0013](../adr/0013-staffelmails-via-aparte-meldingsdienst.md) (staffelstatus in de API, mails via een aparte meldingsdienst), B-27 (meldingsdienst), B-28 (seat vrij op dag 31) en B-29 (staffels 25/100/500, zwaar vanaf +25%). Bij twijfel wint een aanvaarde ADR.
 - **Afhankelijk van:** [spec licentietoken](licentietoken.md) (#19, gesloten). Die spec legt de token vast; §4.4 daar zijn verplichtingen voor deze API. Deze spec herhaalt ze niet, maar verwijst ernaar.
-- **Grens met andere issues:** staffels tellen en melden is [#20](https://github.com/TimVanOnckelen/binnenzak/issues/20). Onboarding, manuele activatie, het beheerportaal en het interne script zijn [#25](https://github.com/TimVanOnckelen/binnenzak/issues/25). De DPIA en de verwerkersovereenkomst zijn [#32](https://github.com/TimVanOnckelen/binnenzak/issues/32). Aanmelden met MSAL in de app is een apart issue.
+- **Grens met andere issues:** staffels tellen (§4.3, §4.7) is [#20](https://github.com/TimVanOnckelen/binnenzak/issues/20); de mails zelf verstuurt de meldingsdienst ([#101](https://github.com/TimVanOnckelen/binnenzak/issues/101), ADR-0013). Onboarding, manuele activatie, het beheerportaal en het interne script zijn [#25](https://github.com/TimVanOnckelen/binnenzak/issues/25). De DPIA en de verwerkersovereenkomst zijn [#32](https://github.com/TimVanOnckelen/binnenzak/issues/32). Aanmelden met MSAL in de app is een apart issue.
 
 De woorden **moet**, **mag** en **mag niet** zijn normatief.
 
@@ -11,7 +11,7 @@ De woorden **moet**, **mag** en **mag niet** zijn normatief.
 
 | Vraag | Antwoord |
 |---|---|
-| Wat | Een serverless API op `https://api.binnenzak.be`: SSO-token in, licentietoken uit, plus vier beheer-endpoints |
+| Wat | Een serverless API op `https://api.binnenzak.be`: SSO-token in, licentietoken uit, plus vier beheer-endpoints en één intern endpoint voor de meldingsdienst (§4.7) |
 | Waar | Bunny.net Edge Scripting met Bunny Database (B-23). **Productie pas na** de schriftelijke antwoorden van Bunny op alle vragen van Q-03 (1 tot 5) en E1 tot E5 aangetoond in het leveranciersregister (§8.1). Terugval: Scaleway (ADR-0010) |
 | Identiteit | Alleen Microsoft Entra ID in v1 (B-14). Google volgt na de pilot |
 | Wie mag wat | App-rol `Binnenzak.User` voor `POST /v1/token`. App-rol `Binnenzak.Admin` voor de beheer-endpoints (§3.3). Allebei beheerd in de Entra van de klant |
@@ -111,7 +111,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
      - `E` ≤ nu < `G`: `exp` = `E`, `graceUntil` = `G` (de token start meteen in gratie, spec licentietoken §4.4);
      - nu ≥ `G`, of `status` = `opgezegd` en nu ≥ `E`: `403 licentie-verlopen`. Er wordt dan **geen** seat bezet of bijgewerkt.
   4. **Seat:** `INSERT … ON CONFLICT (tenant_id, user_id) DO UPDATE SET last_active_on = vandaag, released_on = NULL`. Was er geen rij, of stond `released_on` ingevuld: een auditregel `seat-bezet`, met als `at` alleen de dag (`<vandaag>T00:00:00Z`, §5.2). Een gewone verlenging schrijft **geen** auditregel (geen gebruikspatronen bijhouden, ADR-0005 alternatief A).
-  5. **Geen blokkering op aantal seats** (B-11, ADR-0005 punt 5). Tellen en melden is #20.
+  5. **Geen blokkering op aantal seats** (B-11, ADR-0005 punt 5). De staffelstatus (§4.3) speelt hier geen rol, en de token krijgt er geen claim voor (ADR-0013 alternatief C).
   6. Token tekenen volgens spec licentietoken §2 en §4.4: header `{ "alg": "ES256", "typ": "JWT", "kid": <actieve kid> }`, claims `iss`, `sub` (= `oid`), `tid` (= Entra-`tid`), `apps`, `tier`, `deviceMode`, `features`, `iat`, `exp`, `graceUntil`. Niets anders.
 - **Antwoord `200`:** exact `{ "token": "<jwt>" }` (spec licentietoken §6).
 - **Fouten:** `400`, `401`, `403` (`geen-app-rol`, `tenant-onbekend`, `geen-abonnement`, `licentie-verlopen`), `413`, `415`, `429`, `503`.
@@ -139,13 +139,20 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
     "startsOn": "2027-01-01",
     "endsOn": "2027-12-31",
     "status": "actief",
-    "graceUntil": "2028-01-14"
+    "graceUntil": "2028-01-14",
+    "tierLimit": 25
   },
-  "seats": { "active": 12, "inactive": 3, "released": 1 }
+  "seats": { "active": 27, "inactive": 3, "released": 1 },
+  "tierStatus": "overschreden"
 }
 ```
 
-- `subscription` is `null` als er geen is. `status` is `actief`, `gratie`, `verlopen` of `opgezegd`, berekend zoals in §4.1. `seats` volgt de definities van §5.4. De staffelgrens en meldingen komen in #20.
+- `subscription` is `null` als er geen is. `status` is `actief`, `gratie`, `verlopen` of `opgezegd`, berekend zoals in §4.1. `seats` volgt de definities van §5.4.
+- **Staffel (#20, B-29).** Een vaste tabel in de code (`src/tiers.ts`): `tot-25` → 25, `tot-100` → 100, `tot-500` → 500.
+  - `subscription.tierLimit`: de grens, of `null` voor een staffel buiten die tabel (bv. een pilot).
+  - `tierStatus`, berekend uit `seats.active` en de grens: `binnen` als actief ≤ grens; `zwaar-overschreden` als `actief × 4 ≥ grens × 5` (+25%, bv. 32 bij 25); anders `overschreden`. Een staffel buiten de tabel geeft `onbekend`. Zonder abonnement is `tierStatus` `null`.
+  - "Actief" is exact de status `actief` van §5.4, met een UTC-dag. Eén regel voor deze telling, voor `GET /v1/seats` en voor §4.7 (test SL7).
+  - De status is **alleen informatie**. Niemand wordt geblokkeerd (B-11, ADR-0005 punt 5): `POST /v1/token` kijkt er niet naar (tests NB1–NB3).
 
 ### 4.4 `GET /v1/seats`
 
@@ -168,7 +175,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
 ```
 
 - `userId` is de `oid`. De browser van de beheerder zoekt daarmee zelf de naam op via Graph (ADR-0005, #25). De API doet dat nooit.
-- `status`: `actief`, `inactief` (> 30 dagen geen activiteit) of `vrijgegeven`. Volgorde: `id` oplopend, stabiel voor de cursor.
+- `status`: `actief`, `inactief` (vanaf dag 31 zonder activiteit, §5.4) of `vrijgegeven`. Volgorde: `id` oplopend, stabiel voor de cursor.
 
 ### 4.5 `POST /v1/seats/{id}/release`
 
@@ -186,7 +193,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
 {
   "entries": [
     {
-      "id": "a_000000000042",
+      "id": "a_Q2x9vR0mT1kP7sB4nW8yZe",
       "at": "2027-02-10T09:14:00Z",
       "actorUserId": "<oid van de beheerder of null voor het systeem>",
       "action": "seat-vrijgegeven",
@@ -199,6 +206,37 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
 ```
 
 - Nieuwste eerst. `at`: voor `seat-bezet` alleen de dag (`T00:00:00Z`, §5.2); voor de andere acties afgerond op de minuut.
+- **Volgorde (#20):** `at` aflopend, en binnen dezelfde `at` op `sort_key` aflopend: 16 random bytes in base64url, gezet bij de insert (§5.1). Een `seat-bezet` staat dus altijd onderaan de dag, na alle regels op de minuut, en regels met dezelfde `at` staan in een willekeurige volgorde.
+- **ID:** `a_` + `sort_key` (`^a_[A-Za-z0-9_-]{22}$`). Geen ordinale waarde: niets in het antwoord loopt op met de volgorde van de inserts.
+- **Cursor:** `<JJJJMMDDHHmm>_<sort_key>` van de laatste regel (35 tekens, binnen `^[A-Za-z0-9_-]{1,64}$`). Een cursor met een andere vorm, een tijdstip dat niet bestaat, of een oude numerieke cursor van vóór #20, geeft `400 ongeldig-verzoek`. Dat laatste is aanvaard: cursors leven kort en er bestond nog geen client (#25).
+
+### 4.7 `GET /v1/intern/staffels` (intern, voor de meldingsdienst)
+
+ADR-0013 punt 2, B-27. Server naar server: de meldingsdienst ([#101](https://github.com/TimVanOnckelen/binnenzak/issues/101)) haalt dit dagelijks op. De API verstuurt zelf niets.
+
+- **Authenticatie:** `Authorization: Bearer <dienstsleutel>`, **geen** Entra-token. De sleutel is het secret `MELDINGEN_DIENSTSLEUTEL` (§9): 32 random bytes in base64url (43 tekens), niet gelijk aan `LOG_PEPPER`.
+  - Vergelijking zonder eigen cryptografie: HMAC-SHA-256 (WebCrypto) onder `LOG_PEPPER` met het domeinvoorvoegsel `dienst:`, van de aangeboden sleutel en van de geconfigureerde. Daarna een vergelijking van de twee digests van 32 bytes in constante tijd. Alleen de HMAC blijft in het geheugen.
+  - Geen, kapotte of verkeerde sleutel, en ook een Entra-token: `401 ongeldig-sso-token` (dezelfde code als in §3, zodat de clientlogica niet verandert). Omgekeerd geeft de dienstsleutel op een Entra-endpoint `401`, want het is geen JWT.
+  - Secret niet gezet of ongeldig: **alleen dit endpoint** geeft `503 tijdelijk-niet-beschikbaar`; de rest van de API werkt door. Bij een ongeldige waarde één logregel `{ "t", "cfg": "MELDINGEN_DIENSTSLEUTEL" }`; niet gezet is normaal tot #101 live gaat en geeft geen log.
+- **Transport:** een request met een `Origin`-header, en elke preflight, krijgt `403 origin-niet-toegelaten` zonder CORS-headers, ook voor de eigen app-origins.
+- **Queryparameters:** `limit` (1–500, standaard 100), `cursor` (de laatste `tenantRef` van de vorige pagina, `^t_[A-Za-z0-9_-]{22}$`). Een andere parameter of een ongeldige cursor: `400`.
+- **Rate limiting:** laag 1 (IP) geldt. Laag 2 na de sleutelcontrole: hoogstens **60 per uur per sleutel**, bucket `intern:` + HMAC(`LOG_PEPPER`, de sleutelreferentie).
+- **Antwoord `200`:**
+
+```json
+{
+  "date": "2027-03-15",
+  "tenants": [
+    { "tenantRef": "t_3q1Yk9…", "tier": "tot-25", "tierLimit": 25, "active": 27, "tierStatus": "overschreden" }
+  ],
+  "nextCursor": null
+}
+```
+
+- **Precies deze sleutels** (test IN1, het contract voor #101). Nooit `oid`'s, de Entra-`tid`, seat-ID's of auditregels. `tenantRef` is de interne `tenants.id` (random), niet de Entra-`tid`: de meldingsdienst kent de Entra-tenant van een klant niet. `date` is de UTC-dag van de telling. `tier`, `tierLimit`, `active` en `tierStatus` volgen exact §4.3.
+- **Welke tenants:** alleen tenants met een huidig abonnement (de rij met de laatste `starts_on` ≤ vandaag, zoals §4.1) waarvan de status niet `verlopen` is (§4.3). Een tenant in gratie of met een opgezegd maar nog lopend abonnement staat erin. Gesorteerd op `tenantRef`; een pagina kan korter zijn dan `limit` als er verlopen tenants tussen zaten, `nextCursor` volgt de gelezen rijen.
+- **Isolatie:** de enige query die over tenants heen leest om iets naar buiten te geven (`tierAggregates` in de repository). Een aparte functie, nooit gebruikt in een beheer-endpoint. Elke tenant telt alleen de eigen seats (test IN8).
+- **Impact van een gelekte sleutel:** de staffel en het aantal actieve gebruikers van **alle** tenants, met hun interne ID's, zonder ID's of gegevens per persoon (aanvaard in ADR-0013). Rotatie is manueel (README van de API).
 
 ## 5. Datamodel
 
@@ -248,9 +286,11 @@ CREATE TABLE audit_log (
   actor_user_id    TEXT,                               -- oid of NULL (systeem)
   action           TEXT NOT NULL CHECK (action IN ('seat-bezet', 'seat-vrijgegeven', 'seat-verwijderd')),
   seat_id          TEXT,
-  subject_user_id  TEXT                                -- oid van de seat
+  subject_user_id  TEXT,                               -- oid van de seat
+  sort_key         TEXT                                -- migratie v2 (#20): 16 random bytes, base64url (22 tekens)
 ) STRICT;
 CREATE INDEX audit_tenant_id ON audit_log (tenant_id, id);
+CREATE INDEX audit_tenant_at ON audit_log (tenant_id, at, sort_key);    -- migratie v2
 
 CREATE TABLE rate_limits (
   bucket        TEXT NOT NULL,                         -- bv. 'token:' + tenants.id + ':' + oid
@@ -265,13 +305,17 @@ CREATE TABLE schema_migrations (
 ) STRICT;
 ```
 
+`sort_key` komt bij een bestaande tabel met `ALTER TABLE … ADD COLUMN` (alleen additief, T11). De code zet de sleutel bij elke insert met `crypto.getRandomValues`. Regels zonder sleutel (van vóór v2, of geschreven door oudere code na een rollback) vult de code aan: bij het lezen van de audit van die tenant (in dezelfde transactie) en bij de opruiming (§5.5). Niet in de SQL van de migratie: een migratie wijzigt geen gegevens, en het is niet zeker dat Bunny Database `randomblob` kent (open vraag 3).
+
 Elke `user_id`, `actor_user_id` en `subject_user_id` moet in de code door dezelfde GUID-controle als `oid` (§3.1). Een GUID kan geen `@`, spatie of letter buiten `a–f` bevatten: zo kan er technisch geen naam of e-mailadres in die kolommen.
 
 ### 5.2 Wat er bewust niet in staat
 
 - **Geen naam van de organisatie, geen facturatieadres, btw-nummer of contactpersoon.** Architectuur §7.5 noemt die wel. Ze zijn nodig voor facturatie, niet voor licenties, en horen in de boekhouding (leverancier "Facturatie en mail" in het register, nog te kiezen). Zo bevat deze database **geen enkele naam**, wat de test in §10 eenvoudig en hard maakt. De koppeling gebeurt via `invoice_ref`.
 - Geen IP-adressen, user-agents, tijdstippen van aanmelding (alleen de dag), tokens of claims buiten `tid` en `oid`. Concreet: `seat-bezet` (een aanmelding) staat in `audit_log` met `at` = `<dag>T00:00:00Z`; andere acties (`seat-vrijgegeven` door een beheerder, `seat-verwijderd` door het systeem) zijn geen aanmelding en staan op de minuut (#96).
-- **Restrisico (bewust, #96):** `GET /v1/audit` sorteert op de oplopende `id`. Een `seat-bezet`-regel staat daardoor tussen de `seat-vrijgegeven`-regels van dezelfde dag, en die staan op de minuut. Een beheerder van de klant kan zo de volgorde en een ruw tijdvenster van eerste aanmeldingen afleiden. Opvolging: sorteren binnen een dag op (`at`, `id`), of de regels van een dag samen teruggeven (#20).
+- **Volgorde van de audit (opgelost in #20, gemeld in #96):** `GET /v1/audit` sorteerde op de oplopende `id`, waardoor een `seat-bezet` tussen de vrijgaves op de minuut van dezelfde dag stond. Nu sorteert de API op (`at`, `sort_key`) met een random `sort_key` (§4.6), en is het publieke ID die sleutel. Een `seat-bezet` staat zo altijd onderaan de dag, en er staat nergens nog een ordinale waarde in het antwoord of de cursor.
+  - **Bewuste afwijking** van de letterlijke vraag "(`at`, `id`)": met de autoincrement-`id` in het ID en de cursor zou een beheerder nog altijd uit de volgorde van de ID's afleiden dat een `seat-bezet` tussen twee vrijgaves viel. Sorteren alleen dicht het lek dus niet.
+  - De autoincrement-kolom `id` blijft in de tabel (additief, T11), maar komt nergens meer naar buiten.
 - Geen tabel `admins` (§3.3).
 
 ### 5.3 Bewaartermijnen
@@ -286,27 +330,28 @@ Elke `user_id`, `actor_user_id` en `subject_user_id` moet in de code door dezelf
 ### 5.4 Afgeleide status van een seat
 
 - `vrijgegeven`: `released_on` is ingevuld en ≥ `last_active_on`;
-- anders `inactief`: `last_active_on` < vandaag − 30 dagen (ADR-0005 punt 4);
+- anders `inactief`: `last_active_on` < vandaag − 30 dagen (ADR-0005 punt 4). Een seat is dus nog `actief` op dag 30 na de laatste aanmelding, en komt vrij op **dag 31** (B-28). De simulator `docs/seats.html` volgt dezelfde regel (test SL8);
 - anders `actief`.
 
-Tellen gebeurt bij het lezen. Er is geen achtergrondtaak die seats "vrijzet".
+Tellen gebeurt bij het lezen. Er is geen achtergrondtaak die seats "vrijzet". "Vandaag" is de **UTC-dag**: in België valt een seat dus rond 01:00 of 02:00 uit de telling, niet om middernacht. Dat is aanvaard (bouwplan #20) en geldt voor elke telling (§4.3, §4.4, §4.7).
 
 ### 5.5 Opruimen en migraties zonder cron en zonder CI-toegang
 
 - **Migraties** zitten in de code (`src/db/migrations.ts`, genummerd en alleen **additief**: nieuwe tabellen, kolommen of indexen). Bij het eerste request van een isolate past de API ontbrekende migraties toe in een transactie, idempotent via `schema_migrations`. Een migratie die kolommen verwijdert of hernoemt, is verboden zolang de vorige versie nog terug moet kunnen (§8.2). Zo heeft CI **nooit** databasegegevens nodig.
-- **Opruimen:** hoogstens één keer per uur per isolate, na een succesvol antwoord, voert de API de verwijderingen van §5.3 uit (`DELETE … WHERE last_active_on < ?` enz.). Er is geen cron nodig. Gevolg: zonder enig verkeer gebeurt er geen opruiming, maar zonder verkeer komen er ook geen gegevens bij (aanvaard).
+- **Opruimen:** hoogstens één keer per uur per isolate, na een succesvol antwoord, voert de API de verwijderingen van §5.3 uit (`DELETE … WHERE last_active_on < ?` enz.), en vult ze hoogstens 500 ontbrekende `sort_key`'s aan (§5.1). Er is geen cron nodig.
+- **Gelijktijdige migraties:** binnen de transactie van een migratie kijkt de API opnieuw of de versie al in `schema_migrations` staat. Zo botsen twee isolates die tegelijk starten niet op `ALTER TABLE … ADD COLUMN`, dat geen `IF NOT EXISTS` kent. Gevolg: zonder enig verkeer gebeurt er geen opruiming, maar zonder verkeer komen er ook geen gegevens bij (aanvaard).
 
 ## 6. Foutcodes
 
 | HTTP | `code` | Wanneer |
 |---|---|---|
 | 400 | `ongeldig-verzoek` | Onbekend veld, onbekende/dubbele/ongeldige queryparameter, ongeldig pad-ID, body die niet leeg of `{}` is |
-| 401 | `ongeldig-sso-token` | Geen, kapot, vervalst, verlopen token; verkeerde `iss`, `aud`, `ver`, `scp` of header |
+| 401 | `ongeldig-sso-token` | Geen, kapot, vervalst, verlopen token; verkeerde `iss`, `aud`, `ver`, `scp` of header. Op §4.7: geen of een verkeerde dienstsleutel |
 | 403 | `geen-app-rol` | Geldig token zonder de vereiste rol |
 | 403 | `tenant-onbekend` | `tid` niet gekend |
 | 403 | `geen-abonnement` | Tenant zonder abonnement |
 | 403 | `licentie-verlopen` | Na `graceUntil` of opgezegd en voorbij het einde |
-| 403 | `origin-niet-toegelaten` | Preflight of request met een niet-toegelaten `Origin` |
+| 403 | `origin-niet-toegelaten` | Preflight of request met een niet-toegelaten `Origin`; op §4.7 elke preflight en elke `Origin` |
 | 404 | `niet-gevonden` | Onbekend pad, of seat niet in deze tenant |
 | 405 | `methode-niet-toegelaten` | Bekend pad, verkeerde methode |
 | 413 | `te-groot` | Body > 2 KB of URL > 2 KB |
@@ -314,7 +359,7 @@ Tellen gebeurt bij het lezen. Er is geen achtergrondtaak die seats "vrijzet".
 | 429 | `te-veel-verzoeken` | Rate limit (§7.2), met `Retry-After` in seconden |
 | 431 | `te-groot` | `Authorization` > 8 KB |
 | 500 | `interne-fout` | Onverwacht. Nooit details |
-| 503 | `tijdelijk-niet-beschikbaar` | JWKS van Microsoft niet bereikbaar, database niet bereikbaar, tekensleutel niet in de JWKS |
+| 503 | `tijdelijk-niet-beschikbaar` | JWKS van Microsoft niet bereikbaar, database niet bereikbaar, tekensleutel niet in de JWKS; op §4.7 ook een dienstsleutel die niet (geldig) geconfigureerd is |
 
 `401` krijgt `WWW-Authenticate: Bearer`. De client (`@binnenzak/license`) behandelt 401/403 als `server-weigert` en houdt de gecachete token (spec licentietoken §8): niemand wordt midden in het werk buitengesloten.
 
@@ -326,14 +371,15 @@ Tellen gebeurt bij het lezen. Er is geen achtergrondtaak die seats "vrijzet".
   - `r` is het **routesjabloon**, nooit het echte pad (geen seat-ID's in logs). Onbekend pad: `"r": "?"`.
   - `tr` = de eerste 12 hexadecimale tekens van HMAC-SHA-256(`tenants.id`, `LOG_PEPPER`), of afwezig vóór de tenantcontrole. In de code met het voorvoegsel `log:` vóór het ID (domeinscheiding: dezelfde pepper dient ook voor de rate limiting).
   - Bij een onverwachte fout (500, of 503 door de database) komt er een sleutel `e` bij met alleen het type (`e.name`). Een ontbrekende configuratie geeft één regel `{ "t", "cfg": <naam> }` (§9).
-- **Nooit:** headers, `Authorization`, body, queryparameters, IP-adres, user-agent, `oid`, Entra-`tid`, claims, foutdetails van derden. Een uitzondering (exception) logt alleen het type (`e.name`), niet de boodschap.
+  - Het interne endpoint (§4.7) logt als `"r": "/v1/intern/staffels"`, **zonder** `tr`: het antwoord gaat over meerdere tenants. De interne tenant-ID's uit het antwoord komen niet in de log.
+- **Nooit:** headers, `Authorization`, de dienstsleutel, body, queryparameters, IP-adres, user-agent, `oid`, Entra-`tid`, claims, foutdetails van derden. Een uitzondering (exception) logt alleen het type (`e.name`), niet de boodschap.
 - Logging van de Pull Zone voor `api.binnenzak.be` staat **uit**, zoals voor de app (B-23). Wat Edge Scripting zelf logt (en waar, hoe lang) is Q-03 vraag 4: zolang dat niet beantwoord is, gaat de API niet live (§8.1).
 
 ### 7.2 Rate limiting
 
 Twee lagen, zonder nieuwe leverancier:
 1. **Vóór de tokenvalidatie,** per isolate in het geheugen: hoogstens 30 requests per minuut per sleutel = HMAC(IP, `LOG_PEPPER`), nooit bewaard of gelogd. Dat is zwak (elke isolate telt apart), maar beschermt de dure stappen (JWKS ophalen, RSA-verificatie) tegen een eenvoudige flood. Hoogstens 10.000 tellers per isolate; daarboven verdwijnt de minst recent gebruikte teller (LRU), nooit alle tellers tegelijk (#96). Restrisico: meer dan 10.000 IP's per minuut kunnen tellers verdringen; laag 2 blijft gelden.
-2. **Na de tokenvalidatie,** in `rate_limits`: `POST /v1/token` hoogstens **20 per uur per (tenant, oid)**, de beheer-endpoints samen hoogstens **300 per uur per (tenant, oid)**. Vaste vensters van een uur. De bucket is `token:` of `admin:` gevolgd door een HMAC van (tenant, oid) met `LOG_PEPPER`, zodat deze tabel geen tweede leesbare kopie van de `oid` bevat.
+2. **Na de tokenvalidatie,** in `rate_limits`: `POST /v1/token` hoogstens **20 per uur per (tenant, oid)**, de beheer-endpoints samen hoogstens **300 per uur per (tenant, oid)**, het interne endpoint hoogstens **60 per uur per dienstsleutel** (bucket `intern:`, §4.7). Vaste vensters van een uur. De bucket is `token:` of `admin:` gevolgd door een HMAC van (tenant, oid) met `LOG_PEPPER`, zodat deze tabel geen tweede leesbare kopie van de `oid` bevat.
 
 Uitwerking (#18): het IP komt uit de header die Bunny aan de rand zet (`CDN-ClientIP`, te bevestigen bij Bunny), nooit uit `X-Forwarded-For`. Zonder IP geldt laag 1 niet: een gedeelde teller zou één aanvaller toelaten iedereen buiten te sluiten.
 
@@ -352,7 +398,7 @@ Bunny Shield (WAF, rate limiting aan de rand) is een alternatief, maar is een an
 - **Geen eigen cryptografie:** RSA-verificatie, ECDSA-tekenen, HMAC en random-ID's allemaal via WebCrypto (`crypto.getRandomValues` voor ID's, 16 bytes).
 - **SQL:** alleen geparametriseerde queries. Geen stringconcatenatie met invoer.
 - **Geen nieuwe runtime-dependency** als de client van Bunny Database het toelaat (open vraag 3). Is er een client-bibliotheek nodig, dan motiveert de PR ze (licentie, onderhouden, geen telemetrie, geen netwerk buiten de database).
-- **Netwerk vanuit de API:** alleen `login.microsoftonline.com` (JWKS) en de database. Geen ander domein.
+- **Netwerk vanuit de API:** alleen `login.microsoftonline.com` (JWKS) en de database. Geen ander domein. Het interne endpoint (§4.7) is inkomend: de meldingsdienst haalt op, de API verstuurt niets en kent geen mailprovider (ADR-0013 punt 1).
 
 ## 8. Deployment
 
@@ -380,7 +426,8 @@ Tegen `https://api.binnenzak.be` (of de URL in repo-variabele `LICENSE_API_URL`)
 2. `POST /v1/token` zonder `Authorization` geeft `401 ongeldig-sso-token`;
 3. `POST /v1/token` met body `{"x":1}` geeft `400 ongeldig-verzoek`;
 4. `GET /v1/seats?extra=1` zonder token geeft `400` of `401` (nooit `200`), en een preflight van een vreemde origin geeft `403`;
-5. de antwoordheaders bevatten `Cache-Control: no-store` (behalve de JWKS) en geen `Access-Control-Allow-Origin: *` op `/v1/*`.
+5. de antwoordheaders bevatten `Cache-Control: no-store` (behalve de JWKS) en geen `Access-Control-Allow-Origin: *` op `/v1/*`;
+6. `GET /v1/intern/staffels` zonder sleutel geeft `401` (of `503` zolang het secret niet gezet is), nooit `200`; met een `Origin` geeft het `403` zonder CORS-headers.
 
 De smoketest heeft geen geldig Entra-token nodig en raakt dus geen gegevens.
 
@@ -393,8 +440,9 @@ De smoketest heeft geen geldig Entra-token nodig en raakt dus geen gegevens.
 | `LICENSE_SIGNING_JWK` | secret | Privé-JWK (ES256) met `kid` |
 | `LOG_PEPPER` | secret | 32 random bytes, base64url |
 | `DATABASE_URL`, `DATABASE_TOKEN` | secret | Verbinding met Bunny Database (vorm hangt af van open vraag 3) |
+| `MELDINGEN_DIENSTSLEUTEL` | secret, **optioneel** | 32 random bytes, base64url, niet gelijk aan `LOG_PEPPER`. Ook als secret in de meldingsdienst (#101). Blijft leeg tot de meldingsdienst live gaat |
 
-Ontbreekt er één, of is ze ongeldig: elk request `503`, en een logregel met alleen de naam van de ontbrekende variabele.
+Ontbreekt er één, of is ze ongeldig: elk request `503`, en een logregel met alleen de naam van de ontbrekende variabele. Uitzondering: `MELDINGEN_DIENSTSLEUTEL` is alleen voor §4.7 nodig. Ontbreekt ze of is ze ongeldig, dan geeft alleen dat endpoint `503` (fail closed voor die route).
 
 ## 10. Testgevallen
 
@@ -506,6 +554,19 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 - Een rollback blokkeert op een advisory in de productie-dependencies en op malware, ook in een dev-dependency.
 - De privacy-guard scant `services/license-api` (gebeurt al: `services/` zit in de bronscan) en vindt geen domein buiten de allowlist.
 
+### 10.8 Staffels, seat-levensloop en het interne endpoint (#20)
+
+| # | Situatie | Verwacht |
+|---|---|---|
+| ST1–ST8 | Staffelstatus: 25/26/31/32 bij `tot-25`; 124/125/126 bij `tot-100`; 0 actief; onbekende staffel `pilot`; 500/501/625 bij `tot-500` | `binnen`, `overschreden` of `zwaar-overschreden` volgens §4.3; `onbekend` met `tierLimit` `null` |
+| SL1–SL6 | Eerste aanmelding; laatst actief 30 en 31 dagen geleden; vrijgeven; opnieuw aanmelden; de tijdlijn van Jens (laatst actief dag 60) | telt 1; telt mee, telt niet; telt meteen niet; telt weer; vrij op dag 91 |
+| SL7 | Willekeurige seat-sets | `countSeats().active` = aantal `seatStatus === 'actief'` = `active` in §4.7 = `seats.active` in §4.3 |
+| SL8 | Documenttest op `docs/seats.html` | `FREE` = `INACTIVE_AFTER_DAYS + 1` (31), een staffel uit B-29, geen buffer en geen weigering |
+| NB1–NB3 | `tot-25` met 40 actieve seats: een 41e en een bestaande gebruiker | `POST /v1/token` geeft 200; header en claims ongewijzigd (L7) |
+| BH1, BH2 | `GET /v1/tenant` met en zonder abonnement | `tier`, `tierLimit`, `seats.active`, `tierStatus` (S13); zonder abonnement `tierStatus` `null` |
+| AU1–AU6 | Audit: `seat-bezet` tussen vrijgaves op 09:14 en 11:02; ID; cursor over 250 regels met dezelfde `at`; oude numerieke cursor; regel zonder `sort_key`; migratie v2 | `seat-bezet` onderaan de dag, geen ordinale waarde; geen dubbels of ontbrekende; 400; getoond en aangevuld; idempotent, ook bij gelijktijdige isolates |
+| IN1–IN9 | Intern endpoint: juiste sleutel; geen, verkeerde of Entra-sleutel; secret niet gezet of ongeldig; `Origin` of preflight; privacy van antwoord en logs; 61e request per uur; `?x=1` of ongeldige cursor; tenantisolatie; tenant zonder huidig of met verlopen abonnement | 200 met exact vijf sleutels per tenant; 401; 503 alleen hier; 403 zonder CORS; geen `oid`, Entra-`tid`, `s_`-ID of sleutel; 429; 400; eigen seats; niet in de lijst |
+
 ## 11. Open vragen (voor een mens)
 
 1. **`Binnenzak.Admin` als app-rol** in plaats van een tabel `admins` (architectuur §7.5). Akkoord? Gevolg: IT van de klant wijst ook de beheerders toe in Entra.
@@ -515,3 +576,4 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 5. **Organisatienaam en facturatiegegevens** buiten deze database (§5.2), in afwijking van architectuur §7.5. Akkoord?
 6. **Edge Scripting en `new Function`/`eval`:** onbekend of de runtime dat toelaat. Daarom gebruikt de runtime geen ajv (geen gegenereerde code), maar een handgeschreven whitelist-validator; ajv dient alleen in de tests om te controleren dat de API en de OpenAPI overeenkomen.
 7. **Publicatie van de OpenAPI** (acceptatiecriterium "gereviewd en gepubliceerd"): voorstel is het bestand in de publieke repo, plus `GET /openapi.yaml` op de API **niet** (geen extra oppervlak). Volstaat publicatie in de repo?
+8. **Interne staffels (#20):** (a) de random `sort_key` in plaats van de letterlijke (`at`, `id`) uit de review van #96 (§5.2); (b) `401 ongeldig-sso-token` voor een slechte dienstsleutel, of een aparte foutcode `ongeldige-dienstsleutel`; (c) tenants met een verlopen abonnement (na de gratie) zitten niet in §4.7. Graag een bevestiging bij de review.
