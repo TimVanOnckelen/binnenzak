@@ -569,11 +569,11 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 
 ## 11. Open vragen (voor een mens)
 
-1. **`Binnenzak.Admin` als app-rol** in plaats van een tabel `admins` (architectuur §7.5). Akkoord? Gevolg: IT van de klant wijst ook de beheerders toe in Entra.
-2. **Bewaartermijn van het audit-log:** 13 maanden is een voorstel (een jaar terugkijken plus een maand marge). Geen ADR of beslissing legt dit vast. Graag een beslissing (B-xx), ook voor de DPIA (#32).
+1. ✅ **Beslist (B-38):** app-rol in Entra. **`Binnenzak.Admin` als app-rol** in plaats van een tabel `admins` (architectuur §7.5). Akkoord? Gevolg: IT van de klant wijst ook de beheerders toe in Entra.
+2. ✅ **Beslist (B-33):** 13 maanden. **Bewaartermijn van het audit-log:** 13 maanden is een voorstel (een jaar terugkijken plus een maand marge). Geen ADR of beslissing legt dit vast. Graag een beslissing (B-xx), ook voor de DPIA (#32).
 3. **Bunny Database:** we weten niet zeker of het product algemeen beschikbaar is, welk protocol de client gebruikt (libSQL over HTTP?), of het `STRICT`-tabellen en `ON CONFLICT … DO UPDATE` ondersteunt, en of uitvoering en opslag tot de EU/EER te beperken zijn (Q-03 vraag 3). Dat moet geverifieerd worden **vóór** de bouw van `src/db/bunny.ts`. Is het antwoord negatief: terugval Scaleway (ADR-0010), met dezelfde repository-interface.
 4. **Deploysleutel van Bunny:** bestaat er een sleutel die alleen één Edge Script kan bijwerken? Zo niet, dan krijgt GitHub een account-API-sleutel waarmee ook de Pull Zone (logging, routingfilter, headers) te wijzigen is. Dat verruimt de uitzondering voor GitHub in het register, en vraagt een beslissing van de PO.
-5. **Organisatienaam en facturatiegegevens** buiten deze database (§5.2), in afwijking van architectuur §7.5. Akkoord?
+5. ✅ **Beslist (B-41):** apart houden. **Organisatienaam en facturatiegegevens** buiten deze database (§5.2), in afwijking van architectuur §7.5. Akkoord?
 6. **Edge Scripting en `new Function`/`eval`:** onbekend of de runtime dat toelaat. Daarom gebruikt de runtime geen ajv (geen gegenereerde code), maar een handgeschreven whitelist-validator; ajv dient alleen in de tests om te controleren dat de API en de OpenAPI overeenkomen.
-7. **Publicatie van de OpenAPI** (acceptatiecriterium "gereviewd en gepubliceerd"): voorstel is het bestand in de publieke repo, plus `GET /openapi.yaml` op de API **niet** (geen extra oppervlak). Volstaat publicatie in de repo?
+7. ✅ **Beslist (B-43):** in de repo én als `GET /openapi.yaml` op de API, afwijkend van het voorstel hieronder. **Publicatie van de OpenAPI** (acceptatiecriterium "gereviewd en gepubliceerd"): voorstel is het bestand in de publieke repo, plus `GET /openapi.yaml` op de API **niet** (geen extra oppervlak). Volstaat publicatie in de repo?
 8. **Interne staffels (#20):** (a) de random `sort_key` in plaats van de letterlijke (`at`, `id`) uit de review van #96 (§5.2); (b) `401 ongeldig-sso-token` voor een slechte dienstsleutel, of een aparte foutcode `ongeldige-dienstsleutel`; (c) tenants met een verlopen abonnement (na de gratie) zitten niet in §4.7. Graag een bevestiging bij de review.

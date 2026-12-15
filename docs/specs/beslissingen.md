@@ -103,6 +103,25 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 |---|---|---|
 | B-31 | **De website binnenzak.be volgt richting B, "De binnenzak"** (gekozen door de PO op 2026-12-15 uit drie richtingen, [design-canvas](https://claude.ai/artifact/SAYY2WAWd6eTAfDday63B3)). De hero is een opengeslagen jas in `merk` met de voering in `voering` en een briefje in de zak, met de kop "Wat in je binnenzak zit, is van jou." Daarna volgen de app-familie met de vier voeringen, een vergelijking "Wie ziet wat?", een donker blok voor IT en DPO ("Nagaan in plaats van geloven"), de prijzen zonder bedragen en een voettekst. | Het design is richtinggevend, de spec (#110) beslist. Op de echte site gelden de regels van ADR-0014 (nog voorgesteld, PR #113) en #110: het lettertype wordt zelf gehost (het design laadt het via Google Fonts, dat mag alleen op het canvas), er zijn geen inline stijlen (één extern CSS-bestand met de tokens uit `@binnenzak/ui`) en de illustratie is een lokaal SVG-bestand. Elke belofte in de teksten krijgt een bron (#111). Apps die nog niet bestaan, krijgen geen verzonnen naam. |
 
+## Quiz van 15 december 2026
+
+Beslist door de PO in een quiz op 15 december 2026.
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-32 | **Hoogstens 3 lokale back-ups per plan.** Komt er een vierde bij, dan valt de oudste weg. | #76, randgeval 4. Geen bewaartermijn in dagen. |
+| B-33 | **Het audit-log van de licentie-API wordt 13 maanden bewaard** (een jaar terugkijken plus een maand marge). | `licentie-api.md` §5.3 en §11 punt 2. Zo opnemen in de DPIA (#32). |
+| B-34 | **Een oude publieke sleutel van het licentietoken blijft 21 dagen in de JWKS** na een sleutelwissel. | `licentietoken.md`, open vraag 3. Dekt een toestel dat drie weken offline was. |
+| B-35 | **Een plan-bestand groter dan 30 MB wordt geweigerd** (`te-groot`). | `bestandsformaat.md` §6. |
+| B-36 | **Een versleuteld bestand mag hoogstens 2.000.000 PBKDF2-iteraties vragen.** Meer wordt geweigerd als ongeldig bestand. | `MAX_ITERATIONS` in de versleuteling (#12, PR #77). Een vervalst bestand laat de tab zo hoogstens enkele seconden hangen. Geen annuleerknop nodig. |
+| B-37 | **De onafhankelijke security-review van de versleuteling volgt na de pilot**, vóór een bredere uitrol. De PO aanvaardt het risico dat de pilot draait met alleen de interne reviews (code, privacy, toegankelijkheid). | #12 kan gemerged worden. De review en de manuele passkey-tests op echte toestellen worden een apart issue. Geen bredere uitrol zonder die review. |
+| B-38 | **Beheerders van een organisatie krijgen de app-rol `Binnenzak.Admin` in Entra.** binnenzak bewaart geen lijst met beheerders. | `licentie-api.md` §11 punt 1, architectuur §7.5. IT van de klant wijst de beheerders toe. |
+| B-39 | **Wie nooit een geldig licentietoken had** (eerste start offline, of cache kapot en offline), **start in alleen-lezen.** | `licentietoken.md`, open vraag 1. Lezen en exporteren kan altijd (ADR-0007). |
+| B-40 | **Een organisatiegebruiker in alleen-lezen mag zich afmelden en verder werken in de gratis lokale versie** (B-10). | `licentietoken.md`, open vraag 2. De app houdt dat niet tegen. |
+| B-41 | **De organisatienaam en de facturatiegegevens staan niet in de licentiedatabase**, maar in de boekhouding en de meldingsdienst (ADR-0013). De licentiedatabase kent alleen pseudonieme tenant-ID's. | `licentie-api.md` §5.2 en §11 punt 5. |
+| B-42 | **Geen bescherming tegen een teruggezette klok in v1.** | `licentietoken.md`, open vraag 4. Het gaat om de licentie, niet om de veiligheid van gegevens. |
+| B-43 | **De OpenAPI-beschrijving staat in de publieke repo én op de API zelf** (`GET /openapi.yaml`). | `licentie-api.md` §11 punt 7. Een statisch antwoord zonder inhoud of authenticatie. Wel met dezelfde security headers en rate limiting als de rest van de API. Apart issue. |
+
 ## Scope van de pilot (eerste betaalde versie)
 
 Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
