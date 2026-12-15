@@ -85,7 +85,10 @@
 | Zin of blok | Bron |
 |---|---|
 | Doel WCAG 2.2 AA, axe-core in CI, toetsenbordbediening, leesweergave | B-09, #29, `apps/gezinsplan/e2e/toegankelijkheid.spec.ts` |
-| Handmatige tests nog niet afgerond, dus "gedeeltelijk toegankelijk" | #29 (open punten) |
+| De automatische controle (axe) draait in onze testomgeving (CI, bij GitHub), alleen met verzonnen voorbeeldgegevens; het controleprogramma stuurt zelf niets door | de CI-config (`.github/workflows/`, e2e met `@axe-core/playwright`, lokaal in de testbrowser); `leveranciers.md`, tabel Gedocumenteerde uitzonderingen (GitHub: alleen broncode en issues, geen klantdata), ADR-0010 regel 3 |
+| De sluitknop van een melding is op touch minstens 44 x 44 px (geen open punt meer); een geweigerde afbeelding wordt aangekondigd en aan de knop gekoppeld; meldingen staan binnen een open venster met uitleg | `toegankelijkheid.spec.ts` (touch-meting op 390 px, geweigerde afbeelding), `InfoDialog.test.tsx`, WCAG 2.5.8, 3.3.1, 4.1.3 |
+| Vakjargon uitgelegd in gewone taal (EN 301 549, WCAG, axe, Safari op iPhone en iPad, sneltoets) | `website.md` §3 (teksten in gewone taal) |
+| Handmatige tests nog niet afgerond (NVDA, JAWS, VoiceOver, 200 % zoom, Safari op iPhone en iPad), dus "gedeeltelijk toegankelijk"; de sluitknop die als onderdeel van de melding wordt voorgelezen | #29 en zijn comments (open punten) |
 | Contact via hallo@binnenzak.be | §6.4 |
 
 ## `/prijzen.html`

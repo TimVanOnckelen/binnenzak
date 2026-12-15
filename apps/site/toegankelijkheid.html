@@ -17,13 +17,13 @@
     <p>Laatst bijgewerkt: 15/12/2026.</p>
     <section class="blok">
       <h2>Ons doel</h2>
-      <p>We willen dat binnenzak en Gezinsplan bruikbaar zijn voor iedereen, ook met een schermlezer, met alleen het toetsenbord, bij sterk uitvergrote tekst of op een telefoon. Ons doel is de Europese norm EN 301 549, die verwijst naar de richtlijnen WCAG 2.2 op niveau AA.</p>
+      <p>We willen dat binnenzak en Gezinsplan bruikbaar zijn voor iedereen, ook met een schermlezer, met alleen het toetsenbord, bij sterk uitvergrote tekst of op een telefoon. Ons doel is de Europese norm voor toegankelijkheid (EN 301 549). Die verwijst naar de internationale richtlijnen voor toegankelijke websites (WCAG 2.2, niveau AA).</p>
       <p>Dit geldt voor deze website en voor de app Gezinsplan.</p>
     </section>
     <section class="blok">
       <h2>Hoe we het nagaan</h2>
       <ul>
-        <li>Bij elke wijziging draait een automatische controle (axe-core) op de hoofdschermen van de app en op elke pagina van deze website. Ze draait in de testbrowser op ons eigen toestel en stuurt niets naar een server.</li>
+        <li>Bij elke wijziging draait een programma dat automatisch controleert (axe) op de hoofdschermen van de app en op elke pagina van deze website. De controle draait in onze testomgeving (CI, bij GitHub), alleen met verzonnen voorbeeldgegevens. Het controleprogramma stuurt zelf niets door.</li>
         <li>De hele app, ook de mindmap, is met het toetsenbord te bedienen. In de mindmap verplaats je met de pijltjestoetsen, bewerk je met Enter en verwijder je met Delete. Naast de mindmap is er een leesweergave als lijst, voor schermlezers.</li>
         <li>Elk element met focus heeft een zichtbare focusring, in het donkere en het lichte thema.</li>
         <li>Sleepbewegingen hebben een alternatief zonder slepen: verplaatsknoppen en het toetsenbord.</li>
@@ -31,14 +31,12 @@
     </section>
     <section class="blok">
       <h2>Stand van zaken</h2>
-      <p>We beweren niet dat alles volledig voldoet. Een automatische controle vindt maar een deel van de problemen. De handmatige tests met de schermlezers NVDA en VoiceOver, met zoom tot 200 % en op iOS Safari zijn nog niet allemaal afgerond. Tot dat gebeurd is, noemen we de app <strong>gedeeltelijk toegankelijk</strong>.</p>
-      <h3>Wat nog open staat</h3>
+      <p>We beweren niet dat alles volledig voldoet. Een automatische controle vindt maar een deel van de problemen. De handmatige tests zijn nog niet allemaal afgerond: met de schermlezers NVDA, JAWS en VoiceOver (programma's die het scherm voorlezen), met inzoomen tot 200 % en met Safari op iPhone en iPad. Tot dat gebeurd is, noemen we de app <strong>gedeeltelijk toegankelijk</strong>.</p>
+      <h3>Wat nog te testen is</h3>
       <ul>
-        <li>De sneltoets Alt+Shift+M naar de nieuwste melding is nog niet getest met NVDA, JAWS en VoiceOver.</li>
-        <li>Meldingen zijn nog niet nagekeken bij 200 % zoom en op iOS Safari.</li>
-        <li>Een melding terwijl het venster met uitleg en verklaringen openstaat, is mogelijk niet zichtbaar.</li>
-        <li>De sluitknop van een melding is op een touchscreen nog kleiner dan 44 x 44 pixels (WCAG 2.5.8).</li>
-        <li>Bij een geweigerde afbeelding in de editor is de foutmelding nog niet gekoppeld aan het veld, zodat een schermlezer ze niet samen met het veld voorleest (WCAG 3.3.1).</li>
+        <li>De sneltoets Alt+Shift+M (houd Alt en Shift ingedrukt en druk op M) springt naar de nieuwste melding. Die is nog niet getest met NVDA, JAWS en VoiceOver, en niet op een Mac-toetsenbord.</li>
+        <li>Meldingen zijn nog niet nagekeken bij inzoomen tot 200 % en met Safari op iPhone en iPad.</li>
+        <li>De sluitknop van een melding wordt nog voorgelezen als onderdeel van de melding zelf.</li>
       </ul>
     </section>
     <section class="blok">
