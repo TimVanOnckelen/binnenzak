@@ -7,7 +7,7 @@ import geenHardeTeksten from './eslint-rules/geen-harde-teksten.js'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', '.claude']),
+  globalIgnores(['dist', 'apps/*/dist', '.claude']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -45,9 +45,46 @@ export default defineConfig([
   {
     // Alle UI-teksten komen uit nl-BE.json (B-07, #15).
     files: ['apps/*/src/**/*.{ts,tsx}', 'packages/ui/src/**/*.{ts,tsx}'],
-    ignores: ['**/*.test.{ts,tsx}', 'apps/gezinsplan/src/i18n/**', 'apps/gezinsplan/src/types/planDSL.ts'],
+    ignores: ['**/*.test.{ts,tsx}', 'apps/gezinsplan/src/i18n/**', 'apps/shell/src/i18n/**', 'apps/gezinsplan/src/types/planDSL.ts'],
     plugins: { binnenzak: { rules: { 'geen-harde-teksten': geenHardeTeksten } } },
     rules: { 'binnenzak/geen-harde-teksten': 'error' },
+  },
+  {
+    // De shell heeft geen netwerkcode (#106, ADR-0001, shell.md §10.2). Shell en apps delen één
+    // origin en dus één opslag: een verzoek vanuit de shell kan de opslag van elke app lekken. De
+    // CSP blijft de echte grens; dit is een vangnet bij het schrijven, naast de privacy-guard en
+    // apps/shell/src/geenNetwerk.test.ts. Alleen src/session/ (#107: aanmelden en licentie) krijgt
+    // later een uitzondering, met een eigen review.
+    files: ['apps/shell/src/**/*.{ts,tsx}'],
+    ignores: ['apps/shell/src/session/**'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
+          name,
+          message: 'Geen netwerkcode in de shell (#106, ADR-0001).',
+        })),
+      ],
+      'no-restricted-properties': [
+        'error',
+        ...['window', 'globalThis', 'self'].flatMap((object) =>
+          ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((property) => ({
+            object,
+            property,
+            message: 'Geen netwerkcode in de shell (#106, ADR-0001).',
+          })),
+        ),
+      ],
+      'no-restricted-syntax': [
+        'error',
+        { selector: "MemberExpression[property.name='sendBeacon']", message: 'Geen sendBeacon in de shell (#106, ADR-0001).' },
+        {
+          selector: 'ImportExpression > Literal[value=/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i]',
+          message: 'Geen import() van een URL in de shell (#106, ADR-0001).',
+        },
+        { selector: 'ImportExpression > :not(Literal)', message: 'Alleen import() met een vaste, relatieve module in de shell (#106).' },
+      ],
+    },
   },
   {
     // CI-scripts (privacy-guard) draaien in Node, niet in de browser.
