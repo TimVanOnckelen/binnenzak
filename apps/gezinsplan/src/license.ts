@@ -100,6 +100,9 @@ export interface OrganisationLicenseOptions {
   session?: LicenseSession
 }
 
+/** Gestuurd door usePlanStore.wipe: alles op dit toestel is gewist. */
+export const WIPED_EVENT = 'binnenzak:gewist'
+
 /** Maakt een sessie met de echte cache en de echte API. */
 export function createAppLicenseSession({ getSsoToken, shared, expected }: Omit<OrganisationLicenseOptions, 'session'>): LicenseSession {
   if (shared) {
@@ -107,9 +110,18 @@ export function createAppLicenseSession({ getSsoToken, shared, expected }: Omit<
     // dit is een tweede slot.
     createLicenseCache(getLocalStorage()).clear()
   }
+  const cache = createLicenseCache(shared ? null : getLocalStorage())
+  // Na "Alles wissen" mag een latere vernieuwing de token (met pseudonieme sub/tid) niet opnieuw
+  // in localStorage zetten: vanaf dan alleen nog in het geheugen, tot het tabblad sluit (ADR-0001).
+  if (typeof window !== 'undefined') {
+    window.addEventListener(WIPED_EVENT, () => {
+      cache.clear()
+      cache.toMemoryOnly()
+    })
+  }
   return createLicenseSession({
     app: APP_ID,
-    cache: createLicenseCache(shared ? null : getLocalStorage()),
+    cache,
     fetchToken: () => fetchLicenseToken({ fetch: (...args) => window.fetch(...args), getSsoToken }),
     expected,
   })
