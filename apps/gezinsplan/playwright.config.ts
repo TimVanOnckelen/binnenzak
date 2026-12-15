@@ -64,7 +64,7 @@ export default defineConfig({
       timeout: 120_000,
     },
     {
-      command: `npx vite build && npx vite preview --port ${PORT_GEDEELD} --strictPort`,
+      command: `npx vite build && npx vite preview --port ${PORT_GEDEELD} --strictPort --bypass-lock`,
       url: `http://localhost:${PORT_GEDEELD}`,
       env: { BINNENZAK_CONFIG: 'e2e/fixtures/config.gedeeld.json', BINNENZAK_OUTDIR: OUTDIR_GEDEELD },
       reuseExistingServer: !process.env.CI,
