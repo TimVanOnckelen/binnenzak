@@ -34,13 +34,14 @@ Platte `.html`-bestanden in de root van de site, geen mappen per pagina. Waarom:
 | `/begeleiders.html` | Voor begeleiders | BG | Wat je kan doen, waar je plan staat (op dit toestel of in de cloud van je organisatie, nooit bij ons), wat "gedeeld toestel" betekent, gratis beginnen zonder account | #111 |
 | `/privacy.html` | Hoe binnenzak met gegevens omgaat | BG, DPO | De kern van ADR-0001 in gewone taal, plus **wat deze website zelf verwerkt** (§3.3) | #111 |
 | `/it-en-dpo.html` | Voor IT en DPO | IT, DPO | "Nagaan in plaats van geloven": headers, netwerktab, broncode, leveranciers, de IT-handleiding Microsoft 365 | #111 |
-| `/dpia.html` | Documenten voor je DPIA | DPO | De documenten uit #32, als statische bestanden op `binnenzak.be`. Zolang ze niet juridisch goedgekeurd zijn: "beschikbaar op aanvraag via mail" | #111, #32 |
+| `/leveranciers.html` | Onze leveranciers | DPO, IT | Publieke versie van het leveranciersregister (B-45): per leverancier de entiteit en het land, waarvoor, welke gegevens en de stand van de toets in gewone taal. **Geen configuratiedetails** (sleutels, secrets, namen van zones of interne instellingen) | #111 |
+| `/dpia.html` | Documenten voor je DPIA | DPO | De documenten uit #32, als statische bestanden op `binnenzak.be`. Zolang ze niet juridisch goedgekeurd zijn: "beschikbaar zodra ze juridisch goedgekeurd zijn"; de pagina zegt dat ze er nog niet zijn. Het contact via mail blijft (§6.4) | #111, #32 |
 | `/prijzen.html` | Prijzen | DIR | Gratis voor de lokale versie (B-10), staffels voor organisaties (B-29), **zonder bedragen** tot Q-01 beslist is (§4.3) | #111, #33 |
 | `/404.html` | Pagina niet gevonden | iedereen | Link naar de start | #110 |
 
 Op elke pagina:
 
-- **Kop:** logo (lokaal SVG), de navigatie naar de zes pagina's hierboven, en de knop "Open Gezinsplan" (`<a href="https://app.binnenzak.be/">`).
+- **Kop:** logo (lokaal SVG), de navigatie naar de zeven pagina's hierboven, en de knop "Open Gezinsplan" (`<a href="https://app.binnenzak.be/">`).
 - **Voet:** het contactadres als `mailto:`-link (§6.4), de link naar de broncode zodra #8 dat toelaat (B-12), en een link naar `/privacy.html`.
 
 **Bewust niet in de sitemap:** een contactformulier, een nieuwsbrief, een demo-aanvraag, een blog, een zoekfunctie, een taalwissel (§7), een loginknop anders dan de link naar de app.
@@ -51,7 +52,7 @@ Op elke pagina:
 
 ### 3.1 Regel
 
-Een **belofte** is elke zin die zegt wat binnenzak wel of niet doet met gegevens, waar iets draait, of wat iets kost. Een belofte mag alleen op de site als ze **letterlijk** gedekt is door een bron hieronder. Een nieuwe belofte vraagt eerst een rij in deze tabel (via een PR op deze spec), daarna pas de tekst. De PR van #111 bevat per pagina een tabel "zin → bron".
+Een **belofte** is elke zin die zegt wat binnenzak wel of niet doet met gegevens, waar iets draait, of wat iets kost. Een belofte mag alleen op de site als ze **letterlijk** gedekt is door een bron hieronder. Een nieuwe belofte vraagt eerst een rij in deze tabel (via een PR op deze spec), daarna pas de tekst. Per pagina staat de tabel "zin → bron" in [`website-bronnen.md`](website-bronnen.md).
 
 ### 3.2 Toegelaten beloftes
 
@@ -63,21 +64,22 @@ Een **belofte** is elke zin die zegt wat binnenzak wel of niet doet met gegevens
 | P4 | De app praat rechtstreeks met de cloud van je organisatie, niet via ons. | ADR-0002 | `/it-en-dpo` |
 | P5 | Op een gedeeld toestel blijft er niets achter; de organisatie zet dat aan. | ADR-0007, B-01 | `/begeleiders`, `/it-en-dpo` |
 | P6 | Geen analytics en geen trackers, ook niet op deze website. | ADR-0001, ADR-0014 punt 2 | `/privacy`, `/it-en-dpo` |
-| P7 | Onze hosting is Europees (Bunny.net, Slovenië), met servers enkel in de EU/EER. | ADR-0010, B-23, register | `/privacy`, `/it-en-dpo` |
-| P8 | We houden een leveranciersregister bij, met de uitzonderingen (GitHub, Anthropic, npm, Let's Encrypt) en waarom. Het register is **nog niet publiek**: tot het samen met de broncode openbaar wordt (#8, B-12), is het op aanvraag via mail. Pas als het publiek staat, zegt de site "publiek register" en komt er een link (acceptatiecriterium #111). De site zegt nooit zonder voorbehoud "we werken met Europese leveranciers" zolang P15 een open leverancier noemt. | ADR-0010 (regel 1), register, B-12 | `/privacy`, `/it-en-dpo` |
-| P9 | Voor de licentie verwerken we alleen pseudonieme gegevens (tenant-ID, gebruikers-ID), en daarvoor is er een verwerkersovereenkomst. | ADR-0005, architectuur §10, B-41 | `/it-en-dpo`, `/dpia` |
+| P7 | Onze hosting is Bunny.net (Slovenië), met de levering beperkt tot de EU/EER. De toets van Bunny.net (E1 tot E5) loopt nog en de tekst zegt dat. De site noemt Bunny.net niet "Europees" zonder dat voorbehoud. | ADR-0010, B-23, register | `/privacy`, `/it-en-dpo` |
+| P8 | We houden een leveranciersregister bij, met de uitzonderingen (GitHub, Anthropic, npm, Let's Encrypt) en waarom. Een publieke versie, **zonder configuratiedetails**, staat op `/leveranciers.html` (B-45), vóór de repo publiek is (#8, B-12). De site linkt ernaar vanaf `/privacy` en `/it-en-dpo`. De site zegt "publiek register" alleen in een zin die naar `/leveranciers.html` linkt. De site zegt nooit zonder voorbehoud "we werken met Europese leveranciers" of "elke leverancier moet Europees zijn": dat is **onze regel** (ADR-0010), geen vaststelling, zolang het register ⏳ toont bij een leverancier die al in gebruik is (Bunny.net, Vimexx) of nog niet gekozen is (P15). | ADR-0010 (regel 1), register ([`leveranciers.md`](leveranciers.md)), B-12, B-45 | `/privacy`, `/it-en-dpo`, `/leveranciers` |
+| P9 | Voor de licentie bewaren we alleen een code van de organisatie (tenant-ID) en een code per gebruiker (gebruikers-ID), geen namen of e-mailadressen. In gewone taal, zonder het jargon "pseudoniem", "tenant-ID" of "gebruikers-ID". Een verwerkersovereenkomst is nodig en wordt afgesloten vóór de licentie live gaat (de licentie-API gaat pas live na de volledige toets, `leveranciers.md`). | ADR-0005, architectuur §10, B-41 | `/`, `/privacy`, `/it-en-dpo`, `/dpia` |
 | P10 | De gratis lokale versie is gratis, zonder account. Organisaties betalen. | B-10 | `/`, `/prijzen` |
-| P11 | De staffels voor organisaties zijn tot 25, tot 100 en tot 500 actieve gebruikers. | B-29, `licentietoken.md` | `/prijzen` |
-| P12 | De broncode is openbaar en na te kijken (Functional Source License). Pas online als #8 en de juridische check van B-12 dat toelaten. | ADR-0009, B-12 | `/it-en-dpo` |
+| P11 | Er zijn drie prijsklassen naar het aantal actieve gebruikers: tot 25, tot 100 en tot 500 (op de site: "prijsklasse", niet "staffel"). | B-29, `licentietoken.md` | `/prijzen` |
+| P12 | We willen de broncode openbaar maken onder de Functional Source License, **voorwaardelijk**: pas zodra #8 en de juridische controle van B-12 (en Q-05, de status van een vzw onder de FSL) dat toelaten. Nooit als vaststaand feit. | ADR-0009, B-12, Q-05 | `/it-en-dpo` |
 | P13 | Je kan het zelf nagaan: de headers en de netwerktab tonen geen enkel extern verzoek. | ADR-0014 (gevolgen), architectuur §8.1 | `/it-en-dpo` |
 | P14 | Een versleuteld bestand kan alleen geopend worden met je toestel of je passkey (of wachtwoordzin). Pas online na de onafhankelijke review van B-37. | ADR-0004, B-37 | `/begeleiders`, `/it-en-dpo` |
-| P15 | Voor de mailbox (`hallo@`), de staffelmails en de boekhouding is nog geen leverancier gekozen en getoetst. Die krijgen pas gegevens na de toets in het register; tot dan belooft de site niet dat ze Europees zijn. **Bijwerken** zodra de PO een van die leveranciers kiest (§6.4 vóór de livegang). | ADR-0010 (regel 1 en 2), ADR-0013 punt 4, B-41, register | `/it-en-dpo` |
+| P15 | Voor de mailbox (`hallo@`), de mails over de prijsklasse en de boekhouding is nog geen leverancier gekozen en getoetst. Er is nog geen verwerker; die verwerking start pas nadat de leverancier getoetst is, en de site gaat pas live als de mailprovider getoetst is (§6.4). Tot dan belooft de site niet dat ze Europees zijn. **Bijwerken** zodra de PO een van die leveranciers kiest. | ADR-0010 (regel 1 en 2), ADR-0013 punt 4, B-41, register | `/privacy`, `/it-en-dpo`, `/leveranciers` |
+| P16 | `/leveranciers.html` noemt elke leverancier uit de tabellen van het register, met entiteit en land, waarvoor, welke gegevens en de stand van de toets ("getoetst", "toets loopt nog", "kandidaat, nog niet gekozen", "uitzondering"). Geen enkele leverancier staat als "getoetst" zolang E1 tot E5 niet allemaal ✅ zijn. **Geen configuratiedetails.** Bron is `leveranciers.md`; `inhoud.test.ts` faalt als een rij ontbreekt. | ADR-0010, register, B-45 | `/leveranciers` |
 
 ### 3.3 Wat deze website zelf verwerkt (verplicht op `/privacy.html`)
 
 Eerlijk en volledig, volgens architectuur §10:
 
-- Bunny.net levert de pagina's en ziet daarbij, zoals elke webserver, het IP-adres, de browser (user-agent) en het opgevraagde pad. De logging van de Pull Zone staat uit (B-23, `bunny.md` §6). Of Bunny los daarvan operationele logs bijhoudt, is nog niet schriftelijk bevestigd (Q-03 vraag 4): de tekst zegt dat dan ook, tot het antwoord er is.
+- Bunny.net levert de pagina's en ziet daarbij, zoals elke webserver, het IP-adres, de browser (user-agent) en het opgevraagde pad. De regel is dat de logging van de Pull Zone uit staat (B-23, `bunny.md` §6, §10); de Pull Zone van de site is nog niet ingesteld. De tekst zegt daarom "we zetten de logging uit, en de website gaat pas online als dat zo is", en het vinkje staat in de livegang-checklist (`bunny.md` §10.0). Pas de tekst aan op de tegenwoordige tijd zodra het bewijs er is. Of Bunny los daarvan operationele logs bijhoudt, is nog niet schriftelijk bevestigd (Q-03 vraag 4): de tekst zegt dat dan ook, tot het antwoord er is.
 - Geen cookies, geen opslag in je browser, geen telling, geen formulieren.
 - Wie mailt, geeft zijn e-mailadres en wat hij schrijft aan de mailbox van binnenzak (§6.4). De pagina vraagt uitdrukkelijk **geen gegevens van cliënten** te mailen.
 

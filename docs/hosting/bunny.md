@@ -218,6 +218,7 @@ Een upload staat meteen publiek op `https://binnenzak-site.b-cdn.net`, ook zonde
 - [ ] Storage Zone `binnenzak-site`: hoofdregio in de EU (Falkenstein, DE), **geen** replicatieregio's buiten de EU, met screenshot.
 - [ ] Pull Zone `binnenzak-site`: routingfilter alleen **EU/EER**, met screenshot.
 - [ ] Pull Zone `binnenzak-site`: **Logging uit** (niet *geanonimiseerd*) en **permanente logopslag uit**, met screenshot (zoals §6).
+- [ ] Logging van de Pull Zone van de site staat uit (bewijs: screenshot of API-resultaat). De tekst op `/privacy.html` zegt dat de site pas online gaat als dat zo is.
 - [ ] Bunny Optimizer **uit**, Force SSL **aan**, cachetijd 5 minuten (§10.5).
 - [ ] Edge Rules 1 tot en met 7 aangemaakt (§10.2), met de actie *Set Response Header*.
 - [ ] **Mailbox van het contactadres** (`hallo@binnenzak.be`, spec §6.4): de mailprovider en de MX-records staan in het [leveranciersregister](../specs/leveranciers.md) en voldoen aan ADR-0010 regel 1. Die mailbox ontvangt persoonsgegevens van bezoekers (naam, e-mailadres, wat ze schrijven). Zolang dit niet beslist is, blijft de poort dicht.
