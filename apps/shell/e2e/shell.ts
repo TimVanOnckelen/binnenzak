@@ -27,9 +27,23 @@ export async function bewaakNetwerk(page: Page) {
   }
 }
 
+export const KIES_TITEL = 'Hoe wil je binnenzak gebruiken?'
+export const LAUNCHER_TITEL = 'Je apps'
+
+/**
+ * Opent de launcher. Toont de shell eerst het kiesscherm (#107: eerste start, of altijd na herladen
+ * in `shared`), dan kiest deze helper "Gratis", zoals een gebruiker zonder account.
+ */
 export async function openLauncher(page: Page, url = '/') {
   await page.goto(url)
-  await expect(page.getByRole('heading', { level: 1, name: 'Je apps' })).toBeVisible()
+  await kiesGratisAlsNodig(page)
+}
+
+export async function kiesGratisAlsNodig(page: Page) {
+  const h1 = page.getByRole('heading', { level: 1 })
+  await expect(h1).toHaveText(new RegExp(`^(${KIES_TITEL.replace(/\?/g, '\\?')}|${LAUNCHER_TITEL})$`))
+  if ((await h1.textContent()) === KIES_TITEL) await page.getByRole('button', { name: 'Gratis, zonder account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: LAUNCHER_TITEL })).toBeVisible()
 }
 
 export const axeOvertredingen = async (page: Page) => {
