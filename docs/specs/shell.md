@@ -3,7 +3,8 @@
 - **Status:** Ontwerp, wacht op goedkeuring door de PO of een reviewer (bij [#105](https://github.com/TimVanOnckelen/binnenzak/issues/105)).
 - **Gebruikt door:** de launcher en tegels ([#106](https://github.com/TimVanOnckelen/binnenzak/issues/106)), het kiesscherm, aanmelden en licentie in de shell ([#107](https://github.com/TimVanOnckelen/binnenzak/issues/107)), SSO ([#21](https://github.com/TimVanOnckelen/binnenzak/issues/21)) en de tweede app ([#40](https://github.com/TimVanOnckelen/binnenzak/issues/40)).
 - **Bron van de beslissingen:** [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0002](../adr/0002-browser-praat-rechtstreeks-met-cloud-via-connectors.md), [ADR-0004](../adr/0004-versleuteling-toestelsleutel-en-passkey.md), [ADR-0005](../adr/0005-licenties-gescheiden-controlevlak-offline-jwt.md), [ADR-0007](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md), [ADR-0014](../adr/0014-publieke-website-aparte-statische-origin.md) (aanvaard), [ADR-0015](../adr/0015-bestandshandles-recente-documenten.md); B-01, B-03, B-05, B-10, B-15, B-23, B-30, B-39, B-40; architectuur §5.4 en §8; specs [`startscherm.md`](startscherm.md), [`licentietoken.md`](licentietoken.md), [`versleuteling.md`](versleuteling.md); [`docs/hosting/bunny.md`](../hosting/bunny.md).
-- **Voorgesteld, nog niet beslist:** [ADR-0017](../adr/0017-service-worker-met-eigen-smalle-csp.md) (service worker met een eigen, smalle CSP). Alleen §7 hangt ervan af. Bij twijfel wint een aanvaarde ADR.
+- **Aanvaard:** [ADR-0017](../adr/0017-service-worker-met-eigen-smalle-csp.md) (service worker met een eigen, smalle CSP), door de PO op 2026-12-15 (PR #127). §7 werkt die ADR uit.
+- **Beslissingen voor de verhuizing ([#108](https://github.com/TimVanOnckelen/binnenzak/issues/108)):** B-50 (geen SPA-fallback, §1.1), B-51 (smalle doorverwijzing van oude `?sessie=`-links, §1.3), B-52 (WebKit-e2e in CI, §9).
 
 ## 0. Samenvatting
 
@@ -13,7 +14,7 @@
 - **Aanmelden en licentie** zitten in één module van de shell, `@binnenzak/shell/session`. Alleen die module praat met `login.microsoftonline.com` en `api.binnenzak.be`. Gezinsplan leest het resultaat (aangemeld, `apps`-claim, toestelmodus) via die module, zonder eigen netwerkcode (§4). De eisen van architectuur §5.4 voor `shared` blijven ongewijzigd (§4.5).
 - **Tegels** komen uit een vaste registry in de shell, met de statussen `actief`, `binnenkort` en `niet-in-abonnement` (§5).
 - **Instellingen**: standaardopslag, thema, de keuze gratis of organisatie en "Alles wissen op dit toestel" (§6).
-- **Service worker**: één worker op `/sw.js`, scope `/`, die alleen eigen statische bestanden cachet, en alleen in de modus `personal`. Hij vraagt een eigen CSP voor `/sw.js` en wacht daarom op ADR-0017 (voorgesteld). Tot dan is er geen service worker, zoals vandaag (§7).
+- **Service worker**: één worker op `/sw.js`, scope `/`, die alleen eigen statische bestanden cachet, en alleen in de modus `personal`. Hij vraagt een eigen CSP voor `/sw.js` (ADR-0017, aanvaard). Gebouwd in #108 (§7).
 - **CSP en headers** blijven gelijk, voor elk pad. Geen nieuw extern domein, geen nieuwe gegevensstroom. Een verruiming voor aanmelden komt alleen via #21, de worker-CSP alleen via ADR-0017 (§8).
 - **Testplan** in §9.
 
@@ -28,13 +29,13 @@
 | `/gezinsplan/` en `/gezinsplan/index.html` | Gezinsplan | `gezinsplan/index.html` |
 | `/gezinsplan/assets/…`, `/gezinsplan/images/…` | Bestanden van Gezinsplan | `gezinsplan/assets/…`, `gezinsplan/images/…` |
 | `/manifest.webmanifest` | Eén manifest voor de suite (§1.4) | `manifest.webmanifest` |
-| `/sw.js` | Service worker, pas na ADR-0017 (§7) | `sw.js` |
+| `/sw.js` | Service worker (ADR-0017, §7) | `sw.js` |
 | `/<app>/` | Een volgende app (#40), zelfde patroon | `<app>/index.html` |
 
 - **De canonieke URL van een app eindigt op `/`** (`/gezinsplan/`). Tegels en links gebruiken altijd die vorm.
 - **Geen client-side routes.** De apps zetten geen toestand in het pad, de querystring of de fragment-identifier. Wat een app moet openen, gaat via `sessionStorage` (§2.3, `binnenzak_open`). Zo blijft de belofte in `bunny.md` §6 waar: elke URL is een vast bestand en bevat nooit inhoud of een document-ID.
-- **Geen SPA-fallback.** Een onbekend pad (`/foo`, `/gezinsplan/foo`) geeft een 404, nooit de launcher of een app. Waarom: zonder routes in de client is een fallback overbodig, en een fallback zou een tikfout of een oude link stil op een verkeerde pagina laten landen.
-- **Build:** Gezinsplan bouwt met Vite `base: '/gezinsplan/'` naar `dist/gezinsplan/`; de shell bouwt naar `dist/` (zonder `dist/gezinsplan/` leeg te maken). Elke `index.html` krijgt de CSP als meta-tag (`cspMeta`, §8).
+- **Geen SPA-fallback (B-50).** Een onbekend pad (`/foo`, `/gezinsplan/foo`) geeft een 404, nooit de launcher of een app. Waarom: zonder routes in de client is een fallback overbodig, en een fallback zou een tikfout of een oude link stil op een verkeerde pagina laten landen. Dat vervangt het oorspronkelijke criterium van #108 over "diepe paden via de fallback".
+- **Build:** Gezinsplan bouwt met Vite `base: '/gezinsplan/'` naar `dist/gezinsplan/`; de shell bouwt naar `dist/` (zonder `dist/gezinsplan/` leeg te maken). Elke `index.html` krijgt de CSP als meta-tag (`cspMeta`, §8). `npm run build` in de root maakt `dist/` eerst leeg (`prebuild`) en schrijft daarna `dist/sw.js` (`postbuild`, `scripts/maak-sw.mjs`, §7.2).
 
 ### 1.2 `/gezinsplan` zonder slash
 
@@ -46,14 +47,38 @@
 
 ### 1.3 Oude links en bladwijzers
 
-- `https://app.binnenzak.be/` en `/index.html` openden tot nu Gezinsplan. Na de verhuizing opent dezelfde URL de launcher. Er is **geen automatische doorverwijzing** naar `/gezinsplan/`: de launcher toont bij de eerste start het kiesscherm (§3), en daarna de tegel Gezinsplan en "Verder met je laatste plan" (§5.3). Het plan is niet weg (§2.4).
+- `https://app.binnenzak.be/` en `/index.html` openden tot nu Gezinsplan. Na de verhuizing opent dezelfde URL de launcher. Er is **geen automatische doorverwijzing** naar `/gezinsplan/`, met één uitzondering (B-51, hieronder): de launcher toont bij de eerste start het kiesscherm (§3), of slaat het over als er al een plan staat (B-48), en daarna de tegel Gezinsplan en "Verder met je laatste plan" (§5.3). Het plan is niet weg (§2.4).
+- **Uitzondering B-51: oude links met `?sessie=`.** Gezinsplan op `/` herlaadde na het wissen in de modus `shared` naar `./?sessie=<reden>` (`sessionEndedUrl`). Een tabblad met de oude build dat na de deploy herlaadt, of een bladwijzer, komt zo op `/?sessie=…`. De launcher stuurt die **en alleen die** door naar `/gezinsplan/?sessie=<waarde>`, zodat het scherm "Je sessie is beëindigd" blijft verschijnen.
+  - Waar: in de JS van de launcher (`apps/shell/src/doorverwijzing.ts`), als eerste stap in `main.tsx`, vóór het lezen van de modus, het wissen en de weergave. Geen Edge Rule: zo is het testbaar in `vite preview`.
+  - Strikt: alleen op `/` of `/index.html`; precies één parameter, `sessie`, precies één keer; de waarde exact uit de allowlist `beeindigd`, `tabblad`, `gedeeld` (dezelfde parser als Gezinsplan, `@binnenzak/core` `sessionEnd.ts`). Anders geen navigatie.
+  - **Geen open redirect:** de bestemming is altijd het vaste pad `/gezinsplan/?sessie=` plus een waarde uit de allowlist, met `location.replace` op dezelfde origin. Niets uit de URL komt ongefilterd in de bestemming.
+
+  | URL | Resultaat |
+  |---|---|
+  | `/?sessie=beeindigd` | `/gezinsplan/?sessie=beeindigd` |
+  | `/?sessie=tabblad` | `/gezinsplan/?sessie=tabblad` |
+  | `/?sessie=gedeeld` | `/gezinsplan/?sessie=gedeeld` |
+  | `/index.html?sessie=beeindigd` | `/gezinsplan/?sessie=beeindigd` |
+  | `/?sessie=Beeindigd` | Launcher, geen navigatie |
+  | `/?sessie=` | Launcher, geen navigatie |
+  | `/?sessie=https://evil.example` | Launcher, geen navigatie |
+  | `/?sessie=//evil.example` | Launcher, geen navigatie |
+  | `/?sessie=%2F%2Fevil` | Launcher, geen navigatie |
+  | `/?sessie=beeindigd&sessie=tabblad` | Launcher, geen navigatie |
+  | `/?sessie=beeindigd&x=1` | Launcher, geen navigatie |
+  | `/?foo=bar` | Launcher, geen navigatie |
+  | `/gezinsplan/?sessie=beeindigd` | Geen doorverwijzing; Gezinsplan toont "Je sessie is beëindigd" (in `shared`) |
+  | `/bestaat-niet?sessie=beeindigd` | 404 |
+  | `/gezinsplan/bestaat-niet` | 404 (B-50) |
+  | `/gezinsplan` (zonder slash), live | 301 naar `/gezinsplan/` als Bunny dat kan, anders 404 (§1.2). Niet getest in preview. |
+  | Oude `/assets/…`, `/favicon.svg`, `/images/…` | Blijven 200: de deploy verwijdert niets. |
 - Een oude `index.html` uit de cache van de browser of van Bunny (hoogstens ±5 minuten, `bunny.md` §2) verwijst naar `/assets/…` van de vorige build. De deploy verwijdert nooit bestanden (`bunny.md` §5), dus die oude index blijft werken tot ze verloopt.
 - Plannen op een **andere origin** (bv. een vroegere `*.vercel.app`-URL) zijn niet bereikbaar vanaf `app.binnenzak.be`. Dat volgt uit #2 en valt buiten deze spec.
 
 ### 1.4 Geïnstalleerde PWA's en het manifest
 
-- **Vandaag is er geen manifest en geen service worker** (de build van Gezinsplan bevat geen van beide). Er bestaan dus geen geïnstalleerde PWA's van binnenzak om te migreren. Een snelkoppeling of bladwijzer naar `/` opent na de verhuizing de launcher.
-- Er komt **één** manifest voor de suite, `/manifest.webmanifest`: `id: "/"`, `start_url: "/"`, `scope: "/"`, `display: "standalone"`, `lang: "nl-BE"`, eigen iconen (geen externe URL). Beide `index.html`'s linken ernaar. Waarom één: één installatie voor alle apps, één `scope` die `/gezinsplan/` dekt, en geen tweede installatie met dezelfde opslag.
+- **Vóór #108 was er geen manifest en geen service worker** (de build van Gezinsplan bevatte geen van beide). Er bestaan dus geen geïnstalleerde PWA's van binnenzak om te migreren. Een snelkoppeling of bladwijzer naar `/` opent na de verhuizing de launcher.
+- Er komt **één** manifest voor de suite (vervolgissue van #108; tot dan staat het niet in de precache en niet in `controle-live`), `/manifest.webmanifest`: `id: "/"`, `start_url: "/"`, `scope: "/"`, `display: "standalone"`, `lang: "nl-BE"`, eigen iconen (geen externe URL). Beide `index.html`'s linken ernaar. Waarom één: één installatie voor alle apps, één `scope` die `/gezinsplan/` dekt, en geen tweede installatie met dezelfde opslag.
 - `file_handlers` voor `.binnenzak` (B-20) valt buiten deze spec.
 - ⏳ **Niet geweten:** of Chrome en Edge zonder service worker de installatieknop tonen (Chrome eist sinds 2023 geen fetch-handler meer, maar dat is per versie na te kijken). Op iOS werkt "Zet op beginscherm" zonder worker. Installeerbaar zijn is geen eis van deze spec.
 
@@ -83,7 +108,7 @@
 | sessionStorage | `binnenzak_open` | `{"app":"gezinsplan","key":"<uuid>"}` (§2.3) | gedeeld | ja | nee | **nieuw** |
 | sessionStorage | `binnenzak_terug` | Een app-ID uit de registry (§4.3) | gedeeld | ja | ja | **nieuw** |
 | sessionStorage | `binnenzak_laatst_actief` | ISO-tijdstip (§4.5, voorstel) | gedeeld | nee | ja | **nieuw**, bij #107 |
-| Cache Storage | `binnenzak-shell-<buildId>` | Eigen statische bestanden (§7) | service worker | ja | nee | na ADR-0017 |
+| Cache Storage | `binnenzak-shell-<buildId>` | Eigen statische bestanden (§7) | service worker | ja | nee | **nieuw**, #108 |
 
 **Regels:**
 1. Een nieuwe gedeelde sleutel krijgt het voorvoegsel `binnenzak_` (of `binnenzak-` voor een database), staat in deze tabel en in de cookieverklaring (`InfoDialog`), en bevat een vaste waarde, een ID of een tijdstip. Een sleutel met inhoud of namen vraagt een aanpassing van deze spec **en** van [`versleuteling.md`](versleuteling.md) §3.5.
@@ -121,7 +146,7 @@ Er is **geen migratie**: geen databasenaam, store of sleutel verandert. Een plan
 
 ### 2.5 Wissen
 
-Er is **één** soort wissen voor de gebruiker: "Alles wissen op dit toestel" = `wipeOrigin` (`packages/core/src/wipe.ts`). Dat wist alle databases van de origin (`indexedDB.databases()` plus de bekende namen van alle apps uit de registry, §5.1), `localStorage`, `sessionStorage`, Cache Storage en, na ADR-0017, de registratie van de service worker.
+Er is **één** soort wissen voor de gebruiker: "Alles wissen op dit toestel" = `wipeOrigin` (`packages/core/src/wipe.ts`). Dat wist alle databases van de origin (`indexedDB.databases()` plus de bekende namen van alle apps uit de registry, §5.1), `localStorage`, `sessionStorage`, Cache Storage en de registratie van de service worker (stap `service-worker`, ADR-0017).
 - De knop staat in de instellingen van de shell (§6) en blijft in Gezinsplan (bestaande knop "Gegevens van dit toestel wissen"). Beide doen hetzelfde. De tekst zegt dat **alle binnenzak-apps op dit toestel** gewist worden, ook de aanmelding; bestanden van de gebruiker en de cloud van de organisatie blijven onaangeroerd.
 - Waarom geen wissen per app: één regel is eenvoudiger uit te leggen (ADR-0007 punt 4) en te testen. Per app wissen kan later, met een eigen spec.
 - In de modus `shared` wist `wipeOrigin` zoals vandaag: bij de start (restanten), bij afmelden en na inactiviteit (§4.5).
@@ -293,20 +318,20 @@ Eén scherm in de shell. Instellingen bevatten geen inhoud en geen persoonsgegev
 
 ## 7. Service worker
 
-**Hangt af van [ADR-0017](../adr/0017-service-worker-met-eigen-smalle-csp.md) (voorgesteld).** Zolang die niet aanvaard is, is er geen service worker (zoals vandaag) en werkt de suite alleen online. De shell (#106, #107) wacht daar niet op.
+**Volgt [ADR-0017](../adr/0017-service-worker-met-eigen-smalle-csp.md) (aanvaard).** Gebouwd in #108.
 
 ### 7.1 Waarom een eigen CSP nodig is
 
-Een service worker krijgt de CSP van **zijn eigen** antwoord (`/sw.js`), niet die van de pagina. Een `fetch()` of `cache.addAll()` in de worker valt onder `connect-src`. De huidige `connect-src` bevat bewust geen `'self'` (architectuur §8.1, ADR-0002), dus de worker zou zijn eigen bestanden niet kunnen ophalen. ⏳ Te bevestigen met een Playwright-test in Chromium en WebKit vóór de bouw (S0, §9). Bevestigt die test het niet, dan vervalt ADR-0017 en volstaat de huidige CSP.
+Een service worker krijgt de CSP van **zijn eigen** antwoord (`/sw.js`), niet die van de pagina. Een `fetch()` of `cache.addAll()` in de worker valt onder `connect-src`. De huidige `connect-src` bevat bewust geen `'self'` (architectuur §8.1, ADR-0002), dus de worker zou zijn eigen bestanden niet kunnen ophalen. ✅ Bevestigd in Chromium door S0 (§11): met de gewone CSP faalt `cache.addAll(['/'])` met een `TypeError`, met `default-src 'none'; connect-src 'self'` lukt het. ⏳ WebKit: dezelfde test (`apps/shell/e2e/s0-sw-csp.spec.ts`) draait in de CI-job `e2e-webkit` (B-52).
 
-### 7.2 Ontwerp (als ADR-0017 aanvaard wordt)
+### 7.2 Ontwerp
 
 - **Eén worker**, `/sw.js`, **scope `/`**, geregistreerd door de shell en door elke app (`navigator.serviceWorker.register('/sw.js', { scope: '/' })`). Geen `Service-Worker-Allowed`-header nodig.
 - **Handgeschreven**, zonder dependency (geen Workbox): enkele tientallen regels, auditeerbaar.
-- **Precache-lijst bij de build**: een script zet in `sw.js` de lijst met eigen bestanden van de shell en alle apps (`/`, `/index.html`, `/gezinsplan/`, `/gezinsplan/index.html`, de gehashte `assets/`, eigen afbeeldingen, het manifest) en een `buildId` (hash van die lijst). Cachenaam `binnenzak-shell-<buildId>`.
+- **Precache-lijst bij de build**: `scripts/maak-sw.mjs` (na de build) zet in `sw.js` de lijst met eigen bestanden van de shell en alle apps (`/`, `/index.html`, `/gezinsplan/`, `/gezinsplan/index.html`, de gehashte `assets/` en `gezinsplan/assets/`, eigen afbeeldingen en iconen; geen `.map`, niet `sw.js` zelf; het manifest pas met het vervolgissue) en een `buildId`: de SHA-256 van de gesorteerde lijst met de SHA-256 van elk bestand. Zo verandert de cachenaam bij elke inhoudelijke wijziging en blijft de build reproduceerbaar. Cachenaam `binnenzak-shell-<buildId>`.
 - **Fetch-handler:**
-  - alleen `GET`, alleen **dezelfde origin**, alleen paden uit de lijst: cache eerst, dan netwerk;
-  - navigaties naar `/` of `/gezinsplan/` zonder netwerk: de gecachete `index.html` van dat pad;
+  - de pagina's (`/`, `/index.html`, `/gezinsplan/`, `/gezinsplan/index.html`): **netwerk eerst**, zonder verbinding de gecachete versie van dat pad. Bij een navigatie telt de querystring niet mee (`/gezinsplan/?sessie=…`). Waarom netwerk eerst: een nieuwe deploy is meteen zichtbaar, en een oude `index.html` uit de cache verwijst nooit naar ontbrekende bestanden;
+  - de andere bestanden uit de lijst (gehashte assets, afbeeldingen, iconen): alleen `GET`, alleen **dezelfde origin**, zonder querystring: **cache eerst**, dan netwerk. Hun naam verandert bij elke wijziging, dus de cache kan niet verouderen;
   - **alles anders** (andere origin, `POST`, onbekend pad): de worker roept `respondWith` niet aan. Verzoeken naar `graph.microsoft.com`, `login.microsoftonline.com` en `api.binnenzak.be` passeren dus nooit de cache.
 - **Nooit gecachet**, in geen enkele modus: antwoorden van een API, tokens, documenten, iets met een querystring.
 - **Updates:** een nieuwe worker installeert in de achtergrond en wordt actief als alle tabbladen dicht zijn (geen `skipWaiting` midden in een sessie). Bij `activate` verwijdert hij oude caches met het voorvoegsel `binnenzak-shell-`. De bestaande melding "herladen" (`updateNeeded`) blijft de manier om een nieuwe versie te vragen.
@@ -317,22 +342,22 @@ Een service worker krijgt de CSP van **zijn eigen** antwoord (`/sw.js`), niet di
 
 ### 7.4 Wat in `shared`
 
-**Geen service worker.** De pagina registreert hem niet en `wipeOrigin` (start, afmelden, inactiviteit) heft elke bestaande registratie op (`getRegistrations()` → `unregister()`) en wist Cache Storage. Waarom niet "alleen de app-shell cachen" zoals architectuur §5.4 toelaat: een worker vult na het wissen zijn cache opnieuw, terwijl de e2e-test van ADR-0007 een lege Cache Storage eist. ADR-0007 aanvaardt al dat `shared` niet offline werkt.
+**Geen service worker.** De pagina registreert hem niet (`registreerWorker` in `@binnenzak/core` registreert alleen in exact `personal`) en `wipeOrigin` (start, afmelden, inactiviteit) heft elke bestaande registratie op (`getRegistrations()` → `unregister()`) en wist Cache Storage. Waarom niet "alleen de app-shell cachen" zoals architectuur §5.4 toelaat: een worker vult na het wissen zijn cache opnieuw, terwijl de e2e-test van ADR-0007 een lege Cache Storage eist. ADR-0007 aanvaardt al dat `shared` niet offline werkt.
 
 ## 8. CSP en headers
 
-- **Ongewijzigd** voor elk pad (`/`, `/gezinsplan/`, `/assets/…`, `/gezinsplan/assets/…`, `/manifest.webmanifest`): de policy en headers uit `hosting/security-headers.json` (architectuur §8.1). De Edge Rules gelden al voor elk antwoord van de Pull Zone.
+- **Ongewijzigd** voor elk pad (`/`, `/gezinsplan/`, `/assets/…`, `/gezinsplan/assets/…`): de policy en headers uit `hosting/security-headers.json` (architectuur §8.1). De Edge Rules gelden al voor elk antwoord van de Pull Zone. **Enige uitzondering:** `/sw.js` krijgt de CSP uit het blok `paden` van hetzelfde bestand (§7.3); de andere zes headers blijven gelijk. Het bestand blijft de enige bron.
 - **Tweede laag:** elke `index.html` (shell en elke app) krijgt de CSP als meta-tag via `cspMeta`. `npm run headers:build` controleert **elke** `index.html` in `dist/`, niet alleen de root.
 - **Geen nieuw extern domein.** De aanmelding (§4.3) gebruikt alleen `login.microsoftonline.com` (al in `connect-src`; een top-level redirect valt niet onder de CSP) en de licentie `api.binnenzak.be`. `form-action 'none'` en COOP `same-origin` blijven, omdat de redirect-flow geen formulier en geen popup gebruikt.
 - **Verruimingen alleen via:**
   - **#21**, voor wat aanmelden nodig heeft (bv. `frame-src https://login.microsoftonline.com` voor stil vernieuwen in een iframe, of een COOP-aanpassing voor een popup). Deze spec vraagt dat bewust niet.
   - **ADR-0017**, voor de aparte CSP van `/sw.js` (§7.3).
-- **Controle na de deploy** (`controle-live`): headers van `/`, `/index.html`, `/gezinsplan/`, `/gezinsplan/index.html`, een bestand in `/assets/`, een in `/gezinsplan/assets/` en het manifest; de live `index.html` én `gezinsplan/index.html` zijn gelijk aan de build. Upload: eerst alles wat geen HTML is, dan `gezinsplan/index.html`, `index.html` als laatste.
+- **Controle na de deploy** (`controle-live`): de live `index.html` én `gezinsplan/index.html` zijn gelijk aan de build; daarna de headers van `/`, `/index.html`, `/gezinsplan/`, `/gezinsplan/index.html`, een bestand in `/assets/`, een in `/gezinsplan/assets/`, `/gezinsplan/favicon.svg` en `/sw.js` (met de smalle CSP, en precies één CSP-header); en `/gezinsplan/bestaat-niet-<willekeurig>` geeft 404 (B-50). Het manifest komt erbij met het vervolgissue. Upload: eerst alles behalve `sw.js` en de HTML, dan `sw.js`, dan `gezinsplan/index.html`, `index.html` als laatste.
 - **Webserverlogs** (`bunny.md` §6): de vaststelling "elke URL is een vast bestand, zonder inhoud" blijft waar (§1.1, §2.3, §4.3 punt 2). Logging blijft uit.
 
 ## 9. Testplan
 
-Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite preview` met `appType: 'mpa'` en de headers uit `hosting/security-headers.json`.
+Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06; WebKit in CI volgens B-52), tegen `vite preview` met `appType: 'mpa'` en de headers uit `hosting/security-headers.json` (ook per pad, `scripts/vite-pad-headers.mjs`). De e2e van de verhuizing draait in `apps/shell/e2e/` tegen de samengevoegde `dist/` (poort 4178).
 
 ### 9.1 Verhuizing
 
@@ -342,6 +367,7 @@ Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite p
 | V2 | Zet op `/` `localStorage.gezinsplan_document` met een plan van vóór #11; open `/gezinsplan/`; het plan verschijnt en de sleutel is weg. | Oude gegevens op de origin worden op het nieuwe pad gevonden en gemigreerd |
 | V3 | Met een passkey (virtuele authenticator): ontgrendelen op `/gezinsplan/` werkt (`rpId` ongewijzigd). | Laag 2 overleeft de verhuizing |
 | V4 | Recente verwijzing in de launcher openen → `/gezinsplan/` toont dat plan; `binnenzak_open` is daarna weg; de URL bevat geen UUID. | Overdracht §2.3 |
+| V5 | Bewaar met de **oude build** (Gezinsplan met `base: '/'`) op `/` een plan met een herkenbare titel; vervang de server op dezelfde origin door de nieuwe `dist/`; `/gezinsplan/` toont het plan, en `/` toont de launcher met de recente verwijzing zonder kiesscherm (B-48). Chromium en WebKit. | Een bestaand plan overleeft de echte overgang (AC #108) |
 
 ### 9.2 Routing
 
@@ -351,6 +377,7 @@ Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite p
 | R2 | `/bestaat-niet` en `/gezinsplan/bestaat-niet` geven 404, niet de launcher. |
 | R3 | Gezinsplan laadt al zijn bestanden onder `/gezinsplan/` (geen verzoek naar `/assets/` of `/images/` van de root). |
 | R4 | Geen enkel verzoek tijdens R1–R3 gaat buiten de origin. |
+| R5 | Elk voorbeeld uit de tabel van §1.3 (B-51): de URL na het laden is exact de verwachte, en er gaat geen verzoek buiten de origin. |
 
 ### 9.3 Kiesscherm en sessie
 
@@ -382,7 +409,7 @@ Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite p
 | C2 | `npm run headers:build` faalt als één `index.html` in `dist/` de meta-tag mist (test met een fixture). |
 | C3 | `securityHeaders.test.ts` en `deployWorkflow.test.ts`: de lijst met gecontroleerde paden en de uploadvolgorde van §8. |
 
-### 9.6 Service worker (alleen na ADR-0017)
+### 9.6 Service worker (ADR-0017)
 
 | ID | Scenario |
 |---|---|
@@ -391,7 +418,8 @@ Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite p
 | S2 | Cache Storage bevat alleen paden uit de precache-lijst: geen antwoord van een andere origin, geen querystring. |
 | S3 | Een `fetch` naar een gemockte `api.binnenzak.be` wordt niet door de worker beantwoord en niet gecachet. |
 | S4 | `shared`: geen registratie, Cache Storage leeg na de start en na afmelden. |
-| S5 | Een nieuwe build: na alle tabbladen sluiten is de oude cache weg. |
+| S5 | Een nieuwe build (`sw.js` verschilt één byte): na alle tabbladen sluiten is er nog altijd precies één registratie en is de oude cache weg. |
+| S6 | Na de oude build en daarna `/` en `/gezinsplan/` geeft `getRegistrations()` precies één registratie, met scope `origin + '/'` en een actieve worker op `/sw.js`. |
 
 ### 9.7 Statische controles
 
@@ -436,10 +464,23 @@ Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite p
 4. ✅ **Tweede tegel (B-49):** "Netwerkkaart (ecogram)", met de status `binnenkort`.
 5. **MSAL-cache in `personal`** (§10.2 punt 3): bij #21 te beslissen.
 
+### Resultaat van spike S0 (#108)
+
+`apps/shell/e2e/s0-sw-csp.spec.ts` blijft als regressietest.
+
+| Punt | Chromium (lokaal, Chrome) | WebKit |
+|---|---|---|
+| 1. Een worker met de gewone CSP faalt op `cache.addAll(['/'])` (`TypeError`); met `default-src 'none'; connect-src 'self'` op `/sw.js` lukt het. | ✅ | ⏳ in CI (`e2e-webkit`, B-52) |
+| 2. `vite preview` geeft `/sw.js` precies één CSP, de smalle, via `scripts/vite-pad-headers.mjs`. | ✅ | n.v.t. (server) |
+| 3. `vite preview` met `appType: 'mpa'` serveert `/gezinsplan/` als `gezinsplan/index.html`; `/gezinsplan/bestaat-niet` en `/bestaat-niet` geven 404. | ✅ | n.v.t. (server) |
+| 4. `launchPersistentContext` behoudt IndexedDB als de server op dezelfde poort stopt en een andere build start. | ✅ | ⏳ in CI |
+
+WebKit staat niet op de ontwikkelomgeving van de agent, en de download is volgens het register alleen in CI toegestaan (B-52). De WebKit-kolom wordt dus pas bewezen door de eerste groene run van `e2e-webkit`.
+
 ### Niet geweten
 
-- Hoe Bunny `/gezinsplan/` en `/gezinsplan` bedient (§1.2), en of een Edge Rule per pad kan voor `/sw.js` (§7.3).
-- Of de CSP van een service worker in WebKit dezelfde regels volgt als in Chromium (S0).
+- Hoe Bunny `/gezinsplan/` en `/gezinsplan` bedient (§1.2), en of een Edge Rule per pad kan voor `/sw.js` (§7.3). De checklist in `bunny.md` §2 vraagt dat na te kijken vóór de merge.
+- Of de CSP van een service worker in WebKit dezelfde regels volgt als in Chromium (S0, punt 1, in CI).
 - De standaard response mode van de MSAL-versie die #21 kiest (§4.3 punt 2).
 
 ## 12. Buiten scope
