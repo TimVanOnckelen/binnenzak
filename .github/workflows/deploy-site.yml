@@ -1,0 +1,246 @@
+name: Website binnenzak.be naar Bunny
+
+# Deploy van de publieke website (apps/site) naar een aparte Storage Zone en Pull Zone bij
+# Bunny.net (BunnyWay d.o.o., SI; B-23, ADR-0010, ADR-0014 punt 4). Spec: docs/specs/website.md
+# §4.6 en §12.3. Setup, Edge Rules, poort en rollback: docs/hosting/bunny.md §10.
+#
+# Los van deploy.yml (de app): een andere poort, een andere environment en een ander secret.
+# Een fout hier raakt de app niet, en omgekeerd.
+#
+# Deze workflow wacht niet op ci.yml. Daarom draait hij zelf de blokkerende controles vóór de
+# upload: een script, een formulier, een externe bron of een ruimere CSP mag nooit online
+# staan voordat iemand de rode check in ci.yml ziet (ADR-0001, ADR-0014).
+#
+# workflow_dispatch dient om main opnieuw te deployen (bv. na het aanmaken van de Edge Rules).
+# Rollback gaat via een revert op main (docs/hosting/bunny.md §10).
+
+on:
+  push:
+    branches:
+      - main
+    # Alleen als iets van de site verandert: zo uploadt een wijziging aan de app de site niet
+    # opnieuw, en blijft de lijst met runs leesbaar.
+    paths:
+      - "apps/site/**"
+      - "packages/ui/**"
+      - "hosting/site-security-headers.json"
+      - "hosting/security-headers.json"
+      - "scripts/site-guard.mjs"
+      - "scripts/security-headers.mjs"
+      - "scripts/bunny-upload.sh"
+      - "package-lock.json"
+      - ".github/workflows/deploy-site.yml"
+  workflow_dispatch:
+
+# Alleen lezen: de upload gebruikt het wachtwoord van de Storage Zone, niet GITHUB_TOKEN.
+permissions:
+  contents: read
+
+# Nooit twee uploads tegelijk: anders kan een oudere pagina na een nieuwere landen.
+concurrency:
+  group: deploy-site-production
+  cancel-in-progress: false
+
+env:
+  npm_config_engine_strict: "true"
+  # Playwright gebruikt de Chrome van de runner en downloadt niets (apps/site/playwright.config.ts).
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+
+jobs:
+  build-en-upload:
+    # Alleen main gaat naar productie, ook bij workflow_dispatch: anders kan iemand met
+    # schrijfrechten een branch die nog niet gereviewd is (een versoepelde site-guard, een
+    # ruimere CSP) meteen live zetten. Bij workflow_dispatch leest GitHub dit bestand van de
+    # gekozen branch, en een branch kan deze regel weghalen. De afdwingbare grens is de
+    # environment "site-production", beperkt tot main, met het secret als environment-secret
+    # (bunny.md §10). Deze regel vangt de vergissing op, niet de kwade wil.
+    #
+    # Poort voor de livegang: een upload staat meteen publiek op het Bunny-domein, ook zonder
+    # DNS. Zolang de logging van de Pull Zone niet aantoonbaar uit staat, de routingfilter niet
+    # bevestigd is en de mailbox van het contactadres niet in het register staat (spec §6.4),
+    # uploadt deze job niets. De PO zet de repo-variabele BUNNY_SITE_LIVEGANG_KLAAR op exact 'ja'
+    # als de checklist in bunny.md §10 afgevinkt is. Een exacte waarde en niet "ingevuld": een
+    # per vergissing aangemaakte lege of andere waarde opent de poort niet.
+    if: github.ref == 'refs/heads/main' && vars.BUNNY_SITE_LIVEGANG_KLAAR == 'ja'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Waarom een environment: het secret BUNNY_SITE_STORAGE_PASSWORD bestaat dan alleen in deze
+    # job en niet in andere workflows of jobs.
+    environment: site-production
+    outputs:
+      index-sha256: ${{ steps.manifest.outputs.index-sha256 }}
+      css: ${{ steps.manifest.outputs.css }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: "npm"
+
+      - name: Dependencies installeren
+        run: npm ci
+
+      - name: Audit
+        # Zelfde drempels als ci.yml: productie-dependencies vanaf hoog, alle vanaf kritiek.
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=critical
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Privacy-guard (bron)
+        run: npm run guard
+
+      - name: Build
+        run: |
+          rm -rf dist apps/site/dist
+          npm run build
+
+      - name: Site-guard (bron, build en headers)
+        # Na de build: wat in apps/site/dist staat, is wat online gaat.
+        run: npm run guard:site
+
+      - name: Browsertests van de site (Playwright, met de site-headers)
+        run: |
+          google-chrome --version
+          npm run e2e:site
+
+      - name: Manifest
+        id: manifest
+        run: |
+          set -euo pipefail
+          echo "index-sha256=$(sha256sum apps/site/dist/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          css="$(cd apps/site/dist && find assets -type f -name '*.css' | LC_ALL=C sort | head -n1)"
+          if [[ -z "$css" ]]; then
+            echo "::error::Geen CSS-bestand in apps/site/dist/assets."
+            exit 1
+          fi
+          echo "css=/$css" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Gedeployde bestanden (site)"
+            echo
+            echo '```'
+            (cd apps/site/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload naar de Storage Zone van de site
+        # Geen cache-purge: dat vraagt een account-API-sleutel, en die mag niet in CI
+        # (docs/specs/leveranciers.md). De Pull Zone van de site heeft een cachetijd van 5 minuten.
+        env:
+          BUNNY_STORAGE_PASSWORD: ${{ secrets.BUNNY_SITE_STORAGE_PASSWORD }}
+          BUNNY_STORAGE_ZONE: ${{ vars.BUNNY_SITE_STORAGE_ZONE }}
+          BUNNY_STORAGE_HOST: ${{ vars.BUNNY_SITE_STORAGE_HOST }}
+        run: bash scripts/bunny-upload.sh apps/site/dist
+
+  poort-livegang:
+    # Waarom een aparte job: een overgeslagen job is in de Actions-lijst nauwelijks zichtbaar.
+    # Zo ziet wie merget meteen dat er niets online ging en waarom. Geen secrets, geen Bunny.
+    if: github.ref == 'refs/heads/main' && vars.BUNNY_SITE_LIVEGANG_KLAAR != 'ja'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Geen upload, de poort voor de livegang van de site is dicht
+        run: |
+          echo "::warning::Niets geüpload: BUNNY_SITE_LIVEGANG_KLAAR staat niet op 'ja'. Vink eerst docs/hosting/bunny.md §10 af (logging uit, routingfilter EU/EER, Edge Rules, environment, mailbox in het register) en zet dan de repo-variabele."
+          {
+            echo "## Geen deploy van de site"
+            echo
+            echo "De poort voor de livegang is dicht (\`BUNNY_SITE_LIVEGANG_KLAAR\` is niet \`ja\`)."
+            echo "Zie docs/hosting/bunny.md §10."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  controle-live:
+    # Apart van de upload: de upload is gelukt, maar deze job wordt rood als de live site afwijkt
+    # (een vergeten Edge Rule, een optie van Bunny die iets injecteert, een ontbrekende redirect).
+    # Herstel dan de instelling; zie spec website §9.
+    needs: build-en-upload
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Welk adres de controle test. Standaard het Bunny-domein van de Pull Zone van de site. Zet
+      # de repo-variabele SITE_URL op https://binnenzak.be zodra de apex naar Bunny wijst en SSL
+      # aan staat (#102, docs/hosting/bunny.md §10).
+      # Alleen in deze job: met SITE_URL test apps/site/playwright.config.ts de live site in
+      # plaats van vite preview, en dat mag vóór de upload net niet.
+      SITE_URL: ${{ vars.SITE_URL || 'https://binnenzak-site.b-cdn.net' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: "npm"
+
+      - name: SITE_URL is een https-adres zonder pad
+        run: |
+          if [[ ! "$SITE_URL" =~ ^https://[a-z0-9.-]+$ ]]; then
+            echo "::error::SITE_URL moet een https-adres zonder pad of slash op het einde zijn."
+            exit 1
+          fi
+
+      - name: "L1: de live index.html is de nieuwe"
+        env:
+          VERWACHT: ${{ needs.build-en-upload.outputs.index-sha256 }}
+        run: |
+          set -euo pipefail
+          for poging in $(seq 1 30); do  # tot 10 minuten: de cachetijd van de Pull Zone is 5 minuten
+            echo "poging $poging"
+            echt="$(curl --fail --silent --show-error --proto '=https' "$SITE_URL/index.html" | sha256sum | cut -d' ' -f1 || true)"
+            if [[ "$echt" == "$VERWACHT" ]]; then
+              echo "De live index.html is gelijk aan de build."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::$SITE_URL/index.html is niet gelijk aan de build. Herschrijft Bunny de HTML (Optimizer), of wijst het domein nog niet naar de Pull Zone van de site? Zie docs/hosting/bunny.md §10."
+          exit 1
+
+      - name: "L2: live security-headers gelijk aan hosting/site-security-headers.json"
+        env:
+          CSS: ${{ needs.build-en-upload.outputs.css }}
+        run: node scripts/security-headers.mjs --config hosting/site-security-headers.json --controleer "$SITE_URL" --pad /privacy.html --pad "$CSS" --pad /favicon.svg
+
+      - name: Dependencies installeren (voor Playwright)
+        run: npm ci
+
+      - name: "L3: geen enkel verzoek buiten de eigen host, geen CSP-fout"
+        run: |
+          google-chrome --version
+          npm run e2e:site
+
+      - name: "L4: www stuurt met een 301 door naar de apex, http naar https"
+        run: |
+          set -euo pipefail
+          if [[ "$SITE_URL" != "https://binnenzak.be" ]]; then
+            echo "::notice::L4 overgeslagen: SITE_URL is nog niet https://binnenzak.be (#102). Deze controle draait vanaf de livegang op de apex."
+            exit 0
+          fi
+          # Geen redirects volgen: we controleren het antwoord van Bunny zelf.
+          uit="$(curl --silent --show-error --proto '=https' --output /dev/null --write-out '%{http_code} %header{location}' https://www.binnenzak.be/privacy.html)"
+          if [[ "$uit" != "301 https://binnenzak.be/privacy.html" ]]; then
+            echo "::error::https://www.binnenzak.be/privacy.html gaf niet een 301 naar https://binnenzak.be/privacy.html (kreeg: ${uit%% *}). Zie docs/hosting/bunny.md §10, Edge Rule 8."
+            exit 1
+          fi
+          uit="$(curl --silent --show-error --proto '=http' --output /dev/null --write-out '%{http_code} %header{location}' http://binnenzak.be/)"
+          status="${uit%% *}"
+          locatie="${uit#* }"
+          if [[ ! "$status" =~ ^30[18]$ || "$locatie" != https://binnenzak.be/* ]]; then
+            echo "::error::http://binnenzak.be/ stuurt niet door naar https://binnenzak.be/ (kreeg: $status). Staat Force SSL aan?"
+            exit 1
+          fi
+          echo "www → apex (301) en http → https in orde."
