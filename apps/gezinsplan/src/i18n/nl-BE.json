@@ -184,6 +184,8 @@
   "app.eenPlanOpenen": "Een plan openen?",
   "app.allesWatGezinsplanOpDit": "Alles wat Gezinsplan op dit toestel bewaart wissen? Bewaar het plan eerst als bestand als je het nog nodig hebt. Dit kan niet ongedaan gemaakt worden.",
   "app.alleGegevensOpDitToestel": "Alle gegevens op dit toestel zijn gewist",
+  "app.allesWissenMetPasskey": "Alles wat Gezinsplan op dit toestel bewaart wissen? Bewaar het plan eerst als bestand als je het nog nodig hebt. Dit kan niet ongedaan gemaakt worden. Ook ontgrendelen met een passkey gaat uit: een nieuw plan opent daarna zonder Windows Hello, Touch ID of Face ID, tot je de passkey opnieuw aanzet.",
+  "app.gewistPasskeyUit": "Alle gegevens op dit toestel zijn gewist. Ontgrendelen met een passkey staat nu uit: een nieuw plan opent zonder Windows Hello, Touch ID of Face ID. Zet de passkey opnieuw aan als je dat wilt. De oude passkey \"Gezinsplan op dit toestel\" opent niets meer; staat ze nog in je sleutelhanger, dan kun je ze daar verwijderen.",
   "app.nieuwPlan": "Nieuw plan",
   "app.openen": "Openen…",
   "app.bewarenAlsBestand": "Bewaren als bestand",
@@ -442,5 +444,5 @@
   "versleuteling.info.geenHerstel": "Er is <strong>geen herstel</strong>. Verlies je de passkey, wis je de browsergegevens of vergeet je de wachtwoordzin, dan kan niemand het plan nog openen, ook wij niet. Bewaar daarom regelmatig een bestand.",
   "versleuteling.storageBlockedEncrypted": "Op dit toestel staat een plan als versleuteld bestand. Automatisch bewaren staat uit, zodat het niet overschreven wordt. Bewaar je werk als bestand.",
   "versleuteling.startOver": "Opnieuw beginnen",
-  "versleuteling.startOverConfirm": "Opnieuw beginnen? Het plan en de kopieën op dit toestel worden gewist, omdat ze niet meer geopend kunnen worden. Heb je een bestand van je plan, dan kun je dat daarna openen."
+  "versleuteling.startOverConfirm": "Opnieuw beginnen? Het plan en de kopieën op dit toestel worden gewist, omdat ze niet meer geopend kunnen worden. Heb je een bestand van je plan, dan kun je dat daarna openen. Ontgrendelen met een passkey staat daarna uit; zet ze opnieuw aan als je dat wilt."
 }

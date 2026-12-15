@@ -26,9 +26,11 @@ import {
   canUsePasskey,
   confirmPasskey,
   forgetEverything,
+  forgetPasskeysAfterWipe,
   getKeyring,
   isLocked,
   passkeyIsOn,
+  passkeysBeforeWipe,
   registerForUnlock,
   turnOffPasskey,
   turnOnPasskey,
@@ -750,7 +752,18 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }, [printSrc, pageSize, orientation])
 
   const wipe = async () => {
-    if (!window.confirm(t('app.allesWatGezinsplanOpDit'))) return
+    // Wissen neemt ook de sleutel mee, en dus de passkey (spec §11 punt 13). De volgende
+    // schrijfactie maakt een sleutel zonder passkey. Waarom dat vooraf en achteraf gezegd moet
+    // worden: de gebruiker koos de passkey bewust (bv. tegen anderen met hetzelfde
+    // browserprofiel); die bescherming mag niet stil wegvallen (ADR-0004, B-04).
+    // Waarom niet automatisch een passkey voor de nieuwe sleutel: dat vraagt een nieuwe
+    // bevestiging met Hello, Touch ID of Face ID, en na "Passkey kwijt?" kan dat niet eens.
+    // Alleen in de persoonlijke modus (in `shared` is dit "Afmelden"), waar KeyGate de
+    // sleutelring al aanmaakte.
+    const keyring = getKeyring()
+    const passkeys = await passkeysBeforeWipe(keyring)
+    const withPasskey = passkeys === null || passkeys.length > 0
+    if (!window.confirm(t(withPasskey ? 'app.allesWissenMetPasskey' : 'app.allesWatGezinsplanOpDit'))) return
     setPageSize('A4')
     setOrientation('landscape')
     setStep(0)
@@ -762,7 +775,18 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       backup.reset()
       // Wist ook de pagina-instellingen uit localStorage.
       await store.wipe()
-      notify(t('app.alleGegevensOpDitToestel'))
+      if (withPasskey) {
+        if (passkeys) await forgetPasskeysAfterWipe(keyring, passkeys)
+        // Een melding die blijft staan (geen toast): dit gaat over de bescherming van het
+        // volgende plan, en mag niet ongemerkt voorbijgaan.
+        notice.notify({
+          id: 'wipe',
+          tone: 'warning',
+          text: t('app.gewistPasskeyUit'),
+          focus: true,
+          action: { label: textPasskeyMenu(), onSelect: () => setPasskeyOpen(true) },
+        })
+      } else notify(t('app.alleGegevensOpDitToestel'))
     } catch (error) {
       console.error('Wissen mislukt:', errorName(error))
       notice.notify({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })

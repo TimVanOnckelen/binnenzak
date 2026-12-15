@@ -332,6 +332,34 @@ export async function disablePasskey(source: KeySource): Promise<void> {
   await source.keys.replaceDek({ id: 'dek', v: 1, dekId: current.dekId, mode: 'toestel', key: current.key, createdAt: new Date().toISOString() })
 }
 
+/**
+ * De passkeys waar de sleutels van dit toestel naar verwijzen (`dek` en `dek-nieuw` in modus
+ * `passkey`), zonder dubbels. Voor het wissen (§11 punt 13): wissen neemt ook de DEK mee, en
+ * daarmee valt de passkey weg. Waarom de UI dat vooraf moet weten: de gebruiker koos laag 2
+ * bewust (ADR-0004, B-04); die laag mag niet stil verdwijnen. Een record dat niet te lezen is,
+ * geeft een fout: de oproeper gaat dan uit van "misschien een passkey" en waarschuwt toch.
+ */
+export async function passkeyCredentialIds(source: KeySource): Promise<string[]> {
+  const ids: string[] = []
+  for (const id of ['dek', 'dek-nieuw'] as const) {
+    const r = await source.keys.get(id)
+    if (r?.mode === 'passkey' && !ids.includes(r.credentialId)) ids.push(r.credentialId)
+  }
+  return ids
+}
+
+/**
+ * Na het wissen: de passkeys die nergens meer toe dienen aan de browser melden, zodat die ze uit
+ * de sleutelhanger kan halen (§11 punt 13). Waarom dat mag: zonder de omhulde DEK opent zo'n
+ * passkey niets meer, ook niet op een ander toestel (elk toestel registreert zijn eigen). Best
+ * effort: blijft een passkey staan, dan zegt de melding hoe de gebruiker ze zelf verwijdert.
+ * Alleen een lokale oproep aan de browser, geen netwerkverkeer (ADR-0001).
+ */
+export async function forgetPasskeyCredentials(env: WebAuthnEnv | null, credentialIds: readonly string[]): Promise<void> {
+  if (!env) return
+  for (const id of credentialIds) await forgetOrphan(env, id)
+}
+
 /** De stand van de passkey op dit toestel (voor de instellingen). */
 export async function passkeyEnabled(source: KeySource): Promise<boolean> {
   return (await source.keys.get('dek'))?.mode === 'passkey'

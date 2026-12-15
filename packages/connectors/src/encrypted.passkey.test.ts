@@ -10,6 +10,8 @@ import {
   disablePasskey,
   enablePasskey,
   evaluatePrf,
+  forgetPasskeyCredentials,
+  passkeyCredentialIds,
   passkeyEnabled,
   recordAadForDocument,
   registerPasskey,
@@ -125,6 +127,59 @@ describe('passkey aanzetten, ontgrendelen en uitzetten', () => {
     expect((e as Error).name).toBe('ConflictError')
     await expect(t2.store.saveAtomic('{"x":1}', { id: 'ander', name: 'g' }, {})).rejects.toMatchObject({ name: 'ConflictError' })
     expect((await t1.store.open(ref)).text).toBe(PLAN)
+  })
+})
+
+describe('wissen met de passkey aan (spec §11 punt 13, review van #12)', () => {
+  // Waarom deze tests: wissen neemt de DEK mee, ook het passkey-record. De volgende schrijfactie
+  // maakt dan een toestel-DEK (laag 1). Dat mag, maar niet stil: de UI moet vooraf weten dat er
+  // een passkey was, om het te zeggen (ADR-0004, B-04).
+  it('vóór het wissen kent de UI de passkey; na het wissen staat ze uit en schrijft de app onder laag 1', async () => {
+    const d = device()
+    const a = fakeAuthenticator({ prfOnCreate: true })
+    const t1 = d.tab()
+    await t1.store.save(PLAN, { id: 'plan', name: 'g' })
+    await enable(t1, a.env)
+    const ids = await passkeyCredentialIds(t1.source)
+    expect(ids).toHaveLength(1)
+
+    await t1.store.clear()
+    expect(await passkeyEnabled(t1.source)).toBe(false)
+    expect(await passkeyCredentialIds(t1.source)).toEqual([])
+    // Het gevolg dat de gebruiker moet kennen: een nieuw plan staat zonder passkey open.
+    await t1.store.save('{"plan":"nieuw"}', { id: 'nieuw', name: 'g' })
+    expect((await createKeyStore({ app: APP, indexedDB: d.factory }).get('dek'))?.mode).toBe('toestel')
+    expect(await code(d.tab().store.list())).toBe('geen fout')
+
+    // De wees-passkey wordt aan de browser gemeld (best effort).
+    await forgetPasskeyCredentials(a.env, ids)
+    expect(a.calls.signal).toBe(1)
+  })
+
+  it('zonder passkey: geen ids, en melden doet niets', async () => {
+    const d = device()
+    const a = fakeAuthenticator()
+    const t1 = d.tab()
+    await t1.store.save(PLAN, { id: 'plan', name: 'g' })
+    expect(await passkeyCredentialIds(t1.source)).toEqual([])
+    await forgetPasskeyCredentials(a.env, [])
+    await forgetPasskeyCredentials(null, ['abc'])
+    expect(a.calls.signal).toBe(0)
+  })
+
+  it('een passkey in dek-nieuw (aanzetten onderbroken) telt ook, zonder dubbels', async () => {
+    const d = device()
+    const t1 = d.tab()
+    await t1.store.save(PLAN, { id: 'plan', name: 'g' })
+    const rec = { id: 'dek-nieuw' as const, v: 1 as const, dekId: '00000000-0000-4000-8000-000000000009', mode: 'passkey' as const, createdAt: '2026-12-15T10:00:00.000Z', wrapped: new ArrayBuffer(40), credentialId: 'abc_-123', prfSalt: new ArrayBuffer(32), hkdfSalt: new ArrayBuffer(32) }
+    await t1.source.keys.add(rec)
+    expect(await passkeyCredentialIds(t1.source)).toEqual(['abc_-123'])
+  })
+
+  it('een signaal dat faalt, breekt het wissen niet', async () => {
+    const a = fakeAuthenticator()
+    const env = { ...a.env, signalUnknownCredential: () => Promise.reject(new DOMException('x', 'SecurityError')) }
+    await expect(forgetPasskeyCredentials(env, ['abc'])).resolves.toBeUndefined()
   })
 })
 

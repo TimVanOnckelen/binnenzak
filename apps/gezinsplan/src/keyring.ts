@@ -13,7 +13,9 @@ import {
   disablePasskey,
   enablePasskey,
   evaluatePrf,
+  forgetPasskeyCredentials,
   isCryptoError,
+  passkeyCredentialIds,
   passkeyEnabled,
   prfSupport,
   registerPasskey,
@@ -91,11 +93,34 @@ export const turnOnPasskey = (k: Keyring, reg: Registration & { prf: Uint8Array<
 export const turnOffPasskey = (k: Keyring) => disablePasskey(k.source)
 
 /**
+ * Voor het wissen (§11 punt 13): de passkeys die met het wissen wegvallen. `null`: niet te lezen;
+ * dan gaat de UI uit van "misschien een passkey". Waarom liever te veel waarschuwen: blijft de
+ * melding weg terwijl er wel een passkey was, dan denkt de gebruiker dat laag 2 een nieuw plan
+ * nog beschermt (ADR-0004, B-04).
+ */
+export async function passkeysBeforeWipe(k: Keyring): Promise<string[] | null> {
+  try {
+    return await passkeyCredentialIds(k.source)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Na een geslaagde wis: de passkeys die niets meer openen aan de browser melden, zodat ze uit de
+ * sleutelhanger kunnen. Alleen lokaal (WebAuthn), geen netwerkverkeer.
+ */
+export const forgetPasskeysAfterWipe = (k: Keyring, ids: readonly string[]) => forgetPasskeyCredentials(k.webauthn, ids)
+
+/**
  * "Opnieuw beginnen" zonder passkey: de records zijn zonder de passkey niet te openen. Wist de
- * records en de sleutel; de volgende start maakt een nieuwe sleutel.
+ * records en de sleutel; de volgende start maakt een nieuwe sleutel, zonder passkey (dat zegt de
+ * bevestiging `versleuteling.startOverConfirm`). De oude passkey opent daarna niets meer.
  */
 export async function forgetEverything(k: Keyring): Promise<void> {
+  const ids = (await passkeysBeforeWipe(k)) ?? []
   // clear() wist sinds de review ook de sleutel (en de DEK in het geheugen), zoals bij
   // "Gegevens van dit toestel wissen".
   await k.store.clear()
+  await forgetPasskeysAfterWipe(k, ids)
 }

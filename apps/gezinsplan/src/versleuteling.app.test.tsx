@@ -98,3 +98,60 @@ describe('startvolgorde met een passkey (spec §3.3, toestand vergrendeld)', () 
     expect(button).toBeTruthy()
   })
 })
+
+describe('wissen met de passkey aan (spec §11 punt 13, review van #12)', () => {
+  /** Een toestel met een bewaard plan en de passkey aan; de browser krijgt de nep-authenticator. */
+  async function deviceWithPasskey() {
+    const keys = createKeyStore({ app: APP, indexedDB: factory })
+    const source = createKeySource(keys)
+    const store = createEncryptedStore(createIndexedDbConnector({ app: APP, indexedDB: factory }), { app: APP, keys: source })
+    await store.save('{"plan":"fictief"}', { id: '4b7a0c1e-2f3d-4a5b-8c6d-7e8f9a0b1c2d', name: APP })
+    const a = fakeAuthenticator({ prfOnCreate: true })
+    const reg = await registerPasskey(a.env, 'Gezinsplan op dit toestel')
+    await enablePasskey({ source, store, app: APP, registration: { ...reg, prf: reg.prf! } })
+    keys.close()
+    vi.stubGlobal('PublicKeyCredential', { signalUnknownCredential: a.env.signalUnknownCredential })
+    vi.stubGlobal('navigator', { ...navigator, credentials: a.env.credentials })
+    return a
+  }
+
+  const click = async (el: Element | undefined) => {
+    expect(el).toBeTruthy()
+    await act(async () => (el as HTMLElement).click())
+  }
+  const byText = (selector: string, text: string) => [...host!.querySelectorAll(selector)].find((b) => b.textContent?.trim() === text)
+
+  it('de bevestiging en de melding zeggen dat de passkey uit gaat; het nieuwe plan staat onder laag 1', async () => {
+    const a = await deviceWithPasskey()
+    await render('personal')
+    await vi.waitFor(() => expect(byText('button', t('versleuteling.unlockButton'))).toBeTruthy())
+    await click(byText('button', t('versleuteling.unlockButton')))
+    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
+    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    await click(byText('button', t('app.bestand')))
+    await click(byText('[role="menuitem"]', t('app.toestelWissen')))
+    await vi.waitFor(() => expect(host!.textContent).toContain(t('app.gewistPasskeyUit')))
+    expect(confirm).toHaveBeenCalledWith(t('app.allesWissenMetPasskey'))
+    expect(a.calls.signal).toBe(1)
+    // De passkey staat echt uit: een volgende start is niet vergrendeld.
+    const keys = createKeyStore({ app: APP, indexedDB: factory })
+    await vi.waitFor(async () => expect((await keys.get('dek'))?.mode).not.toBe('passkey'))
+    keys.close()
+  })
+
+  it('zonder passkey: de gewone bevestiging, en geen melding over een passkey', async () => {
+    await render('personal')
+    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
+    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    await click(byText('button', t('app.bestand')))
+    await click(byText('[role="menuitem"]', t('app.toestelWissen')))
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(t('app.allesWatGezinsplanOpDit')))
+    await vi.waitFor(() => expect(host!.textContent).toContain(t('app.alleGegevensOpDitToestel')))
+    expect(host!.textContent).not.toContain(t('app.gewistPasskeyUit'))
+  })
+})

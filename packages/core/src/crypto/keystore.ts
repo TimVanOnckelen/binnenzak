@@ -375,6 +375,13 @@ export function createKeySource(keys: KeyStore): KeySource {
      *
      * Eerst het geheugen leeg: faalt het verwijderen halverwege, dan leest de volgende `load`
      * opnieuw uit de opslag en gebruikt ze nooit een DEK die er niet meer staat.
+     *
+     * Gevolg in de passkey-modus (§11 punt 13): ook het passkey-record verdwijnt, dus de volgende
+     * schrijfactie maakt een DEK in modus `toestel` (laag 1). Waarom we de passkey-modus niet
+     * behouden: een nieuwe omhulde DEK vraagt PRF, dus een bevestiging met de passkey, en na
+     * "Passkey kwijt?" is die er net niet. Daarom moet de UI vóór het wissen
+     * `passkeyCredentialIds` lezen en de gebruiker zeggen dat de passkey uit gaat (ADR-0004,
+     * B-04: de gekozen laag mag niet stil zakken), en daarna `forgetPasskeyCredentials` oproepen.
      */
     async forget() {
       unlocked = null
