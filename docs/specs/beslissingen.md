@@ -122,6 +122,7 @@ Beslist door de PO in een quiz op 15 december 2026.
 | B-42 | **Geen bescherming tegen een teruggezette klok in v1.** | `licentietoken.md`, open vraag 4. Het gaat om de licentie, niet om de veiligheid van gegevens. |
 | B-43 | **De OpenAPI-beschrijving staat in de publieke repo én op de API zelf** (`GET /openapi.yaml`). | `licentie-api.md` §11 punt 7. Een statisch antwoord zonder inhoud of authenticatie. Wel met dezelfde security headers en rate limiting als de rest van de API. Apart issue. |
 | B-44 | **Wie alle gegevens van het toestel wist of op het ontgrendelscherm 'Opnieuw beginnen' kiest, verliest de passkey-modus.** Vooraf komt er een waarschuwing, achteraf een melding met een knop om de passkey opnieuw aan te zetten. Tot dan beschermt alleen de toestelsleutel een nieuw plan. | #12, spec `versleuteling.md` §11 punt 13. Geen PRF-bevestiging vóór het eerste schrijven. |
+| B-45 | **Het leveranciersregister staat als statische pagina op binnenzak.be (zonder configuratiedetails), vóór de repo publiek is (#8).** | Beslissing PO, 2026-12-15. `apps/site/leveranciers.html`, spec website §2 en P8, P16. De pagina noemt elke leverancier uit `leveranciers.md`; een test bewaakt dat. Past P8 aan: de site belooft geen register "op aanvraag" of "met de broncode" meer. |
 
 ## Scope van de pilot (eerste betaalde versie)
 

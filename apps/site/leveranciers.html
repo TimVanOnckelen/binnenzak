@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="nl-BE">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Onze leveranciers | binnenzak</title>
+  <meta name="description" content="Welke leveranciers binnenzak gebruikt, waarvoor, welke gegevens ze zien en hoe ver onze toets is.">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/src/site.css">
+</head>
+<body>
+  <a class="sprong" href="#inhoud">Naar de inhoud</a>
+  <!-- deel:kop -->
+  <main id="inhoud" tabindex="-1">
+    <h1>Onze leveranciers</h1>
+    <!-- Bron: docs/specs/leveranciers.md (spec website §3.2, P8; beslissing B-45). Deze pagina is een
+         publieke versie van het register, zonder configuratiedetails (geen sleutels, geheimen, namen
+         van zones of interne instellingen). src/inhoud.test.ts controleert dat elke leverancier uit
+         de registertabellen hier genoemd wordt. Pas deze pagina aan in dezelfde PR als het register. -->
+    <section class="blok">
+      <h2>Hoe we leveranciers kiezen</h2>
+      <p>Onze regel (ADR-0010) is dat elke leverancier die gegevens verwerkt, echt Europees moet zijn. We toetsen dat aan vijf punten: een bedrijf in de EU zonder moederbedrijf daarbuiten, geen toegang van buiten de EU, verwerking in de EU, Europese onderaannemers en een contract onder het recht van een EU-land. Wat we niet kunnen aantonen, tellen we als niet voldaan.</p>
+      <p>Dit is een regel, geen bewering dat het al voor elke leverancier bewezen is. Hieronder staat per leverancier hoe ver de toets staat:</p>
+      <ul>
+        <li><strong>Getoetst:</strong> alle vijf de punten zijn aangetoond. Op dit moment geldt dat voor geen enkele leverancier.</li>
+        <li><strong>Toets loopt nog:</strong> we hebben de leverancier gekozen, maar nog niet alle antwoorden schriftelijk binnen.</li>
+        <li><strong>Kandidaat, nog niet gekozen:</strong> we kijken ernaar, maar er is nog niets beslist en er gaan geen gegevens naartoe.</li>
+        <li><strong>Uitzondering:</strong> de leverancier ziet geen gegevens van gebruikers of klanten. Een mens heeft die uitzondering aanvaard en we bekijken ze elk jaar opnieuw.</li>
+      </ul>
+      <p>Inhoud van je plan gaat naar geen van deze leveranciers: die verlaat je browser nooit richting onze servers. Het overzicht is van december 2026 en wordt bijgewerkt als er iets verandert.</p>
+    </section>
+
+    <section class="blok">
+      <h2>Gekozen, de toets loopt nog</h2>
+      <h3>Bunny.net</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> BunnyWay d.o.o., Slovenië.</li>
+        <li><strong>Waarvoor:</strong> hosting van de app en, zodra ze online gaat, van deze website. Mogelijk later ook de licentiedienst.</li>
+        <li><strong>Welke gegevens:</strong> IP-adressen en verzoeken van bezoekers. Bij de licentiedienst zouden dat ook de codes van organisatie en gebruiker zijn, geen namen of e-mailadressen.</li>
+        <li><strong>Stand van de toets:</strong> de toets loopt nog. De opslag van de app staat ingesteld in Duitsland en de levering is beperkt tot de EU/EER. Nog te bevestigen: of een bedrijf buiten de EU toegang heeft, of iemand buiten de EU een controlerend belang heeft, waar de technische logbestanden staan, wie de onderaannemers zijn en of het contract onder EU-recht valt. Is het antwoord op een van de belangrijkste vragen negatief, dan beslissen we opnieuw.</li>
+      </ul>
+      <h3>Vimexx, domeinnamen</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Vimexx, Nederland.</li>
+        <li><strong>Waarvoor:</strong> het registreren van het domein binnenzak.be en andere domeinen.</li>
+        <li><strong>Welke gegevens:</strong> de registratiegegevens van het domein, dus die van ons.</li>
+        <li><strong>Stand van de toets:</strong> de toets loopt nog. Nog te bevestigen: de eigendomsstructuur en het contract met verwerkersovereenkomst.</li>
+      </ul>
+      <h3>Vimexx, DNS</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Vimexx, Nederland.</li>
+        <li><strong>Waarvoor:</strong> DNS, het adresboek dat binnenzak.be en app.binnenzak.be naar de juiste server leidt.</li>
+        <li><strong>Welke gegevens:</strong> DNS-vragen, meestal van de DNS-servers van providers en niet rechtstreeks van gebruikers.</li>
+        <li><strong>Stand van de toets:</strong> de toets loopt nog. Nog te bevestigen: de eigendomsstructuur, de ligging van de nameservers en het contract met verwerkersovereenkomst.</li>
+      </ul>
+    </section>
+
+    <section class="blok">
+      <h2>Terugval</h2>
+      <h3>Scaleway</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Scaleway SAS, Frankrijk, onderdeel van de Iliad-groep.</li>
+        <li><strong>Waarvoor:</strong> terugval voor de hosting van de app en voor de licentiedienst, als Bunny.net de toets niet doorstaat.</li>
+        <li><strong>Welke gegevens:</strong> dezelfde als bij Bunny.net, als we ze nodig hebben.</li>
+        <li><strong>Stand van de toets:</strong> niet gekozen en nog niet getoetst. Er gaan geen gegevens naartoe.</li>
+      </ul>
+    </section>
+
+    <section class="blok">
+      <h2>Kandidaten, nog niet gekozen</h2>
+      <p>Voor de mails over de prijsklasse en voor de facturatie is nog geen leverancier gekozen. Er is dus nog geen verwerker voor, en die verwerking start pas nadat de leverancier getoetst is.</p>
+      <h3>Mailgun</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Sinch AB, Zweden. De dienst zelf wordt uitgebaat door Mailgun Technologies, Inc., een Amerikaanse entiteit.</li>
+        <li><strong>Waarvoor:</strong> kandidaat voor de mails over de prijsklasse.</li>
+        <li><strong>Welke gegevens:</strong> namen en e-mailadressen van facturatiecontacten, en de inhoud van de mail.</li>
+        <li><strong>Stand van de toets:</strong> kandidaat, nog niet gekozen. Waarschijnlijk voldoet de dienst niet, omdat ze door een Amerikaanse entiteit wordt uitgebaat. We laten dat schriftelijk bevestigen.</li>
+      </ul>
+      <h3>Scaleway Transactional Email</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Scaleway, Frankrijk.</li>
+        <li><strong>Waarvoor:</strong> terugval voor de mails over de prijsklasse.</li>
+        <li><strong>Welke gegevens:</strong> dezelfde als bij Mailgun.</li>
+        <li><strong>Stand van de toets:</strong> kandidaat, nog niet gekozen en nog niet getoetst.</li>
+      </ul>
+      <h3>Brevo</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Frankrijk.</li>
+        <li><strong>Waarvoor:</strong> alternatief voor de mails over de prijsklasse.</li>
+        <li><strong>Welke gegevens:</strong> dezelfde als bij Mailgun.</li>
+        <li><strong>Stand van de toets:</strong> kandidaat, nog niet gekozen en nog niet getoetst.</li>
+      </ul>
+      <h3>Facturatie (boekhouding)</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> nog te kiezen.</li>
+        <li><strong>Waarvoor:</strong> facturen en betalingen van organisaties.</li>
+        <li><strong>Welke gegevens:</strong> gegevens van de klantorganisaties, zoals de naam van de organisatie en van het facturatiecontact.</li>
+        <li><strong>Stand van de toets:</strong> nog te kiezen en nog niet getoetst.</li>
+      </ul>
+      <p>Ook de mailprovider voor de mailbox hallo@binnenzak.be is nog niet gekozen en nog niet getoetst. De website gaat pas online als die mailprovider getoetst is.</p>
+    </section>
+
+    <section class="blok">
+      <h2>Uitzonderingen</h2>
+      <p>Deze leveranciers zien geen gegevens van gebruikers of klanten. Ze zijn Amerikaans en dus niet Europees, en we zeggen dat er gewoon bij. Een mens heeft de uitzonderingen aanvaard op 14 december 2026, en we herzien ze in december 2027.</p>
+      <h3>GitHub</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Microsoft, Verenigde Staten.</li>
+        <li><strong>Waarvoor:</strong> onze code, meldingen van problemen, automatische controles en updates van onderdelen.</li>
+        <li><strong>Welke gegevens:</strong> alleen de code en de meldingen. Geen gegevens van klanten.</li>
+        <li><strong>Stand van de toets:</strong> uitzondering.</li>
+      </ul>
+      <h3>Anthropic</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Anthropic, Verenigde Staten.</li>
+        <li><strong>Waarvoor:</strong> de assistenten die onze code nakijken.</li>
+        <li><strong>Welke gegevens:</strong> alleen code, meldingen en wijzigingsvoorstellen. Er komen nooit gegevens van gebruikers in.</li>
+        <li><strong>Stand van de toets:</strong> uitzondering.</li>
+      </ul>
+      <h3>Let's Encrypt</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> ISRG, Verenigde Staten.</li>
+        <li><strong>Waarvoor:</strong> het certificaat dat je verbinding met app.binnenzak.be versleutelt.</li>
+        <li><strong>Welke gegevens:</strong> alleen de domeinnaam. Geen gegevens van gebruikers.</li>
+        <li><strong>Stand van de toets:</strong> uitzondering voor de app. Voor binnenzak.be zelf is die nog niet beslist.</li>
+      </ul>
+      <h3>npm-registry</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> GitHub, Microsoft, Verenigde Staten.</li>
+        <li><strong>Waarvoor:</strong> de onderdelen waaruit we de app bouwen. Alleen bij het bouwen, nooit als je de app gebruikt.</li>
+        <li><strong>Welke gegevens:</strong> geen. Gebruikers maken geen contact.</li>
+        <li><strong>Stand van de toets:</strong> uitzondering.</li>
+      </ul>
+    </section>
+
+    <section class="blok">
+      <h2>Bewust niet gekozen</h2>
+      <h3>Cloudflare</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Verenigde Staten.</li>
+        <li><strong>Waarom niet:</strong> een Amerikaans bedrijf, en als tussenstation zou het elk verzoek van gebruikers zien. We gebruiken het niet.</li>
+      </ul>
+      <h3>Vercel</h3>
+      <ul>
+        <li><strong>Entiteit en land:</strong> Verenigde Staten.</li>
+        <li><strong>Waarom niet:</strong> een Amerikaans bedrijf. We verhuizen weg van Vercel naar Bunny.net en verwijderen daar het project uiterlijk op 31 december 2026.</li>
+      </ul>
+    </section>
+
+    <section class="blok">
+      <h2>Buiten ons register</h2>
+      <p>Microsoft 365 en Google Workspace kies je zelf. Je plan staat in de cloud van je eigen organisatie, onder haar eigen contract met Microsoft of Google. Dat valt niet onder onze leveranciers, maar we benoemen het in de documenten voor je DPIA.</p>
+      <p>Meer achtergrond voor IT en voor de functionaris voor gegevensbescherming (DPO) staat op <a href="/it-en-dpo.html">de pagina voor IT en DPO</a>.</p>
+    </section>
+  </main>
+  <!-- deel:voet -->
+</body>
+</html>
