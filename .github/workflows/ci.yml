@@ -197,7 +197,12 @@ jobs:
 
       - name: WebKit installeren (alleen de browser, versie via de Playwright-versie in de lockfile)
         # De env-variabele hierboven slaat downloads over; hier vragen we WebKit expliciet.
-        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 npx playwright install --with-deps webkit
+        # Bewust zonder --with-deps: dat voert `sudo apt-get install` uit tegen de Ubuntu-
+        # pakketbronnen (Canonical en de Azure-mirror). Die bron staat niet in het
+        # leveranciersregister; B-52 dekt alleen de browserdownload van Playwright (ADR-0010).
+        # Ontbreekt er een systeembibliotheek op de runner, dan faalt de e2e-stap luid bij het
+        # starten van WebKit, en beslist de PO over een registerrij voor de pakketbronnen.
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 npx playwright install webkit
 
       - name: CSP en security-headers (Playwright, tegen vite preview)
         # Geen rapport of traces als artefact: die kunnen schermafdrukken van testplannen bevatten.

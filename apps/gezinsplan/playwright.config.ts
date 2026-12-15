@@ -33,9 +33,15 @@ const GEDEELD_SPEC = /gedeeld-toestel\.spec\.ts$/
  * Projecten: Safari op desktop, en iPad en iPhone als emulatie (viewport, touch, user agent van
  * WebKit; het is geen echt iOS, dus een manuele test op een echt toestel blijft nodig).
  * Scenario's (#31): nieuw plan en bewerken (startscherm, verplaatsen), opslaan en openen (opslag,
- * IndexedDB en bestand), exporteren naar PDF, en de gedeelde modus.
+ * IndexedDB en bestand), exporteren naar PDF, de gedeelde modus en de licentiestates met een
+ * mock-API (licentie). Let op: deze build is altijd `gratis` (B-10), dus licentie.spec.ts test
+ * dat geen enkel antwoord van de API of token in de cache de gratis versie raakt. De states van
+ * een organisatie (actief, gratie, alleen-lezen) zijn pas te testen als aanmelden bestaat; zie
+ * de toelichting in licentie.spec.ts.
+ * Tests voor muis en hover slaan zichzelf over op iPad en iPhone (isMobile), en de test met
+ * touch via CDP alleen buiten Chromium; touch in WebKit staat in afdruk-touch en verplaatsen.
  */
-const WEBKIT_SPEC = /(startscherm|verplaatsen|afdruk-touch|opslag|pdf-export)\.spec\.ts$/
+const WEBKIT_SPEC = /(startscherm|verplaatsen|afdruk-touch|opslag|pdf-export|licentie)\.spec\.ts$/
 const metWebkit = process.env.PLAYWRIGHT_WEBKIT === '1'
 const webkitGebruik = (device: keyof typeof devices, baseURL: string) => ({
   ...devices[device],
