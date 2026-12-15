@@ -178,6 +178,26 @@ describe('Settings: Alles wissen', () => {
     }
   })
 
+  it('de knop blijft focusbaar tijdens en na het wissen (WCAG 2.4.3), zonder dubbel wissen', async () => {
+    let finish: (r: WipeResult) => void = () => {}
+    const wipe = vi.fn(() => new Promise<WipeResult>((resolve) => (finish = resolve)))
+    const a = mount('personal', { confirm: () => true, wipe })
+    const btn = a.button(t('shell.inst.wissen'))!
+    act(() => btn.focus())
+    click(btn)
+    await waitFor(() => expect(btn.getAttribute('aria-disabled')).toBe('true'))
+    // Geen echt `disabled`: dan valt de focus weg uit de dialoog.
+    expect(btn.disabled).toBe(false)
+    expect(document.activeElement).toBe(btn)
+    // Een tweede activering terwijl het wissen loopt, start geen tweede wipe.
+    click(btn)
+    expect(wipe).toHaveBeenCalledTimes(1)
+    await act(async () => finish({ ok: true, failed: [] }))
+    await waitFor(() => expect(a.container.querySelector('[role="status"]')!.textContent).toBe(t('shell.inst.wissenGelukt')))
+    expect(btn.hasAttribute('aria-disabled')).toBe(false)
+    expect(document.activeElement).toBe(btn)
+  })
+
   it('een wipe die gooit, geeft ook de vaste tekst', async () => {
     const a = mount('personal', { confirm: () => true, wipe: () => Promise.reject(new Error(NAAM)) })
     click(a.button(t('shell.inst.wissen')))

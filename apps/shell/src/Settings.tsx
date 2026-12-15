@@ -42,6 +42,9 @@ export function Settings({ open, onClose, mode, settings, onWiped, wipe, confirm
   const [opslag, setOpslag] = useState(() => settings.get('opslag') ?? 'toestel')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  // Een ref naast de state: een tweede klik in dezelfde render-tik ziet de state nog niet.
+  const busyRef = useRef(false)
+  const wipeButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     const d = ref.current
@@ -71,7 +74,10 @@ export function Settings({ open, onClose, mode, settings, onWiped, wipe, confirm
   }
 
   const wipeAll = async () => {
+    // aria-disabled blokkeert geen klik of Enter: de bewaking zit hier.
+    if (busyRef.current) return
     if (!confirm(t('shell.inst.wissenBevestig'))) return
+    busyRef.current = true
     setBusy(true)
     setStatus(t('shell.inst.wissenBezig'))
     let result: WipeResult
@@ -87,8 +93,13 @@ export function Settings({ open, onClose, mode, settings, onWiped, wipe, confirm
     applyTheme('systeem')
     // Een vaste tekst: nooit een databasenaam of een foutboodschap (ADR-0001).
     setStatus(result.ok ? t('shell.inst.wissenGelukt') : t('shell.inst.wissenMislukt'))
+    busyRef.current = false
     setBusy(false)
     onWiped()
+    // Vangnet: is de focus toch uit de dialoog gevallen (bv. door de native confirm), zet ze terug
+    // op de knop, zodat een toetsenbord- of schermlezergebruiker niet opnieuw moet tabben (WCAG 2.4.3).
+    const d = ref.current
+    if (d && !d.contains(document.activeElement)) wipeButton.current?.focus()
   }
 
   return (
@@ -144,7 +155,15 @@ export function Settings({ open, onClose, mode, settings, onWiped, wipe, confirm
         <p className="hint" id={`${id}-wissen-uitleg`}>
           {t('shell.inst.wissenUitleg')}
         </p>
-        <Button variant="danger" onClick={() => void wipeAll()} disabled={busy} aria-describedby={`${id}-wissen-uitleg`}>
+        {/* aria-disabled en niet disabled: een uitgeschakelde knop verliest de focus, en die komt na het
+            wissen niet terug (WCAG 2.4.3, 2.4.11). ui.css stijlt [aria-disabled="true"]. */}
+        <Button
+          ref={wipeButton}
+          variant="danger"
+          onClick={() => void wipeAll()}
+          aria-disabled={busy || undefined}
+          aria-describedby={`${id}-wissen-uitleg`}
+        >
           {t('shell.inst.wissen')}
         </Button>
         <p className="settings-status" role="status">
