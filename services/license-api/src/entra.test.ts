@@ -353,3 +353,107 @@ describe('createEntraVerifier (P4)', () => {
     expect(init?.signal).toBeDefined()
   })
 })
+
+// #96: bij een koude start delen gelijktijdige requests de lopende fetch, in plaats van een 503
+// te krijgen omdat de eerste de poging al gestart heeft.
+describe('createEntraVerifier: gedeelde JWKS-fetch (#96)', () => {
+  /** Een fetch die pas antwoordt als de test dat zegt. */
+  function gatedJwks(keys: RsaKey[]) {
+    const state = { calls: 0, jwks: keys.map((k) => k.jwk), pending: [] as { ok(): void; fail(): void }[] }
+    const fetchFn = (() => {
+      state.calls++
+      return new Promise<Response>((resolve, reject) => {
+        state.pending.push({
+          ok: () => resolve(new Response(JSON.stringify({ keys: state.jwks }), { status: 200 })),
+          fail: () => reject(new TypeError('netwerk')),
+        })
+      })
+    }) as typeof fetch
+    return { state, fetch: fetchFn }
+  }
+
+  const ticks = () => new Promise((r) => setTimeout(r, 0))
+  const status = (r: PromiseSettledResult<unknown>) => (r.status === 'fulfilled' ? 200 : (r.reason as { status: number }).status)
+
+  it('5 gelijktijdige verify-calls bij een koude start: exact 1 fetch, 5 keer succes', async () => {
+    const key = await createRsaKey('k')
+    const ms = gatedJwks([key])
+    const v = createEntraVerifier({ audience: AUDIENCE, fetch: ms.fetch, now: () => T0 })
+    const auth = `Bearer ${await mintEntraToken(key, entraClaims())}`
+    const calls = Array.from({ length: 5 }, () => v.verify(auth))
+    await ticks()
+    expect(ms.state.calls).toBe(1)
+    ms.state.pending[0].ok()
+    expect((await Promise.allSettled(calls)).map(status)).toEqual([200, 200, 200, 200, 200])
+    expect(ms.state.calls).toBe(1)
+  })
+
+  it('een mislukte gedeelde fetch: 5 keer 503, geen nieuwe fetch binnen 10 s, daarna wel', async () => {
+    const key = await createRsaKey('k')
+    const ms = gatedJwks([key])
+    const clock = { now: T0 }
+    const v = createEntraVerifier({ audience: AUDIENCE, fetch: ms.fetch, now: () => clock.now })
+    const auth = `Bearer ${await mintEntraToken(key, entraClaims())}`
+    const calls = Array.from({ length: 5 }, () => v.verify(auth))
+    await ticks()
+    ms.state.pending[0].fail()
+    expect((await Promise.allSettled(calls)).map(status)).toEqual([503, 503, 503, 503, 503])
+    expect(ms.state.calls).toBe(1)
+
+    clock.now = T0 + 9_999
+    await expect(v.verify(auth)).rejects.toMatchObject({ status: 503 })
+    expect(ms.state.calls).toBe(1)
+
+    clock.now = T0 + 10_000
+    const retry = v.verify(auth)
+    await ticks()
+    expect(ms.state.calls).toBe(2)
+    ms.state.pending[1].ok()
+    await expect(retry).resolves.toMatchObject({ oid: OID_1 })
+  })
+
+  it('gelijktijdige onbekende kids (een geroteerde sleutel): 1 fetch, en allemaal aanvaard', async () => {
+    const key = await createRsaKey('k')
+    const ms = gatedJwks([key])
+    const clock = { now: T0 }
+    const v = createEntraVerifier({ audience: AUDIENCE, fetch: ms.fetch, now: () => clock.now })
+    const first = v.verify(`Bearer ${await mintEntraToken(key, entraClaims())}`)
+    await ticks()
+    ms.state.pending[0].ok()
+    await first
+    expect(ms.state.calls).toBe(1)
+
+    const rotated = await createRsaKey('k-2')
+    ms.state.jwks.push(rotated.jwk)
+    clock.now = T0 + 6 * 60 * 1000
+    const auth = `Bearer ${await mintEntraToken(rotated, entraClaims({}, clock.now))}`
+    const calls = Array.from({ length: 5 }, () => v.verify(auth))
+    await ticks()
+    expect(ms.state.calls).toBe(2)
+    ms.state.pending[1].ok()
+    expect((await Promise.allSettled(calls)).map(status)).toEqual([200, 200, 200, 200, 200])
+    expect(ms.state.calls).toBe(2)
+  })
+
+  it('gelijktijdige verzonnen kids: 1 fetch, allemaal 401', async () => {
+    const key = await createRsaKey('k')
+    const ms = gatedJwks([key])
+    const clock = { now: T0 }
+    const v = createEntraVerifier({ audience: AUDIENCE, fetch: ms.fetch, now: () => clock.now })
+    const first = v.verify(`Bearer ${await mintEntraToken(key, entraClaims())}`)
+    await ticks()
+    ms.state.pending[0].ok()
+    await first
+
+    clock.now = T0 + 6 * 60 * 1000
+    const strangers = await Promise.all(['x-1', 'x-2', 'x-3'].map((kid) => createRsaKey(kid)))
+    const auths = await Promise.all(strangers.map(async (k) => `Bearer ${await mintEntraToken(k, entraClaims({}, clock.now))}`))
+    const calls = auths.map((a) => v.verify(a))
+    await ticks()
+    expect(ms.state.calls).toBe(2)
+    ms.state.pending[1].ok()
+    expect((await Promise.allSettled(calls)).map(status)).toEqual([401, 401, 401])
+    expect(ms.state.calls).toBe(2)
+  })
+})
+

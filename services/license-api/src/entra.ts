@@ -164,9 +164,23 @@ export function createEntraVerifier(options: EntraVerifierOptions): EntraVerifie
   let keys: CachedKey[] | null = null
   let fetchedAt = -Infinity
   let lastAttempt = -Infinity
+  // De lopende fetch, gedeeld door alle requests van deze isolate (#96). Waarom: zonder delen
+  // kreeg bij een koude start elk gelijktijdig request behalve het eerste een 503, omdat de
+  // begrenzing (één poging per 10 s) al door de eerste opgebruikt was. Delen verhoogt het aantal
+  // fetches niet: wie wacht, start er geen.
+  let inflight: Promise<void> | null = null
 
-  async function refresh(): Promise<void> {
+  function refresh(): Promise<void> {
+    if (inflight !== null) return inflight
     lastAttempt = now()
+    inflight = doRefresh().finally(() => {
+      inflight = null
+    })
+    return inflight
+  }
+
+  /** Gooit nooit: een mislukte poging laat `keys` ongewijzigd. */
+  async function doRefresh(): Promise<void> {
     let response: Response
     try {
       response = await options.fetch(MICROSOFT_JWKS_URL, {
@@ -192,14 +206,17 @@ export function createEntraVerifier(options: EntraVerifierOptions): EntraVerifie
       // Een storing bij Microsoft mag geen stroom van requests van ons naar Microsoft veroorzaken:
       // bij een lege cache hoogstens één poging per 10 s, anders één per 5 minuten. Een verouderde
       // cache blijft bruikbaar als het vernieuwen mislukt (beschikbaarheid, spec §1 punt 4).
+      // Loopt er al een fetch, dan wachten we daarop, ook binnen de wachttijd: die fetch telt al
+      // als de poging van dit venster.
       const wait = keys === null ? JWKS_COLD_RETRY_MS : JWKS_REFETCH_MS
-      if (t - lastAttempt >= wait) await refresh()
+      if (inflight !== null || t - lastAttempt >= wait) await refresh()
       if (keys === null) throw unavailable()
     }
     let found = keys.find((k) => k.kid === kid)
-    if (!found && t - lastAttempt >= JWKS_REFETCH_MS) {
+    if (!found && (inflight !== null || t - lastAttempt >= JWKS_REFETCH_MS)) {
       // Onbekende kid: Microsoft roteert sleutels. Eén keer opnieuw ophalen, hoogstens één keer
-      // per 5 minuten, zodat verzonnen kids geen fetch-flood veroorzaken (E16).
+      // per 5 minuten, zodat verzonnen kids geen fetch-flood veroorzaken (E16). Loopt er al een
+      // fetch (bv. door een gelijktijdig request met dezelfde nieuwe kid), dan delen we die.
       await refresh()
       found = keys?.find((k) => k.kid === kid)
     }
