@@ -48,6 +48,7 @@ import { NoticeProvider } from './components/Notice'
 import { StorageBadge } from './components/StorageBadge'
 import { StartScreen } from './components/StartScreen'
 import { useRecentPlans, type LastPlan } from './recentPlans'
+import { consumeHandoff } from './startHandoff'
 import { voorbeeldPlan } from './voorbeeld'
 import { SharedDeviceBadge } from './components/SharedDeviceBadge'
 import { IdleWarning } from './components/IdleWarning'
@@ -298,10 +299,18 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [startMode, setStartMode] = useState<'auto' | 'menu' | 'closed'>('auto')
   const [lastPlan, setLastPlan] = useState<LastPlan | null>(null)
   const [lastPlanGone, setLastPlanGone] = useState(false)
+  // Overdracht van de launcher (#106, shell.md §2.3): één keer per pagina gelezen. `handoffGone`:
+  // het plan uit de lijst van de launcher staat niet meer op dit toestel; de gebruiker kiest of de
+  // verwijzing weg mag. Nooit een titel of ID in de melding (startscherm §10).
+  const [handoffKey] = useState(() => consumeHandoff(device.policy.mode))
+  const [handoffState, setHandoffState] = useState<'geen' | 'bezig' | 'ok' | 'weg' | 'verwijderd' | 'mislukt'>(() =>
+    handoffKey ? 'bezig' : 'geen',
+  )
+  const handoffStarted = useRef(false)
   const startOpener = useRef<HTMLElement | null>(null)
   const recent = useRecentPlans(shared)
   const phone = useIsPhone()
-  const [theme, cycleTheme] = useTheme()
+  const [theme, cycleTheme] = useTheme(device.policy.mode)
   // Melding voor schermlezers na een themawissel: de menuknop sluit, dus anders is er geen terugkoppeling.
   const [themeStatus, setThemeStatus] = useState('')
   const themeName = (th: Theme) => (th === 'light' ? t('app.themaGewijzigdLicht') : th === 'dark' ? t('app.themaGewijzigdDonker') : t('app.themaGewijzigdSysteem'))
@@ -530,7 +539,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     }
     if (result === 'niet-gevonden') {
       setLastPlanGone(true)
-      setLastPlan(await recent.find(peekStored))
+      setLastPlan(await recent.find(peekStored, keepRef))
       return
     }
     notice.notify({ id: 'open', tone: 'error', text: t('melding.openFailed'), focus: true })
@@ -762,16 +771,55 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
   // Wat "Verder met je laatste plan" toont, gelezen als het startscherm opent (spec §5.4).
   const { peekStored } = store
+  // De verwijzing van de overdracht niet stil weghalen zolang ze loopt of mislukte: de gebruiker
+  // kiest (#106). Ook terwijl ze nog loopt: het startscherm kan al open staan en "Verder" zoeken.
+  const keepRef = handoffState === 'bezig' || handoffState === 'weg' || handoffState === 'mislukt' ? handoffKey : null
   useEffect(() => {
     if (!showStart) return
     let cancelled = false
-    void recent.find(peekStored).then((found) => {
+    void recent.find(peekStored, keepRef).then((found) => {
       if (!cancelled) setLastPlan(found)
     })
     return () => {
       cancelled = true
     }
-  }, [showStart, recent, peekStored])
+  }, [showStart, recent, peekStored, keepRef])
+
+  // Open het plan dat de launcher doorgaf, zodra de opslag geladen is (shell.md §2.3).
+  useEffect(() => {
+    if (!handoffKey || loading || shared || handoffStarted.current) return
+    handoffStarted.current = true
+    void (async () => {
+      if (handoffKey === store.storedId && handoffKey === store.documentId && !store.isExample) {
+        setHandoffState('ok')
+        if (startMode !== 'closed') closeStart()
+        return
+      }
+      const result = await store.openStored(handoffKey)
+      if (result === 'ok') {
+        setHandoffState('ok')
+        setStep(0)
+        setMode('overview')
+        closeStart()
+        return
+      }
+      if (result === 'niet-gevonden') {
+        setHandoffState('weg')
+        setStartMode('menu')
+        return
+      }
+      setHandoffState('ok')
+      notice.notify({ id: 'open', tone: 'error', text: t('melding.openFailed'), focus: true })
+    })()
+    // Eén keer (handoffStarted), zodra de opslag klaar is: store, startMode en notice van dat
+    // moment volstaan, en een nieuwe run bij elke wijziging ervan zou het plan opnieuw openen.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- bewust alleen bij de start
+  }, [handoffKey, loading, shared])
+
+  const forgetHandoff = () => {
+    if (!handoffKey) return
+    void recent.forget(handoffKey).then((ok) => setHandoffState(ok ? 'verwijderd' : 'mislukt'))
+  }
 
   // Het voorbeeld is niet opgeslagen: zeg dat, ook voor een schermlezer (melding is een live region).
   const isExample = store.isExample
@@ -1044,6 +1092,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             idleMinutes={Math.round(device.policy.idleTimeoutMs / 60_000)}
             lastPlan={lastPlan}
             lastPlanGone={lastPlanGone}
+            handoffGone={handoffState === 'weg' || handoffState === 'verwijderd' || handoffState === 'mislukt' ? handoffState : undefined}
+            onForgetHandoff={forgetHandoff}
             canCreate={!licenseReadOnly}
             onBack={startMode === 'menu' ? () => closeStart(true) : undefined}
             onNew={newPlan}

@@ -461,6 +461,10 @@
   "start.voorbeeld": "Voorbeeld bekijken",
   "start.sjablonen": "Sjablonen van je organisatie",
   "start.verderMislukt": "Je laatste plan staat niet meer op dit toestel. Begin een nieuw plan of open een bestand.",
+  "start.overdrachtWeg": "Het plan dat je in de lijst van binnenzak koos, staat niet meer op dit toestel. Begin een nieuw plan of open een bestand.",
+  "start.overdrachtVerwijderen": "Uit de lijst verwijderen",
+  "start.overdrachtVerwijderd": "De verwijzing is uit de lijst verwijderd.",
+  "start.overdrachtVerwijderenMislukt": "De verwijzing kon niet uit de lijst verwijderd worden. Probeer het opnieuw.",
   "start.lijstWissen": "Lijst met recente plannen wissen",
   "start.keuzes": "Keuzes om te beginnen",
   "start.regels.titel": "Waar staat je plan?",
@@ -507,5 +511,10 @@
   "voorbeeld.slaap.doel": "Ze slaapt in de meeste nachten door.",
   "voorbeeld.slaap.acties": "Schermen een uur voor het slapengaan uitzetten. Een slaapdagboekje bijhouden gedurende twee weken.",
   "infoDialog.recentDoel": "Een lijst van hoogstens 10 verwijzingen naar plannen op dit toestel, voor \"Verder met je laatste plan\". Een verwijzing bevat alleen een willekeurige code en het tijdstip waarop het plan laatst geopend werd: geen titel, geen naam en geen inhoud. Niet op een gedeeld toestel.",
-  "infoDialog.recentDuur": "Tot je de lijst wist op het startscherm, het plan vervangt of alles wist."
+  "infoDialog.recentDuur": "Tot je de lijst wist op het startscherm, het plan vervangt of alles wist.",
+  "infoDialog.themaDoel": "Het thema dat je koos (licht, donker of zoals het toestel). Gedeeld door alle binnenzak-apps op dit toestel. Niet op een gedeeld toestel.",
+  "infoDialog.opslagDoel": "Waar nieuwe documenten standaard bewaard worden (nu altijd: op dit toestel). Gedeeld door alle binnenzak-apps. Niet op een gedeeld toestel.",
+  "infoDialog.instellingDuur": "Tot je ze wijzigt of de gegevens van dit toestel wist.",
+  "infoDialog.overdrachtDoel": "Welk plan Gezinsplan moet openen als je het kiest in de lijst van binnenzak: alleen een willekeurig ID, nooit een titel. Niet op een gedeeld toestel.",
+  "infoDialog.overdrachtDuur": "Wordt meteen gewist zodra Gezinsplan opent, en anders als je het tabblad sluit."
 }
