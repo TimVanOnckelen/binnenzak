@@ -40,8 +40,8 @@ export default defineConfig({
     // The sanitizer needs a real DOM parser; jsdom provides one without a browser.
     environment: 'jsdom',
     // Vitest maakt CSS standaard leeg; app.css echt inlezen zodat tests de layoutregels voor
-    // toegankelijkheid (noticeLayout.test.ts) zien. Externe domeinen bewaakt scripts/privacy-guard.mjs.
-    css: { include: [/app\.css/] },
+    // toegankelijkheid (noticeLayout.test.ts, huisstijl.test.ts) zien; ui.css voor de NoticeBar. Externe domeinen bewaakt scripts/privacy-guard.mjs.
+    css: { include: [/app\.css/, /packages\/ui\/src\/ui\.css/] },
     // De Playwright-tests (e2e/) draaien in een echte browser via `npm run e2e`, niet in Vitest.
     exclude: [...configDefaults.exclude, 'e2e/**'],
   },

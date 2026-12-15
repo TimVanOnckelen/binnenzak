@@ -33,7 +33,7 @@
 .wordmark { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; margin-right: 20px; letter-spacing: -.01em; }
 .wordmark .logo { flex: none; }
 .wordmark-merk { color: var(--jas-ink); }
-.wordmark-sep { font-weight: 400; color: var(--ink-3); white-space: pre; }
+.wordmark-app { font-weight: 400; color: var(--ink-3); margin-left: 8px; padding-left: 10px; border-left: 1px solid var(--line); }
 .topbar-fill { flex: 1; }
 
 /* ---------- StorageBadge ---------- */

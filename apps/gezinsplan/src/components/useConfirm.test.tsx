@@ -72,4 +72,50 @@ describe('useConfirm', () => {
     act(() => setVersion(2))
     expect(notices()).toHaveLength(0)
   })
+
+  it('laat een informerende bevestiging vanzelf verdwijnen bij de volgende wijziging van het plan, zonder timer', () => {
+    vi.useFakeTimers()
+    try {
+      const confirm = mount(() => {})
+      act(() => confirm('Bewaard als bestand'))
+      expect(notices()).toHaveLength(1)
+      act(() => { vi.advanceTimersByTime(10 * 60_000) })
+      expect(notices()).toHaveLength(1) // geen timer (WCAG 2.2.1)
+      act(() => setVersion(1))
+      expect(notices()).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('houdt een informerende bevestiging als het plan niet wijzigt, ook niet bij een andere render', () => {
+    const confirm = mount(() => {})
+    act(() => confirm('Bewaard'))
+    act(() => setVersion(0))
+    expect(notices()).toHaveLength(1)
+  })
+
+  it('telt een wijziging in dezelfde batch als de bevestiging niet mee', () => {
+    const confirm = mount(() => {})
+    act(() => { setVersion(1); confirm('Bewaard') })
+    expect(notices()).toHaveLength(1)
+    act(() => setVersion(2))
+    expect(notices()).toHaveLength(0)
+  })
+
+  it('zet de focus uit de vorige bevestiging op een zinvolle plek (niet op <body>) bij een nieuwe bevestiging', async () => {
+    const confirm = mount(() => {})
+    const knop = document.createElement('button')
+    host!.append(knop)
+    act(() => knop.focus())
+    act(() => confirm('Eerste'))
+    const sluit = host!.querySelector<HTMLButtonElement>('.notice button')!
+    act(() => sluit.focus())
+    expect(document.activeElement).toBe(sluit)
+    act(() => confirm('Tweede'))
+    await act(() => new Promise((r) => requestAnimationFrame(() => r(null))))
+    expect(document.activeElement).not.toBe(document.body)
+    expect(host!.contains(document.activeElement)).toBe(true)
+    expect(host!.querySelector('.notice')!.textContent).toContain('Tweede')
+  })
 })
