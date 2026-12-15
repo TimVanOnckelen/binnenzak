@@ -7,6 +7,7 @@ import {
   mergeHistory,
   newComment,
   orphanComments,
+  removeComment,
   setCommentResolved,
   sortHistory,
   withoutCollaboration,
@@ -123,5 +124,44 @@ describe('assertNoPlaintextCollaboration (spec §8 punt 7, voorstel ADR-0012)', 
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).name).toBe('PlaintextCollaborationError')
     expect(String((error as Error).message)).not.toMatch(/An|opmerking 1/)
+  })
+})
+
+describe('#93 status per tijdstip', () => {
+  it('laat de recentste statuswijziging winnen: heropend na opgelost blijft open', () => {
+    const ours = c(1, { resolved: false, statusAt: at(30) })
+    const theirs = c(1, { resolved: true, statusAt: at(20) })
+    expect(mergeComments([ours], [theirs])[0]).toEqual(ours)
+    expect(mergeComments([theirs], [ours])[0]).toEqual(ours)
+  })
+  it('laat opgelost winnen als dat recenter is', () => {
+    const merged = mergeComments([c(1, { statusAt: at(10) })], [c(1, { resolved: true, statusAt: at(20) })])
+    expect(merged[0]).toMatchObject({ resolved: true, statusAt: at(20) })
+  })
+  it('een tijdstip wint van geen tijdstip; zonder tijdstippen wint opgelost', () => {
+    expect(mergeComments([c(1, { resolved: true })], [c(1, { statusAt: at(5) })])[0].resolved).toBe(false)
+    expect(mergeComments([c(1)], [c(1, { resolved: true })])[0].resolved).toBe(true)
+  })
+  it('een ongeldig tijdstip telt als geen tijdstip', () => {
+    expect(mergeComments([c(1, { statusAt: 'kapot' })], [c(1, { resolved: true })])[0].resolved).toBe(true)
+  })
+  it('setCommentResolved onthoudt het tijdstip', () => {
+    expect(setCommentResolved([c(1)], id(1), true, at(7))[0]).toMatchObject({ resolved: true, statusAt: at(7) })
+  })
+})
+
+describe('#93 sortHistory met ongeldig tijdstip', () => {
+  it('zet ongeldige tijdstippen voorspelbaar vooraan, in hun onderlinge volgorde', () => {
+    const bad1 = { by: 'x', at: 'kapot', summary: 'a' }
+    const bad2 = { by: 'y', at: 'ook kapot', summary: 'b' }
+    const input = [h('An', 5), bad1, h('An', 1), bad2]
+    expect(sortHistory(input)).toEqual([bad1, bad2, h('An', 1), h('An', 5)])
+    expect(sortHistory([...input].reverse())).toEqual([bad2, bad1, h('An', 1), h('An', 5)])
+  })
+})
+
+describe('#93 removeComment', () => {
+  it('verwijdert alleen de gekozen opmerking', () => {
+    expect(removeComment([c(1), c(2)], id(1)).map((x) => x.id)).toEqual([id(2)])
   })
 })

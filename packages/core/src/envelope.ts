@@ -67,6 +67,8 @@ export interface Comment {
   at: string
   text: string
   resolved: boolean
+  /** Tijdstip van de laatste statuswijziging (opgelost of heropend). Optioneel: oudere bestanden hebben het niet. */
+  statusAt?: string
 }
 
 export interface Encryption {
@@ -157,7 +159,8 @@ const isComment = (v: unknown) =>
   isNullableString(v.by) &&
   isDate(v.at) &&
   isString(v.text) &&
-  typeof v.resolved === 'boolean'
+  typeof v.resolved === 'boolean' &&
+  optional(v, 'statusAt', isDate)
 
 const isEncryption = (v: unknown) =>
   isObject(v) &&

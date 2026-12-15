@@ -84,3 +84,32 @@ test.describe('smartphone', () => {
     await expect(page.locator('[data-edit-id]').first()).toBeFocused()
   })
 })
+
+/*
+ * #93: het geopende opmerkingenpaneel, met een opmerking en een geschiedenisregel erin.
+ * Alleen fictieve gegevens.
+ */
+async function openPaneel(page: Page) {
+  await laadVoorbeeld(page)
+  await page.getByRole('button', { name: 'Opmerkingen', exact: true }).click()
+  const paneel = page.getByRole('complementary', { name: 'Opmerkingen en geschiedenis' })
+  await expect(paneel).toBeVisible()
+  await paneel.getByLabel('Jouw naam').fill('Testgebruiker')
+  await paneel.getByLabel('Nieuwe opmerking').fill('Een fictieve opmerking voor de test.')
+  await paneel.getByRole('button', { name: 'Opmerking plaatsen' }).click()
+  await expect(paneel.getByText('Een fictieve opmerking voor de test.')).toBeVisible()
+  return paneel
+}
+
+test.describe('opmerkingenpaneel', () => {
+  test('axe: geen overtredingen op desktop', async ({ page }) => {
+    await openPaneel(page)
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+
+  test('axe: geen overtredingen op 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openPaneel(page)
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+})

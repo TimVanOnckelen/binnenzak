@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { appendHistory, isFormatError, newComment, randomId, setCommentResolved, type FormatErrorCode } from '@binnenzak/core'
+import { appendHistory, isFormatError, newComment, randomId, removeComment, setCommentResolved, type FormatErrorCode } from '@binnenzak/core'
 import { t } from './i18n'
 import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
 import { ConflictError, createIndexedDbConnector, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
@@ -302,9 +302,20 @@ export function usePlanStore(
       return withCollaboration(
         meta,
         appendHistory(historyOf(meta), { by, at: now.toISOString(), summary }),
-        setCommentResolved(commentsOf(meta), id, resolved),
+        setCommentResolved(commentsOf(meta), id, resolved, now.toISOString()),
       )
     })
+  }, [changeCollaboration])
+
+  /** Verwijdert een opmerking, ook uit het bestand (dataminimalisatie, ADR-0001). Ongedaan maken kan. */
+  const deleteComment = useCallback((id: string) => {
+    changeCollaboration((meta, now) =>
+      withCollaboration(
+        meta,
+        appendHistory(historyOf(meta), { by: authorRef.current, at: now.toISOString(), summary: t('geschiedenis.opmerkingVerwijderd') }),
+        removeComment(commentsOf(meta), id),
+      ),
+    )
   }, [changeCollaboration])
 
   /**
@@ -399,6 +410,8 @@ export function usePlanStore(
       if (error instanceof ConflictError) {
         // Een ander tabblad bewaarde dit plan (of verving het). Overschrijven zou zijn werk
         // wissen; zelf samenvoegen doen we niet (ADR-0006). Herladen beslist de gebruiker.
+        // Ook de opmerkingen en de geschiedenis worden hier dus niet samengevoegd: dat hoort bij
+        // het samenvoegscherm (#23, zie #93).
         stopped.current = true
         pending.current = null
         setConflict(true)
@@ -536,6 +549,7 @@ export function usePlanStore(
     setAuthor,
     addComment,
     resolveComment,
+    deleteComment,
     replace,
     openReadOnly,
     closeReadOnly,

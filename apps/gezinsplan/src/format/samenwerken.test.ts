@@ -30,6 +30,26 @@ describe('#24 migratie v1 naar v2', () => {
     for (const c of commentsOf(opened.meta)) expect(ids.has(c.nodeId)).toBe(true)
   })
 
+  it('een opmerking bij het tweede exemplaar van een dubbel id wijst na migratie naar het eerste', () => {
+    // Gedrag dat we bewust vastleggen: bij dubbele id's houdt het eerste onderdeel (hier de persoon)
+    // het id en krijgt elk later exemplaar een nieuw id. Een opmerking kan niet weten welk
+    // exemplaar ze bedoelde, dus ze blijft bij het eerste hangen. Er gaat niets verloren.
+    const env = JSON.parse(fixture('oud/dubbele-ids.binnenzak').text) as Envelope
+    const dubbel = uuid(34)
+    const detailDubbel = uuid(35)
+    env.comments = [comment(1, dubbel), comment(2, detailDubbel)]
+    const opened = openEnvelopeValue(env, { newId })
+    expect(opened.plan.familyMember.id).toBe(dubbel)
+    const wonen = opened.plan.aspects[0]
+    expect(wonen.id).not.toBe(dubbel)
+    expect(wonen.details[0].id).toBe(detailDubbel)
+    expect(wonen.details[1].id).not.toBe(detailDubbel)
+    const c = commentsOf(opened.meta)
+    expect(c.map((x) => x.nodeId)).toEqual([dubbel, detailDubbel])
+    expect(nodeLabels(opened.plan).get(c[0].nodeId)).toBe('Sam')
+    expect(nodeLabels(opened.plan).get(c[1].nodeId)).toBe('Wonen')
+  })
+
   it('schrijft opmerkingen terug in het bestand', () => {
     const opened = openText(fixture('geldig/plan-v2.binnenzak').text)
     const meta = withCollaboration(opened.meta, [entry('An', 1)], [comment(1, opened.plan.familyMember.id)])

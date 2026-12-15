@@ -20,6 +20,17 @@ import { HISTORY_LIMIT, capHistory, type Comment, type Envelope, type HistoryEnt
 const time = (iso: string): number => Date.parse(iso)
 
 /**
+ * Vergelijkt twee tijdstippen. Een ongeldig tijdstip (NaN) telt als het oudste: zo blijft de
+ * vergelijking een echte volgorde en sorteert een kapotte regel voorspelbaar vooraan.
+ */
+const byTime = (a: number, b: number): number => {
+  const na = Number.isNaN(a)
+  const nb = Number.isNaN(b)
+  if (na || nb) return na === nb ? 0 : na ? -1 : 1
+  return a === b ? 0 : a < b ? -1 : 1
+}
+
+/**
  * Oudste eerst, stabiel: regels met hetzelfde tijdstip behouden hun onderlinge volgorde.
  * capHistory gaat uit van die volgorde (de oudste regels worden samengevat), dus elke
  * samenvoeging sorteert eerst.
@@ -27,7 +38,7 @@ const time = (iso: string): number => Date.parse(iso)
 export function sortHistory(history: readonly HistoryEntry[]): HistoryEntry[] {
   return history
     .map((entry, index) => ({ entry, index }))
-    .sort((a, b) => time(a.entry.at) - time(b.entry.at) || a.index - b.index)
+    .sort((a, b) => byTime(time(a.entry.at), time(b.entry.at)) || a.index - b.index)
     .map((x) => x.entry)
 }
 
@@ -53,16 +64,41 @@ export function mergeHistory(ours: readonly HistoryEntry[], theirs: readonly His
 }
 
 /**
+ * Wanneer de status (open of opgelost) van een opmerking het laatst veranderde. Een opmerking
+ * zonder `statusAt` (oudere bestanden) telt als "nooit gewijzigd": ze verliest van elke opmerking
+ * mét tijdstip, en bij gelijke stand wint "opgelost".
+ */
+const statusTime = (c: Comment): number => {
+  const t = c.statusAt === undefined ? Number.NaN : time(c.statusAt)
+  return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t
+}
+
+/** De versie van dezelfde opmerking met de recentste statuswijziging; bij gelijkspel wint "opgelost". */
+function newerStatus(a: Comment, b: Comment): Comment {
+  const diff = byTime(statusTime(a), statusTime(b))
+  if (diff !== 0) return diff > 0 ? a : b
+  return b.resolved && !a.resolved ? b : a
+}
+
+/**
  * Voegt twee lijsten opmerkingen samen op `id`. Een opmerking verdwijnt nooit bij het
- * samenvoegen: wie ze aan één kant toevoegde, houdt ze. Bestaat ze aan beide kanten, dan telt ze
- * als opgelost zodra één kant ze oploste (heropenen is een nieuwe opmerking), de rest komt van `ours`.
+ * samenvoegen: wie ze aan één kant toevoegde, houdt ze. Bestaat ze aan beide kanten, dan wint de
+ * recentste statuswijziging (`statusAt`): wie ze heropende nadat de ander ze oploste, houdt ze
+ * open. Zonder tijdstip aan beide kanten telt ze als opgelost zodra één kant ze oploste. De rest
+ * (tekst, auteur) komt van `ours`.
  * Volgorde: eerst die van `ours`, dan de nieuwe van `theirs`.
  */
 export function mergeComments(ours: readonly Comment[], theirs: readonly Comment[]): Comment[] {
   const byId = new Map(theirs.map((c) => [c.id, c]))
   const merged = ours.map((c) => {
     const other = byId.get(c.id)
-    return other && other.resolved && !c.resolved ? { ...c, resolved: true } : c
+    if (!other) return c
+    const winner = newerStatus(c, other)
+    if (winner === c) return c
+    const next: Comment = { ...c, resolved: winner.resolved }
+    if (winner.statusAt !== undefined) next.statusAt = winner.statusAt
+    else delete next.statusAt
+    return next
   })
   const known = new Set(ours.map((c) => c.id))
   const added: Comment[] = []
@@ -105,8 +141,12 @@ export const newComment = (input: NewCommentInput, newId: () => string): Comment
   resolved: false,
 })
 
-export const setCommentResolved = (comments: readonly Comment[], id: string, resolved: boolean): Comment[] =>
-  comments.map((c) => (c.id === id ? { ...c, resolved } : c))
+/** Zet de status van één opmerking en onthoudt wanneer (`at`), zodat samenvoegen de recentste kiest. */
+export const setCommentResolved = (comments: readonly Comment[], id: string, resolved: boolean, at?: string): Comment[] =>
+  comments.map((c) => (c.id === id ? { ...c, resolved, ...(at !== undefined ? { statusAt: at } : {}) } : c))
+
+/** Verwijdert één opmerking (dataminimalisatie, ADR-0001). Andere opmerkingen blijven. */
+export const removeComment = (comments: readonly Comment[], id: string): Comment[] => comments.filter((c) => c.id !== id)
 
 /** Opmerkingen waarvan het onderdeel niet meer in de payload staat (verwijderd of verplaatst naar een ander bestand). */
 export const orphanComments = (comments: readonly Comment[], nodeIds: ReadonlySet<string>): Comment[] =>
