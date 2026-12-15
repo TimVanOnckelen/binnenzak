@@ -83,8 +83,8 @@ describe('resolveOutDir', () => {
 })
 
 describe('de bestanden in de repo', () => {
-  const repoRoot = join(import.meta.dirname, '../..')
-  it.each([['docs/it/config.voorbeeld.json'], ['apps/gezinsplan/e2e/fixtures/config.gedeeld.json']])('%s is een geldige gedeelde config', (pad) => {
+  const repoRoot = join(import.meta.dirname, '../../..')
+  it.each([['docs/it/config.voorbeeld.json'], ['apps/gezinsplan/e2e/fixtures/config.gedeeld.json'], ['apps/shell/e2e/fixtures/config.gedeeld.json']])('%s is een geldige gedeelde config', (pad) => {
     const c = loadDeviceConfig({ repoRoot: '/nergens', env: { BINNENZAK_CONFIG: pad }, cwd: repoRoot })
     expect(c.policy).toEqual({ mode: 'shared', idleTimeoutMs: 15 * 60_000, source: 'organisatie-config' })
   })

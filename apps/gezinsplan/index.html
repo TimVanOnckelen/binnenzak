@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <!--
       De build zet meteen na <meta charset> de volledige CSP uit hosting/security-headers.json
-      als meta-tag (vite.config.ts, cspMeta): een tweede laag naast de HTTP-header die Bunny via
+      als meta-tag (cspMeta in scripts/vite-csp-meta.mjs): een tweede laag naast de HTTP-header die Bunny via
       manuele Edge Rules zet. Ontbreekt een Edge Rule, dan blijven connect-src en de rest gelden
       (#2, ADR-0001, architectuur §8.1). frame-ancestors werkt niet in een meta-tag.
       Deze smalle regel geldt ook in de dev-server, die geen volledige CSP verdraagt (HMR): een

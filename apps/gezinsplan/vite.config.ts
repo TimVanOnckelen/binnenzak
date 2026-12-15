@@ -1,48 +1,23 @@
 import { defineConfig, configDefaults } from 'vitest/config'
-import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
-import { laadSecurityHeaders, metaCsp } from '../../scripts/security-headers.mjs'
-import { loadDeviceConfig, resolveOutDir } from './buildDeviceConfig'
+import { laadSecurityHeaders } from '../../scripts/security-headers.mjs'
+import { cspMeta } from '../../scripts/vite-csp-meta.mjs'
+import { loadDeviceConfig, resolveOutDir } from '../../packages/core/node/buildDeviceConfig'
 
 const securityHeaders = laadSecurityHeaders()
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 
-// Toestelmodus van de organisatie (#13, ADR-0007): config.json bij de build, zie buildDeviceConfig.ts.
+// Toestelmodus van de organisatie (#13, ADR-0007): config.json bij de build, zie packages/core/node/buildDeviceConfig.ts.
 // Gooit bij een ongeldige config, zodat de build faalt in plaats van stil `personal` te bouwen.
 const deviceConfig = loadDeviceConfig({ repoRoot, env: process.env })
 if (deviceConfig.path) console.info(`Toestelmodus: ${deviceConfig.policy.mode} (uit ${deviceConfig.path})`)
 
-/**
- * Zet de CSP uit hosting/security-headers.json ook als meta-tag in de gebouwde index.html (#2).
- * Waarom: de header komt uit manuele Edge Rules bij Bunny. Ontbreekt of verschilt er een, dan
- * houdt deze tweede laag connect-src, script-src, style-src, object-src en base-uri toch aan
- * (ADR-0001, architectuur §8.1). frame-ancestors werkt niet in een meta-tag en blijft alleen
- * in de header en X-Frame-Options.
- * Alleen bij de build: de dev-server van Vite heeft inline scripts en een websocket nodig.
- * Meteen na <meta charset>: de policy moet gelden vóór het eerste script dat Vite in <head> zet.
- * metaCsp weigert ", <, > en &, dus de waarde kan het attribuut niet verlaten.
- */
-function cspMeta(): Plugin {
-  const content = metaCsp(securityHeaders.headers['Content-Security-Policy'] ?? '')
-  const charset = /<meta charset="UTF-8" \/>/
-  return {
-    name: 'binnenzak-csp-meta',
-    apply: 'build',
-    transformIndexHtml: {
-      order: 'post',
-      handler(html) {
-        // Liever een kapotte build dan een build zonder tweede laag.
-        if (!charset.test(html)) throw new Error('cspMeta: <meta charset="UTF-8" /> niet gevonden in index.html')
-        return html.replace(charset, `$&\n    <meta http-equiv="Content-Security-Policy" content="${content}" />`)
-      },
-    },
-  }
-}
+// De meta-CSP (#2) staat in scripts/vite-csp-meta.mjs, gedeeld met de shell (#106, shell.md §8).
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react(), cspMeta()],
+  plugins: [react(), cspMeta(securityHeaders)],
   define: {
     __BINNENZAK_DEVICE_POLICY__: deviceConfig.define,
   },

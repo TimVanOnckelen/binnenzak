@@ -1,0 +1,11 @@
+{
+  // Buildcode die in Node draait (vite.config.ts van de apps), apart van src/: geen DOM, wel node:fs.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023"],
+    "module": "ESNext",
+    "types": ["node"]
+  },
+  "include": ["node"]
+}
