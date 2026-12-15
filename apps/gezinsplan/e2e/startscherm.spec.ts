@@ -7,7 +7,8 @@ import { expect, test, type Page } from '@playwright/test'
  */
 
 const telefoon = { viewport: { width: 360, height: 740 } }
-const tablet = { viewport: { width: 820, height: 1180 } }
+const tablet = { viewport: { width: 768, height: 1024 } }
+const breed = { viewport: { width: 1280, height: 800 } }
 
 const start = (page: Page) => page.locator('main.start')
 const keuze = (page: Page, naam: string) => start(page).getByRole('button', { name: naam })
@@ -76,12 +77,36 @@ test.describe('360 px', () => {
   })
 })
 
-test.describe('tablet', () => {
+for (const thema of ['light', 'dark'] as const) {
+  test(`axe: geen overtredingen op het startscherm in het ${thema === 'light' ? 'lichte' : 'donkere'} thema`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: thema })
+    await page.goto('/')
+    await expect(start(page)).toBeVisible()
+    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), thema)
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+}
+
+test.describe('breed scherm (twee kolommen)', () => {
+  test.use(breed)
+  test('geen horizontaal scrollen en axe is schoon in beide thema\'s', async ({ page }) => {
+    await page.goto('/')
+    await expect(start(page)).toBeVisible()
+    await pastOpHetScherm(page)
+    for (const thema of ['light', 'dark']) {
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), thema)
+      expect(await axeOvertredingen(page)).toEqual([])
+    }
+  })
+})
+
+test.describe('tablet (768 px)', () => {
   test.use(tablet)
   test('alles zichtbaar zonder horizontaal scrollen', async ({ page }) => {
     await page.goto('/')
     await expect(start(page)).toBeVisible()
     await pastOpHetScherm(page)
+    expect(await axeOvertredingen(page)).toEqual([])
   })
 })
 
