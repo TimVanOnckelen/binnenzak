@@ -27,7 +27,7 @@ import { tokenTerms, isoDate } from './token'
 import { DatabaseUnavailable, type Repository } from './db/repository'
 import { errorName, formatConfigLog, formatRequestLog, importPepper, tenantRef, type LogSink } from './log'
 import { checkUserLimit, createIpLimiter, type IpLimiter } from './ratelimit'
-import { createCleanup, minuteStamp, type Cleanup } from './cleanup'
+import { createCleanup, dayStamp, minuteStamp, type Cleanup } from './cleanup'
 import { getTenant, listAudit, listSeats, releaseSeat } from './admin'
 
 export interface AppDeps {
@@ -215,7 +215,8 @@ export function createApp(deps: AppDeps): App {
         // Verlopen: geen seat bezetten of bijwerken (L4).
         if (!terms.ok) throw new ApiError(403, 'licentie-verlopen')
         // Geen blokkering op het aantal seats (B-11, ADR-0005 punt 5): tellen en melden is #20.
-        await app.repo.occupySeat(tenant.id, identity.oid, today, minuteStamp(nowMs))
+        // Alleen de dag in de auditregel, nooit het tijdstip van aanmelding (spec §5.2, #96).
+        await app.repo.occupySeat(tenant.id, identity.oid, today, dayStamp(today))
         const token = await (app.signer as Signer).sign({
           iss: LICENSE_ISSUER,
           sub: identity.oid,

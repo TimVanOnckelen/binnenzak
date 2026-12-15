@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { seatStatus } from './admin'
-import { cutoffs } from './cleanup'
+import { cutoffs, dayStamp } from './cleanup'
 import { DAY_MS, OID_1, OID_2, OID_ADMIN, OID_B, T0, TID_A, TID_B, createTestEnv, responseValidator, type TestEnv } from './testkit'
 
 // Spec licentie-API §10.5 (T1–T10) en §10.1 S13 (elk 200-antwoord valideert tegen openapi.yaml).
@@ -35,7 +35,7 @@ describe('seats bij POST /v1/token', () => {
     const [seat] = seats(env)
     expect(seat).toMatchObject({ tenant_id: env.tenantA, user_id: OID_1, assigned_on: today, last_active_on: today, released_on: null })
     expect(audit(env)).toEqual([
-      { id: 1, tenant_id: env.tenantA, at: '2027-03-15T10:00:00Z', actor_user_id: null, action: 'seat-bezet', seat_id: seat.id, subject_user_id: OID_1 },
+      { id: 1, tenant_id: env.tenantA, at: '2027-03-15T00:00:00Z', actor_user_id: null, action: 'seat-bezet', seat_id: seat.id, subject_user_id: OID_1 },
     ])
   })
 
@@ -60,6 +60,30 @@ describe('seats bij POST /v1/token', () => {
     await login(env)
     expect(seats(env)[0]).toMatchObject({ id, released_on: null, last_active_on: '2027-03-16' })
     expect(audit(env).map((a) => a.action)).toEqual(['seat-bezet', 'seat-vrijgegeven', 'seat-bezet'])
+    // seat-bezet alleen de dag (spec §5.2, #96); vrijgeven is een handeling van de beheerder, op de minuut.
+    expect(audit(env).map((a) => a.at)).toEqual(['2027-03-15T00:00:00Z', '2027-03-15T10:00:00Z', '2027-03-16T00:00:00Z'])
+  })
+
+  it('dayStamp: middernacht UTC van een dag, en weigert alles wat al een tijdstip draagt', () => {
+    expect(dayStamp('2027-03-15')).toBe('2027-03-15T00:00:00Z')
+    for (const bad of ['2027-03-15T10:00:00Z', '15/03/2027', '']) expect(() => dayStamp(bad)).toThrow()
+  })
+
+  it('seat-bezet bewaart nooit het tijdstip van aanmelding, alleen de dag (spec §5.2, #96)', async () => {
+    const env = await createTestEnv()
+    // Aanmeldingen verspreid over de dag, ook vlak voor middernacht.
+    const momenten = [T0 - 10 * 60 * 60 * 1000 + 1, T0 + 17_000, T0 + 3 * 60 * 60 * 1000 + 59_999, T0 + 14 * 60 * 60 * 1000 - 1]
+    for (const [i, t] of momenten.entries()) {
+      env.clock.now = t
+      expect((await login(env, `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)).status).toBe(200)
+    }
+    const rows = audit(env)
+    expect(rows).toHaveLength(momenten.length)
+    for (const row of rows) expect(row.at).toBe('2027-03-15T00:00:00Z')
+    const r = await call(env, 'GET', '/v1/audit', await env.adminToken())
+    const bezet = r.body.entries.filter((e: { action: string }) => e.action === 'seat-bezet')
+    expect(bezet).toHaveLength(momenten.length)
+    for (const e of bezet) expect(e.at).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00Z$/)
   })
 
   it('T9: meer seats dan de staffel: een nieuwe gebruiker krijgt toch een token (B-11)', async () => {

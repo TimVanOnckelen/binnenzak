@@ -110,7 +110,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
      - nu < `E`: `exp` = min(nu + 7 d, `E`), `graceUntil` = `exp` + 14 d, maar nooit later dan `G`;
      - `E` ≤ nu < `G`: `exp` = `E`, `graceUntil` = `G` (de token start meteen in gratie, spec licentietoken §4.4);
      - nu ≥ `G`, of `status` = `opgezegd` en nu ≥ `E`: `403 licentie-verlopen`. Er wordt dan **geen** seat bezet of bijgewerkt.
-  4. **Seat:** `INSERT … ON CONFLICT (tenant_id, user_id) DO UPDATE SET last_active_on = vandaag, released_on = NULL`. Was er geen rij, of stond `released_on` ingevuld: een auditregel `seat-bezet`. Een gewone verlenging schrijft **geen** auditregel (geen gebruikspatronen bijhouden, ADR-0005 alternatief A).
+  4. **Seat:** `INSERT … ON CONFLICT (tenant_id, user_id) DO UPDATE SET last_active_on = vandaag, released_on = NULL`. Was er geen rij, of stond `released_on` ingevuld: een auditregel `seat-bezet`, met als `at` alleen de dag (`<vandaag>T00:00:00Z`, §5.2). Een gewone verlenging schrijft **geen** auditregel (geen gebruikspatronen bijhouden, ADR-0005 alternatief A).
   5. **Geen blokkering op aantal seats** (B-11, ADR-0005 punt 5). Tellen en melden is #20.
   6. Token tekenen volgens spec licentietoken §2 en §4.4: header `{ "alg": "ES256", "typ": "JWT", "kid": <actieve kid> }`, claims `iss`, `sub` (= `oid`), `tid` (= Entra-`tid`), `apps`, `tier`, `deviceMode`, `features`, `iat`, `exp`, `graceUntil`. Niets anders.
 - **Antwoord `200`:** exact `{ "token": "<jwt>" }` (spec licentietoken §6).
@@ -198,7 +198,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
 }
 ```
 
-- Nieuwste eerst. `at` afgerond op de minuut.
+- Nieuwste eerst. `at`: voor `seat-bezet` alleen de dag (`T00:00:00Z`, §5.2); voor de andere acties afgerond op de minuut.
 
 ## 5. Datamodel
 
@@ -244,7 +244,7 @@ CREATE INDEX seats_last_active ON seats (last_active_on);
 CREATE TABLE audit_log (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id        TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  at               TEXT NOT NULL,                      -- ISO 8601, op de minuut
+  at               TEXT NOT NULL,                      -- ISO 8601; seat-bezet: alleen de dag (T00:00:00Z), andere acties: op de minuut
   actor_user_id    TEXT,                               -- oid of NULL (systeem)
   action           TEXT NOT NULL CHECK (action IN ('seat-bezet', 'seat-vrijgegeven', 'seat-verwijderd')),
   seat_id          TEXT,
@@ -270,7 +270,7 @@ Elke `user_id`, `actor_user_id` en `subject_user_id` moet in de code door dezelf
 ### 5.2 Wat er bewust niet in staat
 
 - **Geen naam van de organisatie, geen facturatieadres, btw-nummer of contactpersoon.** Architectuur §7.5 noemt die wel. Ze zijn nodig voor facturatie, niet voor licenties, en horen in de boekhouding (leverancier "Facturatie en mail" in het register, nog te kiezen). Zo bevat deze database **geen enkele naam**, wat de test in §10 eenvoudig en hard maakt. De koppeling gebeurt via `invoice_ref`.
-- Geen IP-adressen, user-agents, tijdstippen van aanmelding (alleen de dag), tokens of claims buiten `tid` en `oid`.
+- Geen IP-adressen, user-agents, tijdstippen van aanmelding (alleen de dag), tokens of claims buiten `tid` en `oid`. Concreet: `seat-bezet` (een aanmelding) staat in `audit_log` met `at` = `<dag>T00:00:00Z`; andere acties (`seat-vrijgegeven` door een beheerder, `seat-verwijderd` door het systeem) zijn geen aanmelding en staan op de minuut (#96).
 - Geen tabel `admins` (§3.3).
 
 ### 5.3 Bewaartermijnen
@@ -469,7 +469,7 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 
 | # | Situatie | Verwacht |
 |---|---|---|
-| T1 | Eerste aanmelding | seat met `assigned_on` = `last_active_on` = vandaag, auditregel `seat-bezet` |
+| T1 | Eerste aanmelding | seat met `assigned_on` = `last_active_on` = vandaag, auditregel `seat-bezet` met `at` = vandaag `T00:00:00Z` (geen uur of minuut) |
 | T2 | Tweede aanmelding dezelfde dag of later | `last_active_on` bijgewerkt, **geen** nieuwe auditregel |
 | T3 | Aanmelding na vrijgeven | `released_on` = NULL, auditregel `seat-bezet` |
 | T4 | Statussen op dag 30 en 31 na `last_active_on` | `actief`, dan `inactief` |
