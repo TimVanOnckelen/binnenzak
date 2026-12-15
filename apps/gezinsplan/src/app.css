@@ -245,8 +245,30 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-name { font-size: 40px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; white-space: nowrap; max-width: 420px; overflow: hidden; text-overflow: ellipsis; }
 .pv-card {
   position: absolute; border: 2px solid var(--sheet-line); border-radius: 14px; padding: 10px 14px 12px;
-  font-size: 13px; line-height: 1.4; cursor: pointer;
+  font-size: 13px; line-height: 1.4; cursor: pointer; background: var(--pv-soft);
 }
+/* Het werkvlak (B-53, #131): de bewerkweergave. Stippen op een verzonken vlak, witte kaarten met een gekleurde
+   bovenrand in de kleur van het onderdeel, en een stippellijn die de rand van het afdrukblad toont. Het blad zelf
+   (afdrukvoorbeeld, PNG, SVG) blijft wit met de zachte kleuren: tijdens het exporteren (.pv-exporting) valt dit weg.
+   De maat van een kaart verandert er niet door (rand en bovenstrook liggen binnen dezelfde rand), dus de indeling
+   is dezelfde als op het blad. */
+.pv-werkvlak { background-image: radial-gradient(var(--line-2) 1px, transparent 1px); background-size: 24px 24px; background-attachment: local; }
+.pv-werkvlak .pv-sheet:not(.pv-exporting) { background: transparent; box-shadow: none; }
+.pv-werkvlak .pv-sheet:not(.pv-exporting) .pv-card {
+  background-color: var(--sheet-bg); border-color: var(--pv-accent);
+  background-image: linear-gradient(var(--pv-accent), var(--pv-accent)); background-repeat: no-repeat;
+  background-size: 100% 6px; background-origin: border-box;
+}
+.pv-werkvlak .pv-card:not(.pv-active) { box-shadow: 0 1px 3px var(--sheet-shadow-1); }
+/* De bladrand schaalt niet mee met de zoom: dikte en lettergrootte compenseren met --pv-inv. */
+.pv-edge { position: absolute; inset: 0; z-index: 4; box-sizing: border-box; pointer-events: none; border: calc(2px * var(--pv-inv, 1)) dashed var(--line-2); border-radius: calc(8px * var(--pv-inv, 1)); }
+/* Het label ligt op de lijn, met een eigen achtergrond: zo staat het boven de kaarten en de stippen. */
+.pv-edge-label { position: absolute; right: calc(12px * var(--pv-inv, 1)); bottom: calc(-0.8em * var(--pv-inv, 1)); padding: 0 calc(6px * var(--pv-inv, 1)); background: var(--sunken); color: var(--ink-3); font-size: calc(12px * var(--pv-inv, 1)); line-height: 1.5; }
+/* Op het werkvlak staan de naam en de lijnen op het verzonken vlak en niet op het witte blad: ze volgen het thema. */
+.pv-werkvlak .pv-sheet:not(.pv-exporting) .pv-name { color: var(--ink) !important; }
+.pv-werkvlak .pv-sheet:not(.pv-exporting) .pv-links path { stroke: var(--ink-2); }
+.pv-werkvlak .pv-sheet:not(.pv-exporting) .pv-links marker path { fill: var(--ink-2); }
+.pv-exporting .pv-edge { display: none; }
 .pv-card:hover { box-shadow: 0 0 0 3px var(--sheet-hover); }
 .pv-active { box-shadow: 0 0 0 4px var(--sheet-active); }
 .pv-exporting .pv-card { box-shadow: none !important; }
@@ -256,11 +278,13 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-draggable { user-select: none; } /* anders selecteert slepen tekst en start de browser een eigen sleepactie (pointercancel) */
 .pv-card.pv-dragging { z-index: 6; cursor: grabbing; box-shadow: 0 6px 18px var(--sheet-shadow-1), 0 0 0 3px var(--sheet-active); user-select: none; }
 /* Op het witte blad is de focusring donker, in beide thema's: tegen wit minstens 3:1 (1.4.11). */
-.pv-card:focus-visible, .pv-btn:focus-visible, .pv-bar .btn:focus-visible { outline: 3px solid var(--sheet-line); outline-offset: 2px; box-shadow: 0 0 0 2px var(--sheet-bg); }
+.pv-card:focus-visible { outline: calc(3px * var(--pv-inv, 1)) solid var(--focus); outline-offset: calc(2px * var(--pv-inv, 1)); }
+/* De knoppen staan in .pv-tools, dat de schaal van het blad al ongedaan maakt: daar is 3px al 3px. */
+.pv-btn:focus-visible, .pv-bar .btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 /* De bediening schaalt niet mee met de zoom: --pv-inv maakt de schaal van het blad ongedaan, zodat
-   de doelen 24 CSS-pixels blijven (WCAG 2.5.8), en 44 bij touch. Ze staan los in de rechterbovenhoek van de kaart:
-   de maat van de kaart (en dus de indeling) verandert er niet door. */
-.pv-tools { --pv-target: 24px; position: absolute; right: 4px; top: 4px; z-index: 2; display: flex; align-items: flex-start; gap: 4px; transform: scale(var(--pv-inv, 1)); transform-origin: top right; }
+   de doelen 24 CSS-pixels blijven (WCAG 2.5.8), en 44 bij touch. Ze staan boven de rechterrand van de kaart, buiten haar vlak:
+   ze liggen nooit over de titel of de tekst (de indeling mag niet van de zoom afhangen) en de maat van de kaart verandert er niet door. */
+.pv-tools { --pv-target: 24px; position: absolute; right: 0; bottom: calc(100% + 2px * var(--pv-inv, 1)); z-index: 2; display: flex; align-items: flex-start; gap: 4px; transform: scale(var(--pv-inv, 1)); transform-origin: bottom right; }
 /* 44 px als doel op een tablet. Op een smartphone is de verkleinde mindmap te klein voor 44: daar blijft 24 de
    ondergrens (spec §7.2), anders overlappen de doelen van twee kaarten onder elkaar. */
 @media (pointer: coarse) and (min-width: 601px) { .pv-tools { --pv-target: 44px; } }
@@ -271,8 +295,8 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-chrome { position: relative; }
 .pv-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 7; display: flex; gap: 4px; padding: 4px; background: var(--sheet-bg); border: 1px solid var(--sheet-line); border-radius: 6px; box-shadow: 0 4px 12px var(--sheet-shadow-1); }
 .pv-menu[hidden] { display: none; }
-.pv-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; }
-.pv-status { margin: 0; min-height: 1.5em; padding: 2px 14px 6px; font-size: 13px; color: var(--ink-2); }
+.pv-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
+.pv-status { margin: 0; min-height: 1.5em; padding: 6px 14px; font-size: 13px; color: var(--ink-2); background: var(--paper); border-top: 1px solid var(--line); }
 .pv-sub { border-width: 1.5px; border-radius: 11px; font-size: 12px; padding: 8px 12px 10px; }
 .pv-title {
   font-weight: 700; text-transform: uppercase; letter-spacing: .4px; text-align: center; font-size: 14px;

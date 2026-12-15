@@ -102,6 +102,7 @@ De verbindingslijn van de naam naar een onderdeel vertrekt aan de kant waar het 
 - Posities veranderen **nooit** door een ander papierformaat (A4/A3) of een andere oriëntatie. Alleen het blad verandert.
 - Het blad is, zoals vandaag in `computeLayout`: de omhullende rechthoek van alle kaarten, met een marge van 40, minstens 1000 breed, en daarna vergroot tot de verhouding van het papier.
 - De stippellijn op het werkvlak (B-53) is de rand van dat blad.
+- **Schaal na een verplaatsing (#131).** Groeit of krimpt het blad door een verplaatsing, dan blijft de schaal op het scherm staan: de kaarten behouden hun grootte en de weergave verspringt niet. De schaal wordt pas opnieuw berekend bij "Hele mindmap tonen" (knop of toets 0), bij "Automatisch schikken" en als de weergave voor het eerst wordt opgebouwd. Gekozen boven het onder de aanwijzer houden van de losgelaten kaart: eenvoudiger, en het blad (de stippellijn) volgt de nieuwe grenzen wel meteen.
 - Bij het afdrukken en exporteren schaalt het blad naar de pagina. Alles staat dus altijd op de pagina, maar kaarten ver uit elkaar maken het geheel kleiner. Dat is aanvaard (zie risico's in §10).
 
 ## 3. Schemaversie

@@ -145,6 +145,10 @@ export const PlanPreview = forwardRef<
   const scalerRef = useRef<HTMLDivElement>(null)
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({})
   const [scale, setScale] = useState(1)
+  // Na een verplaatsing blijft de schaal staan tot de gebruiker opnieuw inpast ("Hele mindmap tonen" of
+  // "Automatisch schikken"). Anders herberekent het inpassen de schaal zodra het blad groeit of krimpt, en
+  // verspringt alles net na het loslaten.
+  const [pinned, setPinned] = useState(false)
   // Extra zoom bovenop "past in het venster" (1). Boven 1 scrolt het venster, en slepen met een
   // vinger is dan gewoon scrollen (B-06, #16).
   const [zoom, setZoom] = useState(1)
@@ -175,7 +179,7 @@ export const PlanPreview = forwardRef<
     const fitNow = () => {
       // Tijdens het slepen blijft de schaal staan: het blad groeit mee, maar de omrekening van
       // schermpixels naar werkvlak-eenheden moet gelijk blijven.
-      if (dragRef.current?.moved) return
+      if (dragRef.current?.moved || pinned) return
       const sx = (vp.clientWidth - 32) / layout.width
       const sy = (vp.clientHeight - 32) / layout.height
       setScale(Math.max(0.1, fit === 'width' ? sx : Math.min(sx, sy)))
@@ -185,7 +189,7 @@ export const PlanPreview = forwardRef<
     ro.observe(vp)
     return () => ro.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the sheet size matters
-  }, [layout?.width, layout?.height, fit, drag === null])
+  }, [layout?.width, layout?.height, fit, drag === null, pinned])
 
   /** Zoom naar `next`, met het punt (clientX, clientY) of anders het midden van het venster op zijn plaats. */
   const zoomTo = (next: number, at?: { x: number; y: number }) => {
@@ -306,11 +310,8 @@ export const PlanPreview = forwardRef<
       moved: false,
       element: e.currentTarget,
     }
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId)
-    } catch {
-      // geen capture beschikbaar: de sleepbeweging werkt dan alleen zolang de aanwijzer op de kaart blijft
-    }
+    // Nog geen setPointerCapture: een klik op een link of knop in de kaartinhoud moet aankomen. De capture
+    // volgt pas als de sleepdrempel gehaald is (onCardPointerMove).
   }
   const onCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
     const d = dragRef.current
@@ -319,6 +320,11 @@ export const PlanPreview = forwardRef<
     if (!d.moved) {
       if (!passedThreshold(d.startPointer, now)) return
       d.moved = true
+      try {
+        d.element.setPointerCapture(d.pointerId)
+      } catch {
+        // geen capture beschikbaar: de sleepbeweging werkt dan alleen zolang de aanwijzer op de kaart blijft
+      }
     }
     d.pos = dragPosition(d.start, d.startPointer, now, d.scale)
     setDrag({ id: d.id, pos: d.pos, frame: d.frame })
@@ -333,6 +339,7 @@ export const PlanPreview = forwardRef<
     suppressClick.current = true
     setTimeout(() => (suppressClick.current = false), 0)
     setDrag(null)
+    setPinned(true)
     if (d.pos.x === d.start.x && d.pos.y === d.start.y) return
     onMove?.(d.id, d.pos.x, d.pos.y)
     setStatus(t('planPreview.verplaatst', { titel: d.title }))
@@ -346,21 +353,29 @@ export const PlanPreview = forwardRef<
     const to = stepPosition(from, delta)
     if (to.x === from.x && to.y === from.y) return
     onMove?.(id, to.x, to.y, { coalesce: true })
+    setPinned(true)
     setStatus(t('planPreview.verplaatst', { titel: titleOf(id) }))
   }
 
   const arrange = () => {
     if (readOnly || !onArrange || !hasPositions(plan)) return
     onArrange()
+    setPinned(false)
     setStatus(t('planPreview.geschikt'))
     // Het knop wordt disabled zodra er geen posities meer zijn en verliest dan de focus.
     viewportRef.current?.focus({ preventScroll: true })
   }
 
+  /** Terug naar "past in het venster": zoom 1 en een nieuwe schaal. */
+  const refit = () => {
+    setPinned(false)
+    zoomTo(1)
+  }
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === '+' || e.key === '=') zoomTo(zoom * ZOOM_STEP)
     else if (e.key === '-') zoomTo(zoom / ZOOM_STEP)
-    else if (e.key === '0') zoomTo(1)
+    else if (e.key === '0') refit()
   }
 
   const fileBase = `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan`
@@ -424,8 +439,8 @@ export const PlanPreview = forwardRef<
       data-measure={a.id}
       data-card={a.id}
       className={`pv-card ${sub ? 'pv-sub' : ''} ${activeId === a.id ? 'pv-active' : ''} ${drag?.id === a.id ? 'pv-dragging' : ''} ${canDrag ? 'pv-draggable' : ''}`}
-      style={{ ...pos(a.id), width: sub ? SUB_W : CARD_W, background: mixWithWhite(a.color, 0.62) }}
-      onClick={onSelect ? (e) => !suppressClick.current && !(e.target as HTMLElement).closest('.pv-tools') && onSelect(a.id) : undefined}
+      style={{ ...pos(a.id), width: sub ? SUB_W : CARD_W, '--pv-soft': mixWithWhite(a.color, 0.62), '--pv-accent': a.color } as React.CSSProperties}
+      onClick={onSelect ? (e) => !suppressClick.current && !(e.target as HTMLElement).closest('.pv-chrome') && onSelect(a.id) : undefined}
       onDragStart={canDrag ? (e) => e.preventDefault() : undefined}
       onPointerDown={canDrag ? (e) => onCardPointerDown(e, a.id) : undefined}
       onPointerMove={canDrag ? onCardPointerMove : undefined}
@@ -553,7 +568,7 @@ export const PlanPreview = forwardRef<
     {canMoveAny && <p id={`${uid}-hulp`} className="sr-only">{t('planPreview.toetsenHulp')}</p>}
     <div className="pv-stage">
     <div
-      className="pv-viewport"
+      className={`pv-viewport ${canMoveAny ? 'pv-werkvlak' : ''}`}
       ref={viewportRef}
       role="group"
       aria-label={t('planPreview.mindmap')}
@@ -571,6 +586,11 @@ export const PlanPreview = forwardRef<
           className="pv-sheet"
           style={{ width: layout?.width, height: layout?.height, transform: `scale(${scale * zoom})`, '--pv-inv': 1 / (scale * zoom) } as React.CSSProperties}
         >
+          {canMoveAny && (
+            <span className="pv-edge" data-pv-edge>
+              <span className="pv-edge-label">{t('planPreview.bladRand', { formaat: pageSize })}</span>
+            </span>
+          )}
           {layout && (
             <svg className="pv-links" width={layout.width} height={layout.height} aria-hidden="true">
               <defs>
@@ -610,7 +630,7 @@ export const PlanPreview = forwardRef<
       <Button variant="icon" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} aria-disabled={zoom <= 1} onClick={() => zoom > 1 && zoomTo(zoom / ZOOM_STEP)}>
         <FiZoomOut aria-hidden />
       </Button>
-      <Button variant="icon" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1} onClick={() => zoom !== 1 && zoomTo(1)}>
+      <Button variant="icon" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1 && !pinned} onClick={() => (zoom !== 1 || pinned) && refit()}>
         <FiMinimize aria-hidden />
       </Button>
       <Button variant="icon" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} aria-disabled={zoom >= ZOOM_MAX} onClick={() => zoom < ZOOM_MAX && zoomTo(zoom * ZOOM_STEP)}>

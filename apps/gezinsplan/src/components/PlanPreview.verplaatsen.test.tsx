@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import type { FamilyPlan } from '../types'
 import { PlanPreview } from './PlanPreview'
 import nlBE from '../i18n/nl-BE.json'
+import css from '../app.css?raw'
 
 beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -228,5 +229,110 @@ describe('Automatisch schikken', () => {
     expect(onArrange).toHaveBeenCalledTimes(1)
     expect(status()).toBe('De mindmap is opnieuw geschikt.')
     expect(host.querySelector('[role="status"]')!.getAttribute('aria-live')).toBe('polite')
+  })
+})
+
+describe('review #131: capture, schaal, focusring, greep', () => {
+  it('zet setPointerCapture pas als de sleepdrempel gehaald is, zodat een klik op een link of knop aankomt', () => {
+    mount()
+    const capture = vi.fn()
+    card().setPointerCapture = capture
+    pointer(card(), 'pointerdown', 100, 100)
+    expect(capture).not.toHaveBeenCalled()
+    pointer(card(), 'pointermove', 102, 100) // onder de drempel
+    expect(capture).not.toHaveBeenCalled()
+    pointer(card(), 'pointermove', 140, 100)
+    expect(capture).toHaveBeenCalledTimes(1)
+    pointer(card(), 'pointermove', 160, 100)
+    expect(capture).toHaveBeenCalledTimes(1)
+    pointer(card(), 'pointerup', 160, 100)
+  })
+
+  it('een klik zonder slepen zet nooit een capture', () => {
+    mount()
+    const capture = vi.fn()
+    card().setPointerCapture = capture
+    pointer(card(), 'pointerdown', 100, 100)
+    pointer(card(), 'pointerup', 100, 100)
+    expect(capture).not.toHaveBeenCalled()
+  })
+
+  const refitKnop = () => host.querySelector<HTMLElement>(`button[aria-label="${nlBE['planPreview.pasInVenster']}"]`)!
+
+  it('na een verplaatsing blijft de schaal staan tot de gebruiker opnieuw inpast', () => {
+    mount({ plan: plan({ x: 100, y: 100 }) })
+    expect(refitKnop().getAttribute('aria-disabled')).toBe('true')
+    pointer(card(), 'pointerdown', 100, 100)
+    pointer(card(), 'pointermove', 200, 100)
+    pointer(card(), 'pointerup', 200, 100)
+    expect(refitKnop().getAttribute('aria-disabled')).toBe('false') // vastgezet: "Hele mindmap tonen" is er weer
+    act(() => refitKnop().click())
+    expect(refitKnop().getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('Automatisch schikken en de toets 0 passen opnieuw in', () => {
+    mount({ plan: plan({ x: 100, y: 100 }) })
+    key(card(), 'ArrowRight')
+    expect(refitKnop().getAttribute('aria-disabled')).toBe('false')
+    key(host.querySelector('.pv-viewport')!, '0')
+    expect(refitKnop().getAttribute('aria-disabled')).toBe('true')
+    key(card(), 'ArrowRight')
+    act(() => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Automatisch schikken')!.click())
+    expect(refitKnop().getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('de focusring van kaart en knoppen gebruikt --focus, en die van de kaart compenseert de zoom met --pv-inv', () => {
+    const kaart = css.match(/\.pv-card:focus-visible\s*\{[^}]*\}/)![0]
+    expect(kaart).toContain('var(--focus)')
+    expect(kaart).toContain('var(--pv-inv')
+    expect(kaart).not.toContain('--sheet-line')
+    const knop = css.match(/\.pv-btn:focus-visible[^{]*\{[^}]*\}/)![0]
+    expect(knop).toContain('var(--focus)')
+    expect(knop).not.toContain('--sheet-line')
+  })
+
+  it('een klik op de greep gedraagt zich als een klik op de kaart; een klik op de menuknop niet', () => {
+    const onSelect = vi.fn()
+    mount({ plan: plan({ x: 100, y: 100 }), onSelect })
+    const grip = host.querySelector<HTMLElement>('.pv-grip')!
+    pointer(grip, 'pointerdown', 10, 10)
+    pointer(grip, 'pointerup', 10, 10)
+    act(() => grip.click())
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith('a')
+    act(() => host.querySelector<HTMLButtonElement>('.pv-menubtn')!.click())
+    expect(onSelect).toHaveBeenCalledTimes(1)
+  })
+
+  it('na een sleepbeweging op de greep volgt geen klik die selecteert', () => {
+    const onSelect = vi.fn()
+    mount({ plan: plan({ x: 100, y: 100 }), onSelect })
+    const grip = host.querySelector<HTMLElement>('.pv-grip')!
+    pointer(grip, 'pointerdown', 10, 10)
+    pointer(card(), 'pointermove', 90, 10)
+    pointer(card(), 'pointerup', 90, 10)
+    act(() => grip.click())
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+})
+
+describe('het werkvlak (B-53)', () => {
+  it('toont de bewerkweergave met de bladrand en label, en in alleen-lezen niet', () => {
+    mount()
+    expect(host.querySelector('.pv-viewport')!.className).toContain('pv-werkvlak')
+    expect(host.querySelector('.pv-edge-label')!.textContent).toBe('Rand van het A4-blad')
+    act(() => root!.unmount())
+    host.remove()
+    mount({ readOnly: true })
+    expect(host.querySelector('.pv-viewport')!.className).not.toContain('pv-werkvlak')
+    expect(host.querySelector('.pv-edge')).toBeNull()
+  })
+
+  it('heeft stippen in stappen van 24 px op het verzonken vlak, en laat het afdrukblad wit en zacht', () => {
+    expect(css).toMatch(/\.pv-werkvlak \{[^}]*radial-gradient\([^}]*background-size: 24px 24px/)
+    expect(css).toMatch(/\.pv-viewport \{[^}]*var\(--sunken\)/)
+    // Alleen buiten het exporteren: .pv-exporting laat de witte kaarten met de zachte kleur (var(--pv-soft)) staan.
+    expect(css).toContain('.pv-werkvlak .pv-sheet:not(.pv-exporting) .pv-card')
+    expect(css).toContain('.pv-exporting .pv-edge { display: none; }')
   })
 })

@@ -81,6 +81,58 @@ test.describe('Chrome op een computer', () => {
     await expect(page.getByRole('button', { name: 'Automatisch schikken' })).toBeEnabled()
   })
 
+  test('de bediening ligt niet over de titel, ook niet bij een lange titel of op een onderdeelkaart', async ({ page }) => {
+    await laadVoorbeeld(page)
+    await page.locator('.domain-title').first().fill('Wonen en dagelijkse zorg')
+    await expect(page.locator('.pv-card:not(.pv-sub) .pv-title').first()).toHaveText('Wonen en dagelijkse zorg')
+    const controle = async () => {
+      for (const k of [page.locator('.pv-card:not(.pv-sub)').first(), page.locator('.pv-card.pv-sub').first()]) {
+        const tools = (await k.locator('.pv-tools').boundingBox())!
+        const kaart = (await k.boundingBox())!
+        // De bediening staat boven de kaart, dus nooit over titel of tekst (afronding: 1 px).
+        expect(tools.y + tools.height).toBeLessThanOrEqual(kaart.y + 1)
+      }
+    }
+    await controle()
+    await page.getByRole('button', { name: 'Inzoomen' }).click()
+    await controle()
+  })
+
+  test('na het loslaten verspringt het blad niet: de schaal blijft staan tot je opnieuw inpast', async ({ page }) => {
+    await laadVoorbeeld(page)
+    const k = kaart(page)
+    const voor = (await k.boundingBox())!
+    // Ver buiten het blad slepen: het blad groeit, maar de kaart mag niet van grootte veranderen.
+    await page.mouse.move(voor.x + 40, voor.y + 20)
+    await page.mouse.down()
+    await page.mouse.move(voor.x + 220, voor.y + 20, { steps: 8 })
+    await page.mouse.up()
+    await expect(page.getByRole('status').filter({ hasText: 'verplaatst' })).toBeVisible()
+    const na = (await k.boundingBox())!
+    expect(Math.abs(na.width - voor.width)).toBeLessThan(1)
+    await page.getByRole('button', { name: 'Hele mindmap tonen' }).click()
+    await expect(page.getByRole('button', { name: 'Hele mindmap tonen' })).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  test('de focusring van een kaart is de focuskleur, en even dik bij elke schaal', async ({ page }) => {
+    await laadVoorbeeld(page)
+    const k = kaart(page)
+    await k.focus()
+    await page.keyboard.press('Shift+Tab')
+    await page.keyboard.press('Tab')
+    const ring = await k.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const probe = document.createElement('i')
+      probe.style.color = 'var(--focus)'
+      document.body.append(probe)
+      const focus = getComputedStyle(probe).color
+      probe.remove()
+      return { kleur: cs.outlineColor, focus, dikte: parseFloat(cs.outlineWidth), schaal: el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth }
+    })
+    expect(ring.kleur).toBe(ring.focus)
+    expect(ring.dikte * ring.schaal).toBeGreaterThan(2.5) // op het scherm ruim 3 px, niet meekrimpend met de zoom
+  })
+
   for (const thema of ['light', 'dark'] as const) {
     test(`axe: geen overtredingen met een open verplaatsmenu en gefocuste kaart (${thema})`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: thema })

@@ -283,6 +283,7 @@
   "planPreview.sleepAfgebroken": "{titel} staat weer op zijn plaats.",
   "planPreview.schik": "Automatisch schikken",
   "planPreview.geschikt": "De mindmap is opnieuw geschikt.",
+  "planPreview.bladRand": "Rand van het {formaat}-blad",
   "reading.bewerken": "Bewerken",
   "reading.bewerkenVan": "{titel} bewerken",
   "reading.klaar": "Klaar",
