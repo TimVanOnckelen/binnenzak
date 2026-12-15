@@ -19,8 +19,16 @@ describe('meldingen in de smalle weergave', () => {
     expect(narrow).toMatch(/\.notices\s*\{[^}]*max-height:[^}]*overflow-y:\s*auto[^}]*\}/)
   })
 
-  it('schuiven de werkbalk onder de meldingen en houden de focus vrij via scroll-padding-top', () => {
-    expect(narrow).toMatch(/\.topbar\s*\{[^}]*top:\s*var\(--notices-h/)
+  it('houden de focus vrij via scroll-padding-top en laten de header niet sticky onder of over de melding liggen', () => {
     expect(narrow).toMatch(/scroll-padding-top:\s*calc\(var\(--notices-h/)
+    expect(narrow).not.toMatch(/\.topbar\s*\{[^}]*position:\s*sticky/)
+  })
+})
+
+describe('meldingen in de paginastroom (#134)', () => {
+  it('hebben nergens een vaste positie die de header kan bedekken', () => {
+    const regels = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /\.notices\b/.test(m[1]))
+    expect(regels.length).toBeGreaterThan(0)
+    for (const m of regels) expect(m[2]).not.toMatch(/position:\s*(fixed|absolute)/)
   })
 })

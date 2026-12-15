@@ -1,7 +1,8 @@
 import { t } from '../i18n'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useContext, useSyncExternalStore, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { NoticeBar } from '@binnenzak/ui'
-import { NoticeContext, type NoticeApi, type NoticeInput, type NoticeTone } from './useNotice'
+import { NoticeContext, NoticeHostContext, type NoticeHost, type NoticeApi, type NoticeInput, type NoticeTone } from './useNotice'
 
 // Meer meldingen tegelijk worden onleesbaar; de oudste valt weg.
 const MAX_VISIBLE = 3
@@ -41,9 +42,46 @@ export function Notice({
   return <NoticeBar id={id} tone={tone} text={text} actions={[...(action ? [action] : []), ...(actions ?? [])]} onClose={onClose} />
 }
 
+/**
+ * Plek van de meldingenzone in de paginastroom, onder de header (#134). Zonder deze plek staat de
+ * zone bovenaan de pagina.
+ */
+export function NoticeSlot() {
+  const host = useContext(NoticeHostContext)
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const slot = ref.current
+    if (!host || !slot) return
+    return host.attach(slot)
+  }, [host])
+  return <div className="notice-slot" ref={ref} />
+}
+
 export function NoticeProvider({ children }: { children: ReactNode }) {
   const [notices, setNotices] = useState<ShownNotice[]>([])
   const counter = useRef(0)
+  const homeRef = useRef<HTMLDivElement>(null)
+  const [element] = useState(() => Object.assign(document.createElement('div'), { className: 'notices-host' }))
+  // Een server-render kent geen portals: daar (false) en bij de eerste client-render is er geen portal.
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false,
+  )
+  useLayoutEffect(() => {
+    if (!element.parentElement) homeRef.current?.appendChild(element)
+  }, [element, mounted])
+  const host = useMemo<NoticeHost>(
+    () => ({
+      attach: (slot) => {
+        slot.appendChild(element)
+        return () => {
+          if (homeRef.current?.isConnected) homeRef.current.appendChild(element)
+        }
+      },
+    }),
+    [element],
+  )
   const regionRef = useRef<HTMLElement>(null)
 
   const mainRef = useRef<HTMLDivElement>(null)
@@ -149,36 +187,42 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
 
   return (
     <NoticeContext.Provider value={api}>
+      <NoticeHostContext.Provider value={host}>
+      {mounted && createPortal(
+    <section
+      className="notices"
+      aria-label={notices.length > 0 ? t('notice.meldingen') : undefined}
+      aria-keyshortcuts={notices.length > 0 ? 'Alt+Shift+M' : undefined}
+      ref={regionRef}
+    >
+      <div className="notices-live" role="status" aria-live="polite">
+        {render(notices.filter((n) => n.tone !== 'error'))}
+      </div>
+      <div className="notices-live" role="alert" aria-live="assertive">
+        {render(notices.filter((n) => n.tone === 'error'))}
+      </div>
+    </section>,
+      element,
+      )}
       {/*
-        Meldingen staan in de paginaflow, bovenaan en vóór de app in de DOM:
+        Meldingen staan in de paginaflow, onder de header (<NoticeSlot />, #134):
         - ze liggen nooit over een knop of veld, dus de focus raakt nooit verborgen (WCAG 2.4.11)
           en ze bedekken bij zoom of op een smal scherm geen inhoud (1.4.10);
-        - de sluitknop is het eerste wat Tab bereikt, zonder door de hele pagina te moeten (2.1.1);
-          van diep in het plan kom je er met Alt+Shift+M, of de oproeper zet de focus er zelf op.
+        - ze staan vlak na de header in de DOM; van diep in het plan kom je er met Alt+Shift+M,
+          of de oproeper zet de focus er zelf op (2.1.1).
         In de smalle weergave schuift de hele pagina; daar blijven ze sticky in beeld (zie app.css).
         Beide live regions staan er altijd, ook leeg, zodat een nieuwe melding wel wordt
         voorgelezen. Fouten onderbreken (assertive); info en waarschuwingen wachten (polite).
       */}
       <div className="notice-shell">
         {/* Alleen een benoemde landmark als er iets in staat: een lege "Meldingen" is ruis. */}
-        <section
-          className="notices"
-          aria-label={notices.length > 0 ? t('notice.meldingen') : undefined}
-          aria-keyshortcuts={notices.length > 0 ? 'Alt+Shift+M' : undefined}
-          ref={regionRef}
-        >
-          <div className="notices-live" role="status" aria-live="polite">
-            {render(notices.filter((n) => n.tone !== 'error'))}
-          </div>
-          <div className="notices-live" role="alert" aria-live="assertive">
-            {render(notices.filter((n) => n.tone === 'error'))}
-          </div>
-        </section>
+        <div className="notice-home" ref={homeRef} />
         {/* tabIndex -1: alleen een terugvalplek voor de focus na het sluiten van een melding. */}
         <div className="notice-main" ref={mainRef} tabIndex={-1}>
           {children}
         </div>
       </div>
+      </NoticeHostContext.Provider>
     </NoticeContext.Provider>
   )
 }

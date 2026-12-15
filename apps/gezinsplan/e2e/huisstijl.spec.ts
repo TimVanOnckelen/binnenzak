@@ -50,3 +50,25 @@ test('de weergaveknoppen werken met Tab, Enter en Spatie en tonen de stand met a
   await expect(overzicht).toHaveAttribute('aria-pressed', 'true')
   await expect(stap).toHaveAttribute('aria-pressed', 'false')
 })
+
+/* #134: meldingen staan in de paginastroom onder de header, niet zwevend erboven. */
+for (const width of [1366, 360]) {
+  test(`de meldingenzone ligt onder de header op ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 860 })
+    await page.goto('/')
+    await page.locator('main.start').getByRole('button', { name: 'Voorbeeld bekijken' }).click()
+    const zone = page.locator('.notices')
+    await expect(zone).toContainText('Dit is een voorbeeld')
+    // Bovenaan de pagina; verder schuiven mag in de smalle weergave (sticky, zie noticeLayout.test.ts).
+    await page.evaluate(() => window.scrollTo(0, 0))
+    const kop = await page.getByRole('banner').boundingBox()
+    const meldingen = await zone.boundingBox()
+    expect(kop).not.toBeNull()
+    expect(meldingen).not.toBeNull()
+    expect(meldingen!.y).toBeGreaterThanOrEqual(kop!.y + kop!.height - 1)
+    // Over de breedte van de werkruimte, niet als gecentreerd kader.
+    expect(meldingen!.width).toBeGreaterThan(width * 0.95)
+    // Geen zwevende laag: de zone is niet fixed en bedekt de header niet.
+    expect(await zone.evaluate((el) => getComputedStyle(el).position)).not.toBe('fixed')
+  })
+}

@@ -45,7 +45,7 @@ import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { CommentsPanel } from './components/CommentsPanel'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
-import { NoticeProvider } from './components/Notice'
+import { NoticeProvider, NoticeSlot } from './components/Notice'
 import { StorageBadge } from './components/StorageBadge'
 import { StartScreen } from './components/StartScreen'
 import { useRecentPlans, type LastPlan } from './recentPlans'
@@ -1079,6 +1079,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           <Button variant="primary" onClick={print} disabled={busy || showStart}>
             {t('app.afdrukken')}</Button>
         </AppHeader>
+
+        <NoticeSlot />
 
         {mode === 'steps' && !showStart && !readOnly && !licenseReadOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 

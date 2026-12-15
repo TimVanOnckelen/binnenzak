@@ -58,3 +58,14 @@ export const useNotice = (): NoticeApi => {
   if (!ctx) throw new Error('useNotice must be used inside NoticeProvider')
   return ctx
 }
+
+/**
+ * Waar de meldingen staan (#134). De provider maakt één houder voor de meldingenzone; de app zet
+ * <NoticeSlot /> onder de header en de houder verhuist daarheen. Zonder slot (bv. op het
+ * ontgrendelscherm) blijft ze bovenaan de pagina staan.
+ */
+export interface NoticeHost {
+  /** Verhuis de meldingenzone naar de plek; geeft een functie die ze terugzet. */
+  attach: (slot: HTMLElement) => () => void
+}
+export const NoticeHostContext = createContext<NoticeHost | null>(null)
