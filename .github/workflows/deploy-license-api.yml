@@ -113,9 +113,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - name: Install dependencies
-        run: npm ci
-
+      # De audit draait op de lockfile, VÓÓR er iets geïnstalleerd wordt: een pakket met malware
+      # mag nooit een install-script kunnen uitvoeren voor de controle (review #18). Daarom ook
+      # `npm ci --ignore-scripts`: geen enkel install-script in een job die de deploysleutel krijgt.
       # Bij een gewone deploy blokkeert de audit volledig: nieuwe code met een gekende kwetsbaarheid
       # gaat niet live.
       # Bij een rollback blokkeert ze:
@@ -130,18 +130,18 @@ jobs:
       - name: Audit
         if: steps.doel.outputs.rollback != 'ja'
         run: |
-          npm audit --omit=dev --audit-level=high
-          npm audit --audit-level=critical
+          npm audit --package-lock-only --omit=dev --audit-level=high
+          npm audit --package-lock-only --audit-level=critical
 
       - name: Audit (rollback, blokkeert op productie en malware)
         if: steps.doel.outputs.rollback == 'ja'
         run: |
           set -euo pipefail
-          npm audit --omit=dev --audit-level=high
+          npm audit --package-lock-only --omit=dev --audit-level=high
           # npm audit eindigt niet-nul bij vondsten; het rapport zelf beslist hier.
-          npm audit --json > "$RUNNER_TEMP/audit.json" || true
+          npm audit --package-lock-only --json > "$RUNNER_TEMP/audit.json" || true
           node "$RUNNER_TEMP/deploy/audit-rollback.mjs" "$RUNNER_TEMP/audit.json"
-          if ! npm audit --audit-level=critical; then
+          if ! npm audit --package-lock-only --audit-level=critical; then
             echo "::warning::Rollback: npm audit meldt een critical in een dev-dependency (geen malware). De rollback gaat door; plan een fix-forward."
             {
               echo "## Audit bij de rollback"
@@ -149,6 +149,10 @@ jobs:
               echo "npm audit meldt een critical in een dev-dependency (geen malware, niet in productie). De rollback gaat bewust door (incident eerst); plan een fix-forward."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Install dependencies (zonder install-scripts)
+        run: npm ci --ignore-scripts
+
 
       - name: Lint
         run: npm run lint

@@ -90,21 +90,31 @@ describe('deploy-license-api.yml', () => {
     expect(audits).toHaveLength(2)
     const gewoon = audits.find((s) => s.name === 'Audit')!
     expect(gewoon.if).toBe("steps.doel.outputs.rollback != 'ja'")
-    expect(gewoon.run).toContain('npm audit --omit=dev --audit-level=high')
-    expect(gewoon.run).toContain('npm audit --audit-level=critical')
+    expect(gewoon.run).toContain('npm audit --package-lock-only --omit=dev --audit-level=high')
+    expect(gewoon.run).toContain('npm audit --package-lock-only --audit-level=critical')
 
     const rollback = audits.find((s) => s.name !== 'Audit')!
     expect(rollback.if).toBe("steps.doel.outputs.rollback == 'ja'")
     // Productie-dependencies draaien in het Edge Script naast de secrets: die blokkeren altijd.
     expect(rollback.run).toMatch(/set -euo pipefail/)
-    expect(rollback.run).toMatch(/^npm audit --omit=dev --audit-level=high$/m)
+    expect(rollback.run).toMatch(/^npm audit --package-lock-only --omit=dev --audit-level=high$/m)
     // Malware blokkeert ook op een dev-dependency: die draait in de build en kan de bundel vergiftigen.
     expect(rollback.run).toContain('audit-rollback.mjs')
     expect(rollback.run).toContain('$RUNNER_TEMP/deploy/audit-rollback.mjs')
     // Alleen een gewone critical op een dev-dependency is bij een rollback een waarschuwing.
-    expect(rollback.run).toMatch(/if ! npm audit --audit-level=critical; then[\s\S]*::warning::/)
+    expect(rollback.run).toMatch(/if ! npm audit --package-lock-only --audit-level=critical; then[\s\S]*::warning::/)
     // Het controlescript komt uit de workflow-commit (main), niet uit de oudere gekozen commit.
     expect(steps.find((s) => s.id === 'doel')!.run).toContain('cp services/license-api/scripts/audit-rollback.mjs "$RUNNER_TEMP/deploy/"')
+  })
+
+  it('audit vóór de installatie, en installeren zonder install-scripts (review #18)', () => {
+    const steps = doc.jobs.deploy.steps as { name: string; run?: string }[]
+    const eersteAudit = steps.findIndex((s) => s.run?.includes('npm audit'))
+    const installatie = steps.findIndex((s) => s.run?.includes('npm ci'))
+    expect(eersteAudit).toBeGreaterThan(-1)
+    expect(installatie).toBeGreaterThan(eersteAudit)
+    for (const s of steps.filter((x) => x.run?.includes('npm audit'))) expect(s.run).not.toMatch(/npm audit --(?!package-lock-only)/)
+    expect(steps[installatie].run).toContain('npm ci --ignore-scripts')
   })
 
   it('de poort noemt de volledige toets van ADR-0010 (E1 tot E5, Q-03 vraag 1 tot 5)', () => {
