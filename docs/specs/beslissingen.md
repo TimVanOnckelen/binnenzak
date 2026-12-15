@@ -122,14 +122,6 @@ Beslist door de PO in een quiz op 15 december 2026.
 | B-42 | **Geen bescherming tegen een teruggezette klok in v1.** | `licentietoken.md`, open vraag 4. Het gaat om de licentie, niet om de veiligheid van gegevens. |
 | B-43 | **De OpenAPI-beschrijving staat in de publieke repo én op de API zelf** (`GET /openapi.yaml`). | `licentie-api.md` §11 punt 7. Een statisch antwoord zonder inhoud of authenticatie. Wel met dezelfde security headers en rate limiting als de rest van de API. Apart issue. |
 
-## Versleuteling
-
-| ID | Beslissing | Gevolg voor de bouw |
-|---|---|---|
-| B-24 | **ADR-0012 aanvaard:** een versleuteld bestand versleutelt ook `history`, `comments` en `lock`. | Spec [`versleuteling.md`](versleuteling.md) §5: een binnenste object, met de leesbare envelopvelden als AAD. |
-| B-25 | **Alleen PBKDF2-SHA256 (≥ 600.000 iteraties) in v1**, geen Argon2id. | Geen `'wasm-unsafe-eval'` in de CSP, geen nieuwe runtime-dependency. `kdf: "argon2id"` blijft gereserveerd. |
-| B-26 | **De wachtwoordzin heeft minstens 12 tekens** (na NFC), zonder regels over hoofdletters of cijfers. | Toegankelijk, volgens NIST SP 800-63B. |
-
 ## Scope van de pilot (eerste betaalde versie)
 
 Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
