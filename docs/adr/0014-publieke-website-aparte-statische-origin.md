@@ -1,6 +1,6 @@
 # ADR-0014: De publieke website binnenzak.be is een aparte statische site, zonder analytics, onder dezelfde privacy guard
 
-- **Status:** Voorgesteld
+- **Status:** Aanvaard (door de PO op 2026-12-15, comment op PR #113)
 - **Datum:** 2026-12-15
 - **Beslissers:** Tim (product owner). Nog te beslissen.
 - **Gerelateerd:** ADR-0001, ADR-0002, ADR-0007, ADR-0009, ADR-0010; B-05, B-12, B-13, B-23; architectuur §3, §5.4, §8, §10; [leveranciersregister](../specs/leveranciers.md); Q-01 (prijzen); idee "Een algemene start voor binnenzak, in drie lagen" (laag 3)

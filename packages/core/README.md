@@ -1,12 +1,13 @@
 # @binnenzak/core
 
-Gedeelde bouwstenen voor de binnenzak-apps: het bestandsformaat `.binnenzak` (#10) en de toestelmodus (#13).
+Gedeelde bouwstenen voor de binnenzak-apps: het bestandsformaat `.binnenzak` (#10), de toestelmodus (#13) en de recente verwijzingen (#103).
 
 - `src/envelope.ts`: de envelop lezen, valideren en schrijven, de begrensde `history`, sjablonen en de foutcodes;
 - `src/migrate.ts`: de migratierunner;
 - `src/devicePolicy.ts`: de toestelmodus `personal` of `shared` (ADR-0007, B-01). `parseDeviceConfig` leest een `config.json` streng (een onbekend veld is een fout), `resolveDevicePolicy` combineert de bronnen, en `shared` wint altijd;
 - `src/idleTimer.ts`: de inactiviteitstimer van de modus `shared`, met een deadline en een waarschuwing vooraf, en met een geïnjecteerde klok;
 - `src/wipe.ts`: `wipeOrigin` wist IndexedDB, `localStorage`, `sessionStorage` en Cache Storage zonder iets te lezen. De browser-API's worden geïnjecteerd, en de log bevat alleen stap- en foutnamen;
+- `src/recent.ts`: de recente verwijzingen voor het startscherm (#103, spec [`startscherm.md`](../../docs/specs/startscherm.md), ADR-0015, B-30). Ze staan in een eigen IndexedDB-database `binnenzak-recent` (`RECENT_DATABASE`, store `refs`, index `app`), hoogstens 10 per app. Een record bevat alleen `id`, `v`, `app`, `kind`, `key` (een UUID) en `at`: geen titel, geen bestandsnaam, geen inhoud, en dus ook geen versleuteling nodig. In de modus `shared` opent de module IndexedDB nooit. De app zet `RECENT_DATABASE` in haar `knownDatabases` voor `wipeOrigin` (#104);
 - `schema/`: de JSON Schema's (dialect 2020-12);
 - `fixtures/`: voorbeeldbestanden per versie, met **alleen fictieve gegevens**.
 
@@ -23,6 +24,6 @@ Sinds #11 heeft het pakket een eigen typecheck (`tsconfig.json`, script `build`)
 
 ## Regels
 
-- Geen DOM, geen opslag, geen netwerk in `src/`: alles is puur en testbaar. `wipe.ts` raakt de opslag alleen via wat de app injecteert.
+- Geen DOM, geen opslag, geen netwerk in `src/`: alles is puur en testbaar. `wipe.ts` raakt de opslag alleen via wat de app injecteert. Uitzondering: `recent.ts` gebruikt IndexedDB (standaard `globalThis.indexedDB`, injecteerbaar voor tests), maar nooit het netwerk.
 - Ajv draait alleen in tests (`src/testkit.ts`). De app valideert met de handgeschreven spiegel van het schema, omdat Ajv `new Function` gebruikt en de CSP geen `unsafe-eval` toelaat. ESLint bewaakt dat.
 - Een nieuwe `schemaVersion` of `formatVersion` krijgt fixtures en tests, voor altijd (ADR-0003, Gevolgen).
