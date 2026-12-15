@@ -8,6 +8,7 @@ De launcher van binnenzak (architectuur §5.4, spec [`docs/specs/shell.md`](../.
 - **Recente documenten** (`src/RecentList.tsx`, B-30): alleen de app en het tijdstip uit `createRecentStore`, nooit een titel. Openen zet `sessionStorage.binnenzak_open` en navigeert in hetzelfde tabblad (shell.md §2.3). "Vergeten" en "Lijst wissen". In de modus `shared` is er geen lijst en wordt IndexedDB niet geopend.
 - **Instellingen** (`src/Settings.tsx`, shell.md §6) in een native `<dialog>`: thema, standaardopslag (alleen "Op dit toestel" tot #22; uitgeschakeld in `shared`), gebruik (aanmelden "binnenkort" tot #107/#21) en "Alles wissen op dit toestel" via `wipeOrigin`.
 - **Toestelmodus** zoals Gezinsplan: `config.json` bij de build (`packages/core/node/buildDeviceConfig.ts`), fail-closed naar `shared`. In `shared` wist de start de origin (zonder `sessionStorage`) en bewaart de shell niets.
+- **Tijdens de sessie** (`src/session.ts`): de shell luistert op hetzelfde kanaal als Gezinsplan (`SESSION_CHANNEL` en de parser uit `@binnenzak/core`, `sessionChannel.ts`). `gedeeld` van een ander tabblad in `personal`: meteen `shared` (één modusbron, `createModeSource` in `src/policy.ts`, voor instellingen, recente lijst en overdracht), wissen zonder `sessionStorage`, herladen. `beeindigd` in `shared`: alles wissen, ook `sessionStorage`, herladen. In `shared` loopt de inactiviteitstimer (`watchIdle` uit core, standaard 15 minuten) met een waarschuwing vooraf; elk tabblad apart (B-46).
 
 ## Privacy
 

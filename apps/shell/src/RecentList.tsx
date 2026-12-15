@@ -10,17 +10,21 @@
  *   geen document-ID in de adresbalk, de geschiedenis of een verzoek naar de hosting.
  *
  * Gedeeld toestel (ADR-0007, B-01): in `shared` staat het blok niet in de DOM en wordt de store niet
- * eens aangemaakt, zodat er geen database `binnenzak-recent` ontstaat.
+ * eens aangemaakt, zodat er geen database `binnenzak-recent` ontstaat. De modus komt uit de
+ * gedeelde bron van de pagina (policy.ts, ModeSource): de stores en de overdracht lezen hem bij elke
+ * actie, zodat een escalatie naar `shared` vanuit een ander tabblad meteen elke schrijfactie stopt,
+ * ook vóór React opnieuw rendert.
  */
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
-import { createRecentStore, writeHandoff, type DeviceMode, type RecentRef, type RecentStore } from '@binnenzak/core'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react'
+import { createRecentStore, writeHandoff, type RecentRef, type RecentStore } from '@binnenzak/core'
 import { Button } from '@binnenzak/ui'
 import type { AppEntry } from './apps'
 import { formatDate, formatTime, t } from './i18n'
-import { safe } from './policy'
+import { safe, type ModeSource } from './policy'
 
 export interface RecentListProps {
-  mode: DeviceMode
+  /** De actuele modus van de pagina, dezelfde bron als de instellingen. */
+  mode: ModeSource
   apps: readonly AppEntry[]
   /** Injecteerbaar voor tests. */
   indexedDB?: IDBFactory | null
@@ -35,8 +39,9 @@ export interface RecentListProps {
 }
 
 export function RecentList(props: RecentListProps) {
+  const mode = useSyncExternalStore(props.mode.subscribe, props.mode.get)
   // Alles behalve exact 'personal' telt als gedeeld (fail-closed).
-  if (props.mode !== 'personal') return null
+  if (mode !== 'personal') return null
   return <RecentListPersonal {...props} />
 }
 
@@ -48,20 +53,22 @@ interface Item {
 const newestFirst = (a: Item, b: Item) => (a.ref.at < b.ref.at ? 1 : a.ref.at > b.ref.at ? -1 : a.ref.id < b.ref.id ? 1 : -1)
 
 function RecentListPersonal({
+  mode,
   apps,
   indexedDB,
   knownEmpty = false,
   sessionStorage = () => safe(() => window.sessionStorage),
   navigate = (url) => window.location.assign(url),
 }: RecentListProps) {
-  // Eén store per beschikbare app, één keer per mount. De modus is hier altijd `personal`; een
-  // wissel naar `shared` herlaadt de pagina.
+  // Eén store per beschikbare app, één keer per mount. Waarom de modusbron en niet `'personal'`:
+  // bij een escalatie naar `shared` (ander tabblad) moet elke volgende actie van de store niets meer
+  // doen, ook als die nog loopt of komt vóór deze lijst uit de DOM is (B-01, B-30).
   const [stores] = useState(() =>
     apps
       .filter((app) => app.beschikbaar)
       .map((app) => ({
         app,
-        store: createRecentStore({ app: app.id, mode: () => 'personal', indexedDB, log: () => {} }) as RecentStore,
+        store: createRecentStore({ app: app.id, mode: mode.get, indexedDB, log: () => {} }) as RecentStore,
       })),
   )
   useEffect(() => () => stores.forEach((s) => s.store.close()), [stores])
@@ -126,7 +133,8 @@ function RecentListPersonal({
     // tabblad): dan geen overdracht, de app opent dan gewoon haar startscherm.
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
     e.preventDefault()
-    writeHandoff(safe(sessionStorage), { app: item.app.id, key: item.ref.key }, 'personal')
+    // De actuele modus: in `shared` schrijft writeHandoff niets (shell.md §2.3).
+    writeHandoff(safe(sessionStorage), { app: item.app.id, key: item.ref.key }, mode.get())
     // Ook als de overdracht niet lukte: de app opent dan haar startscherm, de gebruiker verliest niets.
     navigate(item.app.pad)
   }

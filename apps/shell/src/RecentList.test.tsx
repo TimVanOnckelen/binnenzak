@@ -1,8 +1,10 @@
 import { IDBFactory } from 'fake-indexeddb'
+import { act } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HANDOFF_KEY, RECENT_DATABASE, createRecentStore } from '@binnenzak/core'
 import { APPS } from './apps'
 import { formatDate, formatTime, t } from './i18n'
+import { createModeSource } from './policy'
 import { RecentList } from './RecentList'
 import { cleanup, click, flush, render, waitFor } from './test/render'
 
@@ -30,13 +32,15 @@ async function seed(factory: IDBFactory, ats: string[]) {
   store.close()
 }
 
+const personal = () => createModeSource('personal')
+
 const items = (c: HTMLElement) => [...c.querySelectorAll('.recent-list > li')]
 
 describe('RecentList', () => {
   it('toont alleen wat list() geeft, nieuwste eerst, met datum en tijd in nl-BE', async () => {
     const factory = new IDBFactory()
     await seed(factory, ['2026-12-15T13:05:00.000Z', '2026-12-14T08:30:00.000Z'])
-    const { container } = render(<RecentList mode="personal" apps={APPS} indexedDB={factory} />)
+    const { container } = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} />)
     await waitFor(() => expect(items(container)).toHaveLength(2))
     const [first, second] = items(container).map((li) => li.querySelector('a')!)
     const at = new Date('2026-12-15T13:05:00.000Z')
@@ -69,7 +73,7 @@ describe('RecentList', () => {
         tx.onerror = () => reject(tx.error)
       }
     })
-    const { container } = render(<RecentList mode="personal" apps={APPS} indexedDB={factory} />)
+    const { container } = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} />)
     await waitFor(() => expect(items(container)).toHaveLength(1))
     expect(container.textContent).not.toContain(NAAM)
   })
@@ -77,7 +81,7 @@ describe('RecentList', () => {
   it('Vergeten: na herladen (nieuwe mount) blijft de verwijzing weg', async () => {
     const factory = new IDBFactory()
     await seed(factory, ['2026-12-15T13:05:00.000Z'])
-    const first = render(<RecentList mode="personal" apps={APPS} indexedDB={factory} />)
+    const first = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} />)
     await waitFor(() => expect(items(first.container)).toHaveLength(1))
     const forget = items(first.container)[0].querySelector('button')!
     expect(forget.textContent).toBe(t('shell.recent.vergeten'))
@@ -86,12 +90,12 @@ describe('RecentList', () => {
     expect(forget.getAttribute('aria-label')).toContain(formatTime(new Date('2026-12-15T13:05:00.000Z')))
     click(forget)
     await waitFor(() => expect(items(first.container)).toHaveLength(0))
-    expect(first.container.querySelector('[role="status"]')!.textContent).toBe(t('shell.recent.vergetenGelukt'))
+    await waitFor(() => expect(first.container.querySelector('[role="status"]')!.textContent).toBe(t('shell.recent.vergetenGelukt')))
     // De focus valt niet op <body> (WCAG 2.4.3).
     expect(document.activeElement?.id).toBe('recent-kop')
     first.unmount()
 
-    const second = render(<RecentList mode="personal" apps={APPS} indexedDB={factory} />)
+    const second = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} />)
     await waitFor(() => expect(second.container.textContent).toContain(t('shell.recent.leeg')))
     expect(items(second.container)).toHaveLength(0)
   })
@@ -99,15 +103,15 @@ describe('RecentList', () => {
   it('Lijst wissen: na herladen (nieuwe mount) blijft de lijst leeg', async () => {
     const factory = new IDBFactory()
     await seed(factory, ['2026-12-15T13:05:00.000Z', '2026-12-15T13:06:00.000Z', '2026-12-15T13:07:00.000Z'])
-    const first = render(<RecentList mode="personal" apps={APPS} indexedDB={factory} />)
+    const first = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} />)
     await waitFor(() => expect(items(first.container)).toHaveLength(3))
     const clear = [...first.container.querySelectorAll('button')].find((b) => b.textContent === t('shell.recent.wissen'))
     click(clear)
     await waitFor(() => expect(items(first.container)).toHaveLength(0))
-    expect(first.container.querySelector('[role="status"]')!.textContent).toBe(t('shell.recent.wissenGelukt'))
+    await waitFor(() => expect(first.container.querySelector('[role="status"]')!.textContent).toBe(t('shell.recent.wissenGelukt')))
     first.unmount()
 
-    const second = render(<RecentList mode="personal" apps={APPS} indexedDB={factory} />)
+    const second = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} />)
     await waitFor(() => expect(second.container.textContent).toContain(t('shell.recent.leeg')))
     expect(items(second.container)).toHaveLength(0)
   })
@@ -115,12 +119,12 @@ describe('RecentList', () => {
   it('in shared: geen blok in de DOM en IndexedDB wordt nooit geopend', async () => {
     const factory = new IDBFactory()
     const open = vi.spyOn(factory, 'open')
-    const { container } = render(<RecentList mode="shared" apps={APPS} indexedDB={factory} />)
+    const { container } = render(<RecentList mode={createModeSource('shared')} apps={APPS} indexedDB={factory} />)
     await flush()
     expect(container.innerHTML).toBe('')
     expect(open).not.toHaveBeenCalled()
     // Een onverwachte modus telt ook als gedeeld (fail-closed).
-    const other = render(<RecentList mode={'gedeeld' as never} apps={APPS} indexedDB={factory} />)
+    const other = render(<RecentList mode={{ get: () => 'gedeeld' as never, subscribe: () => () => {} }} apps={APPS} indexedDB={factory} />)
     await flush()
     expect(other.container.innerHTML).toBe('')
     expect(open).not.toHaveBeenCalled()
@@ -133,7 +137,7 @@ describe('RecentList', () => {
         throw new DOMException(NAAM, 'UnknownError')
       },
     } as unknown as IDBFactory
-    const { container } = render(<RecentList mode="personal" apps={APPS} indexedDB={broken} />)
+    const { container } = render(<RecentList mode={personal()} apps={APPS} indexedDB={broken} />)
     await waitFor(() => expect(container.textContent).toContain(t('shell.recent.leeg')))
     expect(items(container)).toHaveLength(0)
     expect(container.querySelector('[role="status"]')!.textContent).toBe('')
@@ -145,7 +149,7 @@ describe('RecentList', () => {
     const factory = new IDBFactory()
     await seed(factory, ['2026-12-15T13:05:00.000Z'])
     const navigate = vi.fn()
-    const { container } = render(<RecentList mode="personal" apps={APPS} indexedDB={factory} navigate={navigate} />)
+    const { container } = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} navigate={navigate} />)
     await waitFor(() => expect(items(container)).toHaveLength(1))
     click(items(container)[0].querySelector('a'))
     expect(JSON.parse(sessionStorage.getItem(HANDOFF_KEY)!)).toEqual({ app: 'gezinsplan', key: uuid(1) })
@@ -156,7 +160,7 @@ describe('RecentList', () => {
     const factory = new IDBFactory()
     await seed(factory, ['2026-12-15T13:05:00.000Z'])
     const navigate = vi.fn()
-    const { container } = render(<RecentList mode="personal" apps={APPS} indexedDB={factory} navigate={navigate} />)
+    const { container } = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} navigate={navigate} />)
     await waitFor(() => expect(items(container)).toHaveLength(1))
     const link = items(container)[0].querySelector('a')!
     // jsdom navigeert niet; de standaardactie pas op document opvangen, ná de handler van React,
@@ -167,5 +171,34 @@ describe('RecentList', () => {
     document.removeEventListener('click', prevent)
     expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
     expect(navigate).not.toHaveBeenCalled()
+  })
+  it('verdwijnt meteen als de modus tijdens de sessie shared wordt', async () => {
+    const factory = new IDBFactory()
+    await seed(factory, ['2026-12-15T13:05:00.000Z'])
+    const mode = createModeSource('personal')
+    const { container } = render(<RecentList mode={mode} apps={APPS} indexedDB={factory} />)
+    await waitFor(() => expect(items(container)).toHaveLength(1))
+    act(() => mode.toShared())
+    expect(container.innerHTML).toBe('')
+  })
+  it('de stores en de overdracht lezen de actuele modus, niet die van bij de mount', async () => {
+    const factory = new IDBFactory()
+    await seed(factory, ['2026-12-15T13:05:00.000Z'])
+    let current: 'personal' | 'shared' = 'personal'
+    // Een bron die (nog) niet meldt: React toont de lijst nog, maar elke opslagactie moet al shared zien.
+    const mode = { get: () => current, subscribe: () => () => {} }
+    const navigate = vi.fn()
+    const { container } = render(<RecentList mode={mode} apps={APPS} indexedDB={factory} navigate={navigate} />)
+    await waitFor(() => expect(items(container)).toHaveLength(1))
+    current = 'shared'
+    click(items(container)[0].querySelector('a'))
+    expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
+    expect(navigate).toHaveBeenCalledWith('/gezinsplan/')
+    // In shared doet de store niets: de verwijzing blijft in de database staan (niets gelezen of geschreven).
+    const check = createRecentStore({ app: 'gezinsplan', mode: () => 'personal', indexedDB: factory, log: () => {} })
+    click(items(container)[0].querySelector('button'))
+    await flush()
+    expect(await check.list()).toHaveLength(1)
+    check.close()
   })
 })

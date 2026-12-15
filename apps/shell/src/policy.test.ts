@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { RECENT_DATABASE } from '@binnenzak/core'
-import { readShellPolicy, shellWipeDeps } from './policy'
+import { IDBFactory } from 'fake-indexeddb'
+import { afterEach, describe, expect, it } from 'vitest'
+import { LICENSE_SHARED_KEY, RECENT_DATABASE } from '@binnenzak/core'
+import { createModeSource, escalateShell, readShellPolicy, shellWipeDeps } from './policy'
 
 // #106: de shell volgt exact de regel van Gezinsplan (ADR-0007), via core.
 describe('readShellPolicy', () => {
@@ -26,5 +27,53 @@ describe('shellWipeDeps', () => {
     expect(zonder.sessionStorage).toBeUndefined()
     expect(zonder.localStorage).toBeTypeOf('function')
     expect(shellWipeDeps(true).sessionStorage).toBeTypeOf('function')
+  })
+})
+
+describe('createModeSource', () => {
+  it('kan alleen strenger worden: van personal naar shared, nooit terug', () => {
+    const source = createModeSource('personal')
+    const seen: string[] = []
+    const off = source.subscribe(() => seen.push(source.get()))
+    expect(source.get()).toBe('personal')
+    source.toShared()
+    source.toShared()
+    expect(source.get()).toBe('shared')
+    // Eén melding: de tweede toShared verandert niets.
+    expect(seen).toEqual(['shared'])
+    off()
+  })
+
+  it('een onverwachte beginwaarde telt als shared (fail closed)', () => {
+    expect(createModeSource('gedeeld' as never).get()).toBe('shared')
+    expect(createModeSource('shared').get()).toBe('shared')
+  })
+})
+
+describe('escalateShell', () => {
+  afterEach(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+
+  it('markeert het tabblad als shared, wist localStorage en IndexedDB, maar niet sessionStorage', async () => {
+    const factory = new IDBFactory()
+    await new Promise<void>((resolve) => {
+      const req = factory.open(RECENT_DATABASE)
+      req.onsuccess = () => {
+        req.result.close()
+        resolve()
+      }
+    })
+    localStorage.setItem('binnenzak_thema', 'donker')
+    sessionStorage.setItem('iets', 'blijft')
+    const result = await escalateShell({ ...shellWipeDeps(false), indexedDB: factory, caches: undefined })
+    expect(result.ok).toBe(true)
+    expect(sessionStorage.getItem(LICENSE_SHARED_KEY)).toBe('1')
+    expect(sessionStorage.getItem('iets')).toBe('blijft')
+    expect(localStorage.length).toBe(0)
+    expect(await factory.databases()).toEqual([])
+    // Na herladen leest de shell shared (fail closed).
+    expect(readShellPolicy(null).mode).toBe('shared')
   })
 })

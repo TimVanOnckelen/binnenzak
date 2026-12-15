@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRecentStore, createSettingsStore, type DevicePolicy } from '@binnenzak/core'
 import App from './App'
 import { t } from './i18n'
+import { createModeSource } from './policy'
 import { cleanup, click, polyfillDialog, render, waitFor } from './test/render'
 
 const PERSONAL: DevicePolicy = { mode: 'personal', idleTimeoutMs: 900_000, source: 'default' }
@@ -17,9 +18,14 @@ afterEach(() => {
 })
 
 function mount(policy: DevicePolicy, factory = new IDBFactory()) {
-  const settings = createSettingsStore({ mode: () => policy.mode, storage: () => localStorage })
+  const modeSource = createModeSource(policy.mode)
+  const settings = createSettingsStore({ mode: modeSource.get, storage: () => localStorage })
   const wipe = vi.fn(async () => ({ ok: true, failed: [] }))
-  const r = render(<App policy={policy} settings={settings} wipe={wipe} recent={{ indexedDB: factory }} confirm={() => true} />)
+  // Een kanaal dat niets doet: deze tests gaan niet over berichten van andere tabbladen (session.test.tsx).
+  const session = { openChannel: () => undefined, reload: vi.fn() }
+  const r = render(
+    <App policy={policy} modeSource={modeSource} settings={settings} wipe={wipe} recent={{ indexedDB: factory }} confirm={() => true} session={session} />,
+  )
   return { ...r, wipe, factory }
 }
 
