@@ -7,12 +7,14 @@ import {
   createRecentStore,
   createKeyStore,
   decryptRecord,
+  encryptRecord,
   disablePasskey,
   enablePasskey,
   evaluatePrf,
   forgetPasskeyCredentials,
   passkeyCredentialIds,
   passkeyEnabled,
+  recordAadForBackup,
   recordAadForDocument,
   registerPasskey,
   unlockWithPasskey,
@@ -127,6 +129,51 @@ describe('passkey aanzetten, ontgrendelen en uitzetten', () => {
     expect((e as Error).name).toBe('ConflictError')
     await expect(t2.store.saveAtomic('{"x":1}', { id: 'ander', name: 'g' }, {})).rejects.toMatchObject({ name: 'ConflictError' })
     expect((await t1.store.open(ref)).text).toBe(PLAN)
+  })
+})
+
+describe('een onleesbaar record bij het aanzetten (review van #12, spec §11 punt 4)', () => {
+  /** Tekst die eruitziet als een record van ons, maar met een sleutel die hier niet bestaat. */
+  async function foreignCipher(aad: string) {
+    const other = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+    return encryptRecord(other, 'MARKER-onleesbaar', aad)
+  }
+
+  it('een onleesbare back-up blijft ongewijzigd staan, en de passkey gaat toch aan', async () => {
+    const d = device()
+    const a = fakeAuthenticator({ prfOnCreate: true })
+    const t1 = d.tab()
+    await t1.store.saveAtomic(PLAN, { id: 'plan', name: 'g' }, { backups: [{ text: 'kopie', reason: 'r' }] })
+    const foreign = await foreignCipher(recordAadForBackup(APP))
+    // Rechtstreeks in de opslag: zo'n back-up kan de app zelf niet maken.
+    await t1.raw.commit({ backups: [{ text: foreign, reason: 'r' }] })
+
+    await enable(t1, a.env)
+    expect(await passkeyEnabled(t1.source)).toBe(true)
+    // Niets verwijderd: de onleesbare back-up staat er nog, byte voor byte.
+    const raw = await t1.raw.listBackups()
+    expect(raw).toHaveLength(2)
+    expect(raw.map((b) => b.text)).toContain(foreign)
+    // De rest staat op de nieuwe DEK en opent na het ontgrendelen.
+    const t2 = d.tab()
+    await unlockWithPasskey({ source: t2.source, env: a.env, app: APP, recordsDekId: await t2.store.recordsDekId() })
+    expect((await t2.store.open(planRef)).text).toBe(PLAN)
+    const backups = (await t2.store.listBackups()).map((b) => b.text)
+    expect(backups).toContain('kopie')
+    // De onleesbare blijft zichtbaar als ciphertext (punt 4), niet stil verdwenen.
+    expect(backups).toContain(foreign)
+  })
+
+  it('een onleesbaar document blijft een fout: sleutel-kwijt, en niets veranderd', async () => {
+    const d = device()
+    const t1 = d.tab()
+    await t1.store.save(PLAN, { id: 'plan', name: 'g' })
+    const dekBefore = await t1.store.recordsDekId()
+    await t1.raw.save(await foreignCipher(recordAadForDocument(APP, 'ander')), { id: 'ander', name: 'g' })
+    expect(await code(enable(t1, fakeAuthenticator({ prfOnCreate: true }).env))).toBe('sleutel-kwijt')
+    expect(await passkeyEnabled(t1.source)).toBe(false)
+    expect(await t1.store.recordsDekId()).toBe(dekBefore)
+    expect((await t1.store.open(planRef)).text).toBe(PLAN)
   })
 })
 

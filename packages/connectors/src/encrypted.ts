@@ -109,7 +109,20 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
         }
         const backups: ReplaceTextsInput['backups'] = []
         for (const b of await inner.listBackups()) {
-          const plain = await plainOf(from, b.text, backupAad)
+          let plain: string
+          try {
+            plain = await plainOf(from, b.text, backupAad)
+          } catch (e) {
+            // Een back-up die al onleesbaar was (andere sleutel, gewijzigd): ongewijzigd laten
+            // staan en verder. Waarom niet falen: dan lukt het aanzetten van de passkey nooit
+            // meer door één kopie die niemand kan openen. Waarom niet weglaten: replaceTexts
+            // weigert een back-up minder, en regel 3 zegt "nooit iets verwijderen"; listBackups
+            // toont ze verder als ciphertext (§11 punt 4). Een onleesbaar document blijft wel een
+            // fout (hierboven): dat is het plan zelf, en de gebruiker moet het merken.
+            if (!(e instanceof CryptoError) || e.code !== 'sleutel-kwijt') throw e
+            backups.push({ id: b.id, text: b.text })
+            continue
+          }
           backups.push({ id: b.id, text: await encryptRecord(to, plain, backupAad) })
         }
         await inner.replaceTexts({ docs, backups, meta, ...guard })
