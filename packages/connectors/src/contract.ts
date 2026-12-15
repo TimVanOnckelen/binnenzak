@@ -346,6 +346,30 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       expect((await store.listBackups()).map((b) => b.text)).toEqual(['b4', 'b5', 'doc'])
     }))
 
+    it('B-32: een trim wordt gemeld (alleen het aantal), een afmelding stopt dat, en zonder trim blijft het stil', withStore(async ({ store }) => {
+      const seen: number[] = []
+      const off = store.onBackupsTrimmed((n) => seen.push(n))
+      await store.commit({ backups: [1, 2, 3].map((n) => ({ text: `b${n}`, reason: 'ongeldig' })) })
+      expect(seen).toEqual([])
+      await store.commit({ backups: [{ text: 'b4', reason: 'ongeldig' }] })
+      expect(seen).toEqual([1])
+      const ref = await store.saveAtomic('doc', { id: 'x', name: 'x' }, {})
+      await store.moveToBackup(ref, 'ongeldig')
+      expect(seen).toEqual([1, 1])
+      off()
+      await store.commit({ backups: [{ text: 'b6', reason: 'ongeldig' }] })
+      expect(seen).toEqual([1, 1])
+    }))
+
+    it('B-32: een mislukte stap meldt geen trim', withStore(async ({ store }) => {
+      await store.commit({ backups: [1, 2, 3].map((n) => ({ text: `b${n}`, reason: 'ongeldig' })), meta: { vlag: true } })
+      const seen: number[] = []
+      store.onBackupsTrimmed((n) => seen.push(n))
+      await caught(store.commit({ backups: [{ text: 'b4', reason: 'ongeldig' }], metaAbsent: ['vlag'] }))
+      expect(seen).toEqual([])
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['b1', 'b2', 'b3'])
+    }))
+
     it('metaAbsent: een gezette sleutel laat de hele stap mislukken', withStore(async ({ store, second }) => {
       const other = await second()
       await other.setMeta({ eenmalig: true })

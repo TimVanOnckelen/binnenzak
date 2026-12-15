@@ -69,10 +69,13 @@ export interface StorageConnector {
   delete(ref: DocumentRef): Promise<void>
 }
 
-/** Een kopie van een document dat de app niet kon openen (opvolgpunt #10/PR #72). */
-/** B-32: hoogstens zoveel lokale back-ups per toestel; een nieuwe verdringt de oudste. */
+/**
+ * B-32: hoogstens zoveel lokale back-ups per toestel (over alle plannen heen). Een nieuwe
+ * verdringt de oudste, en de app meldt dat (`LocalStore.onBackupsTrimmed`).
+ */
 export const MAX_BACKUPS = 3
 
+/** Een kopie van een document dat de app niet kon openen (opvolgpunt #10/PR #72). */
 export interface BackupRecord {
   id: number
   /** De ruwe tekst, ongewijzigd. */
@@ -101,6 +104,12 @@ export interface LocalStore extends StorageConnector {
   /** Verplaatst een document naar de back-ups (en wist de meta-sleutels in `clearMeta`), in één transactie. */
   moveToBackup(ref: DocumentRef, reason: string, clearMeta?: string[]): Promise<number>
   listBackups(): Promise<BackupRecord[]>
+  /**
+   * Meldt dat een geslaagde schrijfactie van déze verbinding oudere back-ups verwijderde om onder
+   * MAX_BACKUPS te blijven (B-32). Alleen het aantal, nooit inhoud. Een trim in een ander tabblad
+   * meldt dit tabblad niet. Geeft een functie terug die de luisteraar weer afmeldt.
+   */
+  onBackupsTrimmed(listener: (dropped: number) => void): () => void
   /**
    * Verwijdert één back-up. Waarom apart van `clear`: een back-up is een kopie van
    * persoonsgegevens; de gebruiker moet ze één voor één kunnen opruimen zodra ze ze bewaard heeft

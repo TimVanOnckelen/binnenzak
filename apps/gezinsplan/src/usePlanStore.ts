@@ -203,6 +203,9 @@ export function usePlanStore(
   const [saveError, setSaveError] = useState<string | null>(null)
   const [removedImages, setRemovedImages] = useState(0)
   const [recovered, setRecovered] = useState<Recovered[]>([])
+  // B-32: een oudere back-up viel weg omdat er hoogstens 3 per toestel blijven. Alleen een vlag:
+  // de melding bevat nooit inhoud of namen.
+  const [backupTrimmed, setBackupTrimmed] = useState(false)
   const lastKey = useRef<{ key: string; at: number } | null>(null)
   // Was er bij de start een bewaard plan? Null tot de start klaar is. Het startscherm (#104) toont
   // zich alleen als er geen is.
@@ -273,6 +276,9 @@ export function usePlanStore(
   // Asynchronous start: migrate from localStorage once, then open the current document.
   useEffect(() => {
     let cancelled = false
+    const stopTrimListener = store.onBackupsTrimmed(() => {
+      if (!cancelled) setBackupTrimmed(true)
+    })
     const apply = (state: StartState, origin?: string) => {
       if (cancelled) return
       let doc = freshDoc()
@@ -329,6 +335,7 @@ export function usePlanStore(
     })
     return () => {
       cancelled = true
+      stopTrimListener()
     }
   }, [store, storage, setReadOnlyBoth, readOriginFor])
 
@@ -645,6 +652,7 @@ export function usePlanStore(
     setBytes(0)
     setSaveError(null)
     setRecovered([])
+    setBackupTrimmed(false)
     setRemovedImages(0)
     // After a save that may still be running: otherwise it would write the plan back.
     const run = queue.current.then(() => store.clear())
@@ -658,6 +666,10 @@ export function usePlanStore(
     await run.catch((error: unknown) => {
       if (errorName(error) !== 'NotSupportedError') throw error
     })
+    // Alles is gewist (localStorage en IndexedDB, of IndexedDB bestaat niet): de melding
+    // 'opslag niet beschikbaar' mag niet meer naar 'Gegevens wissen' verwijzen (ADR-0007). Pas na
+    // het slagen: faalde het wissen, dan gooide `await` hierboven en blijft de verwijzing staan.
+    setDeviceContent(false)
   }, [store, storage, setReadOnlyBoth])
 
   const undo = useCallback(() => {
@@ -800,5 +812,7 @@ export function usePlanStore(
      */
     recovered,
     deleteRecovered,
+    /** Een oudere back-up viel weg wegens de limiet (B-32): de app zegt dat, zonder inhoud. */
+    backupTrimmed,
   }
 }

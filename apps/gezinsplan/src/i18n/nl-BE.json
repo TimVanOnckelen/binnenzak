@@ -9,6 +9,7 @@
   "melding.recovered": "Een bewaard plan kon niet geopend worden. Er staat een kopie van op dit toestel, zodat er niets verloren gaat. Bewaar ze als bestand als je ze nog nodig hebt, en verwijder ze daarna van dit toestel.",
   "melding.recoveredOld": "Op dit toestel stond nog een ouder plan van een vorige versie van Gezinsplan. Er staat een kopie van op dit toestel. Bewaar ze als bestand als je ze nog nodig hebt, en verwijder ze daarna van dit toestel.",
   "melding.recoveredSaved": "De kopie is bewaard als bestand. Verwijder ze nu van dit toestel als je ze hier niet meer nodig hebt.",
+  "melding.backupTrimmed": "Een oudere reservekopie is verwijderd. Er blijven er hoogstens 3 op dit toestel.",
   "melding.recoveredSave": "Kopie bewaren als bestand",
   "melding.recoveredDelete": "Kopie verwijderen",
   "melding.recoveredDeleteConfirm": "Deze kopie van dit toestel verwijderen? Bewaar ze eerst als bestand als je ze nog nodig hebt. Dit kan niet ongedaan gemaakt worden.",

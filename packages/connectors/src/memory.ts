@@ -50,6 +50,8 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
     }
   }
 
+  const trimListeners = new Set<(dropped: number) => void>()
+
   function checkRemove(extra: AtomicExtra, keepId?: string) {
     for (const k of extra.metaAbsent ?? []) if (data.meta.has(k)) throw new ConflictError()
     for (const [k, v] of Object.entries(extra.metaEquals ?? {})) if (data.meta.get(k) !== v) throw new ConflictError()
@@ -62,7 +64,15 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
   /** B-32: hoogstens MAX_BACKUPS; de oudste (laagste id) valt weg. */
   function trimBackups() {
     data.backups.sort((a, b) => a.id - b.id)
-    if (data.backups.length > MAX_BACKUPS) data.backups.splice(0, data.backups.length - MAX_BACKUPS)
+    if (data.backups.length <= MAX_BACKUPS) return
+    const dropped = data.backups.splice(0, data.backups.length - MAX_BACKUPS).length
+    for (const l of [...trimListeners]) {
+      try {
+        l(dropped)
+      } catch {
+        // Een luisteraar mag de opslag nooit breken.
+      }
+    }
   }
 
   function applyExtra(extra: AtomicExtra, keepId?: string) {
@@ -134,6 +144,13 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
       data.documents.delete(ref.id)
       for (const k of clearMeta) data.meta.delete(k)
       return id
+    },
+
+    onBackupsTrimmed(listener) {
+      trimListeners.add(listener)
+      return () => {
+        trimListeners.delete(listener)
+      }
     },
 
     async listBackups() {

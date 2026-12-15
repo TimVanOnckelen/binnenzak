@@ -86,6 +86,7 @@ import {
   textPasskeyDisabledNotice,
   textPasskeyEnabledNotice,
   textPasskeyMenu,
+  textBackupTrimmed,
   textRecovered,
   textRecoveredDelete,
   textRecoveredDeleteConfirm,
@@ -285,6 +286,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   useEffect(() => {
     if (loadRemovedImages > 0) showNotice({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(loadRemovedImages) })
   }, [loadRemovedImages, showNotice])
+  // B-32: hoogstens 3 back-ups per toestel; viel er een weg, dan zeggen we dat (zonder inhoud).
+  const backupTrimmed = store.backupTrimmed
+  useEffect(() => {
+    if (backupTrimmed) showNotice({ id: 'backups-trimmed', tone: 'info', text: textBackupTrimmed() })
+    else hideNotice('backups-trimmed')
+  }, [backupTrimmed, showNotice, hideNotice])
   const [mode, setMode] = useState<Mode>('overview')
   // Startscherm (#104, spec startscherm §1): vanzelf bij de start zonder bewaard plan, en later via
   // Bestand > Start. `closed` zodra de gebruiker iets koos.

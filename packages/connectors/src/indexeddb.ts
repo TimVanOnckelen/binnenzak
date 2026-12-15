@@ -97,6 +97,23 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
   const name = databaseName(opts.app)
   const factory = opts.indexedDB === undefined ? (globalThis.indexedDB ?? null) : opts.indexedDB
   let dbPromise: Promise<IDBDatabase> | null = null
+  const trimListeners = new Set<(dropped: number) => void>()
+
+  /** Voert een schrijfactie uit en meldt pas ná het slagen hoeveel back-ups wegvielen (B-32). */
+  async function reportTrim<T>(run: (dropped: number[]) => Promise<T>): Promise<T> {
+    const dropped: number[] = []
+    const result = await run(dropped)
+    if (dropped.length) {
+      for (const l of [...trimListeners]) {
+        try {
+          l(dropped.length)
+        } catch {
+          // Een luisteraar mag de opslag nooit breken.
+        }
+      }
+    }
+    return result
+  }
 
   function connect(): Promise<IDBDatabase> {
     if (dbPromise) return dbPromise
@@ -208,17 +225,20 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
   }
 
   /** B-32: houd de nieuwste MAX_BACKUPS over; de sleutel loopt op, dus de kleinste is de oudste. */
-  function trimBackups(tx: IDBTransaction) {
+  function trimBackups(tx: IDBTransaction, dropped: number[]) {
     const store = tx.objectStore(BACKUPS)
     const keys = store.getAllKeys()
     keys.onsuccess = () => {
       const all = (keys.result as number[]).sort((a, b) => a - b)
-      for (const k of all.slice(0, Math.max(0, all.length - MAX_BACKUPS))) store.delete(k)
+      for (const k of all.slice(0, Math.max(0, all.length - MAX_BACKUPS))) {
+        store.delete(k)
+        dropped.push(k)
+      }
     }
   }
 
   /** Verwijderen (met etag-controle), back-ups en meta, binnen de transactie van de oproeper. */
-  function applyExtra(tx: IDBTransaction, extra: AtomicExtra, fail: (e: unknown) => void, keepId?: string) {
+  function applyExtra(tx: IDBTransaction, extra: AtomicExtra, fail: (e: unknown) => void, dropped: number[], keepId?: string) {
     // Vergelijken en schrijven in dezelfde readwrite-transactie: een ander tabblad kan er niet
     // tussen komen, dus geen race tussen de controle en het verzetten van `current`.
     checkMeta(tx, extra, fail)
@@ -237,7 +257,7 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
     const backups = tx.objectStore(BACKUPS)
     const at = new Date().toISOString()
     for (const b of extra.backups ?? []) backups.add({ text: b.text, reason: b.reason, at })
-    if (extra.backups?.length) trimBackups(tx)
+    if (extra.backups?.length) trimBackups(tx, dropped)
     putMeta(tx, extra.meta ?? {})
   }
 
@@ -299,35 +319,48 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
       withDb((db) => transact<void>(db, [META], 'readwrite', (tx) => putMeta(tx, entries))),
 
     saveAtomic: (text, o, extra: AtomicExtra) =>
-      withDb((db) =>
-        transact<DocumentRef>(db, ALL_STORES, 'readwrite', (tx, fail, result) => {
-          putChecked(tx, text, o, fail, (d) => {
-            applyExtra(tx, extra, fail, d.id)
-            result(toRef(d))
-          })
-        }),
+      reportTrim((dropped) =>
+        withDb((db) =>
+          transact<DocumentRef>(db, ALL_STORES, 'readwrite', (tx, fail, result) => {
+            putChecked(tx, text, o, fail, (d) => {
+              applyExtra(tx, extra, fail, dropped, d.id)
+              result(toRef(d))
+            })
+          }),
+        ),
       ),
 
     commit: (extra) =>
-      withDb((db) => transact<void>(db, ALL_STORES, 'readwrite', (tx, fail) => applyExtra(tx, extra, fail))),
+      reportTrim((dropped) =>
+        withDb((db) => transact<void>(db, ALL_STORES, 'readwrite', (tx, fail) => applyExtra(tx, extra, fail, dropped))),
+      ),
+
+    onBackupsTrimmed(listener) {
+      trimListeners.add(listener)
+      return () => {
+        trimListeners.delete(listener)
+      }
+    },
 
     moveToBackup: (ref, reason, clearMeta = []) =>
-      withDb((db) =>
-        transact<number>(db, ALL_STORES, 'readwrite', (tx, fail, result) => {
-          const docs = tx.objectStore(DOCUMENTS)
-          const r = docs.get(ref.id)
-          r.onsuccess = () => {
-            const d = r.result as StoredDoc | undefined
-            if (!d) return fail(new NotFoundError())
-            // De ruwe tekst ongewijzigd: misschien kan een mens ze nog redden.
-            const add = tx.objectStore(BACKUPS).add({ text: d.text, reason, at: new Date().toISOString() })
-            add.onsuccess = () => result(add.result as number)
-            trimBackups(tx)
-            docs.delete(ref.id)
-            const meta = tx.objectStore(META)
-            for (const k of clearMeta) meta.delete(k)
-          }
-        }),
+      reportTrim((dropped) =>
+        withDb((db) =>
+          transact<number>(db, ALL_STORES, 'readwrite', (tx, fail, result) => {
+            const docs = tx.objectStore(DOCUMENTS)
+            const r = docs.get(ref.id)
+            r.onsuccess = () => {
+              const d = r.result as StoredDoc | undefined
+              if (!d) return fail(new NotFoundError())
+              // De ruwe tekst ongewijzigd: misschien kan een mens ze nog redden.
+              const add = tx.objectStore(BACKUPS).add({ text: d.text, reason, at: new Date().toISOString() })
+              add.onsuccess = () => result(add.result as number)
+              trimBackups(tx, dropped)
+              docs.delete(ref.id)
+              const meta = tx.objectStore(META)
+              for (const k of clearMeta) meta.delete(k)
+            }
+          }),
+        ),
       ),
 
     listBackups: () =>

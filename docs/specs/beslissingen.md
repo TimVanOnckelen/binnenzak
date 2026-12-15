@@ -109,7 +109,7 @@ Beslist door de PO in een quiz op 15 december 2026.
 
 | ID | Beslissing | Gevolg voor de bouw |
 |---|---|---|
-| B-32 | **Hoogstens 3 lokale back-ups per plan.** Komt er een vierde bij, dan valt de oudste weg. | #76, randgeval 4. Geen bewaartermijn in dagen. |
+| B-32 | **Hoogstens 3 lokale back-ups per toestel (over alle plannen heen); de oudste valt weg, en de app meldt dat.** (aangepast door de PO op 2026-12-15, eerst 'per plan') | #76, randgeval 4. Geen bewaartermijn in dagen. |
 | B-33 | **Het audit-log van de licentie-API wordt 13 maanden bewaard** (een jaar terugkijken plus een maand marge). | `licentie-api.md` §5.3 en §11 punt 2. Zo opnemen in de DPIA (#32). |
 | B-34 | **Een oude publieke sleutel van het licentietoken blijft 21 dagen in de JWKS** na een sleutelwissel. | `licentietoken.md`, open vraag 3. Dekt een toestel dat drie weken offline was. |
 | B-35 | **Een plan-bestand groter dan 30 MB wordt geweigerd** (`te-groot`). | `bestandsformaat.md` §6. |
