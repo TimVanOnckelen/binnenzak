@@ -2,7 +2,7 @@
 
 - **Status:** Aanvaard (de keuze van de mailprovider staat nog open, zie "Mailprovider")
 - **Datum:** 2026-12-15
-- **Beslissers:** Tim (product owner)
+- **Beslissers:** Tim (product owner). De uitwerking (intern endpoint met dienstsleutel, alleen aggregaten, aparte meldingsdienst) is uitdrukkelijk **bevestigd door de PO op 2026-12-15**.
 - **Gerelateerd:** ADR-0001, ADR-0005 (punten 1, 5 en 6), ADR-0010; B-11, B-13, B-23, B-27; [#20](https://github.com/TimVanOnckelen/binnenzak/issues/20), [#25](https://github.com/TimVanOnckelen/binnenzak/issues/25), [#32](https://github.com/TimVanOnckelen/binnenzak/issues/32); spec [`licentie-api.md`](../specs/licentie-api.md) §5.2 en §7.4; [leveranciersregister](../specs/leveranciers.md)
 
 ## Context
