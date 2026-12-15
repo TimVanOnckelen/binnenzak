@@ -7,3 +7,5 @@ export * from './collaboration'
 export * from './devicePolicy'
 export * from './idleTimer'
 export * from './wipe'
+// Recente verwijzingen voor het startscherm (#103, ADR-0015, B-30).
+export * from './recent'
