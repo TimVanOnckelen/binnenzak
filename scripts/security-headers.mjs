@@ -518,7 +518,7 @@ export function leesArgumenten(args, cwd = process.cwd()) {
   const controleer = enkel['--controleer']
   const build = enkel['--build']
   if ((controleer === undefined) === (build === undefined)) {
-    throw new ConfigFout('gebruik: [--config bestand.json] [--streng] --controleer https://host [--pad /pad]... of --build dist/index.html')
+    throw new ConfigFout('gebruik: [--config bestand.json] [--streng] --controleer https://host [--pad /pad]... of --build dist (of één index.html)')
   }
   let configPad = HEADERS_PAD
   let bron = 'hosting/security-headers.json'

@@ -9,7 +9,7 @@ import { metaCsp, parseCsp, valideerSecurityHeaders } from '../../../scripts/sec
 // inhoud naar een niet-toegelaten adres vertrekt, ook niet bij een bug of een gecompromitteerde
 // dependency. Een versoepeling moet een bewuste, zichtbare keuze zijn: deze test faalt dan.
 
-const { headers, cache } = valideerSecurityHeaders(JSON.parse(headersRaw))
+const { headers, cache, paden } = valideerSecurityHeaders(JSON.parse(headersRaw))
 const policy = headers['Content-Security-Policy']
 const csp = parseCsp(policy)
 const allowlist = JSON.parse(allowlistRaw) as { domeinen: { domein: string; soort: 'verbinding' | 'tekst' }[] }
@@ -121,5 +121,26 @@ describe('Drift met docs/hosting/bunny.md', () => {
 
   it.each(cache.map((r) => [r.patroon, r.cacheControl]))('bevat de cacheregel %s → %s', (_patroon, cacheControl) => {
     expect(bunnyMd).toContain(cacheControl)
+  })
+})
+
+describe('CSP per pad (#108, ADR-0017)', () => {
+  it('alleen /sw.js heeft een eigen CSP, met alleen connect-src \'self\' als verruiming', () => {
+    expect(Object.keys(paden)).toEqual(['/sw.js'])
+    const sw = parseCsp(paden['/sw.js']['Content-Security-Policy'])
+    expect([...sw.keys()].sort()).toEqual(['connect-src', 'default-src'])
+    expect(sw.get('default-src')).toEqual(["'none'"])
+    expect(sw.get('connect-src')).toEqual(["'self'"])
+  })
+
+  it('de pagina\'s houden connect-src zonder \'self\' (ADR-0002, ADR-0017 punt 3)', () => {
+    expect(bronnen('connect-src')).not.toContain("'self'")
+  })
+
+  it('bunny.md beschrijft regel 8 met letterlijk dezelfde waarde, en regel 1 met Match None op */sw.js', () => {
+    const paragraaf2 = bunnyMd.slice(bunnyMd.indexOf('## 2.'), bunnyMd.indexOf('## 3.'))
+    expect(paragraaf2).toContain(paden['/sw.js']['Content-Security-Policy'])
+    expect(paragraaf2).toMatch(/Match None/)
+    expect(paragraaf2).toContain('*/sw.js')
   })
 })
