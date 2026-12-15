@@ -525,7 +525,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }
 
   const clearRecent = () => {
-    void recent.clear().then(() => setLastPlan(null))
+    // Zoals voorheen: de knop verbergt "Verder" ook als het wissen van de lijst mislukte. Alleen
+    // de foutnaam gaat naar de log (ADR-0001).
+    void recent
+      .clear()
+      .catch((error: unknown) => console.error('Recente plannen wissen mislukt:', errorName(error)))
+      .then(() => setLastPlan(null))
   }
 
   const fileName = (ext: string) =>
@@ -902,7 +907,17 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       // het back-uptijdstip meteen terug (#17).
       backup.reset()
       // De lijst met recente plannen hoort bij de gegevens van dit toestel (#104).
-      await recent.clear()
+      // Waarom best effort: mislukt dit, dan moeten de plannen, de sleutel en localStorage toch
+      // gewist worden; anders blijft op een gedeeld toestel net het belangrijkste staan. De fout
+      // wordt daarna wel gemeld, zodat er geen vals "alles gewist" verschijnt. Alleen de
+      // foutnaam gaat naar de log, nooit de melding (ADR-0001).
+      let recentFailed = false
+      try {
+        await recent.clear()
+      } catch (error) {
+        recentFailed = true
+        console.error('Recente plannen wissen mislukt:', errorName(error))
+      }
       // Het startscherm kan open staan: de titel (vaak een kindnaam) mag er niet blijven staan.
       setLastPlan(null)
       setLastPlanGone(false)
@@ -919,7 +934,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           focus: true,
           action: { label: textPasskeyMenu(), onSelect: () => setPasskeyOpen(true) },
         })
-      } else notify(t('app.alleGegevensOpDitToestel'))
+      } else if (!recentFailed) notify(t('app.alleGegevensOpDitToestel'))
+      if (recentFailed) {
+        // Een eigen id: de melding over de passkey (id 'wipe') moet ook blijven staan.
+        notice.notify({ id: 'wipe-recent', tone: 'error', text: t('app.wipeRecentFailed'), focus: !withPasskey })
+      }
     } catch (error) {
       console.error('Wissen mislukt:', errorName(error))
       notice.notify({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })

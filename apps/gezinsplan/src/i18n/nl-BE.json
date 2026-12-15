@@ -209,6 +209,7 @@
   "app.conflict": "Dit plan is in een ander tabblad gewijzigd. Automatisch bewaren staat uit, zodat dat werk niet overschreven wordt. Herlaad de pagina om verder te werken.",
   "app.storageUnavailable": "Automatisch bewaren op dit toestel lukt niet in deze browser (bijvoorbeeld in een privévenster). Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen. Wil je niets op dit toestel achterlaten, kies dan Bestand > Gegevens van dit toestel wissen.",
   "app.wipeFailed": "Wissen is niet helemaal gelukt. Probeer het opnieuw, of wis de sitegegevens via de instellingen van je browser.",
+  "app.wipeRecentFailed": "Je plannen zijn gewist, maar de lijst met recente plannen niet. Probeer opnieuw te wissen, of wis de sitegegevens via de instellingen van je browser.",
   "app.exportFailed": "Exporteren is mislukt.",
   "app.saveFailed": "Automatisch bewaren op dit toestel is mislukt, waarschijnlijk omdat het plan te groot is. Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen.",
   "app.sizeWarn": "Dit plan is groter dan 5 MB, vooral door afbeeldingen. Bewaar het als bestand en gebruik waar het kan kleinere afbeeldingen.",

@@ -52,6 +52,11 @@ export interface RecentPlans {
   /** Onthoudt dat dit document bewaard staat. Doet niets in `shared`, en slikt elke fout in. */
   remember: (documentId: string) => void
   find: (peek: (key: string) => Promise<PeekResult>) => Promise<LastPlan | null>
+  /**
+   * Wist de lijst van deze app. Gooit bij een opslagfout (een RecentError, zonder inhoud).
+   * Waarom niet stil inslikken: bij "Gegevens van dit toestel wissen" mag de app dan niet melden
+   * dat alles gewist is (ADR-0007). De aanroeper beslist wat de fout betekent.
+   */
   clear: () => Promise<void>
 }
 
@@ -85,7 +90,7 @@ export function useRecentPlans(shared: boolean): RecentPlans {
         void recent.add({ kind: 'indexeddb', key: documentId }).catch(() => {})
       },
       find: (peek) => findLastPlan(recent, peek, handle.mode()),
-      clear: () => recent.clear().catch(() => {}),
+      clear: () => recent.clear(),
     }),
     [recent, handle],
   )

@@ -413,3 +413,54 @@ describe('alleen-lezen plan uit een versleuteld bestand: geen stille klare kopie
     await expectConfirmBeforeCopy(kies, fn)
   })
 })
+
+describe('wissen als de recente lijst niet gewist kan worden (review van PR #77)', () => {
+  it('de plannen worden toch gewist, er wordt alleen een foutnaam gelogd, en de fout wordt gemeld', async () => {
+    const SECRET = 'MARKER-wissen-3c9e'
+    const { emptyPlan } = await import('./model')
+    const { newDocumentMeta, serializePlan } = await import('./format/gezinsplan')
+    const { CURRENT_KEY, MIGRATED_KEY } = await import('./format/storageMigration')
+    const plan = emptyPlan()
+    plan.familyMember.name = SECRET
+    const keys = createKeyStore({ app: APP, indexedDB: factory })
+    const seeded = createEncryptedStore(createIndexedDbConnector({ app: APP, indexedDB: factory }), { app: APP, keys: createKeySource(keys) })
+    await seeded.saveAtomic(serializePlan(plan, newDocumentMeta()), { id: plan.id, name: APP }, {
+      meta: { [MIGRATED_KEY]: true, [CURRENT_KEY]: plan.id },
+    })
+    keys.close()
+    seeded.close()
+
+    // De recente lijst kan niet geopend worden (bv. een kapotte database); de rest werkt gewoon.
+    const real = factory
+    vi.stubGlobal('indexedDB', {
+      open: (name: string, version?: number) => {
+        if (name === RECENT_DATABASE) throw new DOMException(SECRET, 'UnknownError')
+        return real.open(name, version)
+      },
+      deleteDatabase: (name: string) => real.deleteDatabase(name),
+      databases: () => real.databases(),
+      cmp: (a: unknown, b: unknown) => real.cmp(a, b),
+    })
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await render('personal')
+    await toEditor()
+    await vi.waitFor(() => expect(host!.textContent).toContain(SECRET))
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    await act(async () => (([...host!.querySelectorAll('button')].find((b) => b.textContent?.trim() === t('app.bestand'))) as HTMLElement).click())
+    await act(async () => (([...host!.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === t('app.toestelWissen'))) as HTMLElement).click())
+
+    // De fout wordt gemeld, in plaats van een vals "alles gewist".
+    await vi.waitFor(() => expect(host!.textContent).toContain(t('app.wipeRecentFailed')))
+    expect(host!.textContent).not.toContain(t('app.alleGegevensOpDitToestel'))
+    // De plannen zijn toch gewist: niet meer op het scherm en niet meer in IndexedDB.
+    expect(host!.textContent).not.toContain(SECRET)
+    const conn = createIndexedDbConnector({ app: APP, indexedDB: real })
+    expect(await conn.list()).toEqual([])
+    conn.close?.()
+    // Alleen een foutnaam in de logs, nooit inhoud.
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+    expect(log.mock.calls.flat().some((x) => x instanceof Error)).toBe(false)
+  })
+})
