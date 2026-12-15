@@ -36,6 +36,11 @@ const PAIRS: [string, string][] = [
   ['on-ink', 'ink-2'],
 ]
 
+// Het pictogram op een tegel van de launcher (#106, shell.md §5.1): --on-voering op de appkleur.
+// Geen tekst (de naam staat ernaast in de teksttokens), dus WCAG 1.4.11: minstens 3:1.
+// De appkleur zelf haalt in licht geen 3:1 tegen de pagina; daarom is het vlak decoratief.
+const ICON_PAIRS: [string, string][] = ['voering', 'app-mint', 'app-paars', 'app-amber'].map((bg): [string, string] => ['on-voering', bg])
+
 describe('tokens', () => {
   it('leest de echte stylesheet', () => {
     expect(Object.keys(light).length).toBeGreaterThan(15)
@@ -51,6 +56,11 @@ describe('tokens', () => {
       for (const [fg, bg] of PAIRS) {
         it(`${fg} op ${bg} haalt 4,5:1`, () => {
           expect(contrast(theme[fg], theme[bg])).toBeGreaterThanOrEqual(4.5)
+        })
+      }
+      for (const [fg, bg] of ICON_PAIRS) {
+        it(`pictogram ${fg} op ${bg} haalt 3:1 (WCAG 1.4.11)`, () => {
+          expect(contrast(theme[fg], theme[bg])).toBeGreaterThanOrEqual(3)
         })
       }
     })
