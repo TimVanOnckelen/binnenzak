@@ -17,12 +17,13 @@ beforeAll(() => {
 
 let root: Root | undefined
 let host: HTMLElement
-let idb: IDBFactory
+// De opslag van de app onthoudt de IndexedDB-fabriek van haar eerste verbinding (createIndexedDbConnector):
+// alle tests delen daarom één fabriek, en elke test laat ze leeg achter.
+const idb = new IDBFactory()
 const saved: string[] = []
 const network = { fetch: vi.fn(), beacon: vi.fn(), xhr: vi.fn() }
 
 beforeEach(() => {
-  idb = new IDBFactory()
   vi.stubGlobal('indexedDB', idb)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   vi.stubGlobal('print', vi.fn())
@@ -46,10 +47,14 @@ beforeEach(() => {
   vi.stubGlobal('showSaveFilePicker', vi.fn(async () => handle('')))
 })
 
-afterEach(() => {
+afterEach(async () => {
   act(() => root?.unmount())
   root = undefined
   host?.remove()
+  // De IndexedDB-verbinding van de app wordt tussen tests onthouden; weggooien van de databases
+  // laat ze die loslaten (versionchange), zodat de volgende test met een lege opslag begint.
+  for (const { name } of await idb.databases()) idb.deleteDatabase(name!)
+  await new Promise((r) => setTimeout(r, 0))
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   Object.values(network).forEach((fn) => fn.mockClear())
@@ -57,6 +62,7 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
+const APP_DATABASE = 'binnenzak-gezinsplan'
 const SHARED: DevicePolicy = { mode: 'shared', idleTimeoutMs: 600_000, source: 'organisatie-config' }
 
 async function renderApp(policy?: DevicePolicy) {
@@ -150,7 +156,9 @@ describe('voorbeeld bekijken', () => {
     expect(melding.closest('[aria-live="polite"]')).not.toBeNull()
     // Na ruim de autosave-tijd staat er niets in de documentopslag en niets in de recente lijst.
     await new Promise((r) => setTimeout(r, 1500))
-    expect(await recordCounts()).toEqual({})
+    // Alleen het migratiemerkteken (meta) mag er staan: geen document en geen recente verwijzing.
+    const { [`${APP_DATABASE}/meta`]: _meta, ...rest } = await recordCounts()
+    expect(rest).toEqual({})
     noNetwork()
   })
 
@@ -191,5 +199,69 @@ describe('verder met je laatste plan', () => {
     // De lijst wissen haalt "Verder" weg.
     await click(t('start.lijstWissen'))
     await vi.waitFor(() => expect(byText(t('start.verder'))).toBeUndefined())
+  })
+})
+
+const escape = () => act(async () => void document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+
+async function openStartMenu() {
+  await act(async () => byText(t('app.bestand'))!.click())
+  await act(async () => menuItem(t('start.menu')).click())
+}
+
+describe('startscherm: privacy, Escape en wisselen (#104 review)', () => {
+  it('toont na "Gegevens van dit toestel wissen" geen titel meer in een open startscherm', async () => {
+    await renderApp()
+    await click(t('start.openen'))
+    await vi.waitFor(async () => expect(await recordCounts()).toHaveProperty([`${RECENT_DATABASE}/refs`]), { timeout: 3000 })
+    await openStartMenu()
+    await vi.waitFor(() => expect(byText(t('start.verder'))).toBeDefined())
+    const name = examplePlan().familyMember.name
+    expect(host.textContent).toContain(name)
+    await act(async () => byText(t('app.bestand'))!.click())
+    await act(async () => menuItem(t('app.toestelWissen')).click())
+    await vi.waitFor(() => expect(byText(t('start.verder'))).toBeUndefined())
+    expect(host.textContent).not.toContain(name)
+  })
+
+  it('Escape sluit het startscherm, maar niet als de toets een open menu sloot', async () => {
+    await renderApp()
+    await click(t('start.nieuw'))
+    await openStartMenu()
+    expect(host.querySelector('.start')).not.toBeNull()
+    await act(async () => byText(t('app.bestand'))!.click())
+    expect(host.querySelector('[role="menu"]')).not.toBeNull()
+    await escape()
+    expect(host.querySelector('[role="menu"]')).toBeNull()
+    expect(host.querySelector('.start')).not.toBeNull()
+    await escape()
+    expect(host.querySelector('.start')).toBeNull()
+  })
+
+  it('"Verder" vraagt geen bevestiging als het huidige plan het voorbeeld is', async () => {
+    await renderApp()
+    await click(t('start.openen'))
+    await vi.waitFor(async () => expect(await recordCounts()).toHaveProperty([`${RECENT_DATABASE}/refs`]), { timeout: 3000 })
+    await openStartMenu()
+    await click(t('start.voorbeeld'))
+    const confirm = vi.mocked(window.confirm)
+    confirm.mockClear()
+    await openStartMenu()
+    await vi.waitFor(() => expect(byText(t('start.verder'))).toBeDefined())
+    await click(t('start.verder'))
+    await vi.waitFor(() => expect(host.querySelector('.start')).toBeNull())
+    expect(confirm).not.toHaveBeenCalled()
+    expect(inputValues()).toContain(examplePlan().aspects[0].title)
+  })
+
+  it('het menu "Voorbeeldplan laden" opent het voorbeeld zonder het te bewaren', async () => {
+    await renderApp()
+    await click(t('start.nieuw'))
+    await act(async () => byText(t('app.bestand'))!.click())
+    await act(async () => menuItem(t('app.voorbeeldplanLaden')).click())
+    expect([...host.querySelectorAll('.notice')].some((n) => n.textContent?.includes(t('voorbeeld.melding')))).toBe(true)
+    await new Promise((r) => setTimeout(r, 1500))
+    const { [`${APP_DATABASE}/meta`]: _meta, ...rest } = await recordCounts()
+    expect(rest).toEqual({})
   })
 })

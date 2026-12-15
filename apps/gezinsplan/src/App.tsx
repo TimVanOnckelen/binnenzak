@@ -8,7 +8,7 @@ import { useIsPhone } from './useIsPhone'
 import { NEXT_THEME, useTheme, type Theme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
 import { FILE_EXTENSION } from '@binnenzak/core'
-import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
+import { emptyPlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import { formatErrorText, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
 import { OLD_KEY_REASON, errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
@@ -392,7 +392,10 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const continueLast = async () => {
     if (!lastPlan) return
     if (lastPlan.key === store.storedId && lastPlan.key === store.documentId && !store.isExample) return closeStart()
-    if (!confirmDiscard(t('start.verder'))) return
+    // Het voorbeeld is nooit bewaard en wordt hier niet bevestigd: er gaat niets van de gebruiker verloren.
+    if (!store.isExample && !confirmDiscard(t('start.verder'))) return
+    // Een openstaande autosave van het huidige plan eerst wegschrijven, anders gaat die wijziging verloren.
+    await store.flushSave()
     const result = await store.openStored(lastPlan.key)
     if (result === 'ok') {
       setStep(0)
@@ -408,12 +411,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
   const clearRecent = () => {
     void recent.clear().then(() => setLastPlan(null))
-  }
-
-  const loadExample = () => {
-    if (!confirmDiscard(t('app.hetVoorbeeldplanLaden'))) return
-    replace(examplePlan())
-    if (startMode !== 'closed') closeStart()
   }
 
   const fileName = (ext: string) =>
@@ -541,7 +538,10 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   useEffect(() => {
     if (startMode !== 'menu') return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeStart(true)
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // Escape is dan bedoeld voor een open dialoog of menu, niet voor het startscherm.
+      if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return
+      closeStart(true)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -672,6 +672,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       backup.reset()
       // De lijst met recente plannen hoort bij de gegevens van dit toestel (#104).
       await recent.clear()
+      // Het startscherm kan open staan: de titel (vaak een kindnaam) mag er niet blijven staan.
+      setLastPlan(null)
+      setLastPlanGone(false)
       // Wist ook de pagina-instellingen uit localStorage.
       await store.wipe()
       notify(t('app.alleGegevensOpDitToestel'))
@@ -737,7 +740,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.openen'), onSelect: openFile, disabled: loading },
               { label: t('app.bewarenAlsBestand'), onSelect: () => saveFile(), disabled: readOnly || loading },
               { label: t('opmerkingen.kopieZonder'), onSelect: saveCopyWithoutComments, disabled: readOnly || loading },
-              { label: t('app.voorbeeldplanLaden'), onSelect: loadExample, separatorBefore: true, disabled: loading || licenseReadOnly },
+              { label: t('app.voorbeeldplanLaden'), onSelect: startExample, separatorBefore: true, disabled: loading || licenseReadOnly },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
               { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: changeTheme, separatorBefore: true },
@@ -784,7 +787,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             ) : licenseReadOnly ? (
               <LicenseReadOnlyPanel text={licenseReadOnlyText(license)} />
             ) : mode === 'overview' ? (
-              <OverviewView onLoadExample={loadExample} />
+              <OverviewView onLoadExample={startExample} />
             ) : (
               <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={() => saveFile()} />
             )}
