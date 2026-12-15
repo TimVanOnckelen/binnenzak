@@ -131,7 +131,8 @@ export async function encryptEnvelope(env: Envelope, zin: string, opts: EncryptO
   const encryption: Encryption = { alg: FILE_ALG, kdf: FILE_KDF, params: { iterations, salt }, iv: toBase64(iv), keyRef: null }
 
   // Onbekende envelopvelden (van een ander of nieuwer hulpmiddel) kunnen persoonsgegevens bevatten:
-  // ze gaan mee in de ciphertext, nooit leesbaar ernaast (ADR-0012 punt 3, ADR-0001).
+  // ze gaan mee in de ciphertext, nooit leesbaar ernaast (ADR-0001; afwijking van ADR-0012 punt 3,
+  // voorgesteld in ADR-0016).
   const known = new Set<string>(ENVELOPE_KEYS)
   const extra: Record<string, unknown> = {}
   const outer: Record<string, unknown> = {}
@@ -229,8 +230,16 @@ export async function decryptEnvelope(value: unknown, zin: string, app: string):
     const known = new Set<string>(ENVELOPE_KEYS)
     for (const [k, v] of Object.entries(inner.extra)) if (!known.has(k) && k !== '__proto__') extra[k] = v
   }
+  // Van de buitenste envelop alleen de bekende velden. Waarom: een onbekend veld naast de
+  // ciphertext valt niet onder de AAD, dus wie het bestand in handen heeft, kan er ongemerkt iets
+  // bijzetten. Na het ontsleutelen zou dat er even betrouwbaar uitzien als de rest, en bij het
+  // volgende versleutelen zelfs mee in de ciphertext gaan. Onze schrijver zet onbekende velden
+  // altijd in de ciphertext (encryptEnvelope), dus van ons valt er niets weg. Afwijking van
+  // ADR-0012 punt 3 en ADR-0003 punt 5: voorgesteld in ADR-0016, spec §11 punt 20.
+  const outer: Record<string, unknown> = {}
+  for (const k of ENVELOPE_KEYS) if (hasOwn(env, k)) outer[k] = env[k]
   const opened = {
-    ...env,
+    ...outer,
     ...extra,
     lock: hasOwn(inner, 'lock') ? inner.lock : null,
     history: hasOwn(inner, 'history') ? inner.history : [],

@@ -185,10 +185,10 @@ describe('§8.1 test 14: verkeerde zin en manipulatie (AAD)', () => {
     expect(await codeOf(decryptEnvelope({ ...enc, app: 'andere-app' }, ZIN, APP))).toBe('andere-app')
   })
 
-  it('onbekende velden vallen niet onder de AAD (ADR-0012 punt 3) en blijven behouden', async () => {
+  it('een onbekend veld naast de ciphertext valt niet onder de AAD: het bestand opent, maar het veld valt weg', async () => {
     const enc = await encryptEnvelope(plainEnvelope(), ZIN, FAST)
     const back = await decryptEnvelope({ ...enc, nieuwVeld: 1 }, ZIN, APP)
-    expect(back.nieuwVeld).toBe(1)
+    expect(back).not.toHaveProperty('nieuwVeld')
   })
 })
 
@@ -348,5 +348,33 @@ describe('onbekende envelopvelden (review #12, ADR-0012 punt 3)', () => {
     const back = await decryptEnvelope(parseJsonText(text), ZIN, APP)
     expect((back as Record<string, unknown>).owner).toBe(`${MARK}-eigenaar`)
     expect((back as Record<string, unknown>).onbekendVeld).toEqual({ blijft: true })
+  })
+})
+
+describe('gemanipuleerde buitenste envelop (review #12): niet-geauthenticeerde velden vallen weg', () => {
+  it('velden die iemand naast de ciphertext toevoegt, komen niet in het geopende plan; de velden uit de ciphertext wel', async () => {
+    const enc = await encryptEnvelope(plainEnvelope(), ZIN, FAST)
+    // Zo ziet een bestand eruit dat na het versleutelen met een teksteditor is aangepast.
+    const text = writeEnvelope(enc).replace(
+      /^\{/,
+      '{"ingevoegd":"MARKER-ingevoegd","onbekendVeld":"vervalst","__proto__":{"vervuild":true},',
+    )
+    const value = parseJsonText(text)
+    const back = (await decryptEnvelope(value, ZIN, APP)) as Record<string, unknown>
+    expect(back).not.toHaveProperty('ingevoegd')
+    expect(JSON.stringify(back)).not.toContain('MARKER-ingevoegd')
+    // Het onbekende veld uit de ciphertext wint altijd, ook als iemand ernaast een ander zet.
+    expect(back.onbekendVeld).toEqual({ blijft: true })
+    expect(Object.prototype.hasOwnProperty.call(back, '__proto__')).toBe(false)
+    expect(({} as Record<string, unknown>).vervuild).toBeUndefined()
+    // De bekende velden blijven, en het resultaat is een geldige envelop.
+    expect(back.id).toBe(enc.id)
+    expect(isValidEnvelope(back)).toBe(true)
+  })
+
+  it('een gewijzigd bekend veld (AAD) blijft een verkeerde-zin, ook met extra velden erbij', async () => {
+    const enc = await encryptEnvelope(plainEnvelope(), ZIN, FAST)
+    const tampered = { ...enc, ingevoegd: 1, updatedAt: '2026-12-15T10:30:00.000Z' }
+    expect(await codeOf(decryptEnvelope(tampered, ZIN, APP))).toBe('verkeerde-zin')
   })
 })

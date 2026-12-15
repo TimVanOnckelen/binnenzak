@@ -35,3 +35,4 @@ binnenzak verkoopt vertrouwen. IT-diensten en DPO's willen niet alleen *wat* we 
 | [0013](0013-staffelmails-via-aparte-meldingsdienst.md) | Geautomatiseerde staffelmails via een aparte meldingsdienst | Aanvaard (provider open) |
 | [0014](0014-publieke-website-aparte-statische-origin.md) | De publieke website binnenzak.be als aparte statische origin | Aanvaard |
 | [0015](0015-bestandshandles-recente-documenten.md) | Bestandshandles voor recente documenten bewaren we niet (in v1) | Aanvaard |
+| [0016](0016-onbekende-envelopvelden-bij-versleuteld-bestand.md) | Onbekende envelopvelden van een versleuteld bestand zitten in de ciphertext | Voorgesteld (wijkt af van ADR-0012 punt 3) |
