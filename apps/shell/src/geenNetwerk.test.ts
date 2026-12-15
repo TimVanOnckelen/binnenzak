@@ -2,16 +2,31 @@ import { describe, expect, it } from 'vitest'
 
 // #106 (AC deel 1), ADR-0001: de shell heeft geen netwerkcode. Een tweede vangnet naast de
 // ESLint-regel (eslint.config.js) en de privacy-guard; de CSP blijft de echte grens.
-// Uitzondering later alleen voor src/session/ (#107, shell.md §4.1).
+// #107 deel 3: ook src/session/ heeft nog geen netwerkcode (alleen lezen van de gecachete token).
+// Deel 2 (na #21) beperkt de uitzondering tot één bestand in src/session/, met een eigen review.
 describe('geen netwerkcode in apps/shell/src', () => {
-  const bronnen = import.meta.glob<string>(['./**/*.{ts,tsx,css,json}', '!./session/**'], {
+  const bronnen = import.meta.glob<string>(['./**/*.{ts,tsx,css,json}'], {
     query: '?raw',
     import: 'default',
     eager: true,
   })
 
-  it('leest echt de bronbestanden', () => {
+  it('leest echt de bronbestanden, ook die van src/session/', () => {
     expect(Object.keys(bronnen).length).toBeGreaterThan(8)
+    expect(Object.keys(bronnen)).toContain('./session/licentie.ts')
+  })
+
+  it.each([
+    ['fetchLicenseToken', /\bfetchLicenseToken\b/],
+    ['createLicenseSession', /\bcreateLicenseSession\b/],
+    ['LICENSE_API_BASE', /\bLICENSE_API_BASE\b/],
+    ['MSAL', /@azure\/msal|msal-browser|PublicClientApplication/i],
+  ])('#107 deel 3: gebruikt geen %s (aanmelden en ophalen komen pas na #21)', (_naam, patroon) => {
+    const treffers = Object.entries(bronnen)
+      .filter(([pad]) => !pad.endsWith('geenNetwerk.test.ts') && !/\.test\.tsx?$/.test(pad))
+      .filter(([, bron]) => patroon.test(bron))
+      .map(([pad]) => pad)
+    expect(treffers).toEqual([])
   })
 
   it.each([
