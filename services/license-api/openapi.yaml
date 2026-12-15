@@ -225,7 +225,11 @@ paths:
     get:
       operationId: listAudit
       summary: Audit-log van de eigen tenant (beheerder)
-      description: Vereist `Binnenzak.Admin`. Nieuwste eerst; `at` voor `seat-bezet` alleen de dag (`T00:00:00Z`), voor andere acties op de minuut.
+      description: |
+        Vereist `Binnenzak.Admin`. Nieuwste eerst: `at` aflopend, en binnen dezelfde `at` op een
+        random sorteersleutel (spec §4.6). `at` voor `seat-bezet` alleen de dag (`T00:00:00Z`), voor
+        andere acties op de minuut. De cursor is ondoorzichtig; een cursor van vóór #20 (een getal)
+        geeft 400.
       parameters:
         - $ref: '#/components/parameters/AuditLimit'
         - $ref: '#/components/parameters/Cursor'
@@ -552,8 +556,11 @@ components:
       required: [id, at, actorUserId, action, seatId, subjectUserId]
       properties:
         id:
+          description: |
+            `a_` + een random sorteersleutel (16 bytes, base64url). Geen ordinale waarde: het ID
+            verraadt de volgorde van de regels niet (#20, spec §5.2).
           type: string
-          pattern: '^a_[0-9]{12}$'
+          pattern: '^a_[A-Za-z0-9_-]{22}$'
         at:
           type: string
           pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z$'

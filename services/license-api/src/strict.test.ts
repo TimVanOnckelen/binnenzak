@@ -152,7 +152,7 @@ describe('strikte queryparameters (S7)', () => {
 
   it('geldige parameters: 200', async () => {
     const env = await createTestEnv()
-    for (const path of ['/v1/seats?limit=1', '/v1/seats?limit=500', '/v1/audit?limit=200&cursor=12', '/v1/seats?cursor=s_AAAAAAAAAAAAAAAAAAAAAA']) {
+    for (const path of ['/v1/seats?limit=1', '/v1/seats?limit=500', '/v1/audit?limit=200&cursor=202703151000_AAAAAAAAAAAAAAAAAAAAAA', '/v1/seats?cursor=s_AAAAAAAAAAAAAAAAAAAAAA']) {
       expect((await env.request('GET', path, { token: await env.adminToken() })).status, path).toBe(200)
     }
   })

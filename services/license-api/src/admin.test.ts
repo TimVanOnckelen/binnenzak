@@ -35,7 +35,16 @@ describe('seats bij POST /v1/token', () => {
     const [seat] = seats(env)
     expect(seat).toMatchObject({ tenant_id: env.tenantA, user_id: OID_1, assigned_on: today, last_active_on: today, released_on: null })
     expect(audit(env)).toEqual([
-      { id: 1, tenant_id: env.tenantA, at: '2027-03-15T00:00:00Z', actor_user_id: null, action: 'seat-bezet', seat_id: seat.id, subject_user_id: OID_1 },
+      {
+        id: 1,
+        tenant_id: env.tenantA,
+        at: '2027-03-15T00:00:00Z',
+        actor_user_id: null,
+        action: 'seat-bezet',
+        seat_id: seat.id,
+        subject_user_id: OID_1,
+        sort_key: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+      },
     ])
   })
 
@@ -292,22 +301,93 @@ describe('beheer-endpoints en tenantisolatie', () => {
     expect(r.body.nextCursor).not.toBeNull()
   })
 
-  it('audit: nieuwste eerst, paginering met cursor, at op de minuut (S13)', async () => {
+  it('audit: nieuwste eerst over de dagen heen, paginering met cursor, at op de minuut (S13)', async () => {
     const env = await createTestEnv()
     for (let i = 0; i < 5; i++) {
-      env.clock.now = T0 + i * 61_000 + 17_000
+      env.clock.now = T0 + i * DAY_MS + 17_000
       await login(env, `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`)
     }
     const admin = await env.adminToken()
     const p1 = await call(env, 'GET', '/v1/audit?limit=3', admin)
-    expect(p1.body.entries.map((e: { id: string }) => e.id)).toEqual(['a_000000000005', 'a_000000000004', 'a_000000000003'])
+    expect(p1.body.entries.map((e: { at: string }) => e.at)).toEqual(['2027-03-19T00:00:00Z', '2027-03-18T00:00:00Z', '2027-03-17T00:00:00Z'])
     expect(p1.body.entries.every((e: { at: string }) => /:00Z$/.test(e.at))).toBe(true)
+    expect(p1.body.nextCursor).toMatch(/^202703170000_[A-Za-z0-9_-]{22}$/)
     const p2 = await call(env, 'GET', `/v1/audit?limit=3&cursor=${p1.body.nextCursor}`, admin)
-    expect(p2.body.entries.map((e: { id: string }) => e.id)).toEqual(['a_000000000002', 'a_000000000001'])
+    expect(p2.body.entries.map((e: { at: string }) => e.at)).toEqual(['2027-03-16T00:00:00Z', '2027-03-15T00:00:00Z'])
     expect(p2.body.nextCursor).toBeNull()
   })
 
-  it.each(['/v1/seats?cursor=abc', '/v1/audit?cursor=abc', '/v1/audit?cursor=0'])('ongeldige cursor %s: 400', async (path) => {
+  it('AU1: een seat-bezet tussen twee vrijgaves op de minuut staat onderaan de dag, zonder ordinale waarde', async () => {
+    const env = await createTestEnv()
+    const users = [1, 2, 3].map((i) => `00000000-0000-4000-8000-${String(100 + i).padStart(12, '0')}`)
+    // Dag ervoor: twee seats bezetten.
+    env.clock.now = T0 - DAY_MS
+    await login(env, users[0])
+    await login(env, users[1])
+    const ids = Object.fromEntries(seats(env).map((s) => [s.user_id as string, s.id as string]))
+    // 09:14 vrijgave, ~10:00 een eerste aanmelding (alleen de dag), 11:02 vrijgave.
+    env.clock.now = Date.UTC(2027, 2, 15, 9, 14, 30)
+    expect((await call(env, 'POST', `/v1/seats/${ids[users[0]]}/release`, await env.adminToken())).status).toBe(200)
+    env.clock.now = Date.UTC(2027, 2, 15, 10, 0, 0)
+    await login(env, users[2])
+    env.clock.now = Date.UTC(2027, 2, 15, 11, 2, 10)
+    expect((await call(env, 'POST', `/v1/seats/${ids[users[1]]}/release`, await env.adminToken())).status).toBe(200)
+
+    const r = await call(env, 'GET', '/v1/audit', await env.adminToken())
+    const today = r.body.entries.filter((e: { at: string }) => e.at.startsWith('2027-03-15'))
+    expect(today.map((e: { action: string; at: string }) => [e.action, e.at])).toEqual([
+      ['seat-vrijgegeven', '2027-03-15T11:02:00Z'],
+      ['seat-vrijgegeven', '2027-03-15T09:14:00Z'],
+      ['seat-bezet', '2027-03-15T00:00:00Z'],
+    ])
+    // AU2: geen cijferreeks die oploopt met de insert, nergens in het antwoord.
+    for (const e of r.body.entries) expect(e.id).toMatch(/^a_[A-Za-z0-9_-]{22}$/)
+    expect(JSON.stringify(r.body)).not.toMatch(/a_0{6}/)
+    const rows = audit(env)
+    for (const row of rows) expect(JSON.stringify(r.body)).not.toContain(`"${row.id}"`)
+  })
+
+  it('AU2: het ID is de random sorteersleutel en volgt de insertvolgorde niet', async () => {
+    const env = await createTestEnv()
+    for (let i = 0; i < 30; i++) await env.repo.occupySeat(env.tenantA, `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, today, `${today}T00:00:00Z`)
+    const r = await call(env, 'GET', '/v1/audit?limit=100', await env.adminToken())
+    const byInsert = audit(env).map((a) => `a_${a.sort_key}`)
+    const shown = r.body.entries.map((e: { id: string }) => e.id)
+    expect([...shown].sort()).toEqual([...byInsert].sort())
+    expect(shown).not.toEqual(byInsert)
+    expect(shown).not.toEqual([...byInsert].reverse())
+  })
+
+  it('AU3: cursor over 250 auditregels met dezelfde at via de API: geen dubbels, geen ontbrekende', async () => {
+    const env = await createTestEnv()
+    for (let i = 0; i < 250; i++) await env.repo.occupySeat(env.tenantA, `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, today, `${today}T00:00:00Z`)
+    const admin = await env.adminToken()
+    const ids: string[] = []
+    const pages: number[] = []
+    let cursor: string | null = null
+    do {
+      const r = await call(env, 'GET', `/v1/audit?limit=100${cursor ? `&cursor=${cursor}` : ''}`, admin)
+      pages.push(r.body.entries.length)
+      ids.push(...r.body.entries.map((e: { id: string }) => e.id))
+      cursor = r.body.nextCursor
+    } while (cursor !== null)
+    expect(pages).toEqual([100, 100, 50])
+    expect(new Set(ids).size).toBe(250)
+  })
+
+  it.each([
+    '/v1/seats?cursor=abc',
+    '/v1/audit?cursor=abc',
+    '/v1/audit?cursor=0',
+    // AU4: een oude numerieke cursor.
+    '/v1/audit?cursor=42',
+    '/v1/audit?cursor=000000000042',
+    // Een tijdstip dat niet bestaat, of een sleutel met de verkeerde lengte.
+    '/v1/audit?cursor=202702300000_AAAAAAAAAAAAAAAAAAAAAA',
+    '/v1/audit?cursor=202703152500_AAAAAAAAAAAAAAAAAAAAAA',
+    '/v1/audit?cursor=202703151000_AAAAAAAAAAAAAAAAAAAAA',
+    '/v1/audit?cursor=s_AAAAAAAAAAAAAAAAAAAAAA',
+  ])('ongeldige cursor %s: 400', async (path) => {
     const env = await createTestEnv()
     expect(await call(env, 'GET', path, await env.adminToken())).toEqual({ status: 400, body: { code: 'ongeldig-verzoek' } })
   })

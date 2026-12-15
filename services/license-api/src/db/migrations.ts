@@ -77,4 +77,17 @@ export const MIGRATIONS: readonly Migration[] = [
       ) STRICT`,
     ],
   },
+  {
+    // #20, spec §5.1 en §5.2: een random sorteersleutel per auditregel. Waarom geen sortering op
+    // `id`: de autoincrement-`id` verraadt de volgorde van de inserts, en dus wanneer een
+    // `seat-bezet` (alleen de dag) tussen twee regels op de minuut viel. De sleutel zelf zet de
+    // code bij elke insert (WebCrypto); bestaande en door oudere code geschreven regels vult de
+    // code aan (repository `fillSortKeys`), niet de SQL: een migratie wijzigt nooit gegevens (T11),
+    // en het is niet zeker dat Bunny Database `randomblob` heeft (open vraag 3).
+    version: 2,
+    statements: [
+      `ALTER TABLE audit_log ADD COLUMN sort_key TEXT`,
+      `CREATE INDEX IF NOT EXISTS audit_tenant_at ON audit_log (tenant_id, at, sort_key)`,
+    ],
+  },
 ]
