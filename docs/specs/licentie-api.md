@@ -331,7 +331,7 @@ Tellen gebeurt bij het lezen. Er is geen achtergrondtaak die seats "vrijzet".
 ### 7.2 Rate limiting
 
 Twee lagen, zonder nieuwe leverancier:
-1. **Vóór de tokenvalidatie,** per isolate in het geheugen: hoogstens 30 requests per minuut per sleutel = HMAC(IP, `LOG_PEPPER`), nooit bewaard of gelogd. Dat is zwak (elke isolate telt apart), maar beschermt de dure stappen (JWKS ophalen, RSA-verificatie) tegen een eenvoudige flood.
+1. **Vóór de tokenvalidatie,** per isolate in het geheugen: hoogstens 30 requests per minuut per sleutel = HMAC(IP, `LOG_PEPPER`), nooit bewaard of gelogd. Dat is zwak (elke isolate telt apart), maar beschermt de dure stappen (JWKS ophalen, RSA-verificatie) tegen een eenvoudige flood. Hoogstens 10.000 tellers per isolate; daarboven verdwijnt de minst recent gebruikte teller (LRU), nooit alle tellers tegelijk (#96). Restrisico: meer dan 10.000 IP's per minuut kunnen tellers verdringen; laag 2 blijft gelden.
 2. **Na de tokenvalidatie,** in `rate_limits`: `POST /v1/token` hoogstens **20 per uur per (tenant, oid)**, de beheer-endpoints samen hoogstens **300 per uur per (tenant, oid)**. Vaste vensters van een uur. De bucket is `token:` of `admin:` gevolgd door een HMAC van (tenant, oid) met `LOG_PEPPER`, zodat deze tabel geen tweede leesbare kopie van de `oid` bevat.
 
 Uitwerking (#18): het IP komt uit de header die Bunny aan de rand zet (`CDN-ClientIP`, te bevestigen bij Bunny), nooit uit `X-Forwarded-For`. Zonder IP geldt laag 1 niet: een gedeelde teller zou één aanvaller toelaten iedereen buiten te sluiten.

@@ -19,8 +19,14 @@ import type { Repository } from './db/repository'
 export const IP_LIMIT_PER_MINUTE = 30
 export const TOKEN_LIMIT_PER_HOUR = 20
 export const ADMIN_LIMIT_PER_HOUR = 300
-/** Begrenst het geheugen van de isolate: daarboven begint het tellen opnieuw. */
-const MAX_TRACKED_IPS = 10_000
+/**
+ * Begrenst het geheugen van de isolate. Daarboven verdwijnt de teller die het langst niets meer
+ * zag (LRU), niet alle tellers (#96). Waarom: met `clear()` kon wie meer dan 10.000 adressen
+ * gebruikt, ook de teller van een al geblokkeerd IP wissen. Restrisico: wie binnen één minuut meer
+ * dan 10.000 verschillende IP's inzet, kan nog altijd tellers verdringen; de databaselimiet per
+ * (tenant, oid) na de tokenvalidatie blijft de tweede laag (spec §7.2).
+ */
+export const MAX_TRACKED_IPS = 10_000
 
 async function hmac(key: CryptoKey, text: string): Promise<string> {
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)))
@@ -32,6 +38,8 @@ const tooMany = (retryAfter: number) => new ApiError(429, 'te-veel-verzoeken', {
 export interface IpLimiter {
   /** Gooit 429 als dit IP te veel requests deed. `null`: IP onbekend, geen limiet (zie README). */
   check(ip: string | null): Promise<void>
+  /** Aantal bijgehouden tellers (alleen een getal, geen sleutels): voor de tests van de begrenzing. */
+  trackedCount(): number
 }
 
 export function createIpLimiter(pepperKey: CryptoKey, now: () => number): IpLimiter {
@@ -44,14 +52,24 @@ export function createIpLimiter(pepperKey: CryptoKey, now: () => number): IpLimi
       const key = await hmac(pepperKey, `ip:${ip}`)
       const minute = Math.floor(now() / 60_000) * 60
       const entry = windows.get(key)
+      // Een Map behoudt de invoegvolgorde: verwijderen en opnieuw toevoegen zet deze sleutel
+      // achteraan, dus de eerste sleutel is altijd de minst recente. O(1), geen dependency.
+      // Ook een request dat 429 krijgt, maakt de teller recent: zo blijft net een actieve
+      // aanvaller het langst bijgehouden.
+      if (entry) windows.delete(key)
+      else if (windows.size >= MAX_TRACKED_IPS) {
+        const oldest = windows.keys().next()
+        if (!oldest.done) windows.delete(oldest.value)
+      }
       if (!entry || entry.start !== minute) {
-        if (windows.size >= MAX_TRACKED_IPS) windows.clear()
         windows.set(key, { start: minute, count: 1 })
         return
       }
       entry.count++
+      windows.set(key, entry)
       if (entry.count > IP_LIMIT_PER_MINUTE) throw tooMany(minute + 60 - now() / 1000)
     },
+    trackedCount: () => windows.size,
   }
 }
 

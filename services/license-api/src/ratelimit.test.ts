@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { OID_2, T0, createTestEnv } from './testkit'
-import { ADMIN_LIMIT_PER_HOUR, IP_LIMIT_PER_MINUTE, TOKEN_LIMIT_PER_HOUR } from './ratelimit'
+import { ADMIN_LIMIT_PER_HOUR, IP_LIMIT_PER_MINUTE, MAX_TRACKED_IPS, TOKEN_LIMIT_PER_HOUR, createIpLimiter } from './ratelimit'
+import { importPepper } from './log'
 
 // Spec licentie-API §7.2 en §10.6 (R1–R3).
 
@@ -72,3 +73,47 @@ describe('rate limiting', () => {
     }
   })
 })
+
+// #96: bij meer dan MAX_TRACKED_IPS adressen wiste `clear()` alle tellers, waardoor een aanvaller
+// met genoeg adressen zijn eigen blokkering kon opheffen. Nu verdwijnt alleen de oudste teller.
+describe('IP-limiet: LRU in plaats van alles wissen (#96)', () => {
+  const ip = (i: number) => `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}`
+  const status = (p: Promise<void>) => p.then(() => 200, (e: { status: number }) => e.status)
+
+  it('een geblokkeerd IP blijft geblokkeerd als er daarna 10.000 andere IP\'s komen; het oudste andere IP verdwijnt', async () => {
+    expect(MAX_TRACKED_IPS).toBe(10_000)
+    const clock = { now: T0 }
+    const limiter = createIpLimiter(await importPepper(new Uint8Array(32).fill(7)), () => clock.now)
+    const A = '203.0.113.5'
+    for (let i = 0; i < IP_LIMIT_PER_MINUTE; i++) expect(await status(limiter.check(A))).toBe(200)
+    expect(await status(limiter.check(A))).toBe(429)
+
+    // 9.999 andere IP's: samen met A precies vol.
+    for (let i = 0; i < MAX_TRACKED_IPS - 1; i++) await limiter.check(ip(i))
+    expect(limiter.trackedCount()).toBe(MAX_TRACKED_IPS)
+    // A doet opnieuw een request: nog altijd 429, en A is nu de recentste.
+    expect(await status(limiter.check(A))).toBe(429)
+    // Nog één nieuw IP: het oudste ANDERE IP (ip(0)) moet wijken, niet A en niet alles.
+    await limiter.check('198.51.100.250')
+    expect(limiter.trackedCount()).toBe(MAX_TRACKED_IPS)
+    expect(await status(limiter.check(A))).toBe(429)
+    // ip(1) had al één request en telt verder; ip(0) is vergeten en begint opnieuw.
+    for (let i = 1; i < IP_LIMIT_PER_MINUTE; i++) expect(await status(limiter.check(ip(1)))).toBe(200)
+    expect(await status(limiter.check(ip(1)))).toBe(429)
+    expect(limiter.trackedCount()).toBe(MAX_TRACKED_IPS)
+  })
+
+  it('de map wordt nooit groter dan MAX_TRACKED_IPS', async () => {
+    const clock = { now: T0 }
+    const limiter = createIpLimiter(await importPepper(new Uint8Array(32).fill(7)), () => clock.now)
+    let max = 0
+    for (let i = 0; i < MAX_TRACKED_IPS + 500; i++) {
+      await limiter.check(ip(i))
+      max = Math.max(max, limiter.trackedCount())
+      // Een nieuw venster voor een gekend IP maakt ook geen extra plaats in beslag.
+      if (i === MAX_TRACKED_IPS + 100) clock.now += 60_000
+    }
+    expect(max).toBe(MAX_TRACKED_IPS)
+  })
+})
+
