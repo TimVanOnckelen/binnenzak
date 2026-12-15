@@ -73,6 +73,14 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 | [0010 Europese leveranciers](../adr/0010-europese-leveranciers.md) | B-05, B-23 |
 | [0009 FSL](../adr/0009-source-available-onder-fsl.md) | B-12 |
 
+## Versleuteling
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-24 | **ADR-0012 aanvaard:** een versleuteld bestand versleutelt ook `history`, `comments` en `lock`. | Spec [`versleuteling.md`](versleuteling.md) §5: een binnenste object, met de leesbare envelopvelden als AAD. |
+| B-25 | **Alleen PBKDF2-SHA256 (≥ 600.000 iteraties) in v1**, geen Argon2id. | Geen `'wasm-unsafe-eval'` in de CSP, geen nieuwe runtime-dependency. `kdf: "argon2id"` blijft gereserveerd. |
+| B-26 | **De wachtwoordzin heeft minstens 12 tekens** (na NFC), zonder regels over hoofdletters of cijfers. | Toegankelijk, volgens NIST SP 800-63B. |
+
 ## Scope van de pilot (eerste betaalde versie)
 
 Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
