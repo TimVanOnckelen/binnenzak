@@ -62,7 +62,7 @@ export type StartState =
    * IndexedDB is niet bruikbaar (privémodus, quota, …). Een plan uit localStorage wordt getoond
    * maar niet gewist; automatisch bewaren kan niet.
    */
-  | { kind: 'unavailable'; name: string; opened?: OpenedPlan; recovered: Recovered[] }
+  | { kind: 'unavailable'; name: string; opened?: OpenedPlan; recovered: Recovered[]; localContent?: boolean }
 
 export interface StartOptions extends ReadOptions {
   /** Schrijft een plan als envelop-tekst. Geïnjecteerd, zodat deze module de store niet kent. */
@@ -172,13 +172,20 @@ function unavailable(error: unknown, storage: StorageLike, opts: StartOptions): 
   const name = errorName(error)
   console.error('Lokale opslag niet beschikbaar:', name)
   let opened: OpenedPlan | undefined
+  // Wat er echt in localStorage staat, ook als het onleesbaar of nieuwer is: alleen de aanwezigheid.
+  let localContent = false
+  try {
+    localContent = storage.getItem(DOCUMENT_KEY) !== null || storage.getItem(LEGACY_KEY) !== null
+  } catch {
+    // Geen toegang tot localStorage: dan staat er voor ons niets.
+  }
   try {
     const c = planMigration(storage.getItem(DOCUMENT_KEY), storage.getItem(LEGACY_KEY), opts).primary?.classified
     if (c?.kind === 'valid') opened = c.opened
   } catch (e) {
     console.error('Kon het bewaarde plan niet lezen:', errorName(e))
   }
-  return { kind: 'unavailable', name, opened, recovered: [] }
+  return { kind: 'unavailable', name, opened, recovered: [], localContent }
 }
 
 const refFor = (store: LocalStore, id: string): DocumentRef => ({ connector: store.id, id, name: RECORD_NAME, etag: '' })
@@ -291,7 +298,15 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
   // Back-ups die al bestaan (een eerdere, teruggedraaide poging): niet nog eens toevoegen, zodat
   // een herhaalde start geen kopieën opstapelt (#76). `before` dient om bij een terugdraaiing
   // precies de back-ups van déze poging weer te verwijderen.
-  const existing = await store.listBackups().catch(() => [] as BackupRecord[])
+  // Faalt het lezen van de back-ups, dan voegen we er geen toe (we kunnen niet dedupliceren) en
+  // laten we localStorage staan: de inhoud verdwijnt dus niet, en de volgende start probeert opnieuw.
+  let existing: BackupRecord[]
+  try {
+    existing = await store.listBackups()
+  } catch (error) {
+    if (plan.backups.length > 0) return unavailable(error, storage, opts)
+    existing = []
+  }
   const before = new Set(existing.map((b) => b.id))
   plan.backups = plan.backups.filter((b) => !existing.some((e) => e.text === b.text && e.reason === b.reason))
   try {

@@ -70,6 +70,9 @@ export interface StorageConnector {
 }
 
 /** Een kopie van een document dat de app niet kon openen (opvolgpunt #10/PR #72). */
+/** B-32: hoogstens zoveel lokale back-ups per toestel; een nieuwe verdringt de oudste. */
+export const MAX_BACKUPS = 3
+
 export interface BackupRecord {
   id: number
   /** De ruwe tekst, ongewijzigd. */

@@ -278,6 +278,39 @@ describe.each(stores)('#76: een mislukte migratie in %s laat niets achter en her
     expect((await store.listBackups()).length).toBeLessThanOrEqual(1)
   })
 
+  it('listBackups faalt tijdens de migratie: geen back-ups toegevoegd, localStorage blijft staan (#76)', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(LEGACY_KEY, `{"kapot": "${SECRET}"`)
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    const spy = vi.spyOn(store, 'listBackups').mockRejectedValue(new Error('stuk'))
+    const state = await startFromStores(storage, store, opts)
+    expect(state).toMatchObject({ kind: 'unavailable', localContent: true })
+    expect(storage.getItem(LEGACY_KEY)).not.toBeNull()
+    spy.mockRestore()
+    expect(await store.listBackups()).toEqual([])
+    expect(await store.getMeta(MIGRATED_KEY)).toBeUndefined()
+  })
+
+  it('unavailable: localContent volgt wat er echt in localStorage staat, ook onleesbaar (#76)', async () => {
+    const mk = (fill: (s: MemoryStorage) => void) => {
+      const storage = new MemoryStorage()
+      fill(storage)
+      const store = make()
+      vi.spyOn(store, 'getMeta').mockRejectedValue(new Error('stuk'))
+      return startFromStores(storage, store, opts)
+    }
+    expect(await mk(() => {})).toMatchObject({ kind: 'unavailable', localContent: false })
+    expect(await mk((s) => s.setItem(DOCUMENT_KEY, `{"kapot": "${SECRET}"`))).toMatchObject({ localContent: true })
+    expect(await mk((s) => s.setItem(LEGACY_KEY, LEGACY))).toMatchObject({ localContent: true })
+  })
+
+  it('B-32: een vierde back-up verdringt de oudste (hoogstens 3)', async () => {
+    const store = make()
+    for (let i = 1; i <= 4; i++) await store.commit({ backups: [{ text: `b${i}`, reason: 'ongeldig' }] })
+    expect((await store.listBackups()).map((b) => b.text)).toEqual(['b2', 'b3', 'b4'])
+  })
+
   it('de strikte remove faalt bij het terugdraaien: het record verdwijnt toch, en er blijft geen record zonder current', async () => {
     const storage = new MemoryStorage()
     storage.setItem(DOCUMENT_KEY, PLAN_V2)

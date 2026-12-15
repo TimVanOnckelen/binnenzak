@@ -195,6 +195,8 @@ export function usePlanStore(
   const [conflict, setConflict] = useState(false)
   // IndexedDB cannot be used at all (private mode, …): autosave is impossible this session.
   const [unavailable, setUnavailable] = useState<string | null>(null)
+  // Staat er (nog) inhoud in localStorage terwijl IndexedDB niet werkt? Dan past een andere melding.
+  const [localContent, setLocalContent] = useState(false)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   const [bytes, setBytes] = useState(0)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -296,6 +298,7 @@ export function usePlanStore(
             setRemovedImages(state.opened.removedImages)
           }
           setUnavailable(state.name)
+          setLocalContent(state.localContent ?? false)
           setSaveError(state.name)
           break
         case 'empty':
@@ -747,6 +750,8 @@ export function usePlanStore(
     autosaveConflict: conflict,
     /** IndexedDB cannot be used (error name): autosave is off this session. */
     storageUnavailable: unavailable,
+    /** Bij `storageUnavailable`: staat er een plan (ook een onleesbaar of nieuwer) in localStorage? */
+    storageLocalContent: localContent,
     update,
     /** Opmerkingen en geschiedenis van het eigen document (#24). */
     /** Envelopvelden van het eigen document (voor tests en samenvoegen). */

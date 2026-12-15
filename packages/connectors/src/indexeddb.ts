@@ -14,6 +14,7 @@
  * in de opslaglaag is code die bij inhoud kan.
  */
 import { ConflictError, NotFoundError, StorageError, toConnectorError } from './errors'
+import { MAX_BACKUPS } from './types'
 import type { AtomicExtra, BackupRecord, Capabilities, DocumentRef, LocalStore, OpenResult, ReplaceTextsInput, SaveOptions } from './types'
 
 const DB_VERSION = 1
@@ -206,6 +207,16 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
     }
   }
 
+  /** B-32: houd de nieuwste MAX_BACKUPS over; de sleutel loopt op, dus de kleinste is de oudste. */
+  function trimBackups(tx: IDBTransaction) {
+    const store = tx.objectStore(BACKUPS)
+    const keys = store.getAllKeys()
+    keys.onsuccess = () => {
+      const all = (keys.result as number[]).sort((a, b) => a - b)
+      for (const k of all.slice(0, Math.max(0, all.length - MAX_BACKUPS))) store.delete(k)
+    }
+  }
+
   /** Verwijderen (met etag-controle), back-ups en meta, binnen de transactie van de oproeper. */
   function applyExtra(tx: IDBTransaction, extra: AtomicExtra, fail: (e: unknown) => void, keepId?: string) {
     // Vergelijken en schrijven in dezelfde readwrite-transactie: een ander tabblad kan er niet
@@ -226,6 +237,7 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
     const backups = tx.objectStore(BACKUPS)
     const at = new Date().toISOString()
     for (const b of extra.backups ?? []) backups.add({ text: b.text, reason: b.reason, at })
+    if (extra.backups?.length) trimBackups(tx)
     putMeta(tx, extra.meta ?? {})
   }
 
@@ -310,6 +322,7 @@ export function createIndexedDbConnector(opts: IndexedDbOptions): LocalStore {
             // De ruwe tekst ongewijzigd: misschien kan een mens ze nog redden.
             const add = tx.objectStore(BACKUPS).add({ text: d.text, reason, at: new Date().toISOString() })
             add.onsuccess = () => result(add.result as number)
+            trimBackups(tx)
             docs.delete(ref.id)
             const meta = tx.objectStore(META)
             for (const k of clearMeta) meta.delete(k)

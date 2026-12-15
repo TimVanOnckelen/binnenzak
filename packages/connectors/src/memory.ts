@@ -6,6 +6,7 @@
  * zodat de app in beide gevallen dezelfde code volgt.
  */
 import { ConflictError, NotFoundError } from './errors'
+import { MAX_BACKUPS } from './types'
 import type { AtomicExtra, BackupRecord, Capabilities, DocumentRef, LocalStore, OpenResult, SaveOptions } from './types'
 
 interface StoredDoc {
@@ -58,9 +59,16 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
     }
   }
 
+  /** B-32: hoogstens MAX_BACKUPS; de oudste (laagste id) valt weg. */
+  function trimBackups() {
+    data.backups.sort((a, b) => a.id - b.id)
+    if (data.backups.length > MAX_BACKUPS) data.backups.splice(0, data.backups.length - MAX_BACKUPS)
+  }
+
   function applyExtra(extra: AtomicExtra, keepId?: string) {
     for (const r of extra.remove ?? []) if (r.id !== keepId) data.documents.delete(r.id)
     for (const b of extra.backups ?? []) data.backups.push({ id: nextBackup++, text: b.text, reason: b.reason, at: new Date().toISOString() })
+    trimBackups()
     setMetaSync(extra.meta ?? {})
   }
 
@@ -122,6 +130,7 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
       if (!d) throw new NotFoundError()
       const id = nextBackup++
       data.backups.push({ id, text: d.text, reason, at: new Date().toISOString() })
+      trimBackups()
       data.documents.delete(ref.id)
       for (const k of clearMeta) data.meta.delete(k)
       return id

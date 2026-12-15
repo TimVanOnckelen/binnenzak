@@ -207,6 +207,7 @@
   "app.storageBlocked": "Op dit toestel staat een plan van een nieuwere versie van Gezinsplan. Automatisch bewaren staat uit, zodat dat plan niet overschreven wordt. Werk de app bij, of bewaar je werk als bestand.",
   "app.storageBlockedBroken": "Je bewaarde plan kon niet geopend worden, en we konden er geen kopie van maken. Automatisch bewaren staat uit, zodat het niet overschreven wordt. Bewaar je werk als bestand.",
   "app.conflict": "Dit plan is in een ander tabblad gewijzigd. Automatisch bewaren staat uit, zodat dat werk niet overschreven wordt. Herlaad de pagina om verder te werken.",
+  "app.storageUnavailableEmpty": "Automatisch bewaren op dit toestel lukt niet in deze browser (bijvoorbeeld in een privévenster). Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen. Er blijft niets van je plan achter op dit toestel.",
   "app.storageUnavailable": "Automatisch bewaren op dit toestel lukt niet in deze browser (bijvoorbeeld in een privévenster). Bewaar het plan als bestand (Bestand > Bewaren als bestand) om niets te verliezen. Wil je niets op dit toestel achterlaten, kies dan Bestand > Gegevens van dit toestel wissen.",
   "app.wipeFailed": "Wissen is niet helemaal gelukt. Probeer het opnieuw, of wis de sitegegevens via de instellingen van je browser.",
   "app.wipeRecentFailed": "Je plannen zijn gewist, maar de lijst met recente plannen niet. Probeer opnieuw te wissen, of wis de sitegegevens via de instellingen van je browser.",

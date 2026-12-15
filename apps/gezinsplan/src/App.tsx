@@ -117,7 +117,8 @@ const textReadOnly = () => formatErrorText('nieuwere-payload')
 const textStorageBlocked = () => t('app.storageBlocked')
 const textStorageBlockedBroken = () => t('app.storageBlockedBroken')
 const textConflict = () => t('app.conflict')
-const textStorageUnavailable = () => t('app.storageUnavailable')
+const textStorageUnavailable = (localContent: boolean) =>
+  t(localContent ? 'app.storageUnavailable' : 'app.storageUnavailableEmpty')
 const textWipeFailed = () => t('app.wipeFailed')
 const textExportFailed = () => t('app.exportFailed')
 const textSaveFailed = () => t('app.saveFailed')
@@ -203,7 +204,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const license = useAppLicense()
   const licenseReadOnly = isLicenseReadOnly(license)
   const store = usePlanStore(stores.store, stores.storage, { licenseReadOnly })
-  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable } = store
+  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable, storageLocalContent } = store
   const loading = store.status === 'loading'
   const { notify: showNotice, dismiss: hideNotice, close: closeNotice } = notice
 
@@ -253,11 +254,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       showNotice({
         id: 'autosave',
         tone: 'error',
-        text: cryptoCode ? cryptoErrorText(cryptoCode) : storageUnavailable ? textStorageUnavailable() : textSaveFailed(),
+        text: cryptoCode ? cryptoErrorText(cryptoCode) : storageUnavailable ? textStorageUnavailable(storageLocalContent) : textSaveFailed(),
         action: cryptoCode === 'sleutel-kwijt' ? { label: textStartOver(), onSelect: startOver } : undefined,
       })
     } else hideNotice('autosave')
-  }, [saveError, storageUnavailable, cryptoCode, startOver, showNotice, hideNotice])
+  }, [saveError, storageUnavailable, storageLocalContent, cryptoCode, startOver, showNotice, hideNotice])
 
   // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {

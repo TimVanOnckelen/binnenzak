@@ -336,6 +336,16 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       expect(await store.listBackups()).toEqual([])
     }))
 
+    it('B-32: hoogstens 3 back-ups, de oudste valt weg (commit en moveToBackup)', withStore(async ({ store }) => {
+      await store.commit({ backups: [1, 2, 3, 4].map((n) => ({ text: `b${n}`, reason: 'ongeldig' })) })
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['b2', 'b3', 'b4'])
+      await store.commit({ backups: [{ text: 'b5', reason: 'ongeldig' }] })
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['b3', 'b4', 'b5'])
+      const ref = await store.saveAtomic('doc', { id: 'x', name: 'x' }, {})
+      await store.moveToBackup(ref, 'ongeldig')
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['b4', 'b5', 'doc'])
+    }))
+
     it('metaAbsent: een gezette sleutel laat de hele stap mislukken', withStore(async ({ store, second }) => {
       const other = await second()
       await other.setMeta({ eenmalig: true })
