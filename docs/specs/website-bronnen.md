@@ -80,6 +80,14 @@
 | De documenten staan nog niet online; ze komen zodra ze juridisch goedgekeurd zijn | spec §2, #32 |
 | Contact via hallo@binnenzak.be | §6.4 (mailprovider getoetst vóór de livegang) |
 
+## `/toegankelijkheid.html`
+
+| Zin of blok | Bron |
+|---|---|
+| Doel WCAG 2.2 AA, axe-core in CI, toetsenbordbediening, leesweergave | B-09, #29, `apps/gezinsplan/e2e/toegankelijkheid.spec.ts` |
+| Handmatige tests nog niet afgerond, dus "gedeeltelijk toegankelijk" | #29 (open punten) |
+| Contact via hallo@binnenzak.be | §6.4 |
+
 ## `/prijzen.html`
 
 | Zin of blok | Bron |

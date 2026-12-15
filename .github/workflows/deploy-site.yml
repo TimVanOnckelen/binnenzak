@@ -228,7 +228,7 @@ jobs:
         env:
           CSS: ${{ needs.build-en-upload.outputs.css }}
           FOUT_SHA256: ${{ needs.build-en-upload.outputs.fout-sha256 }}
-        run: node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer "$SITE_URL" --pad /begeleiders.html --pad /privacy.html --pad /it-en-dpo.html --pad /leveranciers.html --pad /dpia.html --pad /prijzen.html --pad /404.html --pad "$CSS" --pad /favicon.svg --fout-pad "/binnenzak-controle-bestaat-niet-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.html" --fout-sha256 "$FOUT_SHA256"
+        run: node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer "$SITE_URL" --pad /begeleiders.html --pad /privacy.html --pad /it-en-dpo.html --pad /leveranciers.html --pad /dpia.html --pad /prijzen.html --pad /toegankelijkheid.html --pad /404.html --pad "$CSS" --pad /favicon.svg --fout-pad "/binnenzak-controle-bestaat-niet-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.html" --fout-sha256 "$FOUT_SHA256"
 
       - name: Dependencies installeren (voor Playwright)
         run: npm ci

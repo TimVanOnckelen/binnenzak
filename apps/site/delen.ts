@@ -25,6 +25,7 @@ export const PAGINAS: readonly Pagina[] = [
   { bestand: 'leveranciers.html', href: '/leveranciers.html' },
   { bestand: 'dpia.html', href: '/dpia.html' },
   { bestand: 'prijzen.html', href: '/prijzen.html' },
+  { bestand: 'toegankelijkheid.html', href: '/toegankelijkheid.html' },
   { bestand: '404.html', href: '/404.html' },
 ]
 
