@@ -89,6 +89,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   // na het sluiten van de laatste melding (WCAG 2.4.3), in plaats van op <body> te belanden.
   const lastOutside = useRef<HTMLElement | null>(null)
   const pendingFocus = useRef<string | null>(null)
+  const restoreFocus = useRef(false)
 
   useEffect(() => {
     const onFocusIn = (e: FocusEvent) => {
@@ -122,7 +123,16 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     const region = regionRef.current
     const hadFocus = !!region && region.contains(document.activeElement)
     dismiss(id)
-    if (!hadFocus || !region) return
+    // Pas na de commit herstellen (zie de effect hieronder): een `requestAnimationFrame` kan vóór
+    // de render lopen, en dan krijgt een melding die net verdwijnt nog de focus.
+    if (hadFocus) restoreFocus.current = true
+  }, [dismiss])
+
+  useEffect(() => {
+    if (!restoreFocus.current) return
+    restoreFocus.current = false
+    const region = regionRef.current
+    if (!region) return
     requestAnimationFrame(() => {
       const next = region.querySelector<HTMLButtonElement>('.notice button')
       if (next) return next.focus()
@@ -133,7 +143,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
       }
       mainRef.current?.focus()
     })
-  }, [dismiss])
+  }, [notices])
 
   const api: NoticeApi = useMemo(() => ({ notify, dismiss, close }), [notify, dismiss, close])
 
