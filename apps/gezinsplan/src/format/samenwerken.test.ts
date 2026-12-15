@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { writeEnvelope, type Comment, type Envelope, type HistoryEntry } from '@binnenzak/core'
+import { removeComment, visibleComments, writeEnvelope, type Comment, type Envelope, type HistoryEntry } from '@binnenzak/core'
 import { fixture } from '../../../../packages/core/src/testkit'
 import { commentsOf, historyOf, mergeDocumentMeta, newDocumentMeta, nodeLabels, openEnvelopeValue, openText, serializePlan, withCollaboration } from './gezinsplan'
 import { emptyPlan } from '../model'
@@ -97,5 +97,24 @@ describe('#24 opmerkingen nooit leesbaar naast een versleutelde payload (spec §
     const meta = { ...base, envelope: { ...base.envelope, encryption: { alg: 'AES-GCM', kdf: null, params: {}, iv: 'x', keyRef: null } } }
     expect(() => serializePlan(plan, meta)).toThrow(expect.objectContaining({ name: 'PlaintextCollaborationError' }))
     expect(() => serializePlan(plan, meta)).not.toThrow(SECRET)
+  })
+})
+
+describe('#93 verwijderde opmerking komt niet terug bij samenvoegen', () => {
+  it('een ouder bestand van hetzelfde document brengt de verwijderde tekst niet terug', () => {
+    const opened = openText(fixture('geldig/plan-v2.binnenzak').text)
+    const person = opened.plan.familyMember.id
+    const ouder = withCollaboration(opened.meta, [], [comment(1, person), comment(2, person, { text: 'blijft' })])
+    // Verwijderen in de lopende versie, en bewaren.
+    const nu = withCollaboration(ouder, [], removeComment(commentsOf(ouder), uuid(1), '2026-02-01T10:00:00Z'))
+    // Daarna opent iemand het oudere bestand: usePlanStore.replace roept mergeDocumentMeta(geopend, lopend) op.
+    const terugOpen = openText(serializePlan(opened.plan, ouder))
+    const merged = mergeDocumentMeta(terugOpen.meta, nu)
+    expect(visibleComments(commentsOf(merged)).map((c) => c.id)).toEqual([uuid(2)])
+    const text = serializePlan(opened.plan, merged)
+    expect(text).not.toContain(SECRET)
+    // En ook na nog eens openen en samenvoegen in de andere richting.
+    expect(serializePlan(opened.plan, mergeDocumentMeta(nu, terugOpen.meta))).not.toContain(SECRET)
+    expect(visibleComments(commentsOf(openText(text).meta)).map((c) => c.id)).toEqual([uuid(2)])
   })
 })

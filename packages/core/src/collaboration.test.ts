@@ -10,6 +10,7 @@ import {
   removeComment,
   setCommentResolved,
   sortHistory,
+  visibleComments,
   withoutCollaboration,
 } from './collaboration'
 
@@ -160,8 +161,39 @@ describe('#93 sortHistory met ongeldig tijdstip', () => {
   })
 })
 
-describe('#93 removeComment', () => {
-  it('verwijdert alleen de gekozen opmerking', () => {
-    expect(removeComment([c(1), c(2)], id(1)).map((x) => x.id)).toEqual([id(2)])
+describe('#93 removeComment met grafsteen', () => {
+  it('verwijdert alleen de gekozen opmerking uit wat zichtbaar is', () => {
+    expect(visibleComments(removeComment([c(1), c(2)], id(1), at(50))).map((x) => x.id)).toEqual([id(2)])
+  })
+  it('laat een grafsteen zonder tekst, naam of oorspronkelijk tijdstip achter', () => {
+    const [tomb] = removeComment([c(1, { by: 'An Peeters', text: 'gevoelig' })], id(1), at(50))
+    expect(tomb).toEqual({ id: id(1), nodeId: id(100), by: null, at: at(50), text: '', resolved: true, statusAt: at(50), deleted: true })
+    expect(JSON.stringify(tomb)).not.toMatch(/gevoelig|Peeters/)
+  })
+  it('de grafsteen is een geldige opmerking in het bestandsformaat', () => {
+    const env = { ...newEnvelope({ app: 'gezinsplan', schemaVersion: 2, id: id(1), createdAt: at(0), updatedAt: at(0), payload: {} }), comments: removeComment([c(1)], id(1), at(50)) }
+    expect(() => writeEnvelope(env)).not.toThrow()
+  })
+  it('een verwijdering wint bij samenvoegen, aan welke kant ze ook staat', () => {
+    const oud = [c(1, { text: 'gevoelig' }), c(2)]
+    const nu = removeComment(oud, id(1), at(50))
+    for (const merged of [mergeComments(nu, oud), mergeComments(oud, nu)]) {
+      expect(visibleComments(merged).map((x) => x.id)).toEqual([id(2)])
+      expect(JSON.stringify(merged)).not.toContain('gevoelig')
+      expect(merged.find((x) => x.id === id(1))?.deleted).toBe(true)
+    }
+  })
+  it('wint ook van een latere statuswijziging aan de andere kant', () => {
+    const nu = removeComment([c(1)], id(1), at(10))
+    const heropend = [c(1, { resolved: false, statusAt: at(59) })]
+    expect(visibleComments(mergeComments(heropend, nu))).toEqual([])
+  })
+  it('ontdoet een grafsteen uit een ander bestand toch van tekst en naam', () => {
+    const vreemd = { ...c(1, { text: 'gevoelig', by: 'Bo' }), deleted: true as const }
+    const merged = mergeComments([c(1)], [vreemd])
+    expect(merged[0]).toMatchObject({ text: '', by: null, deleted: true })
+  })
+  it('telt een grafsteen niet als weesopmerking', () => {
+    expect(orphanComments(removeComment([c(1)], id(1), at(5)), new Set())).toEqual([])
   })
 })

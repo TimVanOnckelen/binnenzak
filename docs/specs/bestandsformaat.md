@@ -61,7 +61,7 @@ Subobjecten:
 |---|---|
 | `lock` | `by`: string of `null` · `at`: datum · `expiresAt`: datum |
 | history-regel | `by`: string of `null` · `at`: datum · `summary`: string, max. 500 tekens |
-| comment | `id`: UUID · `nodeId`: UUID van een onderdeel in de payload · `by`: string of `null` · `at`: datum · `text`: string · `resolved`: boolean · `statusAt`: datum, optioneel (tijdstip van de laatste statuswijziging; bij samenvoegen wint de recentste, #93) |
+| comment | `id`: UUID · `nodeId`: UUID van een onderdeel in de payload · `by`: string of `null` · `at`: datum · `text`: string · `resolved`: boolean · `statusAt`: datum, optioneel (tijdstip van de laatste statuswijziging; bij samenvoegen wint de recentste, #93) · `deleted`: `true`, optioneel (grafsteen van een verwijderde opmerking: `text` is dan leeg, `by` is `null`, `at` en `statusAt` zijn het tijdstip van verwijderen; bij samenvoegen wint de grafsteen altijd, zodat de tekst niet terugkomt uit een oudere kopie, #93) |
 | `encryption` | `alg`: string · `kdf`: string of `null` · `params`: object · `iv`: string (base64) · `keyRef`: string of `null` |
 
 `by` is de weergavenaam uit het M365- of Google-account. In de gratis versie zonder account is `by` `null`. Het issue noemde `path` en `salt`; deze spec volgt ADR-0003 (`nodeId`, `params`). Een eventuele salt hoort in `params`.

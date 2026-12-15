@@ -69,6 +69,11 @@ export interface Comment {
   resolved: boolean
   /** Tijdstip van de laatste statuswijziging (opgelost of heropend). Optioneel: oudere bestanden hebben het niet. */
   statusAt?: string
+  /**
+   * Grafsteen (#93): de opmerking werd verwijderd. Dan zijn `text` leeg en `by` null; alleen id,
+   * nodeId en het tijdstip van verwijderen blijven, zodat samenvoegen de verwijdering kan laten winnen.
+   */
+  deleted?: true
 }
 
 export interface Encryption {
@@ -160,7 +165,8 @@ const isComment = (v: unknown) =>
   isDate(v.at) &&
   isString(v.text) &&
   typeof v.resolved === 'boolean' &&
-  optional(v, 'statusAt', isDate)
+  optional(v, 'statusAt', isDate) &&
+  optional(v, 'deleted', (x) => x === true)
 
 const isEncryption = (v: unknown) =>
   isObject(v) &&

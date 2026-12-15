@@ -160,6 +160,8 @@ describe('CommentsPanel', () => {
     expect(el.querySelectorAll('.comment')).toHaveLength(2)
     click([...el.querySelectorAll('button')].find((b) => b.textContent === 'Annuleren'))
     expect(el.querySelectorAll('.comment')).toHaveLength(2)
+    // Na annuleren staat de focus terug op 'Verwijderen' van dezelfde opmerking (WCAG 2.4.3).
+    expect(document.activeElement).toBe([...first.querySelectorAll('button')].find((b) => b.textContent === 'Verwijderen'))
     click([...first.querySelectorAll('button')].find((b) => b.textContent === 'Verwijderen'))
     click([...el.querySelectorAll('button')].find((b) => b.textContent === 'Ja, verwijderen'))
     expect(el.querySelectorAll('.comment')).toHaveLength(1)
@@ -171,6 +173,11 @@ describe('CommentsPanel', () => {
   it('toont geen verwijderknop in alleen-lezen', () => {
     const el = render(<CommentsPanel {...props} readOnly comments={[comment('c1', 'An')]} />)
     expect(el.textContent).not.toContain('Verwijderen')
+  })
+
+  it('laat de browser de naam niet onthouden op een gedeeld toestel (ADR-0007)', () => {
+    const el = render(<CommentsPanel {...props} shared />)
+    expect(el.querySelector('input[type="text"]')?.getAttribute('autocomplete')).toBe('off')
   })
 
   it('legt de uitgeschakelde knop uit, meldt de limiet en vraagt autocomplete voor de naam', () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { appendHistory, isFormatError, newComment, randomId, removeComment, setCommentResolved, type FormatErrorCode } from '@binnenzak/core'
+import { appendHistory, isFormatError, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
 import { t } from './i18n'
 import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
 import { ConflictError, createIndexedDbConnector, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
@@ -307,13 +307,17 @@ export function usePlanStore(
     })
   }, [changeCollaboration])
 
-  /** Verwijdert een opmerking, ook uit het bestand (dataminimalisatie, ADR-0001). Ongedaan maken kan. */
+  /**
+   * Verwijdert een opmerking, ook uit het bestand (dataminimalisatie, ADR-0001). Ongedaan maken kan.
+   * Er blijft een grafsteen zonder tekst of naam, zodat de tekst niet terugkomt als later een
+   * oudere kopie van hetzelfde document opent en samengevoegd wordt (#93).
+   */
   const deleteComment = useCallback((id: string) => {
     changeCollaboration((meta, now) =>
       withCollaboration(
         meta,
         appendHistory(historyOf(meta), { by: authorRef.current, at: now.toISOString(), summary: t('geschiedenis.opmerkingVerwijderd') }),
-        removeComment(commentsOf(meta), id),
+        removeComment(commentsOf(meta), id, now.toISOString()),
       ),
     )
   }, [changeCollaboration])
@@ -543,7 +547,8 @@ export function usePlanStore(
     /** Opmerkingen en geschiedenis van het eigen document (#24). */
     /** Envelopvelden van het eigen document (voor tests en samenvoegen). */
     documentMeta: history.present.meta,
-    comments: commentsOf(history.present.meta),
+    // Grafstenen van verwijderde opmerkingen blijven in het bestand, maar niet op het scherm.
+    comments: visibleComments(commentsOf(history.present.meta)),
     fileHistory: historyOf(history.present.meta),
     author,
     setAuthor,

@@ -63,7 +63,8 @@
         "at": { "$ref": "#/$defs/datum" },
         "text": { "type": "string" },
         "resolved": { "type": "boolean" },
-        "statusAt": { "$ref": "#/$defs/datum" }
+        "statusAt": { "$ref": "#/$defs/datum" },
+        "deleted": { "const": true }
       }
     },
     "encryption": {

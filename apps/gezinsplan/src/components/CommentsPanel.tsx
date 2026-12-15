@@ -74,6 +74,19 @@ export function CommentsPanel({
     focusListNext.current = false
     listHeading.current?.focus()
   })
+  // Na 'Annuleren' verdwijnt het bevestigingsblok met de knop die focus had; de focus moet terug
+  // naar 'Verwijderen' van dezelfde opmerking, anders valt ze op <body> (WCAG 2.4.3, 2.4.7).
+  const focusDeleteNext = useRef<string | null>(null)
+  useEffect(() => {
+    const id = focusDeleteNext.current
+    if (id === null) return
+    focusDeleteNext.current = null
+    document.getElementById(id)?.focus()
+  })
+  const cancel = (c: Comment) => {
+    focusDeleteNext.current = `${headingId}-del-${c.id}`
+    setConfirming(null)
+  }
   const target = targets.some(([id]) => id === nodeId) ? nodeId : targets[0][0]
 
   const remove = (c: Comment) => {
@@ -124,7 +137,13 @@ export function CommentsPanel({
 
       <label className="field">
         <span>{t('opmerkingen.jouwNaam')}</span>
-        <input type="text" value={author ?? ''} maxLength={100} autoComplete="name" onChange={(e) => onAuthor(e.target.value)} />
+        {/*
+          Waarom niet altijd autocomplete="name" (WCAG 1.3.5): op een gedeeld toestel (ADR-0007)
+          mag de browser de naam niet in zijn autofillgegevens bewaren of die van een vorige
+          begeleider voorstellen. Dat wissen we bij afmelden niet. Daar weegt ADR-0007 zwaarder;
+          docs/it/gedeeld-toestel.md belooft IT ook autocomplete="off" in die modus.
+        */}
+        <input type="text" value={author ?? ''} maxLength={100} autoComplete={shared ? 'off' : 'name'} onChange={(e) => onAuthor(e.target.value)} />
       </label>
       <p className="muted small">{t(shared ? 'opmerkingen.naamUitlegGedeeld' : 'opmerkingen.naamUitleg')}</p>
       <p className="sr-only" role="status">{status.text}{status.n % 2 ? '\u00a0' : ''}</p>
@@ -145,6 +164,7 @@ export function CommentsPanel({
               value={text}
               rows={3}
               maxLength={COMMENT_MAX}
+              autoComplete="off"
               aria-describedby={`${headingId}-teken`}
               onChange={(e) => setText(e.target.value)}
             />
@@ -191,10 +211,10 @@ export function CommentsPanel({
                     <div role="group" aria-label={t('opmerkingen.verwijderBevestig')} className="comment-confirm">
                       <p className="small">{t('opmerkingen.verwijderBevestig')}</p>
                       <Button variant="danger" autoFocus aria-describedby={metaId} onClick={() => remove(c)}>{t('opmerkingen.verwijderJa')}</Button>
-                      <Button variant="link" className="comment-action" onClick={() => setConfirming(null)}>{t('opmerkingen.verwijderNee')}</Button>
+                      <Button variant="link" className="comment-action" onClick={() => cancel(c)}>{t('opmerkingen.verwijderNee')}</Button>
                     </div>
                   ) : (
-                    <Button variant="link" className="comment-action" aria-describedby={metaId} onClick={() => setConfirming(c.id)}>{t('opmerkingen.verwijderen')}</Button>
+                    <Button id={`${headingId}-del-${c.id}`} variant="link" className="comment-action" aria-describedby={metaId} onClick={() => setConfirming(c.id)}>{t('opmerkingen.verwijderen')}</Button>
                   ))}
                 </li>
               )
