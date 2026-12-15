@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { wipeOrigin, type WipeResult } from '@binnenzak/core'
+import { registreerWorker, wipeOrigin, type WipeResult } from '@binnenzak/core'
 import '@binnenzak/ui/styles.css'
 import './index.css'
 import App from './App.tsx'
@@ -45,7 +45,21 @@ function requestPersistentStorage() {
 
 requestPersistentStorage()
 
+/** `navigator.serviceWorker` kan ontbreken (onveilige context) of gooien. */
+function safeServiceWorker() {
+  try {
+    return navigator.serviceWorker ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
 void startWipe().then((wipe) => {
+  // Service worker (ADR-0017, shell.md §7): pas na het wissen bij de start, alleen in `personal`
+  // (registreerWorker controleert dat zelf) en alleen in een productiebuild. Dezelfde worker als de
+  // launcher (/sw.js, scope /). In de losse e2e-build van Gezinsplan bestaat /sw.js niet; de
+  // registratie faalt dan stil, en de app werkt zoals zonder worker.
+  if (import.meta.env.PROD) void registreerWorker({ mode: policy.mode, serviceWorker: safeServiceWorker() })
   const endReason = policy.mode === 'shared' ? sessionEndReason(window.location.search) : null
   const session: DeviceSession = {
     policy,

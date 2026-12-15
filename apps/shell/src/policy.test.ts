@@ -28,6 +28,17 @@ describe('shellWipeDeps', () => {
     expect(zonder.localStorage).toBeTypeOf('function')
     expect(shellWipeDeps(true).sessionStorage).toBeTypeOf('function')
   })
+
+  it('geeft navigator.serviceWorker mee, zodat wissen ook de worker opheft (#108, shell.md §7.4)', () => {
+    const nep = { getRegistrations: async () => [] }
+    Object.defineProperty(navigator, 'serviceWorker', { value: nep, configurable: true })
+    try {
+      expect(shellWipeDeps(false).serviceWorker).toBe(nep)
+      expect(shellWipeDeps(true).serviceWorker).toBe(nep)
+    } finally {
+      Reflect.deleteProperty(navigator, 'serviceWorker')
+    }
+  })
 })
 
 describe('createModeSource', () => {

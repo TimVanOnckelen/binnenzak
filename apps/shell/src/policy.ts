@@ -84,6 +84,8 @@ export function shellWipeDeps(withSession: boolean): WipeDeps {
     localStorage: () => window.localStorage,
     sessionStorage: withSession ? () => window.sessionStorage : undefined,
     caches: safe(() => window.caches),
+    // De service worker hoort bij "alles van deze origin" (#108, shell.md §2.5, §7.4).
+    serviceWorker: safe(() => navigator.serviceWorker),
   }
 }
 
