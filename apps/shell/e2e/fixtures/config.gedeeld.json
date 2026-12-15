@@ -1,0 +1,5 @@
+{
+  "$comment": "Alleen voor de e2e-tests van #106: de build van de shell in de modus gedeeld toestel (playwright.config.ts).",
+  "deviceMode": "shared",
+  "idleTimeoutMinutes": 15
+}

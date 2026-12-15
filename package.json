@@ -8,17 +8,20 @@
   },
   "scripts": {
     "dev": "npm run dev -w @binnenzak/gezinsplan",
+    "dev:shell": "npm run dev -w @binnenzak/shell",
     "build": "npm run build --workspaces --if-present",
     "lint": "eslint .",
     "preview": "npm run preview -w @binnenzak/gezinsplan",
     "test": "vitest run",
     "e2e": "npm run e2e -w @binnenzak/gezinsplan",
+    "e2e:shell": "npm run e2e -w @binnenzak/shell",
     "e2e:site": "npm run e2e -w @binnenzak/site",
     "guard": "node scripts/privacy-guard.mjs",
     "guard:dist": "node scripts/privacy-guard.mjs --dist",
     "guard:site": "node scripts/site-guard.mjs",
     "headers:controleer": "node scripts/security-headers.mjs --controleer",
-    "headers:build": "node scripts/security-headers.mjs --build dist/index.html"
+    "headers:build": "node scripts/security-headers.mjs --build dist/index.html",
+    "headers:build:shell": "node scripts/security-headers.mjs --build apps/shell/dist/index.html"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

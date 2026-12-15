@@ -8,7 +8,7 @@
 
 Dit document is de handleiding voor wie de Pull Zone instelt of nakijkt. De **headers** staan als data in [`hosting/security-headers.json`](../../hosting/security-headers.json): dat bestand is de enige bron. De Edge Rules hieronder zijn er een letterlijke kopie van. `apps/gezinsplan/src/securityHeaders.test.ts` faalt zodra dit document afwijkt van de JSON, en na elke deploy vergelijkt de job `controle-live` de live headers met de JSON.
 
-**Tweede laag:** de build zet dezelfde CSP ook als `<meta http-equiv="Content-Security-Policy">` in `index.html`, meteen na `<meta charset>` (`apps/gezinsplan/vite.config.ts`, `cspMeta`). Ontbreekt of verschilt een Edge Rule, dan blijven `connect-src`, `script-src`, `style-src`, `object-src`, `base-uri` en de rest toch gelden. Alleen `frame-ancestors` werkt niet in een meta-tag; daarvoor blijven de header en `X-Frame-Options` (Edge Rules 1 en 4) nodig. CI en de deploy controleren de meta-tag vóór de upload (`npm run headers:build`), en Playwright test dat een fetch zonder CSP-header nog altijd geblokkeerd wordt.
+**Tweede laag:** de build zet dezelfde CSP ook als `<meta http-equiv="Content-Security-Policy">` in `index.html`, meteen na `<meta charset>` (`cspMeta` in `scripts/vite-csp-meta.mjs`, gebruikt door elke app). Ontbreekt of verschilt een Edge Rule, dan blijven `connect-src`, `script-src`, `style-src`, `object-src`, `base-uri` en de rest toch gelden. Alleen `frame-ancestors` werkt niet in een meta-tag; daarvoor blijven de header en `X-Frame-Options` (Edge Rules 1 en 4) nodig. CI en de deploy controleren de meta-tag vóór de upload (`npm run headers:build`), en Playwright test dat een fetch zonder CSP-header nog altijd geblokkeerd wordt.
 
 ## 0. Voorwaarden vóór de livegang
 

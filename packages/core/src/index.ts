@@ -6,6 +6,9 @@ export * from './collaboration'
 // Toestelmodus `shared` (#13, ADR-0007, B-01).
 export * from './devicePolicy'
 export * from './idleTimer'
+export * from './idleWatch'
+// Het sessiekanaal tussen tabbladen, gedeeld door Gezinsplan en de shell (#106).
+export * from './sessionChannel'
 export * from './wipe'
 // Versleuteling (#12, ADR-0004, ADR-0012, spec docs/specs/versleuteling.md).
 export { CryptoError, isCryptoError, requireSubtle, CRYPTO_ERROR_CODES, type CryptoErrorCode } from './crypto/errors'
@@ -66,3 +69,6 @@ export {
 } from './crypto/passkey'
 // Recente verwijzingen voor het startscherm (#103, ADR-0015, B-30).
 export * from './recent'
+// Gedeelde instellingen en de overdracht shell → app (#106, shell.md §2.2, §2.3, §6).
+export * from './settings'
+export * from './handoff'

@@ -278,3 +278,124 @@ describe('startscherm: privacy, Escape en wisselen (#104 review)', () => {
     expect(rest).toEqual({})
   })
 })
+
+// #106, shell.md §2.3: de launcher zet `binnenzak_open` en navigeert naar Gezinsplan. De app leest
+// de sleutel één keer, verwijdert ze meteen en opent dat plan. Staat het er niet meer, dan een
+// neutrale melding zonder titel of ID, met de keuze om de verwijzing te verwijderen.
+describe('overdracht van de launcher (#106)', () => {
+  const HANDOFF = 'binnenzak_open'
+  const planFile = (name: string) => {
+    const plan = examplePlan()
+    plan.familyMember.name = name
+    return serializePlan(plan, newDocumentMeta())
+  }
+  const fileHandle = (text: string) => ({
+    kind: 'file',
+    name: 'plan.binnenzak',
+    getFile: async () => new File([text], 'plan.binnenzak', { type: 'application/json', lastModified: 1 }),
+    createWritable: async () => ({ write: async () => {}, close: async () => {} }),
+    queryPermission: async () => 'granted',
+  })
+  async function recentRefs() {
+    const { createRecentStore } = await import('@binnenzak/core')
+    const store = createRecentStore({ app: 'gezinsplan', mode: () => 'personal', indexedDB: idb, log: () => {} })
+    const refs = await store.list()
+    store.close()
+    return refs
+  }
+  /** Een nieuw tabblad op hetzelfde toestel: modules opnieuw laden, dezelfde IndexedDB. */
+  async function reload() {
+    act(() => root?.unmount())
+    host.remove()
+    vi.resetModules()
+  }
+
+  it('opent het plan dat de launcher doorgaf, en de sleutel is daarna weg', async () => {
+    vi.stubGlobal('showOpenFilePicker', vi.fn(async () => [fileHandle(planFile('Plan Anna'))]))
+    await renderApp()
+    await click(t('start.openen'))
+    await vi.waitFor(() => expect(host.querySelector('.start')).toBeNull())
+    await vi.waitFor(async () => expect(await recentRefs()).toHaveLength(1), { timeout: 3000 })
+    const anna = (await recentRefs())[0].key
+
+    await reload()
+    sessionStorage.setItem(HANDOFF, JSON.stringify({ app: 'gezinsplan', key: anna }))
+    await renderApp()
+    await vi.waitFor(() => expect(inputValues()).toContain('Plan Anna'))
+    expect(host.querySelector('.start')).toBeNull()
+    expect(sessionStorage.getItem(HANDOFF)).toBeNull()
+    // Geen document-ID in de URL (shell.md §2.3), en de verwijzing blijft in de lijst.
+    expect(window.location.href).not.toContain(anna)
+    expect((await recentRefs()).map((r) => r.key)).toEqual([anna])
+    noNetwork()
+  })
+
+  it('een oudere verwijzing naar een vervangen plan: melding zonder titel, en het huidige plan blijft', async () => {
+    const picker = vi.fn()
+    picker.mockResolvedValueOnce([fileHandle(planFile('Plan Anna'))]).mockResolvedValueOnce([fileHandle(planFile('Plan Bert'))])
+    vi.stubGlobal('showOpenFilePicker', picker)
+    await renderApp()
+    await click(t('start.openen'))
+    await vi.waitFor(async () => expect(await recentRefs()).toHaveLength(1), { timeout: 3000 })
+    await openStartMenu()
+    await click(t('start.openen'))
+    await vi.waitFor(() => expect(inputValues()).toContain('Plan Bert'))
+    await vi.waitFor(async () => expect(await recentRefs()).toHaveLength(2), { timeout: 3000 })
+    // Nieuwste eerst: Bert verving Anna in de opslag (één plan per toestel).
+    const anna = (await recentRefs())[1].key
+
+    await reload()
+    sessionStorage.setItem(HANDOFF, JSON.stringify({ app: 'gezinsplan', key: anna }))
+    await renderApp()
+    await vi.waitFor(() => expect(host.querySelector('.start-gone')?.textContent).toBe(t('start.overdrachtWeg')))
+    expect(host.querySelector('.start-gone')!.textContent).not.toContain('Anna')
+    expect(host.textContent).not.toContain(anna)
+    // "Terug naar je plan" brengt het huidige plan terug: er ging niets verloren.
+    await click(t('start.terug'))
+    await vi.waitFor(() => expect(inputValues()).toContain('Plan Bert'))
+  })
+
+  it('een plan dat er niet meer is: neutrale melding zonder titel of ID, en de knop verwijdert de verwijzing', async () => {
+    const gone = '3f2c9a1e-7b4d-4c8e-9f10-2a6b5c4d3e21'
+    const { createRecentStore } = await import('@binnenzak/core')
+    const seed = createRecentStore({ app: 'gezinsplan', mode: () => 'personal', indexedDB: idb, log: () => {} })
+    await seed.add({ kind: 'indexeddb', key: gone })
+    seed.close()
+    sessionStorage.setItem(HANDOFF, JSON.stringify({ app: 'gezinsplan', key: gone }))
+    await renderApp()
+    await vi.waitFor(() => expect(host.querySelector('.start-gone')!.textContent).toBe(t('start.overdrachtWeg')))
+    expect(sessionStorage.getItem(HANDOFF)).toBeNull()
+    expect(host.textContent).not.toContain(gone)
+    // De verwijzing staat er nog: de gebruiker kiest (niet stil weggehaald door "Verder").
+    await act(async () => {})
+    expect((await recentRefs()).map((r) => r.key)).toEqual([gone])
+    await click(t('start.overdrachtVerwijderen'))
+    await vi.waitFor(() => expect(host.querySelector('.start-gone')!.textContent).toBe(t('start.overdrachtVerwijderd')))
+    expect(await recentRefs()).toEqual([])
+    expect(byText(t('start.overdrachtVerwijderen'))).toBeUndefined()
+    expect(document.activeElement?.id).toBe('start-title')
+    noNetwork()
+  })
+
+  it.each([
+    ['een andere app', (k: string) => JSON.stringify({ app: 'netwerkkaart', key: k })],
+    ['een titel in plaats van een UUID', () => JSON.stringify({ app: 'gezinsplan', key: 'Sam Peeters' })],
+    ['extra velden', (k: string) => JSON.stringify({ app: 'gezinsplan', key: k, titel: 'Sam Peeters' })],
+  ])('negeert %s en verwijdert de sleutel', async (_naam, raw) => {
+    sessionStorage.setItem(HANDOFF, raw('3f2c9a1e-7b4d-4c8e-9f10-2a6b5c4d3e21'))
+    await renderApp()
+    expect(sessionStorage.getItem(HANDOFF)).toBeNull()
+    expect(host.querySelector('h1')!.textContent).toBe(t('start.titel'))
+    expect(host.querySelector('.start-gone')!.textContent).toBe('')
+    expect(host.textContent).not.toContain('Sam Peeters')
+  })
+
+  it('in shared: geen overdracht, de sleutel is weg en IndexedDB blijft dicht', async () => {
+    const open = vi.spyOn(idb, 'open')
+    sessionStorage.setItem(HANDOFF, JSON.stringify({ app: 'gezinsplan', key: '3f2c9a1e-7b4d-4c8e-9f10-2a6b5c4d3e21' }))
+    await renderApp(SHARED)
+    expect(sessionStorage.getItem(HANDOFF)).toBeNull()
+    expect(host.querySelector('.start-gone')!.textContent).toBe('')
+    expect(open).not.toHaveBeenCalled()
+  })
+})

@@ -1,4 +1,5 @@
 import { Button } from '@binnenzak/ui'
+import { HANDOFF_KEY, SETTING_KEYS } from '@binnenzak/core'
 import { t, formatDate } from '../i18n'
 import { Rich } from '../i18n/Rich'
 import { useEffect, useRef } from 'react'
@@ -294,6 +295,24 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
               <td>{t('techniek.localStorage')}</td>
               <td>{t('licentie.cookieDoel')}</td>
               <td>{t('licentie.cookieDuur')}</td>
+            </tr>
+            <tr>
+              <td><code>{SETTING_KEYS.thema}</code></td>
+              <td>{t('techniek.localStorage')}</td>
+              <td>{t('infoDialog.themaDoel')}</td>
+              <td>{t('infoDialog.instellingDuur')}</td>
+            </tr>
+            <tr>
+              <td><code>{SETTING_KEYS.opslag}</code></td>
+              <td>{t('techniek.localStorage')}</td>
+              <td>{t('infoDialog.opslagDoel')}</td>
+              <td>{t('infoDialog.instellingDuur')}</td>
+            </tr>
+            <tr>
+              <td><code>{HANDOFF_KEY}</code></td>
+              <td>{t('techniek.sessionStorage')}</td>
+              <td>{t('infoDialog.overdrachtDoel')}</td>
+              <td>{t('infoDialog.overdrachtDuur')}</td>
             </tr>
             <tr>
               <td><code>{LICENSE_SHARED_KEY}</code></td>

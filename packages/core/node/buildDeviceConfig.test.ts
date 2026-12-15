@@ -83,13 +83,21 @@ describe('resolveOutDir', () => {
 })
 
 describe('de bestanden in de repo', () => {
-  const repoRoot = join(import.meta.dirname, '../..')
-  it.each([['docs/it/config.voorbeeld.json'], ['apps/gezinsplan/e2e/fixtures/config.gedeeld.json']])('%s is een geldige gedeelde config', (pad) => {
+  const repoRoot = join(import.meta.dirname, '../../..')
+  it.each([['docs/it/config.voorbeeld.json'], ['apps/gezinsplan/e2e/fixtures/config.gedeeld.json'], ['apps/shell/e2e/fixtures/config.gedeeld.json']])('%s is een geldige gedeelde config', (pad) => {
     const c = loadDeviceConfig({ repoRoot: '/nergens', env: { BINNENZAK_CONFIG: pad }, cwd: repoRoot })
     expect(c.policy).toEqual({ mode: 'shared', idleTimeoutMs: 15 * 60_000, source: 'organisatie-config' })
   })
 
   it('de repo zelf heeft geen config.json: wij bouwen personal', () => {
     expect(loadDeviceConfig({ repoRoot, env: {} }).policy.mode).toBe('personal')
+  })
+})
+
+describe('resolveOutDir met een eigen standaardmap (#106, de shell)', () => {
+  it('geeft de standaardmap zonder BINNENZAK_OUTDIR, en controleert de override zoals altijd', () => {
+    const root = '/repo'
+    expect(resolveOutDir(root, {}, root, '/repo/apps/shell/dist')).toBe('/repo/apps/shell/dist')
+    expect(() => resolveOutDir(root, { BINNENZAK_OUTDIR: '..' }, root, '/repo/apps/shell/dist')).toThrow(/BINNENZAK_OUTDIR/)
   })
 })

@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_DEVICE_POLICY,
   DeviceConfigError,
+  LICENSE_SHARED_KEY,
+  readBuildPolicy,
+  readLicenseShared,
   parseDeviceConfig,
   resolveDevicePolicy,
   type DevicePolicy,
@@ -126,5 +129,33 @@ describe('resolveDevicePolicy: shared wint altijd', () => {
     const p = resolveDevicePolicy({ build: kapot })
     expect(p.mode).toBe('shared')
     expect(p.idleTimeoutMs).toBe(15 * 60_000)
+  })
+})
+
+describe('readBuildPolicy en readLicenseShared (#106, gedeeld door shell en apps)', () => {
+  it('zonder config: personal; met een gedeelde config: shared', () => {
+    expect(readBuildPolicy(null, false).mode).toBe('personal')
+    expect(readBuildPolicy({ deviceMode: 'shared', idleTimeoutMinutes: 5 }, false)).toEqual({
+      mode: 'shared',
+      idleTimeoutMs: 300_000,
+      source: 'organisatie-config',
+    })
+  })
+
+  it('een kapotte waarde in de bundle: fail closed naar shared', () => {
+    expect(readBuildPolicy({ deviceMode: 'gedeeld' }, false).mode).toBe('shared')
+    expect(readBuildPolicy('shared', false).mode).toBe('shared')
+  })
+
+  it('een markering van de licentie maakt een personal build shared, nooit omgekeerd', () => {
+    expect(readBuildPolicy(null, true)).toMatchObject({ mode: 'shared', source: 'licentie' })
+    expect(readBuildPolicy({ deviceMode: 'shared', idleTimeoutMinutes: 5 }, true).idleTimeoutMs).toBe(300_000)
+  })
+
+  it('readLicenseShared: elke waarde telt, een opslag die gooit niet', () => {
+    expect(readLicenseShared({ getItem: (k) => (k === LICENSE_SHARED_KEY ? 'x' : null) })).toBe(true)
+    expect(readLicenseShared({ getItem: () => null })).toBe(false)
+    expect(readLicenseShared({ getItem: () => { throw new Error('geblokkeerd') } })).toBe(false)
+    expect(readLicenseShared(undefined)).toBe(false)
   })
 })

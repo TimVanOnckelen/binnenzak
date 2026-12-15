@@ -324,6 +324,34 @@ describe('run: exitcodes en uitvoer', () => {
     expect(draai({ ...fout, modus: 'dist' }).code).toBe(1)
   })
 
+  // #106: de shell bouwt tot #108 naar apps/shell/dist; de guard moet ook die build zien.
+  it('faalt op een extern domein in apps/shell/dist', () => {
+    const repo = tijdelijkeRepo(
+      { domeinen: [] },
+      { 'dist/a.js': 'x', 'apps/shell/package.json': '{}', 'apps/shell/dist/assets/i.js': "fetch('https://evil.org/c')" },
+    )
+    const r = draai({ ...repo, modus: 'dist' })
+    expect(r.code).toBe(1)
+    expect(r.fout).toMatch(/^apps\/shell\/dist\/assets\/i\.js:1\s+evil\.org$/m)
+  })
+
+  it('geeft 2 als apps/shell bestaat maar apps/shell/dist niet (vergeten build)', () => {
+    const repo = tijdelijkeRepo({ domeinen: [] }, { 'dist/a.js': 'x', 'apps/shell/package.json': '{}' })
+    const r = draai({ ...repo, modus: 'dist' })
+    expect(r.code).toBe(2)
+    expect(r.fout).toContain('apps/shell/dist/')
+  })
+
+  it('telt een schone apps/shell/dist mee in de gescande bestanden', () => {
+    const repo = tijdelijkeRepo(
+      { domeinen: [] },
+      { 'dist/a.js': 'x', 'apps/shell/package.json': '{}', 'apps/shell/dist/index.html': '<p>x</p>' },
+    )
+    const r = draai({ ...repo, modus: 'dist' })
+    expect(r.code).toBe(0)
+    expect(r.uit).toContain('2 bestanden')
+  })
+
   it('scant ook tekstbestanden met een andere extensie in dist, maar slaat binaire over', () => {
     const repo = tijdelijkeRepo(
       { domeinen: [] },
@@ -365,6 +393,12 @@ describe('integratie: de echte repo', () => {
     expect(bestanden).toContain('docs/seats.html')
     expect(bestanden).toContain('apps/gezinsplan/public/vite.svg')
     expect(bestanden).toContain('apps/gezinsplan/src/app.css')
+    // #106: de bronscan dekt de shell (via git ls-files apps), maar niet haar config of e2e.
+    expect(bestanden).toContain('apps/shell/index.html')
+    expect(bestanden).toContain('apps/shell/src/App.tsx')
+    expect(bestanden).toContain('apps/shell/src/RecentList.tsx')
+    expect(bestanden).not.toContain('apps/shell/vite.config.ts')
+    expect(bestanden.some((p) => p.startsWith('apps/shell/e2e/'))).toBe(false)
     expect(bestanden.some((p) => /\.test\./.test(p))).toBe(false)
     expect(overtredingen).toEqual([])
   })

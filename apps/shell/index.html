@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="nl-BE">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      De build zet meteen na <meta charset> de volledige CSP uit hosting/security-headers.json
+      als meta-tag (cspMeta in scripts/vite-csp-meta.mjs), zoals bij Gezinsplan: een tweede laag
+      naast de HTTP-header die Bunny via manuele Edge Rules zet (shell.md §8, ADR-0001).
+      Waarom verplicht in de shell: shell en apps delen één origin en dus één opslag; een XSS hier
+      kan aan de opslag van elke app (shell.md §10.2 punt 6).
+      Geen favicon-bestand: `data:,` voorkomt een verzoek naar /favicon.ico.
+    -->
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="binnenzak: kleine tools voor begeleiders. Alles blijft op je eigen toestel." />
+    <title>binnenzak</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

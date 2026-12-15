@@ -5,8 +5,12 @@ import '@binnenzak/ui/styles.css'
 import './index.css'
 import App from './App.tsx'
 import { DeviceSessionContext, browserWipeDeps, readBuildPolicy, sessionEndReason, type DeviceSession } from './deviceMode'
+import { consumeHandoff } from './startHandoff'
 
 const policy = readBuildPolicy()
+// Eén keer lezen en meteen verwijderen, vóór iets anders (shell.md §2.3). PlanApp leest dezelfde
+// waarde later uit het geheugen.
+consumeHandoff(policy.mode)
 
 /**
  * Modus "gedeeld toestel" (#13, ADR-0007): eerst alle restanten van deze origin wissen, zonder ze

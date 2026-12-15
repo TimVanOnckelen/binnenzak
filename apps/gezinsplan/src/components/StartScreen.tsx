@@ -23,6 +23,13 @@ export interface StartScreenProps {
   lastPlan: LastPlan | null
   /** Een niet-bruikbare verwijzing werd net weggehaald: zeg dat. */
   lastPlanGone?: boolean
+  /**
+   * De launcher gaf een plan door dat niet meer op dit toestel staat (#106, shell.md §2.3).
+   * `weg`: melding en de keuze om de verwijzing te verwijderen; `verwijderd` of `mislukt`: het
+   * resultaat van die keuze. Nooit een titel of ID in de tekst.
+   */
+  handoffGone?: 'weg' | 'verwijderd' | 'mislukt'
+  onForgetHandoff?: () => void
   /** Nieuw en voorbeeld zijn uit (bv. licentie in alleen-lezen). */
   canCreate?: boolean
   /** "Terug naar je plan": alleen als er een plan open is. */
@@ -57,6 +64,8 @@ export function StartScreen({
   idleMinutes = 15,
   lastPlan,
   lastPlanGone = false,
+  handoffGone,
+  onForgetHandoff,
   canCreate = true,
   onBack,
   onNew,
@@ -107,8 +116,28 @@ export function StartScreen({
       </h1>
       {/* WCAG 4.1.3: de live region staat er altijd; alleen de tekst komt erbij, anders leest een schermlezer ze niet voor. */}
       <p className="start-gone" role="status">
-        {lastPlanGone && !last ? t('start.verderMislukt') : ''}
+        {handoffGone === 'weg'
+          ? t('start.overdrachtWeg')
+          : handoffGone === 'verwijderd'
+            ? t('start.overdrachtVerwijderd')
+            : handoffGone === 'mislukt'
+              ? t('start.overdrachtVerwijderenMislukt')
+              : lastPlanGone && !last
+                ? t('start.verderMislukt')
+                : ''}
       </p>
+      {(handoffGone === 'weg' || handoffGone === 'mislukt') && onForgetHandoff && (
+        <Button
+          className="start-forget"
+          onClick={() => {
+            onForgetHandoff()
+            // De knop verdwijnt: de focus naar de h1, niet naar <body> (WCAG 2.4.3).
+            heading.current?.focus()
+          }}
+        >
+          {t('start.overdrachtVerwijderen')}
+        </Button>
+      )}
       <div className="start-choices" role="group" aria-label={t('start.keuzes')}>
         {last && (
           <Button variant="primary" className="start-choice" onClick={onContinue}>

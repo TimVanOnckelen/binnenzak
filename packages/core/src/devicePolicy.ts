@@ -127,3 +127,36 @@ export function resolveDevicePolicy(sources: {
   // claim is 'shared' of een onbekende waarde: shared, met de standaardtimeout (de build had personal).
   return { mode: 'shared', idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MINUTES * MINUTE, source: 'licentie' }
 }
+
+/**
+ * sessionStorage-sleutel: een licentietoken legde in dit tabblad de modus `shared` op (#19).
+ * Gedeeld door de shell en elke app op de origin (#106): wat de licentie in het ene pad oplegde,
+ * geldt ook na een navigatie naar een ander pad in hetzelfde tabblad.
+ */
+export const LICENSE_SHARED_KEY = 'binnenzak_device_shared'
+
+/** Legde een token in dit tabblad `shared` op? Elke aanwezige waarde telt (fail closed). */
+export function readLicenseShared(storage: Pick<Storage, 'getItem'> | undefined): boolean {
+  try {
+    return storage?.getItem(LICENSE_SHARED_KEY) != null
+  } catch {
+    return false
+  }
+}
+
+/**
+ * De policy van een build, uit de waarde die Vite met `define` in de bundle zette (`raw`).
+ * Valideert de waarde opnieuw, hoewel de build dat al deed. Waarom fail closed (shared) als dat
+ * toch mislukt: dan is de bundle gemanipuleerd of kapot, en dan kiezen we de modus die niets op
+ * het toestel laat staan. Terug naar `personal` kan nooit: resolveDevicePolicy laat shared winnen.
+ * Hier in core (#106) zodat de shell en Gezinsplan exact dezelfde regel volgen.
+ */
+export function readBuildPolicy(raw: unknown, licenseShared: boolean): DevicePolicy {
+  let build: DevicePolicy
+  try {
+    build = parseDeviceConfig(raw === null ? undefined : raw)
+  } catch {
+    build = { mode: 'shared', idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MINUTES * MINUTE, source: 'organisatie-config' }
+  }
+  return resolveDevicePolicy({ build, token: licenseShared ? { deviceMode: 'shared' } : undefined })
+}

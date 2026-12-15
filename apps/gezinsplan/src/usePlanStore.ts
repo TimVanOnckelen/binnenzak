@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { RECENT_DATABASE, appendHistory, isFormatError, keyDatabaseName, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
+import { RECENT_DATABASE, SETTING_KEYS, appendHistory, isFormatError, keyDatabaseName, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
 import { t } from './i18n'
 import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
 import { ConflictError, NotFoundError, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
@@ -627,7 +627,9 @@ export function usePlanStore(
   const wipe = useCallback(async (): Promise<void> => {
     // De licentiecache in het geheugen moet ook stoppen met bewaren (license.ts).
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('binnenzak:gewist'))
-    for (const k of [DOCUMENT_KEY, LEGACY_KEY, ...LOCAL_STORAGE_KEYS]) {
+    // Ook de gedeelde instellingen van de launcher (#106, shell.md §2.2): wie de gegevens van dit
+    // toestel wist, verwacht geen keuze meer terug te zien. Geen inhoud, maar wel een spoor van gebruik.
+    for (const k of [DOCUMENT_KEY, LEGACY_KEY, ...LOCAL_STORAGE_KEYS, ...Object.values(SETTING_KEYS)]) {
       try {
         storage.removeItem(k)
       } catch {

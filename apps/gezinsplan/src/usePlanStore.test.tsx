@@ -384,6 +384,9 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
     await flush()
     localStorage.setItem('gezinsplan_page_size', 'A3')
+    // De gedeelde instellingen van de launcher gaan mee weg (#106).
+    localStorage.setItem('binnenzak_thema', 'donker')
+    localStorage.setItem('binnenzak_opslag', 'toestel')
     expect((await conn.listBackups()).length).toBe(1)
     await act(() => store.current.wipe())
     expect(await conn.list()).toEqual([])

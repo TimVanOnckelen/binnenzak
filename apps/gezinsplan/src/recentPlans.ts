@@ -28,6 +28,12 @@ export async function findLastPlan(
   recent: Pick<RecentStore, 'list' | 'remove'>,
   peek: (key: string) => Promise<PeekResult>,
   mode: DeviceMode,
+  /**
+   * Een verwijzing die de gebruiker zelf mag laten verwijderen (#106): de overdracht van de
+   * launcher wees naar een plan dat er niet meer is. Die wordt hier niet stil verwijderd en ook
+   * niet als "Verder" getoond; de app toont een melding met de keuze.
+   */
+  keep?: string | null,
 ): Promise<LastPlan | null> {
   if (mode !== 'personal') return null
   let refs
@@ -37,6 +43,7 @@ export async function findLastPlan(
     return null
   }
   for (const ref of refs.slice(0, RECENT_MAX_PER_APP)) {
+    if (keep && ref.key === keep) continue
     const found = await peek(ref.key)
     if (found === 'mislukt') return null
     if (found === 'niet-gevonden') {
@@ -51,7 +58,12 @@ export async function findLastPlan(
 export interface RecentPlans {
   /** Onthoudt dat dit document bewaard staat. Doet niets in `shared`, en slikt elke fout in. */
   remember: (documentId: string) => void
-  find: (peek: (key: string) => Promise<PeekResult>) => Promise<LastPlan | null>
+  find: (peek: (key: string) => Promise<PeekResult>, keep?: string | null) => Promise<LastPlan | null>
+  /**
+   * Haalt de verwijzing naar dit document uit de lijst (#106). Geeft false als dat niet lukte.
+   * Via list() en het id uit de lijst: de vorm van het id is van @binnenzak/core, niet van de app.
+   */
+  forget: (documentId: string) => Promise<boolean>
   /**
    * Wist de lijst van deze app. Gooit bij een opslagfout (een RecentError, zonder inhoud).
    * Waarom niet stil inslikken: bij "Gegevens van dit toestel wissen" mag de app dan niet melden
@@ -89,7 +101,15 @@ export function useRecentPlans(shared: boolean): RecentPlans {
       remember: (documentId) => {
         void recent.add({ kind: 'indexeddb', key: documentId }).catch(() => {})
       },
-      find: (peek) => findLastPlan(recent, peek, handle.mode()),
+      find: (peek, keep) => findLastPlan(recent, peek, handle.mode(), keep),
+      forget: async (documentId) => {
+        try {
+          for (const ref of await recent.list()) if (ref.key === documentId) await recent.remove(ref.id)
+          return true
+        } catch {
+          return false
+        }
+      },
       clear: () => recent.clear(),
     }),
     [recent, handle],
