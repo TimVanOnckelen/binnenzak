@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -14,6 +15,7 @@ import {
   metaCsp,
   parseCsp,
   valideerSecurityHeaders,
+  verbodenLiveHeaders,
   vergelijkHeaders,
 } from './security-headers.mjs'
 
@@ -159,6 +161,52 @@ describe('controleerLive', () => {
   })
 })
 
+// #110, review: L2 moet ook falen op headers die live extra meekomen. Een Bunny-functie of een
+// vergeten Edge Rule kan een cookie, een rapportage-eindpunt of een preconnect toevoegen; dat zit
+// niet in het headersbestand, dus H3/H4 van de site-guard zien het niet, en een NEL-rapport of
+// een preconnect verschijnt niet als verzoek in Playwright (L3).
+describe('verbodenLiveHeaders en controleerLive met streng', () => {
+  const config = valideerSecurityHeaders({ headers: GELDIG.headers })
+  const met = (extra) => async () => new Response('', { status: 200, headers: { ...config.headers, ...extra } })
+
+  it.each([
+    ['Set-Cookie', '__bunny=abc; Path=/'],
+    ['NEL', '{"report_to":"x","max_age":1}'],
+    ['Report-To', '{"group":"x","endpoints":[{"url":"https://r.example.org"}]}'],
+    ['Reporting-Endpoints', 'x="https://r.example.org"'],
+    ['Link', '<https://x.example.org>; rel=preconnect'],
+    ['Refresh', '0; url=https://x.example.org'],
+    ['Access-Control-Allow-Origin', '*'],
+    ['Access-Control-Allow-Credentials', 'true'],
+    ['Content-Security-Policy-Report-Only', "default-src 'none'; report-uri https://r.example.org"],
+    ['Clear-Site-Data', '"cookies"'],
+  ])('streng: %s live faalt, met naam en pad maar zonder waarde', async (naam, waarde) => {
+    const fouten = await controleerLive('https://site.binnenzak.example', { config, paden: ['/'], fetch: met({ [naam]: waarde }), streng: true })
+    expect(fouten.some((f) => f.startsWith(`/ ${naam.toLowerCase()}: verboden`))).toBe(true)
+    // Geen waarde, geen host uit de header in de CI-log.
+    expect(fouten.join('\n')).not.toContain(waarde)
+    expect(fouten.join('\n')).not.toMatch(/example\.org/)
+  })
+
+  it('streng: zonder extra headers is het groen', async () => {
+    expect(await controleerLive('https://site.binnenzak.example', { config, paden: ['/'], fetch: met({}), streng: true })).toEqual([])
+  })
+
+  it('streng: gewone CDN-headers (server, cdn-cache, date, etag) zijn geen fout', async () => {
+    const extra = { Server: 'BunnyCDN-DE1', 'CDN-Cache': 'HIT', ETag: '"x"', 'Last-Modified': 'Tue, 15 Dec 2026 10:00:00 GMT' }
+    expect(await controleerLive('https://site.binnenzak.example', { config, paden: ['/'], fetch: met(extra), streng: true })).toEqual([])
+  })
+
+  it('zonder streng blijft de controle van de app zoals voorheen', async () => {
+    expect(await controleerLive('https://app.binnenzak.example', { config, paden: ['/'], fetch: met({ 'Set-Cookie': 'a=b' }) })).toEqual([])
+  })
+
+  it('verbodenLiveHeaders kijkt naar namen, ongeacht hoofdletters', () => {
+    const h = new Headers({ 'set-cookie': 'a=b', LINK: '</x>; rel=preload', 'X-Frame-Options': 'DENY' })
+    expect(verbodenLiveHeaders(h)).toEqual(['link', 'set-cookie'])
+  })
+})
+
 // Tweede laag (#2, review): ontbreekt de Edge Rule met de CSP, dan moet de meta-CSP in de
 // build nog altijd connect-src, script-src en de rest afdwingen (architectuur §8.1).
 const VOLLEDIG =
@@ -233,7 +281,7 @@ describe('leesArgumenten (--config, #110)', () => {
 
   it('zonder --config: het bestand van de app, zoals voorheen', () => {
     const a = leesArgumenten(['--controleer', 'https://x.example', '--pad', '/a.svg'], ROOT)
-    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json' })
+    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false })
   })
 
   it('met --config: het opgegeven bestand, relatief tegenover de werkmap', () => {
@@ -250,8 +298,24 @@ describe('leesArgumenten (--config, #110)', () => {
     ['een onbekende optie', ['--controleer', 'https://x.example', '--zomaar']],
     ['--pad zonder waarde', ['--controleer', 'https://x.example', '--pad']],
     ['geen --controleer en geen --build', ['--config', 'a.json']],
+    ['--streng twee keer', ['--streng', '--streng', '--controleer', 'https://x.example']],
+    ['--streng met --build (geen live antwoord om te controleren)', ['--streng', '--build', 'dist/index.html']],
   ])('weigert %s', (_naam, args) => {
     expect(() => leesArgumenten(args, ROOT)).toThrow(ConfigFout)
+  })
+
+  it('--streng zet de live denylist aan, zonder waarde', () => {
+    const a = leesArgumenten(['--config', 'hosting/site-security-headers.json', '--streng', '--controleer', 'https://x.example'], ROOT)
+    expect(a.streng).toBe(true)
+    expect(a.basis).toBe('https://x.example')
+  })
+
+  it('L2 in deploy-site.yml draait met --streng (anders valt de live denylist stil weg)', () => {
+    const yml = readFileSync(join(ROOT, '.github', 'workflows', 'deploy-site.yml'), 'utf8')
+    const regel = yml.split('\n').find((r) => r.includes('scripts/security-headers.mjs') && r.includes('--controleer'))
+    expect(regel).toBeDefined()
+    expect(regel).toMatch(/--config hosting\/site-security-headers\.json/)
+    expect(regel).toMatch(/\s--streng\s/)
   })
 
   it('vergelijkHeaders noemt het juiste bestand in de melding', () => {

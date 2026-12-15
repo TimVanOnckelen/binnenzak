@@ -332,7 +332,7 @@ Maak de environment `site-production` aan vóór de eerste run (*Settings → En
 
 1. Audit, lint, tests, privacy-guard op de bron, build, site-guard (bron, build en headers) en de browsertests van de site (E1 tot E7).
 2. Upload met `scripts/bunny-upload.sh apps/site/dist`: eerst alles wat geen HTML is, dan de pagina's, `index.html` als laatste. Niets wordt verwijderd.
-3. Job `controle-live`: L1 (de live `index.html` is de build, tot 10 minuten wachten), L2 (de headers van `/`, `/index.html`, `/privacy.html`, het CSS-bestand en `/favicon.svg` zijn exact die van `hosting/site-security-headers.json`), L3 (Chrome opent elke pagina en faalt bij één verzoek buiten de eigen host of een CSP-fout) en, zodra `SITE_URL` = `https://binnenzak.be`, L4 (301 van `www`, `http` → `https`).
+3. Job `controle-live`: L1 (de live `index.html` is de build, tot 10 minuten wachten), L2 (de headers van `/`, `/index.html`, `/privacy.html`, het CSS-bestand en `/favicon.svg` zijn exact die van `hosting/site-security-headers.json`, en met `--streng` komt er geen verboden extra header mee: `Set-Cookie`, `NEL`, `Report-To`, `Reporting-Endpoints`, `Link`, `Refresh`, `Access-Control-Allow-*`, `Content-Security-Policy-Report-Only`, `Clear-Site-Data`; faalt L2 daarop, zet dan de Bunny-functie of Edge Rule uit die de header toevoegt, bv. Bunny Shield, een bot-challenge of de CORS-optie), L3 (Chrome opent elke pagina en faalt bij één verzoek buiten de eigen host, een CSP-fout of een cookie in de browser na het laden) en, zodra `SITE_URL` = `https://binnenzak.be`, L4 (301 van `www`, `http` → `https`).
 
 ### 10.9 Rollback
 

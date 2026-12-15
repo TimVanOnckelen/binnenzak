@@ -210,10 +210,10 @@ jobs:
           echo "::error::$SITE_URL/index.html is niet gelijk aan de build. Herschrijft Bunny de HTML (Optimizer), of wijst het domein nog niet naar de Pull Zone van de site? Zie docs/hosting/bunny.md §10."
           exit 1
 
-      - name: "L2: live security-headers gelijk aan hosting/site-security-headers.json"
+      - name: "L2: live security-headers gelijk aan hosting/site-security-headers.json, geen verboden extra headers"
         env:
           CSS: ${{ needs.build-en-upload.outputs.css }}
-        run: node scripts/security-headers.mjs --config hosting/site-security-headers.json --controleer "$SITE_URL" --pad /privacy.html --pad "$CSS" --pad /favicon.svg
+        run: node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer "$SITE_URL" --pad /privacy.html --pad "$CSS" --pad /favicon.svg
 
       - name: Dependencies installeren (voor Playwright)
         run: npm ci

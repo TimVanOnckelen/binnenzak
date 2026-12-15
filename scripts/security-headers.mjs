@@ -6,7 +6,12 @@
 //
 //   node scripts/security-headers.mjs --controleer https://app.binnenzak.be [--pad /assets/x.js]...
 //   node scripts/security-headers.mjs --build dist/index.html
-//   node scripts/security-headers.mjs --config hosting/site-security-headers.json --controleer https://binnenzak.be
+//   node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer https://binnenzak.be
+//
+// --streng (#110, review): faalt ook op headers die live extra meekomen en die ADR-0014 punt 1
+// en 3 uitsluiten (cookies, rapportage-eindpunten, preconnect/doorverwijzing, CORS). Waarom
+// opt-in: de app had die controle niet; ze daar aanzetten hoort in een eigen issue, zodat een
+// deploy van de app niet onverwacht rood wordt.
 //
 // --config (#110): de publieke website heeft een eigen headersbestand (ADR-0014). Zonder --config
 // is het altijd hosting/security-headers.json van de app, zoals voorheen.
@@ -196,13 +201,44 @@ export function vergelijkHeaders(verwacht, ontvangen, bron = 'hosting/security-h
 }
 
 /**
+ * Headers die live nooit mogen meekomen bij --streng (ADR-0014 punt 1 en 3, ADR-0001).
+ *
+ * Waarom een denylist naast de vergelijking: vergelijkHeaders kijkt alleen of de verwachte
+ * headers er zijn. Een extra Edge Rule of een Bunny-functie (Shield, bot-challenge, CORS-optie)
+ * kan headers toevoegen die niet in het bestand staan, dus de site-guard (H3/H4) ziet ze niet:
+ * - Set-Cookie: de bezoeker bewaart een cookie, terwijl /privacy.html "geen cookies" belooft;
+ * - NEL, Report-To, Reporting-Endpoints, Content-Security-Policy-Report-Only: de browser stuurt
+ *   rapporten (IP, URL, tijdstip) naar een eindpunt buiten de pagina, en dat verkeer verschijnt
+ *   niet als verzoek van de pagina in Playwright (L3);
+ * - Link (preconnect/preload) en Refresh: verkeer of een doorverwijzing naar een andere host
+ *   zonder dat de HTML het toont;
+ * - Access-Control-Allow-*: de site heeft geen CORS nodig, en het opent bronnen voor andere sites;
+ * - Clear-Site-Data: hoort niet bij een site zonder opslag, en is dezelfde lijst als H4.
+ * Bewust een denylist en geen allowlist: een CDN stuurt altijd eigen headers (Server, CDN-Cache,
+ * Date, ETag), die we niet kunnen opsommen zonder bij elke wijziging van Bunny rood te worden.
+ */
+const VERBODEN_LIVE = /^(set-cookie|nel|report-to|reporting-endpoints|link|refresh|access-control-allow-.*|content-security-policy-report-only|clear-site-data)$/
+
+/** Namen (kleine letters, gesorteerd) van de verboden headers in een Headers-object. */
+export function verbodenLiveHeaders(ontvangen) {
+  const namen = new Set()
+  for (const naam of ontvangen.keys()) {
+    const klein = naam.toLowerCase()
+    if (VERBODEN_LIVE.test(klein)) namen.add(klein)
+  }
+  // Set-Cookie staat in fetch apart; keys() toont het, maar voor de zekerheid ook getSetCookie().
+  if (typeof ontvangen.getSetCookie === 'function' && ontvangen.getSetCookie().length) namen.add('set-cookie')
+  return [...namen].sort()
+}
+
+/**
  * Haalt elk pad op bij de live site en vergelijkt headers en Cache-Control.
  * Volgt geen redirects: een redirect naar een andere host zou anders de headers van die
  * host controleren.
  */
 export async function controleerLive(
   basis,
-  { config = laadSecurityHeaders(), paden = ['/', '/index.html'], fetch: f = fetch, bron = 'hosting/security-headers.json' } = {},
+  { config = laadSecurityHeaders(), paden = ['/', '/index.html'], fetch: f = fetch, bron = 'hosting/security-headers.json', streng = false } = {},
 ) {
   let url
   try {
@@ -220,6 +256,8 @@ export async function controleerLive(
       continue
     }
     const afwijkingen = vergelijkHeaders(config.headers, res.headers, bron)
+    // Alleen de naam: de waarde van een cookie of rapportage-eindpunt hoort niet in een CI-log.
+    if (streng) for (const naam of verbodenLiveHeaders(res.headers)) afwijkingen.push(`${naam}: verboden header (ADR-0014), zet de Bunny-functie of Edge Rule uit`)
     for (const a of afwijkingen) fouten.push(`${pad} ${a}`)
     if (afwijkingen.length) {
       // Diagnose: alleen headernamen plus de server- en cachestatus, geen andere waarden.
@@ -239,6 +277,7 @@ export async function controleerLive(
 }
 
 const MET_WAARDE = new Set(['--controleer', '--build', '--pad', '--config'])
+const ZONDER_WAARDE = new Set(['--streng'])
 
 /**
  * Leest de opdrachtregel. Strikt: een onbekende of dubbele optie, of een optie zonder waarde,
@@ -251,6 +290,11 @@ export function leesArgumenten(args, cwd = process.cwd()) {
   const paden = []
   for (let i = 0; i < args.length; i++) {
     const optie = args[i]
+    if (ZONDER_WAARDE.has(optie)) {
+      if (optie in enkel) throw new ConfigFout(`${optie} staat er twee keer`)
+      enkel[optie] = true
+      continue
+    }
     if (!MET_WAARDE.has(optie)) throw new ConfigFout(`onbekende optie of argument op positie ${i + 1}`)
     const waarde = args[i + 1]
     if (waarde === undefined || waarde.startsWith('--')) throw new ConfigFout(`${optie} vraagt een waarde`)
@@ -265,7 +309,7 @@ export function leesArgumenten(args, cwd = process.cwd()) {
   const controleer = enkel['--controleer']
   const build = enkel['--build']
   if ((controleer === undefined) === (build === undefined)) {
-    throw new ConfigFout('gebruik: [--config bestand.json] --controleer https://host [--pad /pad]... of --build dist/index.html')
+    throw new ConfigFout('gebruik: [--config bestand.json] [--streng] --controleer https://host [--pad /pad]... of --build dist/index.html')
   }
   let configPad = HEADERS_PAD
   let bron = 'hosting/security-headers.json'
@@ -274,8 +318,13 @@ export function leesArgumenten(args, cwd = process.cwd()) {
     configPad = resolve(cwd, enkel['--config'])
     bron = relative(cwd, configPad).split(sep).join('/')
   }
-  if (build !== undefined) return { modus: 'build', bestand: build, paden, configPad, bron }
-  return { modus: 'controleer', basis: controleer, paden, configPad, bron }
+  const streng = enkel['--streng'] === true
+  if (build !== undefined) {
+    // --streng gaat over live antwoorden; bij --build zou het stil niets doen.
+    if (streng) throw new ConfigFout('--streng hoort bij --controleer, niet bij --build')
+    return { modus: 'build', bestand: build, paden, configPad, bron }
+  }
+  return { modus: 'controleer', basis: controleer, paden, configPad, bron, streng }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -299,7 +348,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         console.log('security-headers: de build heeft de volledige meta-CSP vóór het eerste script.')
       }
     } else {
-      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], bron: a.bron })
+      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], bron: a.bron, streng: a.streng })
       if (fouten.length) {
         for (const f of fouten) console.error(`security-headers: ${f}`)
         console.error(`security-headers: de live headers wijken af van ${a.bron}. Pas de Edge Rules aan volgens docs/hosting/bunny.md.`)

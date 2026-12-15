@@ -76,7 +76,7 @@ describe('deploy-site.yml (T12)', () => {
     const blok = jobBlok('controle-live')
     expect(blok).toMatch(/needs: build-en-upload/)
     expect(blok).toContain('sha256sum') // L1
-    expect(blok).toContain('--config hosting/site-security-headers.json --controleer') // L2
+    expect(blok).toContain('--config hosting/site-security-headers.json --streng --controleer') // L2, met de live denylist
     expect(blok).toContain('npm run e2e:site') // L3
     expect(blok).toContain('SITE_URL') // L3 met de live site
     expect(blok).toContain('https://www.binnenzak.be/privacy.html') // L4

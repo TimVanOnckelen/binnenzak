@@ -362,8 +362,8 @@ Codes van de site-guard: zie §8.2.
 | # | Test |
 |---|---|
 | L1 | De live `index.html` is gelijk aan de build (SHA-256), met wachten tot 10 minuten (cache 5 minuten) |
-| L2 | `node scripts/security-headers.mjs --config hosting/site-security-headers.json --controleer "$SITE_URL" --pad /privacy.html --pad /assets/<css>` : de headers zijn exact gelijk aan het bestand |
-| L3 | Playwright (Chrome van de runner) opent elke pagina op `$SITE_URL` en faalt bij één verzoek naar een andere host dan die van `$SITE_URL`, en bij een CSP-fout in de console |
+| L2 | `node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer "$SITE_URL" --pad /privacy.html --pad /assets/<css>` : de headers zijn exact gelijk aan het bestand, en er komt live geen verboden extra header mee (`Set-Cookie`, `NEL`, `Report-To`, `Reporting-Endpoints`, `Link`, `Refresh`, `Access-Control-Allow-*`, `Content-Security-Policy-Report-Only`, `Clear-Site-Data`); de melding noemt alleen pad en headernaam |
+| L3 | Playwright (Chrome van de runner) opent elke pagina op `$SITE_URL` en faalt bij één verzoek naar een andere host dan die van `$SITE_URL`, bij een CSP-fout in de console, en als de browser na het laden een cookie heeft (alleen het aantal wordt gemeld) |
 | L4 | Zodra `SITE_URL` = `https://binnenzak.be`: `https://www.binnenzak.be/privacy.html` geeft **301** met `Location: https://binnenzak.be/privacy.html`, en `http://binnenzak.be/` stuurt door naar `https://` |
 
 ## 13. Acceptatie van deze spec
