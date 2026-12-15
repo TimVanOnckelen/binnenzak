@@ -2,9 +2,11 @@
  * Recente verwijzingen voor het startscherm (#103, spec docs/specs/startscherm.md §4–§6, §9–§11).
  *
  * Een verwijzing is bewust alleen `{ id, v, app, kind, key, at }`: geen titel, geen bestandsnaam,
- * geen inhoud (B-22, spec §4.3). Daardoor bevat de lijst geen persoonsgegevens en hoeft ze niet
- * met de toestelsleutel versleuteld te worden (ADR-0004, B-30, spec §5.2). Bestandshandles worden
- * in v1 niet bewaard (ADR-0015): `kind` kent alleen `indexeddb`.
+ * geen inhoud (B-22, spec §4.3). Daardoor bevat de lijst geen inhoud of namen, alleen een beperkt
+ * gebruiksgegeven (`at`), en wordt ze niet met de toestelsleutel versleuteld: zo kan het startscherm
+ * ze lezen zonder ontgrendelde sleutel. Die uitzondering op ADR-0004 staat in B-30, spec §5.2 en
+ * docs/specs/versleuteling.md §3.5 en §12. Een nieuw veld met inhoud of namen vraagt versleuteling.
+ * Bestandshandles worden in v1 niet bewaard (ADR-0015): `kind` kent alleen `indexeddb`.
  *
  * Privacy (ADR-0001): de module praat alleen met IndexedDB in deze browser. Logs en fouten
  * bevatten een vaste bewerking en een foutnaam uit de allowlist van `safeErrorName`, nooit een

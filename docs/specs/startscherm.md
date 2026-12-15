@@ -8,7 +8,7 @@
 
 - Het startscherm verschijnt als er geen plan open is. Het biedt "Nieuw plan", "Plan openen (bestand)", "Verder met je laatste plan" (alleen als dat kan), "Voorbeeld bekijken" en later sjablonen van de organisatie.
 - Een **recente verwijzing** is een klein record in IndexedDB `binnenzak-recent`, met alleen: een id, de app, de soort verwijzing, een sleutel (een UUID) en een tijdstip. **Geen titel, geen bestandsnaam, geen inhoud.** De titel die het startscherm toont, leest de app uit het document zelf, op het moment van tonen.
-- Daardoor bevat de lijst geen persoonsgegevens en hoeft ze niet apart versleuteld te worden. Dat is ook de tussenoplossing zolang #12 niet op `main` staat: er is niets om te versleutelen.
+- Daardoor bevat de lijst geen inhoud en geen namen, alleen een beperkt gebruiksgegeven (het tijdstip, §4.2), en wordt ze niet apart versleuteld. Die uitzondering op ADR-0004 staat ook in `versleuteling.md` §1.2, §3.5 en §12 (§5.2).
 - In de modus `shared` opent de module IndexedDB niet eens. De lijst is altijd leeg en de knop "Verder met je laatste plan" bestaat niet.
 - **Geen netwerkverkeer, geen nieuwe dependency, niets naar onze servers** (§9).
 - Bestandshandles (File System Access API) bewaren we in v1 **niet**: een handle bevat een leesbare bestandsnaam en kan niet versleuteld worden, wat botst met ADR-0004. ADR-0015 (aanvaard) legt dat vast; later kan alleen een nieuwe ADR dat veranderen (§7.3).
@@ -198,7 +198,9 @@ Een later `kind` waarbij de titel niet lokaal leesbaar is (`connector`), vraagt 
 
 ### 5.2 Versleuteling (ADR-0004)
 
-De lijst wordt **niet** apart versleuteld, omdat ze geen inhoud of persoonsgegevens bevat (§4.2). Dat volgt dezelfde regel als de meta in `versleuteling.md` §3.5 ("alleen ID's en vlaggen blijven onversleuteld").
+De lijst wordt **niet** apart versleuteld: ze bevat geen inhoud en geen namen, en het enige gebruiksgegeven is het tijdstip `at` (§4.2). Dat is een uitzondering op "de toestelsleutel versleutelt alle lokale opslag" (ADR-0004). Ze staat, met de velden en de reden, in [`versleuteling.md`](versleuteling.md) §1.2 punt 8, §3.5 en §12 (DPIA, #32), zodat wie de versleutelingsspec leest ze niet mist.
+
+**Restrisico:** wie een kopie van het browserprofiel heeft (back-up, gestolen schijf), leest per app tot 10 document-UUID's met het tijdstip waarop ze laatst geopend of aangemaakt werden. Dat verraadt wanneer op dit toestel met welk plan gewerkt werd, niet wat erin staat of over wie het gaat. De DPO beoordeelt dat in de DPIA.
 
 **Zolang #12 niet op `main` staat:** niets verandert. Er is geen titel om te versleutelen. De documenten zelf staan tot #12 onversleuteld in `binnenzak-<app>`, zoals vandaag.
 
@@ -319,7 +321,7 @@ Niet in B-06, maar gedraagt zich zoals WebKit (geen File System Access API). In 
 
 > Deze paragraaf mag letterlijk in de IT-handleiding (#26) en de DPIA (#32).
 
-**Welke gegevens.** Om "Verder met je laatste plan" te kunnen aanbieden, onthoudt binnenzak per app hoogstens 10 verwijzingen naar documenten die op het toestel staan. Een verwijzing bevat alleen: de naam van de app (bv. `gezinsplan`), de soort verwijzing, een willekeurige code die het document op het toestel aanwijst, en het tijdstip waarop het document laatst geopend werd. Ze bevat **geen titel, geen bestandsnaam, geen namen en geen inhoud**.
+**Welke gegevens.** Om "Verder met je laatste plan" te kunnen aanbieden, onthoudt binnenzak per app hoogstens 10 verwijzingen naar documenten die op het toestel staan. Een verwijzing bevat alleen: de naam van de app (bv. `gezinsplan`), de soort verwijzing, een willekeurige code die het document op het toestel aanwijst, en het tijdstip waarop het document laatst geopend werd. Ze bevat **geen titel, geen bestandsnaam, geen namen en geen inhoud**. De lijst is **niet versleuteld**: wie een kopie van het browserprofiel heeft, kan zien wanneer op dit toestel met welk document gewerkt werd, maar niet wat erin staat (zie ook `versleuteling.md` §12).
 
 **Waar.** In de browser, in de IndexedDB-database `binnenzak-recent` van de origin van binnenzak. Niet op een server: er komt geen netwerkverkeer bij, en binnenzak ontvangt deze gegevens nooit (ADR-0001).
 
@@ -353,8 +355,8 @@ Niet in B-06, maar gedraagt zich zoals WebKit (geen File System Access API). In 
 
 ## 11. Beveiligingsoverwegingen
 
-- **Geen persoonsgegevens in de lijst** (§4.2) is de belangrijkste maatregel. De validatie van `key` als UUID en van `app` als patroon zorgt dat er ook door een bug geen naam in kan.
-- **Andere code op dezelfde origin** (de launcher, een andere app, of een XSS-aanval) kan de lijst lezen. Dat is aanvaardbaar omdat ze niets gevoeligs bevat; tegen XSS beschermen de CSP en de sanitizer (versleuteling §1.2 punt 2).
+- **Geen inhoud en geen namen in de lijst** (§4.2) is de belangrijkste maatregel; het tijdstip blijft een beperkt gebruiksgegeven (§5.2). De validatie van `key` als UUID en van `app` als patroon zorgt dat er ook door een bug geen naam in kan.
+- **Andere code op dezelfde origin** (de launcher, een andere app, of een XSS-aanval) kan de lijst lezen. Dat is aanvaardbaar omdat ze geen inhoud of namen bevat; tegen XSS beschermen de CSP en de sanitizer (versleuteling §1.2 punt 2).
 - **Gedeeld toestel:** fail-closed. Is de modus onzeker, dan beslist `resolveDevicePolicy` (#13) al voor `shared`; de module leest alleen het resultaat.
 - **Tijdstippen** verraden gebruik. Daarom alleen lokaal, en niet bij elke autosave bijgewerkt (§4.4). Afronden op de minuut overwogen en verworpen: dan is de volgorde van twee plannen uit dezelfde minuut niet meer te bepalen, en de winst is klein.
 - **Geen eigen cryptografie:** de module versleutelt niets. Komt er ooit een veld met persoonsgegevens, dan via `encryptRecord` van #12 (WebCrypto), niet zelf.
