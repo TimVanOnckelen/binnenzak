@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FormatError, isValidEnvelope, writeEnvelope, type Envelope } from '@binnenzak/core'
+import { FormatError, isValidEnvelope, runMigrations, writeEnvelope, type Envelope } from '@binnenzak/core'
 import { ajvPayloadValid, ajvValidate, fixture, fixtures, fixturesIn } from '../../../../packages/core/src/testkit'
 import {
   CURRENT_SCHEMA_VERSION,
@@ -7,6 +7,7 @@ import {
   importDsl,
   importGpl,
   isValidPayloadV2,
+  isValidPayloadV3,
   legacyPlanToEnvelope,
   migrate,
   newDocumentMeta,
@@ -19,6 +20,7 @@ import {
   type OpenedPlan,
 } from './gezinsplan'
 import { normalizePlan } from '../model'
+import { setPositionIn } from '../positions'
 import type { FamilyPlan } from '../types'
 
 // Spec docs/specs/bestandsformaat.md §11. Elk geval verwijst naar zijn nummer.
@@ -49,6 +51,17 @@ function allIds(payload: unknown): string[] {
   return out
 }
 
+/** Alle `x`- en `y`-velden van aspecten, op elk niveau (spec mindmap-bewerken.md §3.2). */
+function positionKeys(payload: unknown): string[] {
+  const out: string[] = []
+  const walk = (a: Record<string, unknown>, path: string) => {
+    for (const k of ['x', 'y']) if (Object.prototype.hasOwnProperty.call(a, k)) out.push(`${path}.${k}`)
+    ;((a.subAspects as Record<string, unknown>[] | undefined) ?? []).forEach((s, i) => walk(s, `${path}.subAspects[${i}]`))
+  }
+  ;((payload as { aspects: Record<string, unknown>[] }).aspects ?? []).forEach((a, i) => walk(a, `aspects[${i}]`))
+  return out
+}
+
 const codeOf = (fn: () => unknown): string | undefined => {
   try {
     fn()
@@ -65,7 +78,9 @@ describe('§11.1 en §11.2 payloadschema: Ajv en de runtime-validatie zijn het e
   it.each(jsonFixtures.map((f) => [f.name, f] as const))('%s', (_, f) => {
     const env = parse(f.text)
     if (env.app !== 'gezinsplan' || env.encryption || !env.payload) return
+    // Elke versie tegen elke fixture: zo vergelijkt de test ook een v3-payload met het v2-schema.
     expect(isValidPayloadV2(env.payload)).toBe(ajvValidate.gezinsplanV2(env.payload))
+    expect(isValidPayloadV3(env.payload)).toBe(ajvValidate.gezinsplanV3(env.payload))
   })
 
   it('ook op gemuteerde payloads', () => {
@@ -91,16 +106,56 @@ describe('§11.1 en §11.2 payloadschema: Ajv en de runtime-validatie zijn het e
       p((c) => { delete (c as Record<string, unknown>).aspects }),
       p((c) => { c.aspects = {} as never }),
     ]
-    for (const v of variants) expect(isValidPayloadV2(v), JSON.stringify(v).slice(0, 160)).toBe(ajvValidate.gezinsplanV2(v))
+    for (const v of variants) {
+      expect(isValidPayloadV2(v), JSON.stringify(v).slice(0, 160)).toBe(ajvValidate.gezinsplanV2(v))
+      expect(isValidPayloadV3(v), JSON.stringify(v).slice(0, 160)).toBe(ajvValidate.gezinsplanV3(v))
+    }
+  })
+
+  it('ook op gemuteerde posities in versie 3 (spec mindmap-bewerken.md §15.1 punt 1)', () => {
+    type A = Record<string, unknown> & { subAspects?: A[] }
+    const base = parse(fixture('geldig/plan-v3.binnenzak').text).payload as { aspects: A[] }
+    const p = (f: (c: { aspects: A[] }) => void) => {
+      const c = structuredClone(base)
+      f(c)
+      return c
+    }
+    const third = (fields: Record<string, unknown>) =>
+      p((c) => { c.aspects[0].subAspects![0].subAspects = [{ id: '00000000-0000-4000-8000-0000000001ff', title: '', color: '#000000', details: [], ...fields }] })
+    const variants: [string, unknown, boolean][] = [
+      ['de fixture zelf', base, true],
+      ['x als string', p((c) => { c.aspects[0].x = '420' }), false],
+      ['x zonder y', p((c) => { delete c.aspects[0].y }), false],
+      ['y zonder x', p((c) => { delete c.aspects[0].x }), false],
+      ['x: 5001', p((c) => { c.aspects[0].x = 5001 }), false],
+      ['x: -5001', p((c) => { c.aspects[0].x = -5001 }), false],
+      ['x: 5000 en y: -5000', p((c) => { c.aspects[0].x = 5000; c.aspects[0].y = -5000 }), true],
+      ['x: 1.5', p((c) => { c.aspects[0].x = 1.5 }), false],
+      ['x: null', p((c) => { c.aspects[0].x = null }), false],
+      ['x en y weg', p((c) => { delete c.aspects[0].x; delete c.aspects[0].y }), true],
+      ['positie op een subonderdeel', p((c) => { c.aspects[0].subAspects![0].x = -1 }), true],
+      ['halve positie op een subonderdeel', p((c) => { delete c.aspects[0].subAspects![0].y }), false],
+      ['positie op een derde niveau', third({ x: 3, y: 4 }), true],
+      ['ongeldige positie op een derde niveau', third({ x: 3.5, y: 4 }), false],
+      ['halve positie op een derde niveau', third({ y: 4 }), false],
+      ['width blijft een getal', p((c) => { c.aspects[0].width = 12.5 }), true],
+    ]
+    for (const [name, v, expected] of variants) {
+      expect(ajvValidate.gezinsplanV3(v), name).toBe(expected)
+      expect(isValidPayloadV3(v), name).toBe(expected)
+    }
   })
 })
 
-describe('§11.3 migrate(1, payload) op elk oud bestand', () => {
-  it.each(fixturesIn('oud').map((f) => [f.name, f] as const))('%s wordt een geldige v2 met unieke UUID\'s', (_, f) => {
+describe('§11.3 migrate(n, payload) op elk oud bestand', () => {
+  it.each(fixturesIn('oud').map((f) => [f.name, f] as const))('%s wordt een geldige v3 met unieke UUID\'s en zonder oude x/y', (_, f) => {
     const env = parse(f.text)
-    expect(ajvValidate.gezinsplanV1(env.payload)).toBe(true)
-    const out = migrate(1, env.payload, counterIds())
-    expect(ajvValidate.gezinsplanV2(out), JSON.stringify(ajvValidate.gezinsplanV2.errors)).toBe(true)
+    // Elk oud bestand is geldig tegen het schema van zijn eigen versie.
+    expect(ajvPayloadValid(env)).toBe(true)
+    expect(env.schemaVersion).toBeLessThan(CURRENT_SCHEMA_VERSION)
+    const out = migrate(env.schemaVersion, env.payload, counterIds())
+    expect(ajvValidate.gezinsplanV3(out), JSON.stringify(ajvValidate.gezinsplanV3.errors)).toBe(true)
+    expect(positionKeys(out)).toEqual([])
     const ids = allIds(out)
     expect(ids.every((id) => UUID.test(id))).toBe(true)
     expect(new Set(ids).size).toBe(ids.length)
@@ -132,20 +187,89 @@ describe('§11.3 migrate(1, payload) op elk oud bestand', () => {
   })
 })
 
-describe('§11.4 migrate() is idempotent op een v2-payload', () => {
+describe('§11.4 migrate() is idempotent op een payload van de huidige versie', () => {
   // Versleutelde fixtures openen pas na de zin (versleuteling.md §5.5); die test format/versleuteling.test.ts.
   it.each(fixturesIn('geldig').filter((f) => f.name !== 'geldig/andere-app.binnenzak' && !f.name.startsWith('geldig/versleuteld')).map((f) => [f.name, f] as const))(
     '%s',
     (_, f) => {
-      const payload = parse(f.text).payload
+      const env = parse(f.text)
+      const payload = env.payload
       expect(migrate(CURRENT_SCHEMA_VERSION, payload)).toBe(payload)
-      // Ook de stap 1 -> 2 zelf verandert een geldige v2-payload niet.
-      expect(migrate(1, payload, counterIds())).toEqual(payload)
+      // Ook de stap 1 -> 2 zelf verandert een geldige v2-payload niet: de keten vanaf 1 geeft
+      // hetzelfde als die vanaf 2.
+      if (env.schemaVersion === 2) expect(migrate(1, payload, counterIds())).toEqual(migrate(2, payload, counterIds()))
     },
   )
   it('twee keer migreren geeft hetzelfde als één keer', () => {
     const once = migrate(1, parse(fixture('oud/oude-ids.binnenzak').text).payload, counterIds())
     expect(migrate(1, once, counterIds())).toEqual(once)
+  })
+})
+
+describe('migratie 2 -> 3 (spec mindmap-bewerken.md §3.2, §15.1 punten 2 en 3)', () => {
+  const v2 = fixtures.filter((f) => f.name.endsWith('.binnenzak') && (f.group === 'geldig' || f.group === 'oud')).filter((f) => {
+    const env = parse(f.text)
+    return env.app === 'gezinsplan' && !env.encryption && env.schemaVersion === 2
+  })
+
+  it('er zijn v2-fixtures om te migreren, ook een met oude posities', () => {
+    expect(v2.map((f) => f.name)).toContain('oud/plan-v2-oude-posities.binnenzak')
+    expect(v2.length).toBeGreaterThan(3)
+  })
+
+  it.each(v2.map((f) => [f.name, f] as const))('%s wordt een geldige v3 zonder x/y', (_, f) => {
+    const payload = parse(f.text).payload
+    const before = structuredClone(payload)
+    const out = migrate(2, payload, counterIds())
+    expect(ajvValidate.gezinsplanV3(out), JSON.stringify(ajvValidate.gezinsplanV3.errors)).toBe(true)
+    expect(isValidPayloadV3(out)).toBe(true)
+    expect(positionKeys(out)).toEqual([])
+    // Puur: de invoer verandert niet.
+    expect(payload).toEqual(before)
+    // Idempotent: nog eens migreren vanaf 3 doet niets.
+    expect(migrate(3, out)).toBe(out)
+  })
+
+  it('behoudt width, height, onbekende velden en de volgorde, en maakt geen nieuwe id\'s', () => {
+    const payload = parse(fixture('oud/plan-v2-oude-posities.binnenzak').text).payload as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(positionKeys(payload).length).toBeGreaterThan(0)
+    const newId = vi.fn(counterIds())
+    const out = migrate(2, payload, newId) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(newId).not.toHaveBeenCalled()
+    expect(Object.keys(out.aspects[0])).toEqual(['id', 'title', 'color', 'width', 'height', 'details', 'subAspects', 'toekomstVeld'])
+    expect(out.aspects[0]).toMatchObject({ width: 320, height: 240, toekomstVeld: 'aspect' })
+    expect(out.aspects[0].subAspects[0].toekomstVeld).toBe('subaspect')
+    expect(allIds(out)).toEqual(allIds(payload))
+  })
+
+  it('een v2-payload zonder x/y komt er identiek uit', () => {
+    const payload = parse(fixture('geldig/leeg-plan.binnenzak').text).payload
+    expect(positionKeys(payload)).toEqual([])
+    expect(migrate(2, payload)).toEqual(payload)
+  })
+
+  it('een plan met oude posities opent als gemigreerd, zonder posities', () => {
+    const opened = openText(fixture('oud/plan-v2-oude-posities.binnenzak').text)
+    expect(opened.migratedFrom).toBe(2)
+    expect(opened.readOnly).toBe(false)
+    const written = parse(serializePlan(opened.plan, opened.meta))
+    expect(written.schemaVersion).toBe(3)
+    expect(positionKeys(written.payload)).toEqual([])
+  })
+
+  it('keten 1 -> 3: elk oud v1-bestand en elke import verliest zijn oude x/y', () => {
+    const legacy = { id: 'oud', familyMember: { id: 'm', name: 'Sam' }, aspects: [{ id: 'a', title: 'T', color: '#FF6B6B', x: 812.5, y: 377, details: [], subAspects: [{ id: 's', title: 'S', color: '#FF6B6B', x: 1, y: 2, details: [] }] }] }
+    for (const opened of [openLegacyPlan(legacy), openLegacyPlan(JSON.parse(fixture('import/autosave.json').text)), importGpl(fixture('import/plan.gpl').text), importDsl(fixture('import/plan.dsl.txt').text)]) {
+      expect(opened.migratedFrom).toBe(1)
+      const written = parse(serializePlan(opened.plan, opened.meta))
+      expect(ajvValidate.gezinsplanV3(written.payload)).toBe(true)
+      expect(positionKeys(written.payload)).toEqual([])
+    }
+  })
+
+  it('een app die alleen versie 2 kent, weigert een v3-payload te migreren (nieuwere-payload)', () => {
+    const payload = parse(fixture('geldig/plan-v3.binnenzak').text).payload
+    expect(codeOf(() => runMigrations(new Map(), 3, 2, payload, { newId: counterIds() }))).toBe('nieuwere-payload')
   })
 })
 
@@ -157,13 +281,23 @@ const roundTrip = (text: string, mutate?: (plan: FamilyPlan) => void) => {
 }
 
 describe('§11.5 round-trip zonder wijziging', () => {
-  it.each(['geldig/plan-v2.binnenzak', 'geldig/plan-v2-afbeelding.binnenzak', 'geldig/leeg-plan.binnenzak', 'geldig/onbekende-velden.binnenzak', 'geldig/history-200.binnenzak'])(
-    '%s geeft dezelfde JSON terug, behalve updatedAt',
+  it.each(['geldig/plan-v3.binnenzak', 'geldig/plan-v3-zonder-posities.binnenzak', 'geldig/onbekende-velden-v3.binnenzak'])(
+    '%s geeft dezelfde tekst terug',
     (name) => {
       const original = fixture(name).text
       const out = serializePlan(openText(original).plan, openText(original).meta)
       // Zelfs de tekst is gelijk: zelfde volgorde, zelfde inspringing.
       expect(out).toBe(original)
+    },
+  )
+
+  it.each(['geldig/plan-v2.binnenzak', 'geldig/plan-v2-afbeelding.binnenzak', 'geldig/leeg-plan.binnenzak', 'geldig/onbekende-velden.binnenzak', 'geldig/history-200.binnenzak'])(
+    '%s (versie 2) geeft dezelfde tekst als de gemigreerde envelop: alleen schemaVersion en de oude x/y verschillen',
+    (name) => {
+      const original = fixture(name).text
+      const env = parse(original)
+      const expected = writeEnvelope({ ...env, schemaVersion: 3, payload: migrate(2, env.payload) })
+      expect(serializePlan(openText(original).plan, openText(original).meta)).toBe(expected)
     },
   )
 })
@@ -187,10 +321,25 @@ describe('§11.6 onbekende velden blijven behouden na lezen, wijzigen en schrijv
     expect(written.comments[0]).toMatchObject({ toekomstVeld: true })
     expect(p.familyMember.name).toBe('Sam gewijzigd')
     expect(ajvValidate.envelope(written)).toBe(true)
-    expect(ajvValidate.gezinsplanV2(written.payload)).toBe(true)
+    expect(ajvValidate.gezinsplanV3(written.payload)).toBe(true)
     // Onbekende velden komen na de bekende (spec §2.2).
     expect(Object.keys(written).slice(-1)).toEqual(['toekomstVeld'])
     expect(Object.keys(p.aspects[0]).at(-1)).toBe('toekomstVeld')
+  })
+
+  it('onbekende-velden-v3: de onbekende velden blijven, ook na een verplaatsing (spec mindmap-bewerken.md §12)', () => {
+    const written = roundTrip(fixture('geldig/onbekende-velden-v3.binnenzak').text, (plan) => {
+      expect(setPositionIn(plan, plan.aspects[0].id, -300, 250)).toBe(true)
+      expect(setPositionIn(plan, plan.aspects[0].subAspects![0].id, 5, 6)).toBe(true)
+    })
+    const p = written.payload as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(p.aspects[0]).toMatchObject({ x: -300, y: 250, width: 320, height: 240, toekomstVeld: 'aspect' })
+    expect(p.aspects[0].subAspects[0]).toMatchObject({ x: 5, y: 6, toekomstVeld: 'subaspect' })
+    expect(p.aspects[0].details[0].toekomstVeld).toEqual(['detail'])
+    expect(p.toekomstVeld).toEqual({ niveau: 'payload' })
+    expect(written.toekomstVeld).toEqual({ niveau: 'envelop' })
+    expect(written.comments[0]).toMatchObject({ toekomstVeld: true })
+    expect(ajvValidate.gezinsplanV3(written.payload)).toBe(true)
   })
 
   it('ook onbekende payloadvelden met de naam id, createdAt of updatedAt', () => {
@@ -264,6 +413,21 @@ describe('§11.8 foutcodes zonder inhoud', () => {
     expect(everything).not.toContain(MARK)
   })
 
+  it('een markeertekst in een positieveld: het bestand opent zonder positie en niets in log of fout bevat ze (spec mindmap-bewerken.md §15.1 punt 15)', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const info = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const env = parse(fixture('geldig/plan-v3.binnenzak').text)
+    const payload = structuredClone(env.payload) as { aspects: Record<string, unknown>[] }
+    payload.aspects[0].x = MARK
+    payload.aspects[1].y = MARK
+    const opened = openText(JSON.stringify({ ...env, payload }))
+    expect(opened.plan.aspects[0].x).toBeUndefined()
+    expect(opened.plan.aspects[1].x).toBeUndefined()
+    const all = `${JSON.stringify(opened.plan)} ${serializePlan(opened.plan, opened.meta)} ${JSON.stringify([log.mock.calls, warn.mock.calls, info.mock.calls])}`
+    expect(all).not.toContain(MARK)
+  })
+
   it('te-groot, als bytes', () => {
     expect(codeOf(() => openBytes(new Uint8Array(30_000_001)))).toBe('te-groot')
   })
@@ -289,8 +453,9 @@ describe('§11.12 import van .gpl, DSL en het oude localStorage-plan', () => {
   const check = (opened: OpenedPlan) => {
     const written = parse(serializePlan(opened.plan, opened.meta))
     expect(ajvValidate.envelope(written)).toBe(true)
-    expect(ajvValidate.gezinsplanV2(written.payload), JSON.stringify(ajvValidate.gezinsplanV2.errors)).toBe(true)
-    expect(written.schemaVersion).toBe(2)
+    expect(ajvValidate.gezinsplanV3(written.payload), JSON.stringify(ajvValidate.gezinsplanV3.errors)).toBe(true)
+    expect(written.schemaVersion).toBe(3)
+    expect(positionKeys(written.payload)).toEqual([])
     return written
   }
 
@@ -399,8 +564,85 @@ describe('planToEnvelope', () => {
     const plan = normalizePlan({ id: 'x', familyMember: { id: 'm', name: '' }, aspects: [], createdAt: new Date(0), updatedAt: new Date(0) })
     const env = planToEnvelope(plan, newDocumentMeta())
     expect(isValidEnvelope(env)).toBe(true)
-    expect(ajvValidate.gezinsplanV2(env.payload)).toBe(true)
+    expect(ajvValidate.gezinsplanV3(env.payload)).toBe(true)
     expect(writeEnvelope(env).endsWith('\n')).toBe(true)
     expect(ajvPayloadValid(env)).toBe(true)
+  })
+})
+
+describe('posities in het plan (spec mindmap-bewerken.md §15.1)', () => {
+  const PLAN_V3 = fixture('geldig/plan-v3.binnenzak').text
+  const positionsOf = (plan: FamilyPlan) =>
+    plan.aspects.map((a) => [a.x, a.y, (a.subAspects ?? []).map((s) => [s.x, s.y])])
+
+  it('punt 5: opslaan en heropenen geeft dezelfde posities', () => {
+    const opened = openText(PLAN_V3)
+    expect(positionsOf(opened.plan)).toEqual([[420, -180, [[34, 96]]], [-5000, 5000, []], [undefined, undefined, []]])
+    setPositionIn(opened.plan, opened.plan.aspects[2].id, 77, -88)
+    const again = openText(serializePlan(opened.plan, opened.meta))
+    expect(positionsOf(again.plan)).toEqual([[420, -180, [[34, 96]]], [-5000, 5000, []], [77, -88, []]])
+    expect(again.migratedFrom).toBeNull()
+  })
+
+  it('punt 6: een plan zonder posities krijgt er geen bij, en buiten schemaVersion en de bewerkte tekst blijft de payload gelijk', () => {
+    // Een v2-plan zonder x/y: plan-v2.binnenzak zonder zijn oude posities.
+    const base = parse(fixture('geldig/plan-v2.binnenzak').text)
+    const payload = migrate(2, base.payload) as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    const text = writeEnvelope({ ...base, payload })
+    expect(parse(text).schemaVersion).toBe(2)
+    expect(positionKeys(parse(text).payload)).toEqual([])
+    const opened = openText(text)
+    opened.plan.aspects[0].details[0].content = '<p>Gewijzigd</p>'
+    const written = parse(serializePlan(opened.plan, opened.meta))
+    expect(positionKeys(written.payload)).toEqual([])
+    const expected = structuredClone(payload)
+    expected.aspects[0].details[0].content = '<p>Gewijzigd</p>'
+    expect(written.payload).toEqual(expected)
+    expect(written.schemaVersion).toBe(3)
+  })
+
+  it('punt 7: schemaVersion 99 opent alleen-lezen; een rare positie wordt alleen op de kopie genormaliseerd', () => {
+    const env = parse(fixture('toekomst/schema-99.binnenzak').text)
+    const payload = { ...(env.payload as object), aspects: [{ id: '00000000-0000-4000-8000-0000000001fe', title: 'T', color: '#000000', x: 99999, y: 'boven', details: [] }] }
+    const value = { ...env, payload }
+    const before = structuredClone(value)
+    const opened = openEnvelopeValue(value)
+    expect(opened.readOnly).toBe(true)
+    expect(opened.plan.aspects[0].x).toBeUndefined()
+    expect(value).toEqual(before)
+  })
+
+  it.each([
+    ['ongeldig/positie-buiten-grenzen.binnenzak', { x: 5000, y: -5000 }],
+    ['ongeldig/positie-string.binnenzak', undefined],
+    ['ongeldig/positie-half.binnenzak', undefined],
+    ['ongeldig/positie-null.binnenzak', undefined],
+    ['ongeldig/positie-decimaal.binnenzak', { x: 11, y: 0 }],
+  ] as const)('punt 8: %s faalt op het schema maar opent genormaliseerd', (name, expected) => {
+    const text = fixture(name).text
+    const env = parse(text)
+    expect(ajvValidate.gezinsplanV3(env.payload)).toBe(false)
+    expect(isValidPayloadV3(env.payload)).toBe(false)
+    const opened = openText(text)
+    expect(opened.readOnly).toBe(false)
+    expect(opened.migratedFrom).toBeNull()
+    const a = opened.plan.aspects[0]
+    expect(a.x === undefined ? undefined : { x: a.x, y: a.y }).toEqual(expected)
+    if (expected) expect(Object.is(a.y, -0)).toBe(false)
+    const written = parse(serializePlan(opened.plan, opened.meta))
+    expect(ajvValidate.gezinsplanV3(written.payload)).toBe(true)
+  })
+
+  it('normalizePlan maakt een positie uit het geheugen geldig voor het bestand', () => {
+    const opened = openText(PLAN_V3)
+    opened.plan.aspects[0].x = 10.6
+    opened.plan.aspects[0].y = NaN
+    opened.plan.aspects[1].x = 7000
+    // Zonder sanitizer weigert de schrijver; met sanitizer wordt het genormaliseerd.
+    expect(codeOf(() => serializePlan(opened.plan, opened.meta, { sanitize: false }))).toBe('ongeldig')
+    const written = parse(serializePlan(opened.plan, opened.meta)) as Envelope & { payload: { aspects: Record<string, unknown>[] } }
+    expect(written.payload.aspects[0]).not.toHaveProperty('x')
+    expect(written.payload.aspects[0]).not.toHaveProperty('y')
+    expect(written.payload.aspects[1]).toMatchObject({ x: 5000, y: 5000 })
   })
 })

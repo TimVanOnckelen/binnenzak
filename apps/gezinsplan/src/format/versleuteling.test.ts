@@ -1,5 +1,7 @@
+import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
-import { CRYPTO_ERROR_CODES, CryptoError, FormatError, newComment } from '@binnenzak/core'
+import { CRYPTO_ERROR_CODES, CryptoError, FormatError, createKeySource, createKeyStore, newComment } from '@binnenzak/core'
+import { createEncryptedStore, createMemoryConnector, type MemoryData } from '@binnenzak/connectors'
 import { ajvValidate, fixture } from '../../../../packages/core/src/testkit'
 import {
   cryptoErrorText,
@@ -14,6 +16,7 @@ import {
   withCollaboration,
 } from './gezinsplan'
 import { canLinkOpenedFile, openFileErrorText } from '../fileStorage'
+import { setPositionIn } from '../positions'
 
 // Spec docs/specs/versleuteling.md §4.1, §5.5, §6. Alleen fictieve gegevens.
 
@@ -114,5 +117,51 @@ describe('opmerkingen en geschiedenis van #24 in een versleuteld bestand (ADR-00
     const opened = await openEncryptedText(text, ZIN)
     expect(commentsOf(opened.meta).map((c) => c.text)).toEqual([COMMENT])
     expect(historyOf(opened.meta).map((h) => [h.by, h.summary])).toEqual([[BY, SUMMARY]])
+  }, 20_000)
+})
+
+describe('posities in een versleuteld bestand (spec mindmap-bewerken.md §4, §15.1 punt 9)', () => {
+  /**
+   * De JSON-vorm van de herkenbare positie, met en zonder spatie. Waarom niet het losse getal:
+   * `4321` kan toevallig in base64 staan, `"x": 4321` nooit (base64 kent geen `"`, `:` of spatie).
+   */
+  const PATTERNS = ['"x": 4321', '"x":4321', '"y": -1234', '"y":-1234']
+
+  const planWithPosition = () => {
+    const plain = openText(fixture('geldig/plan-v3.binnenzak').text)
+    expect(setPositionIn(plain.plan, plain.plan.aspects[0].id, 4321, -1234)).toBe(true)
+    const text = serializePlan(plain.plan, plain.meta)
+    // Tegenproef: in het klare bestand staat de positie wel leesbaar.
+    expect(PATTERNS.some((m) => text.includes(m))).toBe(true)
+    return { plain, text }
+  }
+
+  it('de versleutelde export bevat de coördinaten nergens leesbaar, en na openen staan ze er terug', async () => {
+    const { plain, text } = planWithPosition()
+    const encrypted = await encryptPlanText(text, ZIN)
+    for (const m of PATTERNS) expect(encrypted).not.toContain(m)
+    // Ook niets in de leesbare envelop: geen vlag of veld over de schikking.
+    const outer = JSON.parse(encrypted) as Record<string, unknown>
+    expect(typeof outer.payload).toBe('string')
+    expect(JSON.stringify({ ...outer, payload: '' })).not.toMatch(/"x"|"y"|positie|schikking/i)
+    const opened = await openEncryptedText(encrypted, ZIN)
+    expect(opened.plan.aspects[0]).toMatchObject({ x: 4321, y: -1234 })
+    expect(opened.plan).toEqual(plain.plan)
+  }, 20_000)
+
+  it('het lokale record (toestelsleutel, laag 1) bevat de coördinaten niet leesbaar', async () => {
+    const { text } = planWithPosition()
+    const data: MemoryData = { documents: new Map(), backups: [], meta: new Map() }
+    const keys = createKeyStore({ app: 'gezinsplan', indexedDB: new IDBFactory() })
+    const store = createEncryptedStore(createMemoryConnector({ data }), { app: 'gezinsplan', keys: createKeySource(keys) })
+    const ref = await store.save(text, { id: openText(text).plan.id, name: 'gezinsplan' })
+    // De ruwe tekst van elk record, niet JSON.stringify ervan: dat zou de aanhalingstekens
+    // escapen en de zoektocht altijd laten slagen.
+    const raw = [...data.documents.values()].map((d) => d.text).join('\n')
+    expect(raw.length).toBeGreaterThan(100)
+    for (const m of PATTERNS) expect(raw).not.toContain(m)
+    // Langs de wrapper komt de tekst ongewijzigd terug.
+    expect((await store.open(ref)).text).toBe(text)
+    keys.close()
   }, 20_000)
 })

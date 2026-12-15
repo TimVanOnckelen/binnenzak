@@ -2,7 +2,8 @@
  * Gezinsplan in het `.binnenzak`-formaat (ADR-0003, spec docs/specs/bestandsformaat.md §3 t.e.m. §7).
  *
  * Eén pad voor elk bestand en elke oude bron (spec §5):
- *   bron -> envelop -> migrate() -> foto controleren -> schema v2 -> normalizePlanReport (sanitizer)
+ *   bron -> envelop -> migrate() -> foto controleren -> posities normaliseren -> schema v3
+ *        -> normalizePlanReport (sanitizer)
  * Ook een geldig bestand met de huidige versie gaat door de sanitizer: het schema is een
  * structuurcontrole, geen beveiliging (spec §8.1).
  *
@@ -44,12 +45,19 @@ import {
 import { COLORS } from '../constants'
 import { decodeGpl, normalizePlanReport } from '../model'
 import { dslToPlan } from '../types/planDSL'
+import { POSITION_MAX, POSITION_MIN, normalizePayloadPositions } from '../positions'
 import type { FamilyPlan } from '../types'
 
 export const APP_ID = 'gezinsplan'
-export const CURRENT_SCHEMA_VERSION = 2
+/**
+ * Versie 3 sinds #130: `x`/`y` van een aspect kregen een betekenis (de positie van de kaart,
+ * spec mindmap-bewerken.md §3.1). Waarom een nieuwe versie en niet additief binnen 2: de vroegere
+ * app schreef al `x`/`y` in een ander assenstelsel, en die waarden zitten nog in v2-bestanden.
+ * Een nieuwe betekenis voor een bestaand veld vraagt een migratie (ADR-0003 punt 4).
+ */
+export const CURRENT_SCHEMA_VERSION = 3
 
-/* ---------- schema v2, handgeschreven spiegel van payload.v2.schema.json ---------- */
+/* ---------- schema v2 en v3, handgeschreven spiegels van payload.v2/v3.schema.json ---------- */
 
 const COLOR = /^#[0-9a-fA-F]{6}$/
 /** Zelfde patroon als in het schema (hoofdlettergevoelig, zoals JSON Schema). */
@@ -71,23 +79,40 @@ const isDetail = (v: unknown) =>
   opt(v, 'startNewRow', (x) => typeof x === 'boolean') &&
   opt(v, 'sections', arrayOf(isSection))
 
-const isAspect = (v: unknown): boolean =>
-  isObject(v) &&
-  req(v, ['id', 'title', 'color', 'details']) &&
-  isUuid(v.id) &&
-  isStr(v.title) &&
-  isStr(v.color) &&
-  COLOR.test(v.color) &&
-  ['x', 'y', 'width', 'height'].every((k) => opt(v, k, isNum)) &&
-  arrayOf(isDetail)(v.details) &&
-  opt(v, 'subAspects', arrayOf(isAspect))
+/** Zoals `"type": "integer", "minimum": -5000, "maximum": 5000` in payload.v3.schema.json. */
+const isPositionCoordinate = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= POSITION_MIN && v <= POSITION_MAX
+
+/** Het aspect van versie 2 (`x`/`y` zonder betekenis) of 3 (`x`/`y` als positie, altijd samen). */
+const isAspectOf = (version: 2 | 3) => {
+  const isAspect = (v: unknown): boolean =>
+    isObject(v) &&
+    req(v, ['id', 'title', 'color', 'details']) &&
+    isUuid(v.id) &&
+    isStr(v.title) &&
+    isStr(v.color) &&
+    COLOR.test(v.color) &&
+    (version === 2
+      ? ['x', 'y'].every((k) => opt(v, k, isNum))
+      : // `dependentRequired: { x: [y], y: [x] }`: allebei of geen van beide.
+        hasOwn(v, 'x') === hasOwn(v, 'y') && ['x', 'y'].every((k) => opt(v, k, isPositionCoordinate))) &&
+    ['width', 'height'].every((k) => opt(v, k, isNum)) &&
+    arrayOf(isDetail)(v.details) &&
+    opt(v, 'subAspects', arrayOf(isAspect))
+  return isAspect
+}
+const isAspectV2 = isAspectOf(2)
+const isAspectV3 = isAspectOf(3)
 
 const isPerson = (v: unknown) =>
   isObject(v) && req(v, ['id', 'name']) && isUuid(v.id) && isStr(v.name) && opt(v, 'photo', (x) => isStr(x) && PHOTO_PATTERN.test(x))
 
 /** Valideert een payload zoals payload.v2.schema.json. Uniciteit van id's herstelt de normalisatie. */
 export const isValidPayloadV2 = (p: unknown): boolean =>
-  isObject(p) && req(p, ['familyMember', 'aspects']) && isPerson(p.familyMember) && arrayOf(isAspect)(p.aspects)
+  isObject(p) && req(p, ['familyMember', 'aspects']) && isPerson(p.familyMember) && arrayOf(isAspectV2)(p.aspects)
+
+/** Valideert een payload zoals payload.v3.schema.json (de huidige versie). */
+export const isValidPayloadV3 = (p: unknown): boolean =>
+  isObject(p) && req(p, ['familyMember', 'aspects']) && isPerson(p.familyMember) && arrayOf(isAspectV3)(p.aspects)
 
 /* ---------- migratie 1 -> 2 (spec §4) ---------- */
 
@@ -153,7 +178,35 @@ function migrate1to2(input: unknown, ctx: MigrationContext): unknown {
   return { ...omitKeys(input, ENVELOPE_FIELDS), familyMember, aspects: objects(input.aspects).map(aspect) }
 }
 
-const STEPS: ReadonlyMap<number, MigrationStep> = new Map([[1, migrate1to2]])
+/* ---------- migratie 2 -> 3 (spec mindmap-bewerken.md §3.2) ---------- */
+
+/** Haalt `x` en `y` weg van een aspect en, recursief, van al zijn subaspecten. */
+function withoutOldPosition(a: unknown): unknown {
+  if (!isObject(a)) return a
+  const rest = omitKeys(a, ['x', 'y'])
+  return Array.isArray(a.subAspects) ? { ...rest, subAspects: a.subAspects.map(withoutOldPosition) } : rest
+}
+
+/**
+ * Migratie 2 -> 3: wist `x` en `y` op elk niveau. Waarom wissen en niet omrekenen: in versie 2
+ * hadden ze geen betekenis, en wat erin staat komt uit het viewBox-stelsel van de vroegere
+ * SVG-mindmap (vóór commit 4206b7a). Omrekenen zou kaarten op een willekeurige plek zetten; zonder
+ * positie staan ze op hun automatische plek, zoals de gebruiker ze tot nu zag.
+ *
+ * Puur (geen DOM, geen opslag), geen nieuwe id's. Al het andere blijft, ook de volgorde van de
+ * velden, `width`, `height` en onbekende velden (ADR-0003 punt 5). Vreemde structuren blijven
+ * staan: daarover oordeelt het schema erna.
+ */
+function migrate2to3(input: unknown): unknown {
+  if (!isObject(input)) throw new FormatError('ongeldig')
+  if (!Array.isArray(input.aspects)) return input
+  return { ...input, aspects: input.aspects.map(withoutOldPosition) }
+}
+
+const STEPS: ReadonlyMap<number, MigrationStep> = new Map([
+  [1, migrate1to2],
+  [2, migrate2to3],
+])
 
 /**
  * `migrate(fromVersion, payload)` van Gezinsplan (ADR-0003 punt 4). Brengt een payload naar
@@ -255,7 +308,7 @@ export function serializePlan(plan: FamilyPlan, meta: DocumentMeta, opts: Serial
   const full = planToEnvelope(clean, meta)
   const env = opts.withoutCollaboration ? withoutCollaboration(full) : full
   // Liever een melding dan een bestand dat we zelf niet meer openen.
-  if (!isValidPayloadV2(env.payload)) throw new FormatError('ongeldig')
+  if (!isValidPayloadV3(env.payload)) throw new FormatError('ongeldig')
   // Nooit opmerkingen of namen leesbaar naast een versleutelde payload (spec §8 punt 7).
   assertNoPlaintextCollaboration(env)
   return writeEnvelope(env)
@@ -346,7 +399,7 @@ function dropUnsafePhoto(payload: JsonObject): { payload: JsonObject; removed: n
   return { payload: { ...payload, familyMember: omitKeys(fm, ['photo']) }, removed: fm.photo ? 1 : 0 }
 }
 
-/** Gevalideerde envelop (payload v2 of hoger) naar plan, via de sanitizer. */
+/** Gevalideerde envelop (payload v3 of hoger) naar plan, via de sanitizer. */
 function envelopeToPlan(env: Envelope, payload: JsonObject, removedBefore: number): Pick<OpenedPlan, 'plan' | 'meta' | 'removedImages'> {
   const payloadReserved = Object.entries(payload).filter(([k]) => (ENVELOPE_FIELDS as readonly string[]).includes(k))
   const raw = { ...omitKeys(payload, ENVELOPE_FIELDS), id: env.id, createdAt: env.createdAt, updatedAt: env.updatedAt }
@@ -371,14 +424,18 @@ export function openEnvelopeValue(value: unknown, opts: ReadOptions = {}): Opene
     // tonen en te exporteren; we normaliseren een kopie, zodat de payload zelf onaangeroerd blijft.
     const copy = structuredClone(env.payload) as JsonObject
     const { payload, removed } = dropUnsafePhoto(copy)
-    return { ...envelopeToPlan(env, payload, removed), readOnly: true, fromTemplate: isTemplate, migratedFrom: null }
+    // Ook hier normaliseren (op de kopie): een positie belandt als `left`/`top` in het scherm.
+    return { ...envelopeToPlan(env, normalizePayloadPositions(payload), removed), readOnly: true, fromTemplate: isTemplate, migratedFrom: null }
   }
 
   const from = env.schemaVersion
   const migrated = migrate(from, env.payload, newId)
   if (!isObject(migrated)) throw new FormatError('ongeldig')
-  const { payload, removed } = dropUnsafePhoto(migrated)
-  if (!isValidPayloadV2(payload)) throw new FormatError('ongeldig')
+  const { payload: withSafePhoto, removed } = dropUnsafePhoto(migrated)
+  // Vóór het schema, zoals de foto: een rare positie kost alleen die positie, niet het bestand
+  // (spec mindmap-bewerken.md §2.3). Een plan zonder posities blijft dezelfde referentie.
+  const payload = normalizePayloadPositions(withSafePhoto)
+  if (!isValidPayloadV3(payload)) throw new FormatError('ongeldig')
   const migratedEnv = { ...env, schemaVersion: CURRENT_SCHEMA_VERSION, payload }
   return {
     ...envelopeToPlan(migratedEnv, payload, removed),

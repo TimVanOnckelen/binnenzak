@@ -68,7 +68,7 @@ describe.each(stores)('§11.11 eenmalige migratie van localStorage naar %s', (_l
     expect(state.kind === 'loaded' && state.opened.plan.familyMember.name).toBe('Sam')
     expect(storage.data.size).toBe(0)
     const doc = JSON.parse((await currentText(store))!)
-    expect(doc).toMatchObject({ formatVersion: 1, app: 'gezinsplan', schemaVersion: 2 })
+    expect(doc).toMatchObject({ formatVersion: 1, app: 'gezinsplan', schemaVersion: 3 })
     expect(doc.payload.familyMember.name).toBe('Sam')
     expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
     // De ref wijst naar het record met het id van het plan.
