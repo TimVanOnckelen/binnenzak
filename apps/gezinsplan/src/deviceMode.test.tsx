@@ -271,8 +271,8 @@ describe('endSharedSession', () => {
     expect(navigate).toHaveBeenCalled()
   })
 
-  it('het kanaal heet binnenzak-sessie', () => {
-    expect(SESSION_CHANNEL).toBe('binnenzak-sessie')
+  it('het kanaal heet gezinsplan-sessie (app-specifiek)', () => {
+    expect(SESSION_CHANNEL).toBe('gezinsplan-sessie')
   })
 })
 
