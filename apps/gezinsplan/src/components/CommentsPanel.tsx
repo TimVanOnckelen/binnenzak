@@ -33,6 +33,7 @@ export interface CommentsPanelProps {
   onAuthor: (name: string) => void
   onAdd: (nodeId: string, text: string) => void
   onResolve: (id: string, resolved: boolean) => void
+  onDelete: (id: string) => void
   onClose: () => void
 }
 
@@ -45,7 +46,7 @@ function stamp(iso: string): string {
 const who = (by: string | null) => by ?? t('opmerkingen.onbekend')
 
 export function CommentsPanel({
-  plan, comments, history, author, readOnly, shared, returnFocusRef, initialOnlyOpen = false, onAuthor, onAdd, onResolve, onClose,
+  plan, comments, history, author, readOnly, shared, returnFocusRef, initialOnlyOpen = false, onAuthor, onAdd, onResolve, onDelete, onClose,
 }: CommentsPanelProps) {
   const headingId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
@@ -58,6 +59,8 @@ export function CommentsPanel({
   const [nodeId, setNodeId] = useState(targets[0][0])
   const [text, setText] = useState('')
   const [onlyOpen, setOnlyOpen] = useState(initialOnlyOpen)
+  // Opmerking waarvan het verwijderen nog bevestigd moet worden (geen window.confirm: dat is niet te stijlen of te testen).
+  const [confirming, setConfirming] = useState<string | null>(null)
   // Statusregio (WCAG 4.1.3): plaatsen en oplossen veranderen de lijst stil, dus zeggen we het.
   // De regio blijft altijd in de DOM (een nieuwe regio wordt vaak niet voorgelezen). Een harde
   // spatie die om de beurt meekomt, maakt dezelfde melding twee keer na elkaar toch een wijziging.
@@ -71,7 +74,28 @@ export function CommentsPanel({
     focusListNext.current = false
     listHeading.current?.focus()
   })
+  // Na 'Annuleren' verdwijnt het bevestigingsblok met de knop die focus had; de focus moet terug
+  // naar 'Verwijderen' van dezelfde opmerking, anders valt ze op <body> (WCAG 2.4.3, 2.4.7).
+  const focusDeleteNext = useRef<string | null>(null)
+  useEffect(() => {
+    const id = focusDeleteNext.current
+    if (id === null) return
+    focusDeleteNext.current = null
+    document.getElementById(id)?.focus()
+  })
+  const cancel = (c: Comment) => {
+    focusDeleteNext.current = `${headingId}-del-${c.id}`
+    setConfirming(null)
+  }
   const target = targets.some(([id]) => id === nodeId) ? nodeId : targets[0][0]
+
+  const remove = (c: Comment) => {
+    onDelete(c.id)
+    setConfirming(null)
+    say(t('opmerkingen.statusVerwijderd'))
+    // De knop met focus verdwijnt uit de lijst: de focus naar de kop van de lijst (WCAG 2.4.3).
+    focusListNext.current = true
+  }
 
   // Focus naar de kop bij openen, zodat toetsenbord en schermlezer het paneel vinden.
   useEffect(() => heading.current?.focus(), [])
@@ -113,7 +137,13 @@ export function CommentsPanel({
 
       <label className="field">
         <span>{t('opmerkingen.jouwNaam')}</span>
-        <input type="text" value={author ?? ''} maxLength={100} autoComplete="off" onChange={(e) => onAuthor(e.target.value)} />
+        {/*
+          Waarom niet altijd autocomplete="name" (WCAG 1.3.5): op een gedeeld toestel (ADR-0007)
+          mag de browser de naam niet in zijn autofillgegevens bewaren of die van een vorige
+          begeleider voorstellen. Dat wissen we bij afmelden niet. Daar weegt ADR-0007 zwaarder;
+          docs/it/gedeeld-toestel.md belooft IT ook autocomplete="off" in die modus.
+        */}
+        <input type="text" value={author ?? ''} maxLength={100} autoComplete={shared ? 'off' : 'name'} onChange={(e) => onAuthor(e.target.value)} />
       </label>
       <p className="muted small">{t(shared ? 'opmerkingen.naamUitlegGedeeld' : 'opmerkingen.naamUitleg')}</p>
       <p className="sr-only" role="status">{status.text}{status.n % 2 ? '\u00a0' : ''}</p>
@@ -130,9 +160,20 @@ export function CommentsPanel({
           </label>
           <label className="field">
             <span>{t('opmerkingen.nieuw')}</span>
-            <textarea value={text} rows={3} maxLength={COMMENT_MAX} onChange={(e) => setText(e.target.value)} />
+            <textarea
+              value={text}
+              rows={3}
+              maxLength={COMMENT_MAX}
+              autoComplete="off"
+              aria-describedby={`${headingId}-teken`}
+              onChange={(e) => setText(e.target.value)}
+            />
           </label>
-          <Button type="submit" variant="primary" disabled={!text.trim()}>{t('opmerkingen.plaatsen')}</Button>
+          <p id={`${headingId}-teken`} className="muted small">{t('opmerkingen.teken', { n: COMMENT_MAX - text.length, max: COMMENT_MAX })}</p>
+          {/* Alleen bij de limiet een melding voor schermlezers; een teller bij elk teken zou storen. */}
+          <p className="sr-only" role="status">{text.length >= COMMENT_MAX ? t('opmerkingen.tekenLimiet', { max: COMMENT_MAX }) : ''}</p>
+          <Button type="submit" variant="primary" disabled={!text.trim()} aria-describedby={text.trim() ? undefined : `${headingId}-uitleg`}>{t('opmerkingen.plaatsen')}</Button>
+          {!text.trim() && <p id={`${headingId}-uitleg`} className="muted small">{t('opmerkingen.uitlegPlaatsen')}</p>}
         </form>
       )}
 
@@ -165,6 +206,16 @@ export function CommentsPanel({
                       {c.resolved ? t('opmerkingen.heropenen') : t('opmerkingen.oplossen')}
                     </Button>
                   )}
+                  {!readOnly && label === undefined && <p className="muted small">{t('opmerkingen.weesUitleg')}</p>}
+                  {!readOnly && (confirming === c.id ? (
+                    <div role="group" aria-label={t('opmerkingen.verwijderGroep')} aria-describedby={`${c.id}-bevestig`} className="comment-confirm">
+                      <p className="small" id={`${c.id}-bevestig`}>{t('opmerkingen.verwijderBevestig')}</p>
+                      <Button variant="danger" autoFocus aria-describedby={metaId} onClick={() => remove(c)}>{t('opmerkingen.verwijderJa')}</Button>
+                      <Button variant="link" className="comment-action" onClick={() => cancel(c)}>{t('opmerkingen.verwijderNee')}</Button>
+                    </div>
+                  ) : (
+                    <Button id={`${headingId}-del-${c.id}`} variant="link" className="comment-action" aria-describedby={metaId} onClick={() => setConfirming(c.id)}>{t('opmerkingen.verwijderen')}</Button>
+                  ))}
                 </li>
               )
             })}
@@ -181,8 +232,9 @@ export function CommentsPanel({
           <ol className="timeline" reversed>
             {[...history].reverse().map((e, i) => (
               <li key={`${e.at}-${i}`}>
-                <time dateTime={e.at}>{stamp(e.at)}</time>
+                {/* Eerst wie en wat, dan wanneer: zo leest een schermlezer de regel logisch. */}
                 <span>{who(e.by)}: {e.summary}</span>
+                <time dateTime={e.at}>{stamp(e.at)}</time>
               </li>
             ))}
           </ol>

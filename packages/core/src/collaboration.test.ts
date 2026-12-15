@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { HISTORY_LIMIT, newEnvelope, writeEnvelope, type Comment, type HistoryEntry } from './envelope'
 import {
+  cleanComments,
   appendHistory,
   assertNoPlaintextCollaboration,
   mergeComments,
   mergeHistory,
   newComment,
   orphanComments,
+  removeComment,
   setCommentResolved,
   sortHistory,
+  visibleComments,
   withoutCollaboration,
 } from './collaboration'
 
@@ -123,5 +126,88 @@ describe('assertNoPlaintextCollaboration (spec §8 punt 7, voorstel ADR-0012)', 
     expect(error).toBeInstanceOf(Error)
     expect((error as Error).name).toBe('PlaintextCollaborationError')
     expect(String((error as Error).message)).not.toMatch(/An|opmerking 1/)
+  })
+})
+
+describe('#93 status per tijdstip', () => {
+  it('laat de recentste statuswijziging winnen: heropend na opgelost blijft open', () => {
+    const ours = c(1, { resolved: false, statusAt: at(30) })
+    const theirs = c(1, { resolved: true, statusAt: at(20) })
+    expect(mergeComments([ours], [theirs])[0]).toEqual(ours)
+    expect(mergeComments([theirs], [ours])[0]).toEqual(ours)
+  })
+  it('laat opgelost winnen als dat recenter is', () => {
+    const merged = mergeComments([c(1, { statusAt: at(10) })], [c(1, { resolved: true, statusAt: at(20) })])
+    expect(merged[0]).toMatchObject({ resolved: true, statusAt: at(20) })
+  })
+  it('een tijdstip wint van geen tijdstip; zonder tijdstippen wint opgelost', () => {
+    expect(mergeComments([c(1, { resolved: true })], [c(1, { statusAt: at(5) })])[0].resolved).toBe(false)
+    expect(mergeComments([c(1)], [c(1, { resolved: true })])[0].resolved).toBe(true)
+  })
+  it('een ongeldig tijdstip telt als geen tijdstip', () => {
+    expect(mergeComments([c(1, { statusAt: 'kapot' })], [c(1, { resolved: true })])[0].resolved).toBe(true)
+  })
+  it('setCommentResolved onthoudt het tijdstip', () => {
+    expect(setCommentResolved([c(1)], id(1), true, at(7))[0]).toMatchObject({ resolved: true, statusAt: at(7) })
+  })
+})
+
+describe('#93 sortHistory met ongeldig tijdstip', () => {
+  it('zet ongeldige tijdstippen voorspelbaar vooraan, in hun onderlinge volgorde', () => {
+    const bad1 = { by: 'x', at: 'kapot', summary: 'a' }
+    const bad2 = { by: 'y', at: 'ook kapot', summary: 'b' }
+    const input = [h('An', 5), bad1, h('An', 1), bad2]
+    expect(sortHistory(input)).toEqual([bad1, bad2, h('An', 1), h('An', 5)])
+    expect(sortHistory([...input].reverse())).toEqual([bad2, bad1, h('An', 1), h('An', 5)])
+  })
+})
+
+describe('#93 removeComment met grafsteen', () => {
+  it('verwijdert alleen de gekozen opmerking uit wat zichtbaar is', () => {
+    expect(visibleComments(removeComment([c(1), c(2)], id(1), at(50))).map((x) => x.id)).toEqual([id(2)])
+  })
+  it('laat een grafsteen zonder tekst, naam of oorspronkelijk tijdstip achter', () => {
+    const [tomb] = removeComment([c(1, { by: 'An Peeters', text: 'gevoelig' })], id(1), at(50))
+    expect(tomb).toEqual({ id: id(1), nodeId: id(100), by: null, at: at(50), text: '', resolved: true, statusAt: at(50), deleted: true })
+    expect(JSON.stringify(tomb)).not.toMatch(/gevoelig|Peeters/)
+  })
+  it('de grafsteen is een geldige opmerking in het bestandsformaat', () => {
+    const env = { ...newEnvelope({ app: 'gezinsplan', schemaVersion: 2, id: id(1), createdAt: at(0), updatedAt: at(0), payload: {} }), comments: removeComment([c(1)], id(1), at(50)) }
+    expect(() => writeEnvelope(env)).not.toThrow()
+  })
+  it('een verwijdering wint bij samenvoegen, aan welke kant ze ook staat', () => {
+    const oud = [c(1, { text: 'gevoelig' }), c(2)]
+    const nu = removeComment(oud, id(1), at(50))
+    for (const merged of [mergeComments(nu, oud), mergeComments(oud, nu)]) {
+      expect(visibleComments(merged).map((x) => x.id)).toEqual([id(2)])
+      expect(JSON.stringify(merged)).not.toContain('gevoelig')
+      expect(merged.find((x) => x.id === id(1))?.deleted).toBe(true)
+    }
+  })
+  it('wint ook van een latere statuswijziging aan de andere kant', () => {
+    const nu = removeComment([c(1)], id(1), at(10))
+    const heropend = [c(1, { resolved: false, statusAt: at(59) })]
+    expect(visibleComments(mergeComments(heropend, nu))).toEqual([])
+  })
+  it('ontdoet een grafsteen uit een ander bestand toch van tekst en naam', () => {
+    const vreemd = { ...c(1, { text: 'gevoelig', by: 'Bo' }), deleted: true as const }
+    const merged = mergeComments([c(1)], [vreemd])
+    expect(merged[0]).toMatchObject({ text: '', by: null, deleted: true })
+  })
+  it('telt een grafsteen niet als weesopmerking', () => {
+    expect(orphanComments(removeComment([c(1)], id(1), at(5)), new Set())).toEqual([])
+  })
+})
+
+describe('grafstenen (review #93)', () => {
+  it('cleanComments haalt tekst en naam uit een grafsteen', () => {
+    const c = { id: '00000000-0000-4000-8000-0000000000c1', nodeId: '00000000-0000-4000-8000-0000000000c2', by: 'Naam', at: '2026-12-15T10:00:00.000Z', text: 'gevoelig', resolved: false, deleted: true } as unknown as Comment
+    const [schoon] = cleanComments([c])
+    expect(JSON.stringify(schoon)).not.toContain('gevoelig')
+    expect(JSON.stringify(schoon)).not.toContain('Naam')
+  })
+  it('een grafsteen telt niet als inhoud bij versleuteling', () => {
+    const tomb = cleanComments([{ id: '00000000-0000-4000-8000-0000000000c1', nodeId: '00000000-0000-4000-8000-0000000000c2', by: 'x', at: '2026-12-15T10:00:00.000Z', text: 'y', resolved: false, deleted: true } as unknown as Comment])
+    expect(() => assertNoPlaintextCollaboration({ encryption: {} as never, history: [], comments: tomb, lock: null })).not.toThrow()
   })
 })

@@ -23,6 +23,7 @@ import {
   parseJsonText,
   randomId,
   assertNoPlaintextCollaboration,
+  cleanComments,
   mergeCollaboration,
   readEnvelope,
   runMigrations,
@@ -343,7 +344,7 @@ function envelopeToPlan(env: Envelope, payload: JsonObject, removedBefore: numbe
   const report = normalizePlanReport(raw as unknown as FamilyPlan)
   return {
     plan: report.plan,
-    meta: { envelope: omitKeys(env, DERIVED), payloadReserved },
+    meta: { envelope: { ...omitKeys(env, DERIVED), comments: cleanComments(listOf<Comment>(env.comments)) }, payloadReserved },
     removedImages: report.removedImages + removedBefore,
   }
 }
