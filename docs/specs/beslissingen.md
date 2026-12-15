@@ -121,6 +121,7 @@ Beslist door de PO in een quiz op 15 december 2026.
 | B-41 | **De organisatienaam en de facturatiegegevens staan niet in de licentiedatabase**, maar in de boekhouding en de meldingsdienst (ADR-0013). De licentiedatabase kent alleen pseudonieme tenant-ID's. | `licentie-api.md` §5.2 en §11 punt 5. |
 | B-42 | **Geen bescherming tegen een teruggezette klok in v1.** | `licentietoken.md`, open vraag 4. Het gaat om de licentie, niet om de veiligheid van gegevens. |
 | B-43 | **De OpenAPI-beschrijving staat in de publieke repo én op de API zelf** (`GET /openapi.yaml`). | `licentie-api.md` §11 punt 7. Een statisch antwoord zonder inhoud of authenticatie. Wel met dezelfde security headers en rate limiting als de rest van de API. Apart issue. |
+| B-44 | **Wie alle gegevens van het toestel wist of op het ontgrendelscherm 'Opnieuw beginnen' kiest, verliest de passkey-modus.** Vooraf komt er een waarschuwing, achteraf een melding met een knop om de passkey opnieuw aan te zetten. Tot dan beschermt alleen de toestelsleutel een nieuw plan. | #12, spec `versleuteling.md` §11 punt 13. Geen PRF-bevestiging vóór het eerste schrijven. |
 
 ## Scope van de pilot (eerste betaalde versie)
 
