@@ -105,6 +105,9 @@ const tombstone = (c: Pick<Comment, 'id' | 'nodeId'>, at: string): Comment => ({
  */
 const cleanTombstone = (c: Comment): Comment => tombstone(c, c.statusAt ?? c.at)
 
+/** Bij het openen: elke grafsteen opnieuw opbouwen, zodat tekst of een naam nooit meereist (ADR-0001). */
+export const cleanComments = (comments: readonly Comment[]): Comment[] => comments.map((c) => (c.deleted ? cleanTombstone(c) : c))
+
 /**
  * Voegt twee lijsten opmerkingen samen op `id`. Een opmerking verdwijnt nooit bij het
  * samenvoegen, behalve als één kant ze verwijderde: dan wint de grafsteen (`deleted`), ongeacht
@@ -209,7 +212,8 @@ export const withoutCollaboration = <T extends Envelope>(env: T): T => ({ ...env
 export function assertNoPlaintextCollaboration(env: Pick<Envelope, 'encryption' | 'history' | 'comments' | 'lock'>): void {
   if (env.encryption === null || env.encryption === undefined) return
   const hasHistory = Array.isArray(env.history) && env.history.length > 0
-  const hasComments = Array.isArray(env.comments) && env.comments.length > 0
+  // Een grafsteen (`deleted`) draagt geen tekst of naam en telt dus niet als inhoud.
+  const hasComments = Array.isArray(env.comments) && env.comments.some((c) => !(c as { deleted?: unknown }).deleted)
   const hasLock = env.lock !== null && env.lock !== undefined
   if (!hasHistory && !hasComments && !hasLock) return
   const error = new Error('Opmerkingen, geschiedenis of lock zouden leesbaar naast een versleutelde payload staan.')

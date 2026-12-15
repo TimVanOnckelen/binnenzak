@@ -208,8 +208,8 @@ export function CommentsPanel({
                   )}
                   {!readOnly && label === undefined && <p className="muted small">{t('opmerkingen.weesUitleg')}</p>}
                   {!readOnly && (confirming === c.id ? (
-                    <div role="group" aria-label={t('opmerkingen.verwijderBevestig')} className="comment-confirm">
-                      <p className="small">{t('opmerkingen.verwijderBevestig')}</p>
+                    <div role="group" aria-label={t('opmerkingen.verwijderGroep')} aria-describedby={`${c.id}-bevestig`} className="comment-confirm">
+                      <p className="small" id={`${c.id}-bevestig`}>{t('opmerkingen.verwijderBevestig')}</p>
                       <Button variant="danger" autoFocus aria-describedby={metaId} onClick={() => remove(c)}>{t('opmerkingen.verwijderJa')}</Button>
                       <Button variant="link" className="comment-action" onClick={() => cancel(c)}>{t('opmerkingen.verwijderNee')}</Button>
                     </div>

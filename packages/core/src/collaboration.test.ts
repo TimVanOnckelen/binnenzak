@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { HISTORY_LIMIT, newEnvelope, writeEnvelope, type Comment, type HistoryEntry } from './envelope'
 import {
+  cleanComments,
   appendHistory,
   assertNoPlaintextCollaboration,
   mergeComments,
@@ -195,5 +196,18 @@ describe('#93 removeComment met grafsteen', () => {
   })
   it('telt een grafsteen niet als weesopmerking', () => {
     expect(orphanComments(removeComment([c(1)], id(1), at(5)), new Set())).toEqual([])
+  })
+})
+
+describe('grafstenen (review #93)', () => {
+  it('cleanComments haalt tekst en naam uit een grafsteen', () => {
+    const c = { id: '00000000-0000-4000-8000-0000000000c1', nodeId: '00000000-0000-4000-8000-0000000000c2', by: 'Naam', at: '2026-12-15T10:00:00.000Z', text: 'gevoelig', resolved: false, deleted: true } as unknown as Comment
+    const [schoon] = cleanComments([c])
+    expect(JSON.stringify(schoon)).not.toContain('gevoelig')
+    expect(JSON.stringify(schoon)).not.toContain('Naam')
+  })
+  it('een grafsteen telt niet als inhoud bij versleuteling', () => {
+    const tomb = cleanComments([{ id: '00000000-0000-4000-8000-0000000000c1', nodeId: '00000000-0000-4000-8000-0000000000c2', by: 'x', at: '2026-12-15T10:00:00.000Z', text: 'y', resolved: false, deleted: true } as unknown as Comment])
+    expect(() => assertNoPlaintextCollaboration({ encryption: {} as never, history: [], comments: tomb, lock: null })).not.toThrow()
   })
 })
