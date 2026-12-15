@@ -11,9 +11,9 @@
  * (IndexedDB). Zolang de toestelsleutel van ADR-0004 er niet is, staan ze daar onversleuteld,
  * net als de rest van het plan. Ze gaan nooit naar een server van ons.
  *
- * Spec §8 punt 7 (open, voorstel ADR-0012): de vorm van ADR-0003 zet `history`, `comments` en
- * `lock` naast de payload, dus leesbaar als alleen de payload versleuteld is. Tot een mens daarover
- * beslist, weigert de schrijver zo'n combinatie (assertNoPlaintextCollaboration).
+ * ADR-0012 (aanvaard, B-24): bij een versleuteld bestand gaan `history`, `comments` en `lock` mee
+ * in de ciphertext. Zolang de versleutelde schrijver van #12 niet op main staat, weigert deze
+ * schrijver een versleutelde envelop met die velden (assertNoPlaintextCollaboration).
  */
 import { HISTORY_LIMIT, capHistory, type Comment, type Envelope, type HistoryEntry } from './envelope'
 
@@ -113,19 +113,18 @@ export const orphanComments = (comments: readonly Comment[], nodeIds: ReadonlySe
   comments.filter((c) => !nodeIds.has(c.nodeId))
 
 /**
- * Kopie van een envelop voor een export die opmerkingen en geschiedenis weglaat (#24). Alles
- * anders blijft, ook onbekende velden. De originele envelop verandert niet.
+ * Kopie van een envelop voor iemand buiten het team (#24): zonder opmerkingen, geschiedenis en
+ * slot (`lock.by` is een naam, ADR-0001), en met een nieuwe id zodat de kopie niet te koppelen is
+ * aan het werkbestand van het team. De originele envelop verandert niet.
  */
-export const withoutCollaboration = <T extends Envelope>(env: T): T => ({ ...env, history: [], comments: [] })
+export const withoutCollaboration = <T extends Envelope>(env: T): T => ({ ...env, id: globalThis.crypto.randomUUID(), lock: null, history: [], comments: [] })
 
 /**
  * Waarom: een gebruiker die een versleuteld bestand krijgt, mag erop rekenen dat niemand zonder
  * sleutel de opmerkingen of de namen van begeleiders leest. ADR-0003 zet `history`, `comments` en
  * `lock` buiten de payload, dus die zouden als platte tekst naast de ciphertext staan. Zolang er
- * geen beslissing is over spec §8 punt 7 (voorstel ADR-0012), schrijven we die combinatie niet:
- * liever een fout dan een bestand dat versleuteld lijkt en het niet is. Vandaag kan dit niet
- * voorkomen (de lezer weigert versleutelde bestanden en de app versleutelt niet); de controle is er
- * zodat #12 niet kan landen zonder die beslissing.
+ * ADR-0012 (aanvaard) zegt: die velden gaan mee in de ciphertext. Deze controle vangt een schrijver
+ * die dat (nog) niet doet: liever een fout dan een bestand dat versleuteld lijkt en het niet is.
  *
  * De fout bevat geen inhoud, namen of aantallen (ADR-0001, spec §7).
  */
