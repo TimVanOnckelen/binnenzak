@@ -335,11 +335,11 @@ flowchart LR
 
 **Aanbevolen model: licentie per organisatie, met seats per actieve gebruiker.**
 
-1. Een organisatie (tenant) heeft een abonnement met *N* seats en een lijst van ingeschakelde apps of features.
+1. Een organisatie (tenant) heeft een abonnement in een **staffel** (tot 25, 100 of 500 actieve gebruikers, B-29) en een lijst van ingeschakelde apps of features.
 2. **Wie een seat krijgt**, bepaalt de organisatie bij voorkeur zelf in haar eigen identiteitsbeheer:
    - in Entra: *"Gebruikerstoewijzing vereist"* op de enterprise app, plus een app-rol `Binnenzak.User` die aan een groep wordt gegeven. Entra laat dan alleen die mensen binnen, en de rol staat in het token;
    - in Google: een groep of organisatie-eenheid;
-   - als alternatief: toewijzen in ons beheerportaal, of automatisch "wie eerst komt" tot het maximum bereikt is.
+   - als alternatief: toewijzen in ons beheerportaal. Er is geen maximum waarna niemand nieuw binnen kan (B-11).
 3. Bij het openen vraagt de app een **licentietoken** aan de API. De API controleert het SSO-token, de tenant, het abonnement en de seat, en geeft een **ondertekend JWT** terug (bv. 7 dagen geldig) met de rechten:
    ```jsonc
    {
@@ -360,15 +360,18 @@ flowchart LR
 | IT zet iemand in de groep | Nog niets: de persoon mag binnen, maar heeft nog geen seat |
 | Eerste aanmelding | Seat wordt bezet (pseudonieme ID + "laatst actief"), token 7 dagen |
 | Elke volgende aanmelding | Token verlengd, "laatst actief" = vandaag |
-| Vol en nieuwe gebruiker | Buffer van +10% (minstens 1) met melding aan de beheerder; daarna kan niemand nieuw bij. Wie al een seat heeft, wordt nooit geweigerd |
+| Meer actieve gebruikers dan de staffel | Iedereen krijgt een seat en een token, ook wie nieuw is: **niemand wordt geblokkeerd** (B-11). De beheerder ziet de staffelstatus (`overschreden`, vanaf +25% `zwaar-overschreden`, B-29) en krijgt een melding |
 | IT haalt iemand uit de groep | Microsoft/Google weigert de aanmelding; een bestaand token werkt nog tot 7 dagen offline |
-| 30 dagen geen aanmelding | Seat komt automatisch vrij |
+| 30 volle dagen geen aanmelding | Seat komt op dag 31 automatisch vrij (`laatst actief < vandaag − 30`, B-28) en telt niet meer mee |
 | Beheerder klikt "Vrijgeven" | Seat komt meteen vrij |
 
 Zo hoeft de licentie-API nooit zelf in de groepen van de organisatie te kijken (geen extra Graph-rechten aan serverkant). Facturatie gebeurt met een **vast bedrag per voorziening, in staffels** volgens het aantal actieve gebruikers (B-11). Het seat-mechanisme dient om te tellen en te signaleren: bij overschrijding van de staffel krijgt de beheerder een melding, en de staffel wordt pas bij de volgende verlenging aangepast.
 
+**Staffelmeldingen** (ADR-0013, B-27). De licentie-API berekent de staffelstatus (`GET /v1/tenant` voor de beheerder, spec licentie-API §4.3), maar verstuurt zelf niets en kent geen e-mailadressen (ADR-0005). Een aparte meldingsdienst haalt dagelijks alleen aggregaten op (spec licentie-API §4.7) en mailt het facturatiecontact bij `overschreden` of `zwaar-overschreden`, met een signaal aan ons bij `zwaar-overschreden`. **Begeleiders krijgen geen staffelmelding**: dat is een zaak van de factuur, niet van hun werk (ADR-0013 alternatief C).
+
 **Zacht afdwingen, nooit midden in het werk blokkeren.** In de zorg mag een begeleider niet tijdens een crisisgesprek buitengesloten worden. Daarom:
-- Een verlopen abonnement of te veel seats geeft eerst meldingen aan de beheerder, daarna een melding aan de gebruikers. Na **14 dagen gratie** volgt alleen-lezen (B-15). Openen en exporteren blijft altijd mogelijk.
+- Een verlopen abonnement geeft eerst meldingen aan de beheerder, daarna een melding aan de gebruikers. Na **14 dagen gratie** volgt alleen-lezen (B-15). Openen en exporteren blijft altijd mogelijk.
+- Meer actieve gebruikers dan de staffel blokkeert nooit iemand en geeft alleen een melding aan de beheerder (B-11, ADR-0013).
 - **De eigen data blijft altijd toegankelijk en exporteerbaar.** Een licentie schakelt functies en apps in, maar sluit nooit iemands gegevens op. Dat volgt rechtstreeks uit principe 5.
 
 **Eerlijk over de grenzen:** een app die volledig in de browser draait, kan iemand met genoeg technische kennis altijd omzeilen. Licentie-afdwinging is hier een **drempel en een contractuele afspraak**, geen kopieerbeveiliging. Voor B2B-klanten (organisaties) is dat voldoende; zij betalen voor gemak, integraties, beheer, support en zekerheid.

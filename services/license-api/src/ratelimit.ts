@@ -19,6 +19,8 @@ import type { Repository } from './db/repository'
 export const IP_LIMIT_PER_MINUTE = 30
 export const TOKEN_LIMIT_PER_HOUR = 20
 export const ADMIN_LIMIT_PER_HOUR = 300
+/** De meldingsdienst haalt één keer per dag een paar pagina's op; 60 per uur is ruim (#20). */
+export const SERVICE_LIMIT_PER_HOUR = 60
 /**
  * Begrenst het geheugen van de isolate. Daarboven verdwijnt de teller die het langst niets meer
  * zag (LRU), niet alle tellers (#96). Waarom: met `clear()` kon wie meer dan 10.000 adressen
@@ -71,6 +73,18 @@ export function createIpLimiter(pepperKey: CryptoKey, now: () => number): IpLimi
     },
     trackedCount: () => windows.size,
   }
+}
+
+/**
+ * Laag 2 voor het interne endpoint: per dienstsleutel. `keyRef` is al een HMAC van de sleutel; de
+ * bucket is daar nog eens een HMAC van, zodat `rate_limits` niets bevat waarmee je de sleutel
+ * kunt controleren.
+ */
+export async function checkServiceLimit(repo: Repository, pepperKey: CryptoKey, keyRef: string, nowSec: number): Promise<void> {
+  const windowStart = Math.floor(nowSec / 3600) * 3600
+  const bucket = `intern:${await hmac(pepperKey, `rl:dienst:${keyRef}`)}`
+  const count = await repo.hitRateLimit(bucket, windowStart)
+  if (count > SERVICE_LIMIT_PER_HOUR) throw tooMany(windowStart + 3600 - nowSec)
 }
 
 /** Laag 2: per (tenant, oid) in de database. `kind` scheidt het token-endpoint van beheer. */

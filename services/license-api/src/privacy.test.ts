@@ -8,13 +8,16 @@ import { formatRequestLog } from './log'
 
 const CLIENT_IP = '198.51.100.10'
 
+// Een geldige dienstsleutel (32 bytes), zodat ook het interne endpoint in de stroom zit (#20, IN5).
+const SERVICE_KEY = 'S'.repeat(42) + 'A'
+
 async function fullFlow() {
-  const env = await createTestEnv({ endsOn: '2028-12-31' })
+  const env = await createTestEnv({ endsOn: '2028-12-31', env: { MELDINGEN_DIENSTSLEUTEL: SERVICE_KEY } })
   // Tokens met naam, UPN, e-mail, IP ... (entraClaims voegt PII standaard toe).
   const user1 = await env.token({ oid: OID_1 })
   const user2 = await env.token({ oid: OID_2 })
   const admin = await env.adminToken()
-  const tokens = [user1, user2, admin]
+  const tokens = [user1, user2, admin, SERVICE_KEY]
   const responses: string[] = []
   const push = async (r: Response) => responses.push(await r.text())
 
@@ -26,6 +29,10 @@ async function fullFlow() {
   await push(list)
   await push(await env.request('POST', `/v1/seats/${seats[0].id}/release`, { token: admin, ip: CLIENT_IP }))
   await push(await env.request('GET', '/v1/audit', { token: admin, ip: CLIENT_IP }))
+  const intern = await env.request('GET', '/v1/intern/staffels', { token: SERVICE_KEY, ip: CLIENT_IP })
+  if (intern.status !== 200) throw new Error('intern endpoint')
+  await push(intern)
+  await push(await env.request('GET', '/v1/intern/staffels', { token: user1, ip: CLIENT_IP }))
   // Foutpaden schrijven ook niets weg.
   await push(await env.request('POST', '/v1/token', { token: user1, body: JSON.stringify({ email: PII.email }), ip: CLIENT_IP }))
   await push(await env.request('POST', '/v1/token', { token: await env.token({ tid: 'cccccccc-0000-4000-8000-00000000000c' }), ip: CLIENT_IP }))
@@ -88,6 +95,7 @@ describe('logging (P3, R4)', () => {
       if (entry.tr !== undefined) expect(entry.tr).toMatch(/^[0-9a-f]{12}$/)
     }
     for (const token of tokens) for (const part of token.split('.')) expect(all).not.toContain(part.slice(0, 16))
+    expect(env.logs.some((l) => JSON.parse(l).r === '/v1/intern/staffels')).toBe(true)
     for (const forbidden of [OID_1, OID_2, OID_ADMIN, TID_A, CLIENT_IP, env.tenantA, ...seats.map((s) => s.id), ...Object.values(PII)]) {
       expect(all).not.toContain(forbidden)
     }
@@ -144,7 +152,8 @@ describe('logging (P3, R4)', () => {
     const rows = env.driver.raw.prepare('SELECT bucket FROM rate_limits').all() as { bucket: string }[]
     expect(rows.length).toBeGreaterThan(0)
     for (const { bucket } of rows) {
-      expect(bucket).toMatch(/^(token|admin):[A-Za-z0-9_-]{22}$/)
+      expect(bucket).toMatch(/^(token|admin|intern):[A-Za-z0-9_-]{22}$/)
+      expect(bucket).not.toContain(SERVICE_KEY.slice(0, 8))
       expect(bucket).not.toContain(CLIENT_IP)
       expect(bucket).not.toContain(OID_1.slice(0, 8))
     }

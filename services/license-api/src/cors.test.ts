@@ -92,6 +92,7 @@ describe('CORS', () => {
       ['GET', '/v1/tenant'],
       ['GET', '/v1/seats'],
       ['GET', '/v1/audit'],
+      ['GET', '/v1/intern/staffels'],
     ]) {
       const res = await env.request(m, p, { headers: { Origin: APP_ORIGIN } })
       expect(res.headers.get('Access-Control-Allow-Origin')).not.toBe('*')
@@ -112,6 +113,24 @@ describe('configuratie (spec §9)', () => {
     const r = loadConfig(valid)
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.config.allowedOrigins).toEqual(['https://app.binnenzak.be', 'https://binnenzak.b-cdn.net'])
+    // De dienstsleutel is optioneel (#20): zonder blijft de configuratie geldig.
+    if (r.ok) expect([r.config.serviceKey, r.config.serviceKeyState]).toEqual([null, 'ontbreekt'])
+  })
+
+  it.each([
+    ['B'.repeat(42) + 'A', 'ok'],
+    ['B'.repeat(43), 'ongeldig'], // niet canoniek: de laatste 2 bits zijn niet 0,
+    ['kort', 'ongeldig'],
+    ['B'.repeat(44), 'ongeldig'],
+    ['A'.repeat(43), 'ongeldig'], // gelijk aan LOG_PEPPER
+    [' ', 'ontbreekt'],
+  ])('MELDINGEN_DIENSTSLEUTEL = %j: %s, en de rest van de configuratie blijft geldig', (value, state) => {
+    const r = loadConfig({ ...valid, MELDINGEN_DIENSTSLEUTEL: value })
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.config.serviceKeyState).toBe(state)
+      expect(r.config.serviceKey).toBe(state === 'ok' ? value : null)
+    }
   })
 
   it.each([

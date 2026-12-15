@@ -4,8 +4,14 @@
  * omgekeerd, geeft een rode test.
  */
 
-export type RouteId = 'token' | 'jwks' | 'tenant' | 'seats' | 'release' | 'audit'
+export type RouteId = 'token' | 'jwks' | 'tenant' | 'seats' | 'release' | 'audit' | 'intern-staffels'
 export type Role = 'Binnenzak.User' | 'Binnenzak.Admin'
+/**
+ * `dienst`: geen Entra-token, maar de dienstsleutel van de meldingsdienst (#20, ADR-0013). Een
+ * aparte soort en geen derde app-rol: de meldingsdienst is geen gebruiker in de Entra van een
+ * klant, en een Entra-token mag dit endpoint nooit openen.
+ */
+export type Auth = Role | 'dienst'
 
 export interface QueryParam {
   name: string
@@ -21,7 +27,7 @@ export interface Route {
   template: string
   query: readonly QueryParam[]
   /** null = geen authenticatie (alleen de JWKS). */
-  role: Role | null
+  role: Auth | null
 }
 
 const CURSOR: QueryParam = { name: 'cursor', min: 1, max: 64, kind: 'cursor' }
@@ -45,9 +51,16 @@ export const ROUTES: readonly Route[] = [
     query: [{ name: 'limit', min: 1, max: 200, kind: 'integer' }, CURSOR],
     role: 'Binnenzak.Admin',
   },
+  {
+    id: 'intern-staffels',
+    method: 'GET',
+    template: '/v1/intern/staffels',
+    query: [{ name: 'limit', min: 1, max: 500, kind: 'integer' }, CURSOR],
+    role: 'dienst',
+  },
 ]
 
-export const DEFAULT_LIMIT: Partial<Record<RouteId, number>> = { seats: 100, audit: 50 }
+export const DEFAULT_LIMIT: Partial<Record<RouteId, number>> = { seats: 100, audit: 50, 'intern-staffels': 100 }
 
 export interface Match {
   route: Route

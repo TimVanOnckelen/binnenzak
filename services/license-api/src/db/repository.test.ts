@@ -22,7 +22,36 @@ describe('migraties (T11)', () => {
     await repo.migrate()
     await new SqlRepository(driver).migrate()
     expect(driver.raw.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all()).toEqual(before)
-    expect(driver.raw.prepare('SELECT version FROM schema_migrations').all()).toEqual([{ version: 1 }])
+    expect(driver.raw.prepare('SELECT version FROM schema_migrations').all()).toEqual([{ version: 1 }, { version: 2 }])
+  })
+
+  it('AU6: twee isolates die tegelijk migreren, botsen niet (ALTER TABLE heeft geen IF NOT EXISTS)', async () => {
+    const driver = createSqliteDriver()
+    await Promise.all([new SqlRepository(driver).migrate(), new SqlRepository(driver).migrate(), new SqlRepository(driver).migrate()])
+    expect(driver.raw.prepare('SELECT version FROM schema_migrations').all()).toEqual([{ version: 1 }, { version: 2 }])
+    const columns = (driver.raw.prepare('PRAGMA table_info(audit_log)').all() as { name: string }[]).map((c) => c.name)
+    expect(columns.filter((c) => c === 'sort_key')).toHaveLength(1)
+  })
+
+  it('AU6: v2 voegt alleen de kolom sort_key en een index toe', () => {
+    const v2 = MIGRATIONS.find((m) => m.version === 2)!
+    expect(v2.statements).toHaveLength(2)
+    expect(v2.statements[0]).toMatch(/^ALTER TABLE audit_log ADD COLUMN sort_key TEXT$/)
+    expect(v2.statements[1]).toMatch(/^CREATE INDEX IF NOT EXISTS audit_tenant_at ON audit_log \(tenant_id, at, sort_key\)$/)
+  })
+
+  it('een schema op v1 met bestaande auditregels migreert naar v2, en de regels krijgen een sorteersleutel', async () => {
+    const driver = createSqliteDriver()
+    const v1 = new SqlRepository(driver, MIGRATIONS.filter((m) => m.version === 1))
+    await v1.migrate()
+    const tenant = await v1.createTenant(TID, 'personal', '2027-01-01')
+    driver.raw
+      .prepare("INSERT INTO audit_log (tenant_id, at, actor_user_id, action, seat_id, subject_user_id) VALUES (?, ?, NULL, 'seat-bezet', NULL, ?)")
+      .run(tenant, '2027-03-15T00:00:00Z', OID)
+    const repo = new SqlRepository(driver)
+    await repo.migrate()
+    const [entry] = await repo.listAudit(tenant, null, 10)
+    expect(entry.sortKey).toMatch(/^[A-Za-z0-9_-]{22}$/)
   })
 
   it('zijn alleen additief: geen DROP, RENAME of kolomwijziging', () => {
@@ -107,6 +136,93 @@ describe('GUID-controle op gebruikers-ID\'s (P5)', () => {
       .prepare('INSERT INTO audit_log (tenant_id, at, actor_user_id, action, seat_id, subject_user_id) VALUES (?, ?, NULL, ?, NULL, ?)')
       .run(tenant, AT, 'seat-bezet', 'iemand@voorbeeld.test')
     await expect(repo.listAudit(tenant, null, 10)).rejects.toBeInstanceOf(InvalidData)
+  })
+})
+
+describe('auditvolgorde zonder ordinale waarde (#20, spec §5.2)', () => {
+  const user = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`
+
+  it('AU2: de sorteersleutel is random (16 bytes, base64url) en loopt niet op met de insert', async () => {
+    const { repo, tenant, driver } = await setup()
+    for (let i = 0; i < 40; i++) await repo.occupySeat(tenant, user(i), '2027-03-15', '2027-03-15T00:00:00Z')
+    const rows = driver.raw.prepare('SELECT sort_key FROM audit_log ORDER BY id').all() as { sort_key: string }[]
+    const keys = rows.map((r) => r.sort_key)
+    for (const k of keys) expect(k).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(new Set(keys).size).toBe(40)
+    // Willekeurig: de volgorde van de inserts is niet de volgorde van de sleutels.
+    expect(keys).not.toEqual([...keys].sort())
+    expect(keys).not.toEqual([...keys].sort().reverse())
+  })
+
+  it('sorteert op at aflopend, en binnen dezelfde at op sort_key aflopend', async () => {
+    const { repo, tenant } = await setup()
+    for (let i = 0; i < 10; i++) await repo.occupySeat(tenant, user(i), '2027-03-15', '2027-03-15T00:00:00Z')
+    for (let i = 10; i < 15; i++) await repo.occupySeat(tenant, user(i), '2027-03-16', '2027-03-16T00:00:00Z')
+    const entries = await repo.listAudit(tenant, null, 100)
+    const pairs = entries.map((e) => [e.at, e.sortKey] as const)
+    const sorted = [...pairs].sort((a, b) => (a[0] === b[0] ? (a[1] < b[1] ? 1 : -1) : a[0] < b[0] ? 1 : -1))
+    expect(pairs).toEqual(sorted)
+    expect(entries.slice(0, 5).every((e) => e.at === '2027-03-16T00:00:00Z')).toBe(true)
+  })
+
+  it('AU3: cursor over 250 regels met dezelfde at: geen dubbels, geen ontbrekende', async () => {
+    const { repo, tenant } = await setup()
+    for (let i = 0; i < 250; i++) await repo.occupySeat(tenant, user(i), '2027-03-15', '2027-03-15T00:00:00Z')
+    const seen: string[] = []
+    let before: { at: string; sortKey: string } | null = null
+    let pages = 0
+    for (;;) {
+      const rows = await repo.listAudit(tenant, before, 100)
+      if (rows.length === 0) break
+      pages++
+      seen.push(...rows.map((r) => r.subjectUserId as string))
+      const last = rows[rows.length - 1]
+      before = { at: last.at, sortKey: last.sortKey }
+    }
+    expect(pages).toBe(3)
+    expect(seen).toHaveLength(250)
+    expect(new Set(seen).size).toBe(250)
+  })
+
+  it('weigert een cursor met een ongeldige vorm', async () => {
+    const { repo, tenant } = await setup()
+    await expect(repo.listAudit(tenant, { at: '2027-03-15', sortKey: 'A'.repeat(22) }, 10)).rejects.toBeInstanceOf(InvalidData)
+    await expect(repo.listAudit(tenant, { at: '2027-03-15T00:00:00Z', sortKey: "' OR 1=1 --" }, 10)).rejects.toBeInstanceOf(InvalidData)
+  })
+
+  it('AU5: een regel zonder sort_key (geschreven door oudere code na een rollback) wordt getoond en aangevuld', async () => {
+    const { repo, tenant, driver } = await setup()
+    await repo.occupySeat(tenant, user(1), '2027-03-15', '2027-03-15T00:00:00Z')
+    // Zo schrijft de code van vóór v2: zonder sort_key.
+    driver.raw
+      .prepare("INSERT INTO audit_log (tenant_id, at, actor_user_id, action, seat_id, subject_user_id) VALUES (?, '2027-03-15T00:00:00Z', NULL, 'seat-bezet', NULL, ?)")
+      .run(tenant, user(2))
+    const entries = await repo.listAudit(tenant, null, 10)
+    expect(entries.map((e) => e.subjectUserId).sort()).toEqual([user(1), user(2)])
+    for (const e of entries) expect(e.sortKey).toMatch(/^[A-Za-z0-9_-]{22}$/)
+    expect(driver.raw.prepare('SELECT count(*) AS n FROM audit_log WHERE sort_key IS NULL').get()).toEqual({ n: 0 })
+  })
+
+  it('AU5: de opruiming vult ontbrekende sort_keys aan, over alle tenants heen', async () => {
+    const { repo, tenant, driver } = await setup()
+    const other = await repo.createTenant('bbbbbbbb-0000-4000-8000-00000000000b', 'personal', '2027-01-01')
+    const insert = driver.raw.prepare("INSERT INTO audit_log (tenant_id, at, actor_user_id, action, seat_id, subject_user_id) VALUES (?, '2027-03-15T10:00:00Z', NULL, 'seat-vrijgegeven', NULL, ?)")
+    for (let i = 0; i < 3; i++) insert.run(tenant, user(i))
+    insert.run(other, user(9))
+    await repo.cleanup({ seatsBefore: '2026-12-15', auditBefore: '2026-02-15T10:00:00Z', rateLimitBefore: 0, at: '2027-03-15T10:00:00Z' })
+    const rows = driver.raw.prepare('SELECT sort_key FROM audit_log').all() as { sort_key: string | null }[]
+    expect(rows).toHaveLength(4)
+    for (const r of rows) expect(r.sort_key).toMatch(/^[A-Za-z0-9_-]{22}$/)
+  })
+
+  it('listAudit vult alleen de eigen tenant aan (tenantisolatie)', async () => {
+    const { repo, tenant, driver } = await setup()
+    const other = await repo.createTenant('bbbbbbbb-0000-4000-8000-00000000000b', 'personal', '2027-01-01')
+    driver.raw
+      .prepare("INSERT INTO audit_log (tenant_id, at, actor_user_id, action, seat_id, subject_user_id) VALUES (?, '2027-03-15T10:00:00Z', NULL, 'seat-vrijgegeven', NULL, ?)")
+      .run(other, user(9))
+    expect(await repo.listAudit(tenant, null, 10)).toEqual([])
+    expect(driver.raw.prepare('SELECT count(*) AS n FROM audit_log WHERE sort_key IS NULL').get()).toEqual({ n: 1 })
   })
 })
 

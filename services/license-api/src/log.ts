@@ -8,7 +8,7 @@
  * gecontroleerd, ook al komt ze van onze eigen code.
  */
 import { ROUTES } from './routes'
-import { CONFIG_NAMES, type ConfigName } from './config'
+import { CONFIG_NAMES, SERVICE_KEY_NAME, type ConfigName } from './config'
 
 export type LogSink = (line: string) => void
 
@@ -28,7 +28,7 @@ export interface RequestLog {
 
 const METHODS = new Set(['GET', 'POST', 'OPTIONS', 'PUT', 'PATCH', 'DELETE', 'HEAD'])
 const TEMPLATES = new Set(ROUTES.map((r) => r.template))
-const KNOWN_CONFIG = new Set<string>([...CONFIG_NAMES, 'DATABASE_URL', 'DATABASE_TOKEN'])
+const KNOWN_CONFIG = new Set<string>([...CONFIG_NAMES, 'DATABASE_URL', 'DATABASE_TOKEN', SERVICE_KEY_NAME])
 
 const int = (v: unknown, max: number) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= max ? v : 0)
 

@@ -74,7 +74,8 @@ export interface SeatRow {
 export type AuditAction = 'seat-bezet' | 'seat-vrijgegeven' | 'seat-verwijderd'
 
 export interface AuditRow {
-  id: number
+  /** Random, 22 tekens base64url (migratie v2). Het publieke ID is `a_` + deze sleutel. */
+  sortKey: string
   at: string
   actorUserId: string | null
   action: AuditAction
@@ -82,10 +83,25 @@ export interface AuditRow {
   subjectUserId: string | null
 }
 
+export interface AuditCursor {
+  at: string
+  sortKey: string
+}
+
 export interface SeatCounts {
   active: number
   inactive: number
   released: number
+}
+
+/** Eén rij van het staffeloverzicht: alleen aggregaten, nooit een oid of seat (ADR-0013 punt 2). */
+export interface TierAggregateRow {
+  tenantId: string
+  tier: string
+  /** Van het huidige abonnement; alleen om verlopen abonnementen weg te filteren, niet voor buiten. */
+  endsOn: string
+  status: 'actief' | 'opgezegd'
+  active: number
 }
 
 export interface CleanupCutoffs {
@@ -109,7 +125,18 @@ export interface Repository {
   listSeats(tenantId: string, afterId: string | null, limit: number): Promise<SeatRow[]>
   /** null als de seat niet in deze tenant bestaat. */
   releaseSeat(tenantId: string, seatId: string, actorUserId: string, today: string, at: string): Promise<SeatRow | null>
-  listAudit(tenantId: string, beforeId: number | null, limit: number): Promise<AuditRow[]>
+  /**
+   * Nieuwste eerst: `at` aflopend, binnen dezelfde `at` op de random `sort_key` aflopend.
+   * `before` is de laatste regel van de vorige pagina (cursor).
+   */
+  listAudit(tenantId: string, before: AuditCursor | null, limit: number): Promise<AuditRow[]>
+  /**
+   * Staffeloverzicht over **alle** tenants (#20, ADR-0013): per tenant met een huidig abonnement het
+   * aantal actieve seats. De enige query die buiten één tenant leest om iets naar buiten te geven.
+   * Alleen voor `GET /v1/intern/staffels` (dienstsleutel); nooit gebruiken in een beheer-endpoint.
+   * Gesorteerd op `tenants.id` (random), `afterTenantId` is de cursor.
+   */
+  tierAggregates(today: string, inactiveBefore: string, afterTenantId: string | null, limit: number): Promise<TierAggregateRow[]>
   /** Verhoogt de teller van een venster en geeft de nieuwe stand. De bucket is al gepseudonimiseerd. */
   hitRateLimit(bucket: string, windowStart: number): Promise<number>
   /**
@@ -127,6 +154,9 @@ const NAME = /^[a-z0-9-]{1,32}$/
 const INTERNAL_ID = /^t_[A-Za-z0-9_-]{22}$/
 const SEAT_ID = /^s_[A-Za-z0-9_-]{22}$/
 const BUCKET = /^[A-Za-z0-9_:-]{1,128}$/
+const SORT_KEY = /^[A-Za-z0-9_-]{22}$/
+/** Hoeveel regels zonder sort_key er per keer aangevuld worden (§5.5: een request niet lang ophouden). */
+const FILL_BATCH = 500
 const ACTIONS = new Set<AuditAction>(['seat-bezet', 'seat-vrijgegeven', 'seat-verwijderd'])
 
 /** P5: alleen een GUID in kleine letters mag een gebruikers-ID zijn. */
@@ -139,7 +169,7 @@ function check(ok: boolean): void {
 }
 
 /** Een willekeurig ID: prefix + 16 random bytes in base64url (22 tekens). Geen afgeleide van de oid. */
-export function randomId(prefix: 't_' | 's_' | 'sub_'): string {
+export function randomId(prefix: 't_' | 's_' | 'sub_' | ''): string {
   return prefix + base64urlEncode(crypto.getRandomValues(new Uint8Array(16)))
 }
 
@@ -173,14 +203,14 @@ function toSeat(r: Row): SeatRow {
 }
 
 function toAudit(r: Row): AuditRow {
-  check(typeof r.id === 'number' && Number.isSafeInteger(r.id) && r.id > 0)
+  check(typeof r.sort_key === 'string' && SORT_KEY.test(r.sort_key))
   check(typeof r.at === 'string' && MINUTE.test(r.at))
   check(typeof r.action === 'string' && ACTIONS.has(r.action as AuditAction))
   if (r.actor_user_id !== null) assertUserId(r.actor_user_id)
   if (r.subject_user_id !== null) assertUserId(r.subject_user_id)
   check(r.seat_id === null || (typeof r.seat_id === 'string' && SEAT_ID.test(r.seat_id)))
   return {
-    id: r.id as number,
+    sortKey: r.sort_key as string,
     at: r.at as string,
     actorUserId: r.actor_user_id as string | null,
     action: r.action as AuditAction,
@@ -206,6 +236,9 @@ export class SqlRepository implements Repository {
     for (const m of this.migrations) {
       if (done.has(m.version)) continue
       await this.db.transaction(async (tx) => {
+        // Opnieuw kijken binnen de transactie: een andere isolate kan de migratie intussen
+        // toegepast hebben, en `ALTER TABLE … ADD COLUMN` heeft geen `IF NOT EXISTS`.
+        if ((await tx.all('SELECT version FROM schema_migrations WHERE version = ?', [m.version])).length > 0) return
         for (const sql of m.statements) await tx.run(sql)
         await tx.run('INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)', [m.version, new Date().toISOString()])
       })
@@ -305,15 +338,78 @@ export class SqlRepository implements Repository {
     })
   }
 
-  async listAudit(tenantId: string, beforeId: number | null, limit: number): Promise<AuditRow[]> {
+  async listAudit(tenantId: string, before: AuditCursor | null, limit: number): Promise<AuditRow[]> {
     check(Number.isSafeInteger(limit) && limit >= 1 && limit <= 201)
-    check(beforeId === null || (Number.isSafeInteger(beforeId) && beforeId > 0))
+    check(before === null || (MINUTE.test(before.at) && SORT_KEY.test(before.sortKey)))
+    const columns = 'sort_key, at, actor_user_id, action, seat_id, subject_user_id'
+    // In één transactie: eerst de regels van deze tenant zonder sort_key aanvullen (rollback naar
+    // code van vóór v2), dan lezen. Zo kan een gelijktijdige insert van oudere code geen regel
+    // zonder sleutel in de pagina zetten, en hoeft de cursor geen NULL te kennen.
+    return this.db.transaction(async (tx) => {
+      await this.fillSortKeys(tx, tenantId, Number.POSITIVE_INFINITY)
+      const rows =
+        before === null
+          ? await tx.all(`SELECT ${columns} FROM audit_log WHERE tenant_id = ? ORDER BY at DESC, sort_key DESC LIMIT ?`, [tenantId, limit])
+          : await tx.all(
+              `SELECT ${columns} FROM audit_log
+               WHERE tenant_id = ? AND (at < ? OR (at = ? AND sort_key < ?))
+               ORDER BY at DESC, sort_key DESC LIMIT ?`,
+              [tenantId, before.at, before.at, before.sortKey, limit],
+            )
+      return rows.map(toAudit)
+    })
+  }
+
+  /**
+   * Vult ontbrekende sort_keys aan met random waarden uit WebCrypto. `tenantId` null: alle tenants
+   * (alleen voor de opruiming, een systeemtaak). `max` begrenst het aantal regels.
+   * Idempotent: `AND sort_key IS NULL` overschrijft nooit een sleutel die een ander request al zette.
+   */
+  private async fillSortKeys(tx: SqlDriver, tenantId: string | null, max: number): Promise<void> {
+    let done = 0
+    while (done < max) {
+      const rows =
+        tenantId === null
+          ? await tx.all('SELECT id FROM audit_log WHERE sort_key IS NULL LIMIT ?', [FILL_BATCH])
+          : await tx.all('SELECT id FROM audit_log WHERE tenant_id = ? AND sort_key IS NULL LIMIT ?', [tenantId, FILL_BATCH])
+      for (const r of rows) {
+        check(typeof r.id === 'number')
+        await tx.run('UPDATE audit_log SET sort_key = ? WHERE id = ? AND sort_key IS NULL', [randomId(''), r.id])
+      }
+      done += rows.length
+      if (rows.length < FILL_BATCH) return
+    }
+  }
+
+  async tierAggregates(today: string, inactiveBefore: string, afterTenantId: string | null, limit: number): Promise<TierAggregateRow[]> {
+    check(DATE.test(today) && DATE.test(inactiveBefore) && Number.isSafeInteger(limit) && limit >= 1 && limit <= 501)
+    check(afterTenantId === null || INTERNAL_ID.test(afterTenantId))
+    // Eén query per pagina. "Huidig abonnement" en "actief" zijn exact dezelfde regels als
+    // currentSubscription en countSeats (SL7 bewaakt dat). Alleen aggregaten komen terug.
     const rows = await this.db.all(
-      `SELECT id, at, actor_user_id, action, seat_id, subject_user_id FROM audit_log
-       WHERE tenant_id = ? AND id < ? ORDER BY id DESC LIMIT ?`,
-      [tenantId, beforeId ?? Number.MAX_SAFE_INTEGER, limit],
+      `SELECT t.id AS tenant_id, s.tier AS tier, s.ends_on AS ends_on, s.status AS status,
+         (SELECT count(*) FROM seats se
+          WHERE se.tenant_id = t.id
+            AND (se.released_on IS NULL OR se.released_on < se.last_active_on)
+            AND se.last_active_on >= ?) AS active
+       FROM tenants t
+       JOIN subscriptions s ON s.id = (
+         SELECT s2.id FROM subscriptions s2
+         WHERE s2.tenant_id = t.id AND s2.starts_on <= ?
+         ORDER BY s2.starts_on DESC, s2.id DESC LIMIT 1)
+       WHERE t.id > ?
+       ORDER BY t.id
+       LIMIT ?`,
+      [inactiveBefore, today, afterTenantId ?? '', limit],
     )
-    return rows.map(toAudit)
+    return rows.map((r) => {
+      check(typeof r.tenant_id === 'string' && INTERNAL_ID.test(r.tenant_id))
+      check(typeof r.tier === 'string' && NAME.test(r.tier))
+      check(typeof r.ends_on === 'string' && DATE.test(r.ends_on))
+      check(r.status === 'actief' || r.status === 'opgezegd')
+      check(typeof r.active === 'number' && Number.isSafeInteger(r.active) && r.active >= 0)
+      return { tenantId: r.tenant_id as string, tier: r.tier as string, endsOn: r.ends_on as string, status: r.status as 'actief' | 'opgezegd', active: r.active as number }
+    })
   }
 
   async hitRateLimit(bucket: string, windowStart: number): Promise<number> {
@@ -340,6 +436,9 @@ export class SqlRepository implements Repository {
       }
       await tx.run('DELETE FROM audit_log WHERE at < ?', [c.auditBefore])
       await tx.run('DELETE FROM rate_limits WHERE window_start < ?', [c.rateLimitBefore])
+      // Na een rollback schreef oudere code regels zonder sort_key (spec §5.5). Hoogstens een
+      // portie per keer; listAudit vult de rest van een tenant aan wanneer die gelezen wordt.
+      await this.fillSortKeys(tx, null, FILL_BATCH)
     })
   }
 
@@ -355,13 +454,15 @@ export class SqlRepository implements Repository {
     if (actorUserId !== null) assertUserId(actorUserId)
     assertUserId(subjectUserId)
     check(MINUTE.test(at) && ACTIONS.has(action) && SEAT_ID.test(seatId))
-    await tx.run('INSERT INTO audit_log (tenant_id, at, actor_user_id, action, seat_id, subject_user_id) VALUES (?, ?, ?, ?, ?, ?)', [
+    // sort_key: 16 random bytes (WebCrypto), geen afgeleide van tijd, volgorde of oid (spec §5.2).
+    await tx.run('INSERT INTO audit_log (tenant_id, at, actor_user_id, action, seat_id, subject_user_id, sort_key) VALUES (?, ?, ?, ?, ?, ?, ?)', [
       tenantId,
       at,
       actorUserId,
       action,
       seatId,
       subjectUserId,
+      randomId(''),
     ])
   }
 

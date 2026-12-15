@@ -26,6 +26,8 @@ Daarnaast is `packages/license/jwks.json` leeg tot een mens de eerste sleutel ma
 | `src/entra.ts` | Validatie van het Entra-token (RS256 via WebCrypto, JWKS-cache) |
 | `src/sign.ts`, `src/token.ts` | ES256-licentietoken en de termijnen (7 dagen, 14 dagen gratie) |
 | `src/admin.ts` | Tenantstatus, seats, vrijgeven, audit |
+| `src/tiers.ts` | Staffeltabel en staffelstatus (B-29, #20) |
+| `src/intern.ts` | Intern endpoint voor de meldingsdienst: dienstsleutel en aggregaten (ADR-0013, #20) |
 | `src/ratelimit.ts`, `src/log.ts`, `src/cleanup.ts` | Rate limiting, logging zonder persoonsgegevens, bewaartermijnen |
 | `src/db/` | Repository-interface, migraties (alleen additief) en de node:sqlite-adapter voor de tests |
 | `scripts/` | Sleutel maken, smoketest, bundelcontrole en commit kiezen voor de deploy. Het uploadscript staat in de root: `scripts/bunny-edge-script.sh` |
@@ -52,7 +54,7 @@ Pas na de antwoorden van Bunny. Elke stap hieronder is manueel; CI doet geen van
    De client-ID wordt `ENTRA_AUDIENCE`. Bij de klant: "Gebruikerstoewijzing vereist" in de enterprise app (architectuur §7.4).
 2. **Edge Script** bij Bunny aanmaken (standalone), en een **Pull Zone** voor `api.binnenzak.be` met routingfilter EU/EER, logging **uit** en HTTPS geforceerd. CNAME bij Vimexx.
 3. **Bunny Database** aanmaken in de EU (na verificatie, open vraag 3), en `src/db/bunny.ts` bouwen (aparte PR, met tests tegen dezelfde repository-interface).
-4. **Variabelen en secrets van het Edge Script** (spec §9): `ENTRA_AUDIENCE`, `ALLOWED_ORIGINS` (de origin van de app, tijdens de overgang ook die van het Bunny-domein; spec §2), `LICENSE_SIGNING_JWK`, `LOG_PEPPER` (32 random bytes in base64url, bv. `node -e "console.log(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'))"`), `DATABASE_URL`, `DATABASE_TOKEN`.
+4. **Variabelen en secrets van het Edge Script** (spec §9): `ENTRA_AUDIENCE`, `ALLOWED_ORIGINS` (de origin van de app, tijdens de overgang ook die van het Bunny-domein; spec §2), `LICENSE_SIGNING_JWK`, `LOG_PEPPER` (32 random bytes in base64url, bv. `node -e "console.log(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'))"`), `DATABASE_URL`, `DATABASE_TOKEN`. `MELDINGEN_DIENSTSLEUTEL` blijft **leeg** tot de meldingsdienst live gaat (#101); zie [Dienstsleutel van de meldingsdienst](#dienstsleutel-van-de-meldingsdienst).
 5. **GitHub**: environment `license-api-production`, beperkt tot `main` ("Deployment branches and tags" → "Selected branches and tags" → exact één regel: de branch `main`, geen patroon), met het environment-secret `BUNNY_LICENSE_API_DEPLOY_KEY`. De workflow controleert die beperking vóór de deploysleutel en stopt anders (`scripts/controleer-environment.mjs`, #96), maar dat is een tripwire, geen grens. **Manueel te controleren**, want CI kan het niet lezen: de deploysleutel staat als environment-secret en **niet** als repo-secret. Stel ook **branch protection op `main`** in ([werkwijze, "Branch protection op main"](../../docs/werkwijze.md#branch-protection-op-main)): de beperking tot `main` en de rollback naar een voorouder van `main` beschermen alleen iets als `main` enkel gereviewde code bevat. Repo-variabelen `BUNNY_LICENSE_API_SCRIPT_ID` en eventueel `LICENSE_API_URL`. De scope van de deploysleutel is open vraag 4: is het een account-API-sleutel, dan beslist de PO eerst (register, uitzondering GitHub).
 6. **Te verifiëren bij Bunny** vóór de eerste deploy, en zo nodig aan te passen in `src/index.ts` en `scripts/bunny-edge-script.sh` (in de root van de repo):
    - hoe de runtime een handler registreert (we gebruiken `globalThis.Bunny.v1.serve`, **niet** de SDK van esm.sh: dat is code van een CDN);
@@ -103,6 +105,16 @@ Een rollback blijft daarna beperkt tot een strikte voorouder van `main`. Noteer 
 
 - Een rollback raakt de database niet. Daarom zijn migraties **alleen additief** (test T11): oudere code werkt met het nieuwere schema. Een migratie die iets verwijdert of hernoemt, is verboden zolang een vorige versie nog terug moet kunnen.
 - Is de API zelf het probleem en helpt geen eerdere commit: zet het Edge Script uit in het dashboard van Bunny. De apps werken dan verder op hun gecachete token (7 dagen plus 14 dagen gratie, spec licentietoken §5).
+
+## Dienstsleutel van de meldingsdienst
+
+`GET /v1/intern/staffels` (spec §4.7, ADR-0013) geeft per tenant alleen aggregaten: staffel, grens, aantal actieve gebruikers en de staffelstatus. De meldingsdienst (#101) haalt dat dagelijks op en mailt; de API zelf verstuurt niets. Authenticatie gebeurt met een gedeeld secret, niet met Entra.
+
+- **Aanmaken:** 32 random bytes in base64url, met hetzelfde commando als `LOG_PEPPER` (maar een **andere** waarde: gelijk aan `LOG_PEPPER` geldt als ongeldig). Zet de waarde als secret `MELDINGEN_DIENSTSLEUTEL` in het Edge Script **en** in de meldingsdienst. Nergens anders: niet in de repo, niet in CI.
+- **Niet gezet of ongeldig:** alleen dit endpoint geeft `503`; de rest van de API werkt door. Bij een ongeldige waarde staat er één logregel met alleen de naam (`{"cfg":"MELDINGEN_DIENSTSLEUTEL"}`).
+- **Rotatie (manueel):** maak een nieuwe sleutel, zet ze eerst in de API en meteen daarna in de meldingsdienst. Tussen de twee stappen krijgt de meldingsdienst `401`; hoogstens één dagelijkse run valt weg en de volgende haalt het in. Roteer meteen bij een vermoeden van een lek.
+- **Impact van een lek:** wie de sleutel heeft, ziet per tenant (interne `tenants.id`, niet de Entra-`tid`) de staffel en het aantal actieve gebruikers, van **alle** tenants. Geen namen, geen `oid`'s, geen seats, geen audit (aanvaard in ADR-0013). Hoogstens 60 requests per uur per sleutel.
+- Een `Origin`-header of een preflight geeft altijd `403`: het endpoint is alleen voor server naar server.
 
 ## Sleutelbeheer
 
