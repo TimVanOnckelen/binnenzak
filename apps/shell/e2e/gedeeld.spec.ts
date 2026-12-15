@@ -38,3 +38,35 @@ test('het thema wijzigt alleen in het geheugen, en het opslagveld is uitgeschake
   expect(await databases(page)).toEqual([])
   net.geenVerzoekenBuiten()
 })
+
+test('afmelden in een ander tabblad wist ook sessionStorage en herlaadt', async ({ context, page }) => {
+  await openLauncher(page)
+  await page.evaluate(() => sessionStorage.setItem('msal.e2e', 'fictief'))
+  const ander = await context.newPage()
+  await openLauncher(ander)
+  const herladen = page.waitForEvent('load')
+  await ander.evaluate(() => {
+    const kanaal = new BroadcastChannel('gezinsplan-sessie')
+    kanaal.postMessage({ type: 'beeindigd' })
+    kanaal.close()
+  })
+  await herladen
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+})
+
+test('na 15 minuten inactiviteit: eerst een waarschuwing, dan wissen en herladen (shell.md §4.5)', async ({ page }) => {
+  await page.clock.install()
+  await openLauncher(page)
+  await page.evaluate(() => sessionStorage.setItem('msal.e2e', 'fictief'))
+  await page.clock.fastForward('14:00')
+  const waarschuwing = page.getByRole('alertdialog', { name: 'Werk je nog verder?' })
+  await expect(waarschuwing).toBeVisible()
+  await expect(waarschuwing.getByRole('button', { name: 'Ik werk verder' })).toBeFocused()
+  expect(await axeOvertredingen(page)).toEqual([])
+  const herladen = page.waitForEvent('load')
+  await page.clock.fastForward('01:00')
+  await herladen
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+})
