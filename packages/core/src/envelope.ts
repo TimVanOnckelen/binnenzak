@@ -117,7 +117,12 @@ const REQUIRED_KEYS = ['formatVersion', 'app', 'schemaVersion', 'kind', 'id', 'c
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/
 const APP_PATTERN = /^[a-z][a-z0-9-]{0,31}$/
-const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/
+/**
+ * Base64-tekens zonder witruimte, zoals het schema. Bewust lineair: een patroon met geneste
+ * herhaling loopt op een payload van ±10 MB vast. De strenge controle (padding, lengte,
+ * canoniek) doet crypto/base64.ts bij het ontsleutelen.
+ */
+export const BASE64_PATTERN = /^[A-Za-z0-9+/]*={0,2}$/
 
 /* ---------- kleine, gedeelde controles ---------- */
 
@@ -174,6 +179,8 @@ const isEncryption = (v: unknown) =>
   isString(v.alg) &&
   isNullableString(v.kdf) &&
   isObject(v.params) &&
+  optional(v.params, 'iterations', (x) => isInteger(x) && x >= 1) &&
+  optional(v.params, 'salt', (x) => isString(x) && BASE64_PATTERN.test(x)) &&
   isString(v.iv) &&
   BASE64_PATTERN.test(v.iv) &&
   isNullableString(v.keyRef)
@@ -191,7 +198,16 @@ function checkEnvelope(v: unknown, historyLimit: number): v is Envelope {
   if (!optional(v, 'encryption', (x) => x === null || isEncryption(x))) return false
   // if/then/else van het schema: versleuteld = base64-string, anders een object.
   const encrypted = hasOwn(v, 'encryption') && isObject(v.encryption)
-  return encrypted ? isString(v.payload) : isObject(v.payload)
+  if (!encrypted) return isObject(v.payload)
+  // ADR-0012 (B-24): bij een versleuteld bestand staan history, comments en lock in de
+  // ciphertext. Wat hier leesbaar staat, moet leeg zijn: anders lekt een schrijver ze toch.
+  return (
+    isString(v.payload) &&
+    BASE64_PATTERN.test(v.payload) &&
+    optional(v, 'history', (x) => Array.isArray(x) && x.length === 0) &&
+    optional(v, 'comments', (x) => Array.isArray(x) && x.length === 0) &&
+    optional(v, 'lock', (x) => x === null)
+  )
 }
 
 /** Valideert een envelop zoals envelope.v1.schema.json (ook de grens van 200 history-regels). */
@@ -280,6 +296,25 @@ export function parseJsonText(text: string): unknown {
  *   schrijver begrenst bij het volgende bewaren (spec §2.3).
  */
 export function readEnvelope(value: unknown, app: string): Envelope {
+  const env = readAnyEnvelope(value, app)
+  // Synchroon kan er niet ontsleuteld worden. Sinds #12 betekent deze code intern: "eerst
+  // decryptEnvelope" (spec versleuteling.md §5.5). Het openpad vangt ze op en vraagt de zin.
+  if (env.encryption !== null) throw new FormatError('versleuteld')
+  return env
+}
+
+/**
+ * Zoals readEnvelope, maar geeft een versleutelde envelop terug in plaats van `versleuteld` te
+ * gooien. Alleen voor de versleuteling (crypto/fileCrypto.ts): de vorm van `encryption` zelf
+ * controleert die daarna strenger.
+ */
+export function readEncryptedEnvelope(value: unknown, app: string): Envelope {
+  const env = readAnyEnvelope(value, app)
+  if (env.encryption === null) throw new FormatError('ongeldig')
+  return env
+}
+
+function readAnyEnvelope(value: unknown, app: string): Envelope {
   if (!isObject(value) || !hasOwn(value, 'formatVersion')) throw new FormatError('geen-envelop')
   const fv = value.formatVersion
   if (!isInteger(fv) || fv < 1) throw new FormatError('geen-envelop')
@@ -288,8 +323,6 @@ export function readEnvelope(value: unknown, app: string): Envelope {
   const env = withDefaults(value)
   if (!checkEnvelope(env, Number.POSITIVE_INFINITY)) throw new FormatError('ongeldig')
   if (env.app !== app) throw new FormatError('andere-app')
-  // Tot #12 er is: een versleutelde payload openen kan niet, en raden mag niet.
-  if (env.encryption !== null) throw new FormatError('versleuteld')
   return env
 }
 

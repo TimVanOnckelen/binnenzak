@@ -133,7 +133,8 @@ describe('§11.3 migrate(1, payload) op elk oud bestand', () => {
 })
 
 describe('§11.4 migrate() is idempotent op een v2-payload', () => {
-  it.each(fixturesIn('geldig').filter((f) => f.name !== 'geldig/andere-app.binnenzak' && f.name !== 'geldig/versleuteld.binnenzak').map((f) => [f.name, f] as const))(
+  // Versleutelde fixtures openen pas na de zin (versleuteling.md §5.5); die test format/versleuteling.test.ts.
+  it.each(fixturesIn('geldig').filter((f) => f.name !== 'geldig/andere-app.binnenzak' && !f.name.startsWith('geldig/versleuteld')).map((f) => [f.name, f] as const))(
     '%s',
     (_, f) => {
       const payload = parse(f.text).payload
@@ -238,7 +239,9 @@ describe('§11.8 foutcodes zonder inhoud', () => {
   const cases: [string, string][] = [
     ['nieuwere-envelop', JSON.stringify(marked({ formatVersion: 2 }))],
     ['andere-app', JSON.stringify(marked({ app: MARK }))],
-    ['versleuteld', JSON.stringify(marked({ encryption: { alg: MARK, kdf: MARK, params: { [MARK]: MARK }, iv: 'AAAA', keyRef: MARK }, payload: 'AAAA' }))],
+    // ADR-0012: naast een ciphertext is history leeg; anders is het bestand `ongeldig` (zie hieronder).
+    ['versleuteld', JSON.stringify(marked({ history: [], encryption: { alg: MARK, kdf: MARK, params: { [MARK]: MARK }, iv: 'AAAA', keyRef: MARK }, payload: 'AAAA' }))],
+    ['ongeldig', JSON.stringify(marked({ encryption: { alg: MARK, kdf: MARK, params: { [MARK]: MARK }, iv: 'AAAA', keyRef: MARK }, payload: 'AAAA' }))],
     ['geen-json', `{"${MARK}": "${MARK}"`],
     ['geen-envelop', JSON.stringify({ [MARK]: MARK })],
     ['ongeldig', JSON.stringify(marked({ kind: MARK }))],

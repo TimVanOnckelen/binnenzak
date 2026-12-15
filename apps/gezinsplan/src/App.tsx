@@ -7,9 +7,36 @@ import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { useIsPhone } from './useIsPhone'
 import { NEXT_THEME, useTheme, type Theme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
-import { FILE_EXTENSION } from '@binnenzak/core'
+import { CRYPTO_ERROR_CODES, FILE_EXTENSION, isCryptoError, type CryptoErrorCode } from '@binnenzak/core'
 import { emptyPlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
-import { formatErrorText, errorCode, openText, type OpenedPlan } from './format/gezinsplan'
+import {
+  cryptoErrorText,
+  encryptPlanText,
+  errorCode,
+  formatErrorText,
+  needsPassphrase,
+  openEncryptedText,
+  openText,
+  type OpenedPlan,
+} from './format/gezinsplan'
+import { PassphraseDialog, type PassphraseRequest } from './components/PassphraseDialog'
+import { PasskeySettings, type PasskeyActions } from './components/PasskeySettings'
+import { UnlockScreen } from './components/UnlockScreen'
+import {
+  canUsePasskey,
+  confirmPasskey,
+  forgetEverything,
+  forgetPasskeysAfterWipe,
+  getKeyring,
+  isLocked,
+  passkeyIsOn,
+  passkeysBeforeWipe,
+  registerForUnlock,
+  takePasskeyOffNotice,
+  turnOffPasskey,
+  turnOnPasskey,
+  unlock,
+} from './keyring'
 import { OLD_KEY_REASON, errorName } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
@@ -52,6 +79,13 @@ import {
 import {
   textBackupReminder,
   textBackupReminderAction,
+  textEncryptedSaved,
+  textEncryptedSavedDownloads,
+  textExportEncrypted,
+  textPassphraseSavePlainConfirm,
+  textPasskeyDisabledNotice,
+  textPasskeyEnabledNotice,
+  textPasskeyMenu,
   textRecovered,
   textRecoveredDelete,
   textRecoveredDeleteConfirm,
@@ -92,6 +126,9 @@ const textSize = (): Record<Exclude<PlanSizeLevel, 'ok'>, string> => ({
   over: t('app.sizeOver'),
 })
 const textImagesRemoved = (n: number) => t('app.imagesRemoved', { n })
+const textStorageBlockedEncrypted = () => t('versleuteling.storageBlockedEncrypted')
+const textStartOver = () => t('versleuteling.startOver')
+const textStartOverConfirm = () => t('versleuteling.startOverConfirm')
 
 function App() {
   useLocale() // een taalwissel zonder herladen tekent de hele app opnieuw (#83)
@@ -119,11 +156,41 @@ function App() {
   if (policy.mode === 'shared' && sessionEnded)
     return <SessionEnded reason={endReason ?? 'afgemeld'} wipeIncomplete={startWipe?.ok === false} />
   if (ending || escalating) return <p className="loading" role="status">{textSessionEnding()}</p>
-  return (
-    <NoticeProvider>
-      <PlanApp onEndSession={endSession} />
-    </NoticeProvider>
-  )
+  const app = <PlanApp onEndSession={endSession} />
+  // Waarom niet in `shared` (#13, versleuteling.md §7 punt 12): daar is er geen IndexedDB en dus
+  // geen sleutelopslag. KeyGate roept getKeyring() aan, wat de sleutel-DB zou aanmaken.
+  return <NoticeProvider>{policy.mode === 'shared' ? app : <KeyGate>{app}</KeyGate>}</NoticeProvider>
+}
+
+/**
+ * #12 (versleuteling.md §3.3, toestand `vergrendeld`): staat er een passkey op dit toestel, dan
+ * eerst ontgrendelen, en pas daarna de app (die records leest en bewaart). Niet in de modus
+ * `shared`: daar is er geen sleutelopslag (#13).
+ */
+function KeyGate({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<'bezig' | 'vergrendeld' | 'open'>('bezig')
+  useEffect(() => {
+    let cancelled = false
+    isLocked(getKeyring()).then((locked) => {
+      if (!cancelled) setState(locked ? 'vergrendeld' : 'open')
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  if (state === 'bezig') return <p className="loading" role="status">{t('app.planLaden')}</p>
+  if (state === 'vergrendeld') {
+    return (
+      <UnlockScreen
+        onUnlock={async () => {
+          await unlock(getKeyring())
+          setState('open')
+        }}
+        onStartOver={() => forgetEverything(getKeyring())}
+      />
+    )
+  }
+  return children
 }
 
 function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) => void }) {
@@ -165,15 +232,42 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }, [sizeLevel, showNotice, hideNotice])
 
   // A failed autosave must not go unnoticed: the user would think the plan is kept.
+  // #12: kon de versleutelde opslag niet starten, dan de melding van die code (versleuteling.md §6).
+  // Bij `sleutel-kwijt` biedt de melding "Opnieuw beginnen" aan, na bevestiging.
+  const cryptoCode = (CRYPTO_ERROR_CODES as readonly string[]).includes(storageUnavailable ?? '')
+    ? (storageUnavailable as CryptoErrorCode)
+    : null
+  const { wipe: wipeStore } = store
+  const startOver = useCallback(() => {
+    if (!window.confirm(textStartOverConfirm())) return
+    wipeStore().then(
+      () => window.location.reload(),
+      (error: unknown) => {
+        console.error('Wissen mislukt:', errorName(error))
+        showNotice({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })
+      },
+    )
+  }, [wipeStore, showNotice])
   useEffect(() => {
-    if (saveError) showNotice({ id: 'autosave', tone: 'error', text: storageUnavailable ? textStorageUnavailable() : textSaveFailed() })
-    else hideNotice('autosave')
-  }, [saveError, storageUnavailable, showNotice, hideNotice])
+    if (saveError) {
+      showNotice({
+        id: 'autosave',
+        tone: 'error',
+        text: cryptoCode ? cryptoErrorText(cryptoCode) : storageUnavailable ? textStorageUnavailable() : textSaveFailed(),
+        action: cryptoCode === 'sleutel-kwijt' ? { label: textStartOver(), onSelect: startOver } : undefined,
+      })
+    } else hideNotice('autosave')
+  }, [saveError, storageUnavailable, cryptoCode, startOver, showNotice, hideNotice])
 
   // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {
     if (autosaveBlocked) {
-      const text = autosaveBlocked === 'ongeldig' ? textStorageBlockedBroken() : textStorageBlocked()
+      const text =
+        autosaveBlocked === 'ongeldig'
+          ? textStorageBlockedBroken()
+          : autosaveBlocked === 'versleuteld'
+            ? textStorageBlockedEncrypted()
+            : textStorageBlocked()
       showNotice({ id: 'autosave-blocked', tone: 'warning', text })
     } else hideNotice('autosave-blocked')
   }, [autosaveBlocked, showNotice, hideNotice])
@@ -224,6 +318,27 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [files] = useState(createGezinsplanFileConnector)
   const [fileLink, setFileLink] = useState<FileLink | null>(null)
   const linkedFile = activeLink(fileLink, store.documentId, files)
+  // Versleutelen met een zin (#12, versleuteling.md §4). `store.fromEncryptedFile`: het document
+  // kwam uit een versleuteld bestand. Dan stelt "Bewaren als bestand" opnieuw de versleutelde
+  // export voor, zodat er nooit stil een klare kopie ontstaat (§4.1). Waarom in de store en niet
+  // in React-state: die vlag moet een herlaadbeurt, een nieuw tabblad en een herstart overleven,
+  // zolang het plan zelf in de lokale opslag staat.
+  const [passphrase, setPassphrase] = useState<{ request: PassphraseRequest; fileText?: string } | null>(null)
+  const encryptingPlan = useRef<FamilyPlan | null>(null)
+  const encryptingAt = useRef(0)
+  // Laag 2 (#12): de instellingen voor de passkey. Alleen in de persoonlijke modus.
+  const [passkeyOpen, setPasskeyOpen] = useState(false)
+  const passkeyActions = useMemo<PasskeyActions>(() => {
+    const k = () => getKeyring()
+    return {
+      isOn: () => passkeyIsOn(k()),
+      canUse: () => canUsePasskey(k()),
+      register: () => registerForUnlock(k()),
+      confirm: (reg) => confirmPasskey(k(), reg),
+      turnOn: (reg) => turnOnPasskey(k(), reg),
+      turnOff: () => turnOffPasskey(k()),
+    }
+  }, [])
   const previewRef = useRef<PlanPreviewHandle>(null)
   const [printSrc, setPrintSrc] = useState<string | null>(null)
 
@@ -410,7 +525,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }
 
   const clearRecent = () => {
-    void recent.clear().then(() => setLastPlan(null))
+    // Zoals voorheen: de knop verbergt "Verder" ook als het wissen van de lijst mislukte. Alleen
+    // de foutnaam gaat naar de log (ADR-0001).
+    void recent
+      .clear()
+      .catch((error: unknown) => console.error('Recente plannen wissen mislukt:', errorName(error)))
+      .then(() => setLastPlan(null))
   }
 
   const fileName = (ext: string) =>
@@ -434,8 +554,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // niet: dat zou een nieuwer bestand naar een oudere versie terugschrijven (spec §4).
   // Waarom geen await vóór `files.save`: de bestandskiezer en de schrijftoestemming vragen een
   // gebruikersgebaar (de klik). Serialiseren gebeurt daarom synchroon.
-  const saveFile = (asNew = false) => {
+  const saveFile = (asNew = false, plainChosen = false) => {
     if (readOnly || loading) return
+    if (!plainChosen && store.fromEncryptedFile) {
+      setPassphrase({ request: { mode: 'export', reopened: true } })
+      return
+    }
     let text: string
     try {
       // Saniteert opnieuw: het bestand verlaat de app (#4, #51).
@@ -473,10 +597,78 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     )
   }
 
+  /** "Exporteren als versleuteld bestand": de dialoog vraagt de zin (versleuteling.md §4.1). */
+  const exportEncrypted = () => {
+    if (readOnly || loading) return
+    setPassphrase({ request: { mode: 'export' } })
+  }
+
+  // Waarom geen "Bewaar als nieuw bestand" na een fout hier: die knop bewaart onversleuteld.
+  const showEncryptedSaveError = (error: unknown) => {
+    const shown = saveFileErrorNotice(error)
+    if (!shown) return
+    console.error('Versleuteld bewaren mislukt:', errorName(error))
+    notice.notify({ id: 'save-file', tone: 'error', text: shown.text, focus: true })
+  }
+
+  const encryptForExport = async (zin: string): Promise<string> => {
+    // Dezelfde gesaniteerde tekst als "Bewaren als bestand" (#4, #51), daarna versleuteld.
+    encryptingPlan.current = store.documentPlan
+    encryptingAt.current = Date.now()
+    return encryptPlanText(store.fileText(), zin)
+  }
+
+  // Binnen de klik op "Bestand bewaren": geen await vóór files.save (gebruikersgebaar).
+  // Een neutrale bestandsnaam: de naam van het kind zou anders leesbaar naast de ciphertext
+  // staan (versleuteling.md §1.2 punt 7, bestandsnamen blijven zichtbaar).
+  // Nooit gekoppeld (setFileLink): een latere "Bewaren als bestand" zou het anders als klare
+  // tekst overschrijven.
+  const saveEncrypted = (text: string) => {
+    const savedPlan = encryptingPlan.current
+    const snapshotAt = encryptingAt.current
+    encryptingPlan.current = null
+    files.save(text, { name: `gezinsplan-versleuteld${FILE_EXTENSION}` }).then((ref) => {
+      hideNotice('save-file')
+      if (savedPlan) setFileSavedPlan(savedPlan)
+      // Een versleuteld bestand is ook een back-up (#17, B-03): anders blijft de herinnering
+      // aandringen op een klare kopie, net wat §4.1 wil vermijden.
+      closeNotice('backup-reminder')
+      backup.exported(snapshotAt)
+      notify(files.hasHandle(ref) ? textEncryptedSaved() : textEncryptedSavedDownloads())
+    }, showEncryptedSaveError)
+  }
+
+  const savePlainAfterEncrypted = () => {
+    if (!window.confirm(textPassphraseSavePlainConfirm())) return
+    setPassphrase(null)
+    saveFile(true, true)
+  }
+
+  const openWithPassphrase = async (zin: string) => {
+    const text = passphrase?.fileText
+    if (text === undefined) return
+    const opened = await openEncryptedText(text, zin)
+    await openOpened(opened, true)
+    // Geopend vanaf het startscherm (#104): net als bij een gewoon bestand naar het plan gaan.
+    if (startMode !== 'closed') closeStart()
+    setFileLink(null)
+  }
+
+  const passphraseFailed = (error: unknown) => {
+    const opening = passphrase?.request.mode === 'open'
+    setPassphrase(null)
+    console.error(opening ? 'Openen mislukt:' : 'Versleutelen mislukt:', errorName(error))
+    const text = isCryptoError(error) ? cryptoErrorText(error.code) : opening ? openFileErrorText(error) : textSaveFileFailed()
+    if (text) notice.notify({ id: opening ? 'open' : 'save-file', tone: 'error', text, focus: true })
+  }
+
   // Een kopie zonder opmerkingen en geschiedenis (#24), voor wie buiten het team staat. Altijd een
   // nieuw bestand en nooit de koppeling met het werkbestand: het is geen back-up van het plan.
   const saveCopyWithoutComments = () => {
     if (readOnly || loading) return
+    // Kwam het plan uit een versleuteld bestand, dan is deze kopie klare tekst: alleen na een
+    // expliciete keuze (#12, versleuteling.md §4.1, geen stille klare kopie).
+    if (store.fromEncryptedFile && !window.confirm(textPassphraseSavePlainConfirm())) return
     let text: string
     try {
       text = store.fileText({ withoutComments: true })
@@ -581,20 +773,22 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     requestAnimationFrame(() => editorPaneRef.current?.focus())
   }
 
-  const openOpened = async (opened: OpenedPlan) => {
+  const openOpened = async (opened: OpenedPlan, fromEncryptedFile = false) => {
     if (opened.readOnly) {
-      store.openReadOnly(opened.plan)
+      // De herkomst hoort bij het alleen-lezen plan zelf (§4.1): de store houdt ze bij, ook na
+      // herladen en via "Verder", en zet ze terug bij sluiten, wissen of een ander plan.
+      store.openReadOnly(opened.plan, { fromEncryptedFile })
       notice.notify({ id: 'read-only', tone: 'warning', text: textReadOnly(), focus: true })
     } else {
       setBusy(true)
       try {
         // Afbeeldingen uit een bestand van elders verkleinen tot 1600 px (ADR-0003 punt 6).
         // Faalt nooit: een afbeelding die niet verkleind kan worden, blijft zoals ze is.
-        replace(await shrinkPlanImages(opened.plan), opened.meta)
+        replace(await shrinkPlanImages(opened.plan), opened.meta, { fromEncryptedFile })
       } catch (error) {
         // Verkleinen mislukt (bv. DOMParser of structuredClone): laad het al gesanitiseerde plan ongewijzigd.
         console.error('Verkleinen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
-        replace(opened.plan, opened.meta)
+        replace(opened.plan, opened.meta, { fromEncryptedFile })
       } finally {
         setBusy(false)
       }
@@ -614,6 +808,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         try {
           opened = openText(text)
         } catch (error) {
+          // Versleuteld: eerst de zin vragen (versleuteling.md §5.5). De tekst blijft alleen in
+          // de state van de dialoog tot die sluit.
+          if (needsPassphrase(error)) return setPassphrase({ request: { mode: 'open' }, fileText: text })
           return showOpenError(error)
         }
         await openOpened(opened)
@@ -636,11 +833,23 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       setBusy(false)
     }
   }
-  const exportPng = () => run(async () => previewRef.current?.exportPng())
-  const exportSvg = () => run(async () => previewRef.current?.exportSvg())
+  // Geen stille klare kopie (#12, versleuteling.md §4.1): een PNG, een SVG en een afdruk (ook
+  // "Opslaan als PDF") zijn onversleutelde kopieën van het plan. Kwam het getoonde plan uit een
+  // versleuteld bestand, dan pas na dezelfde expliciete keuze als bij "Bewaren als bestand".
+  // Waarom bij twijfel vragen: het eigen plan uit een versleuteld bestand telt ook mee als er een
+  // alleen-lezen plan getoond wordt; een vraag te veel kost minder dan een stille klare kopie.
+  const plainCopyAllowed = () =>
+    !(store.fromEncryptedFile || store.readOnlyFromEncryptedFile) || window.confirm(textPassphraseSavePlainConfirm())
+  const exportPng = () => {
+    if (plainCopyAllowed()) void run(async () => previewRef.current?.exportPng())
+  }
+  const exportSvg = () => {
+    if (plainCopyAllowed()) void run(async () => previewRef.current?.exportSvg())
+  }
 
   // Printing uses a print-resolution image of the sheet so paper matches the preview exactly.
   const print = () =>
+    plainCopyAllowed() &&
     run(async () => {
       const src = await previewRef.current?.renderPng()
       if (src) setPrintSrc(src)
@@ -659,8 +868,35 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     }
   }, [printSrc, pageSize, orientation])
 
+  // Na "Opnieuw beginnen" op het ontgrendelscherm herlaadt de pagina. Pas hier kan de app zeggen
+  // dat de passkey uit staat, met dezelfde melding als na "Gegevens van dit toestel wissen"
+  // (§11 punt 13). Waarom: die bescherming mag niet stil wegvallen (ADR-0004, B-04). De vlag
+  // wordt bij het lezen gewist, dus de melding komt één keer. Niet in `shared`: daar is er
+  // geen sleutel en dus geen passkey.
+  useEffect(() => {
+    if (shared || !takePasskeyOffNotice()) return
+    showNotice({
+      id: 'wipe',
+      tone: 'warning',
+      text: t('app.gewistPasskeyUit'),
+      focus: true,
+      action: { label: textPasskeyMenu(), onSelect: () => setPasskeyOpen(true) },
+    })
+  }, [shared, showNotice])
+
   const wipe = async () => {
-    if (!window.confirm(t('app.allesWatGezinsplanOpDit'))) return
+    // Wissen neemt ook de sleutel mee, en dus de passkey (spec §11 punt 13). De volgende
+    // schrijfactie maakt een sleutel zonder passkey. Waarom dat vooraf en achteraf gezegd moet
+    // worden: de gebruiker koos de passkey bewust (bv. tegen anderen met hetzelfde
+    // browserprofiel); die bescherming mag niet stil wegvallen (ADR-0004, B-04).
+    // Waarom niet automatisch een passkey voor de nieuwe sleutel: dat vraagt een nieuwe
+    // bevestiging met Hello, Touch ID of Face ID, en na "Passkey kwijt?" kan dat niet eens.
+    // Alleen in de persoonlijke modus (in `shared` is dit "Afmelden"), waar KeyGate de
+    // sleutelring al aanmaakte.
+    const keyring = getKeyring()
+    const passkeys = await passkeysBeforeWipe(keyring)
+    const withPasskey = passkeys === null || passkeys.length > 0
+    if (!window.confirm(t(withPasskey ? 'app.allesWissenMetPasskey' : 'app.allesWatGezinsplanOpDit'))) return
     setPageSize('A4')
     setOrientation('landscape')
     setStep(0)
@@ -671,13 +907,38 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       // het back-uptijdstip meteen terug (#17).
       backup.reset()
       // De lijst met recente plannen hoort bij de gegevens van dit toestel (#104).
-      await recent.clear()
+      // Waarom best effort: mislukt dit, dan moeten de plannen, de sleutel en localStorage toch
+      // gewist worden; anders blijft op een gedeeld toestel net het belangrijkste staan. De fout
+      // wordt daarna wel gemeld, zodat er geen vals "alles gewist" verschijnt. Alleen de
+      // foutnaam gaat naar de log, nooit de melding (ADR-0001).
+      let recentFailed = false
+      try {
+        await recent.clear()
+      } catch (error) {
+        recentFailed = true
+        console.error('Recente plannen wissen mislukt:', errorName(error))
+      }
       // Het startscherm kan open staan: de titel (vaak een kindnaam) mag er niet blijven staan.
       setLastPlan(null)
       setLastPlanGone(false)
       // Wist ook de pagina-instellingen uit localStorage.
       await store.wipe()
-      notify(t('app.alleGegevensOpDitToestel'))
+      if (withPasskey) {
+        if (passkeys) await forgetPasskeysAfterWipe(keyring, passkeys)
+        // Een melding die blijft staan (geen toast): dit gaat over de bescherming van het
+        // volgende plan, en mag niet ongemerkt voorbijgaan.
+        notice.notify({
+          id: 'wipe',
+          tone: 'warning',
+          text: t('app.gewistPasskeyUit'),
+          focus: true,
+          action: { label: textPasskeyMenu(), onSelect: () => setPasskeyOpen(true) },
+        })
+      } else if (!recentFailed) notify(t('app.alleGegevensOpDitToestel'))
+      if (recentFailed) {
+        // Een eigen id: de melding over de passkey (id 'wipe') moet ook blijven staan.
+        notice.notify({ id: 'wipe-recent', tone: 'error', text: t('app.wipeRecentFailed'), focus: !withPasskey })
+      }
     } catch (error) {
       console.error('Wissen mislukt:', errorName(error))
       notice.notify({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })
@@ -739,12 +1000,16 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.nieuwPlan'), onSelect: newPlan, disabled: loading || licenseReadOnly },
               { label: t('app.openen'), onSelect: openFile, disabled: loading },
               { label: t('app.bewarenAlsBestand'), onSelect: () => saveFile(), disabled: readOnly || loading },
+              { label: textExportEncrypted(), onSelect: exportEncrypted, disabled: readOnly || loading },
               { label: t('opmerkingen.kopieZonder'), onSelect: saveCopyWithoutComments, disabled: readOnly || loading },
               { label: t('app.voorbeeldplanLaden'), onSelect: startExample, separatorBefore: true, disabled: loading || licenseReadOnly },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
               { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: changeTheme, separatorBefore: true },
-              { label: t('app.overGezinsplan'), onSelect: () => setInfo('over') },
+              ...(shared
+                ? []
+                : [{ label: textPasskeyMenu(), onSelect: () => setPasskeyOpen(true), disabled: loading || !!storageUnavailable }]),
+              { label: t('app.overGezinsplan'), onSelect: () => setInfo('over'), separatorBefore: true },
               { label: t('app.privacyverklaring'), onSelect: () => setInfo('privacy') },
               { label: t('app.cookieverklaring'), onSelect: () => setInfo('cookies') },
               // In de modus `shared` vervangt "Afmelden en wissen" het gewone wissen (#13): dat wist
@@ -875,6 +1140,29 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           shared={shared ? { idleMinutes: Math.round(device.policy.idleTimeoutMs / 60_000) } : null}
         />
         <IdleWarning msLeft={idle.warningMsLeft} onContinue={idle.extend} />
+        {passkeyOpen && !shared && (
+          <PasskeySettings
+            actions={passkeyActions}
+            onBackup={() => {
+              setPasskeyOpen(false)
+              saveFile()
+            }}
+            onChanged={(on) => notify(on ? textPasskeyEnabledNotice() : textPasskeyDisabledNotice())}
+            onClose={() => setPasskeyOpen(false)}
+          />
+        )}
+        {passphrase && (
+          <PassphraseDialog
+            request={passphrase.request}
+            onEncrypt={encryptForExport}
+            onSave={saveEncrypted}
+            onSavePlain={savePlainAfterEncrypted}
+            onOpen={openWithPassphrase}
+            onFail={passphraseFailed}
+            onClose={() => setPassphrase(null)}
+            shared={shared}
+          />
+        )}
       </div>
 
       {printSrc && (

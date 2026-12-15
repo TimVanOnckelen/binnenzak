@@ -23,7 +23,15 @@
     "required": ["encryption"],
     "properties": { "encryption": { "type": "object" } }
   },
-  "then": { "properties": { "payload": { "type": "string" } } },
+  "then": {
+    "$comment": "ADR-0012 (B-24): bij een versleuteld bestand zitten history, comments en lock in de ciphertext; leesbaar staan ze altijd leeg. Spec versleuteling.md par. 5.6.",
+    "properties": {
+      "payload": { "$ref": "#/$defs/base64" },
+      "history": { "type": "array", "maxItems": 0 },
+      "comments": { "type": "array", "maxItems": 0 },
+      "lock": { "type": "null" }
+    }
+  },
   "else": { "properties": { "payload": { "type": "object" } } },
   "$defs": {
     "uuid": {
@@ -35,6 +43,11 @@
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,3})?Z$"
     },
     "naam": { "type": ["string", "null"] },
+    "base64": {
+      "$comment": "Base64-tekens zonder witruimte (RFC 4648 par. 4). Bewust een eenvoudig patroon: een patroon met geneste herhaling loopt in sommige regex-engines vast op een payload van megabytes. Padding, lengte en canonieke vorm controleert de lezer (spec versleuteling.md par. 2.1).",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+    },
     "lock": {
       "type": "object",
       "required": ["by", "at", "expiresAt"],
@@ -73,8 +86,15 @@
       "properties": {
         "alg": { "type": "string" },
         "kdf": { "type": ["string", "null"] },
-        "params": { "type": "object" },
-        "iv": { "type": "string", "pattern": "^[A-Za-z0-9+/]*={0,2}$" },
+        "params": {
+          "type": "object",
+          "$comment": "Bij PBKDF2: iterations en salt (spec versleuteling.md par. 5.1). Onbekende velden blijven toegelaten; alg en kdf liggen bewust niet vast, zodat later andere waarden kunnen (par. 5.4).",
+          "properties": {
+            "iterations": { "type": "integer", "minimum": 1 },
+            "salt": { "$ref": "#/$defs/base64" }
+          }
+        },
+        "iv": { "$ref": "#/$defs/base64" },
         "keyRef": { "type": ["string", "null"] }
       }
     }

@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createIndexedDbConnector, createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
-import { IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
+import { ENCRYPTED_ORIGIN_KEY, IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
 import { commentsOf, historyOf, newDocumentMeta, openText, serializePlan, withCollaboration } from './format/gezinsplan'
 import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
@@ -222,7 +222,7 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     await act(() => store.current.wipe())
     expect(localStorage.length).toBe(0)
     expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since', 'binnenzak_license_token'])
-    expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan', 'binnenzak-recent'])
+    expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels', 'binnenzak-recent'])
   })
 })
 
@@ -538,6 +538,210 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
   })
 })
 
+describe('usePlanStore: herkomst uit een versleuteld bestand (#12, versleuteling.md §4.1)', () => {
+  it('onthoudt na herladen dat het plan uit een versleuteld bestand kwam', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    const plan = emptyPlan()
+    act(() => a.store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    expect(a.store.current.fromEncryptedFile).toBe(true)
+    await flush()
+    // Alleen het id (al zichtbare metadata, §1.2 punt 7), nooit inhoud.
+    expect(await a.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBe(plan.id)
+
+    // "Herladen": een nieuwe instantie op dezelfde opslag.
+    const b = await mount(createMemoryConnector({ data }))
+    expect(b.store.current.documentId).toBe(plan.id)
+    expect(b.store.current.fromEncryptedFile).toBe(true)
+    // Ook na verder werken blijft de vlag staan.
+    act(() => b.store.current.update((d) => { d.familyMember.name = SECRET }))
+    await flush()
+    const c = await mount(createMemoryConnector({ data }))
+    expect(c.store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('een gewoon geopend bestand of een nieuw plan zet de vlag uit, ook bij hetzelfde id', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    const plan = emptyPlan()
+    act(() => a.store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    await flush()
+    // Hetzelfde plan, nu als klaar bestand geopend: geen versleutelde herkomst meer.
+    act(() => a.store.current.replace(structuredClone(plan)))
+    expect(a.store.current.fromEncryptedFile).toBe(false)
+    await flush()
+    expect(await a.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBeUndefined()
+    const b = await mount(createMemoryConnector({ data }))
+    expect(b.store.current.fromEncryptedFile).toBe(false)
+
+    act(() => b.store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    await flush()
+    act(() => b.store.current.replace(emptyPlan()))
+    expect(b.store.current.fromEncryptedFile).toBe(false)
+    await flush()
+    expect(await b.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBeUndefined()
+  })
+
+  it('een opmerking plaatsen (#24) laat de vlag staan, ook na herladen', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    const plan = emptyPlan()
+    act(() => a.store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    await flush()
+    act(() => a.store.current.addComment(plan.familyMember.id, 'Fictieve opmerking'))
+    expect(a.store.current.comments).toHaveLength(1)
+    expect(a.store.current.fromEncryptedFile).toBe(true)
+    await flush()
+    expect(await a.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBe(plan.id)
+    const b = await mount(createMemoryConnector({ data }))
+    expect(b.store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('ongedaan maken naar het versleutelde plan geeft de vlag terug', async () => {
+    const { store } = await mount()
+    act(() => store.current.replace(emptyPlan(), undefined, { fromEncryptedFile: true }))
+    act(() => store.current.replace(emptyPlan()))
+    expect(store.current.fromEncryptedFile).toBe(false)
+    act(() => store.current.undo())
+    expect(store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('kan de vlag niet gelezen worden, dan geldt het geladen plan als versleuteld (fail-closed)', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    act(() => a.store.current.update((d) => { d.familyMember.name = 'x' }))
+    await flush()
+    const conn = createMemoryConnector({ data })
+    const real = conn.getMeta.bind(conn)
+    vi.spyOn(conn, 'getMeta').mockImplementation(async (k) => {
+      if (k === ENCRYPTED_ORIGIN_KEY) throw new DOMException('x', 'UnknownError')
+      return real(k)
+    })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const b = await mount(conn)
+    expect(b.store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('wissen zet de vlag uit', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.replace(emptyPlan(), undefined, { fromEncryptedFile: true }))
+    await flush()
+    await act(() => store.current.wipe())
+    expect(store.current.fromEncryptedFile).toBe(false)
+    expect(await conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBeUndefined()
+  })
+})
+
+describe('usePlanStore: herkomst van een alleen-lezen plan (#12 §4.1, review van PR #77)', () => {
+  // Een alleen-lezen plan (nieuwer schema) dat ooit uit een versleuteld bestand kwam, mag PNG,
+  // SVG en afdrukken niet zonder bevestiging als klare tekst laten wegschrijven. De store geeft
+  // die herkomst zelf, ook na herladen en via "Verder met je laatste plan".
+  const TEXT_99 = fixture('toekomst/schema-99.binnenzak').text
+  const ID_99 = openText(TEXT_99).plan.id
+
+  async function newerStored({ current, origin }: { current: boolean; origin?: string }) {
+    const conn = createMemoryConnector()
+    await conn.saveAtomic(TEXT_99, { id: ID_99, name: 'gezinsplan' }, {
+      meta: {
+        [MIGRATED_KEY]: true,
+        ...(current ? { [CURRENT_KEY]: ID_99 } : {}),
+        ...(origin ? { [ENCRYPTED_ORIGIN_KEY]: origin } : {}),
+      },
+    })
+    if (!current) {
+      // Een ander, gewoon plan is het lopende; het nieuwere staat ernaast (bv. uit een vorige sessie).
+      const own = emptyPlan()
+      await conn.saveAtomic(serializePlan(own, newDocumentMeta()), { id: own.id, name: 'gezinsplan' }, { meta: { [CURRENT_KEY]: own.id } })
+    }
+    return conn
+  }
+  const failingOrigin = (conn: LocalStore) => {
+    const real = conn.getMeta.bind(conn)
+    vi.spyOn(conn, 'getMeta').mockImplementation(async (k) => {
+      if (k === ENCRYPTED_ORIGIN_KEY) throw new DOMException(SECRET, 'UnknownError')
+      return real(k)
+    })
+    return vi.spyOn(console, 'error').mockImplementation(() => {})
+  }
+
+  it('bij de start (toestand blocked): de versleutelde herkomst komt mee', async () => {
+    const { store } = await mount(await newerStored({ current: true, origin: ID_99 }))
+    expect(store.current.readOnly).toBe(true)
+    expect(store.current.autosaveBlocked).toBe('nieuwere-payload')
+    expect(store.current.readOnlyFromEncryptedFile).toBe(true)
+    // Het eigen plan (een leeg plan) kwam niet uit een versleuteld bestand.
+    expect(store.current.fromEncryptedFile).toBe(false)
+  })
+
+  it('bij de start zonder vlag: geen versleutelde herkomst (tegenproef)', async () => {
+    const { store } = await mount(await newerStored({ current: true }))
+    expect(store.current.readOnly).toBe(true)
+    expect(store.current.readOnlyFromEncryptedFile).toBe(false)
+  })
+
+  it('bij de start: kan de vlag niet gelezen worden, dan telt het alleen-lezen plan als versleuteld (fail-closed)', async () => {
+    const conn = await newerStored({ current: true })
+    const log = failingOrigin(conn)
+    const { store } = await mount(conn)
+    expect(store.current.readOnly).toBe(true)
+    expect(store.current.readOnlyFromEncryptedFile).toBe(true)
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+  })
+
+  it('"Verder" (openStored) met een alleen-lezen plan: de herkomst wordt gelezen', async () => {
+    const { store } = await mount(await newerStored({ current: false, origin: ID_99 }))
+    expect(store.current.readOnly).toBe(false)
+    await act(async () => expect(await store.current.openStored(ID_99)).toBe('ok'))
+    expect(store.current.readOnly).toBe(true)
+    expect(store.current.readOnlyFromEncryptedFile).toBe(true)
+  })
+
+  it('"Verder" zonder vlag: geen versleutelde herkomst; bij een leesfout wel (fail-closed)', async () => {
+    const plain = await mount(await newerStored({ current: false }))
+    await act(async () => expect(await plain.store.current.openStored(ID_99)).toBe('ok'))
+    expect(plain.store.current.readOnly).toBe(true)
+    expect(plain.store.current.readOnlyFromEncryptedFile).toBe(false)
+
+    const conn = await newerStored({ current: false })
+    const failing = await mount(conn)
+    const log = failingOrigin(conn)
+    await act(async () => expect(await failing.store.current.openStored(ID_99)).toBe('ok'))
+    expect(failing.store.current.readOnlyFromEncryptedFile).toBe(true)
+    expect(JSON.stringify(log.mock.calls)).not.toContain(SECRET)
+  })
+
+  it('openReadOnly neemt de herkomst over; terug naar het eigen plan, wissen of een klaar alleen-lezen plan zetten ze uit', async () => {
+    const { store } = await mount()
+    const opened = openText(TEXT_99)
+    act(() => store.current.openReadOnly(opened.plan, { fromEncryptedFile: true }))
+    expect(store.current.readOnlyFromEncryptedFile).toBe(true)
+    act(() => store.current.closeReadOnly())
+    expect(store.current.readOnlyFromEncryptedFile).toBe(false)
+
+    act(() => store.current.openReadOnly(opened.plan, { fromEncryptedFile: true }))
+    // Een volgend alleen-lezen plan uit een klaar bestand erft de herkomst niet.
+    act(() => store.current.openReadOnly(opened.plan))
+    expect(store.current.readOnlyFromEncryptedFile).toBe(false)
+
+    act(() => store.current.openReadOnly(opened.plan, { fromEncryptedFile: true }))
+    await act(() => store.current.wipe())
+    expect(store.current.readOnly).toBe(false)
+    expect(store.current.readOnlyFromEncryptedFile).toBe(false)
+  })
+
+  it('een gewoon plan openen via "Verder" sluit het alleen-lezen plan, en daarmee zijn herkomst', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    act(() => a.store.current.update((d) => { d.familyMember.name = 'x' }))
+    await flush()
+    const id = a.store.current.documentId
+    act(() => a.store.current.openReadOnly(openText(TEXT_99).plan, { fromEncryptedFile: true }))
+    await act(async () => expect(await a.store.current.openStored(id)).toBe('ok'))
+    expect(a.store.current.readOnly).toBe(false)
+    expect(a.store.current.readOnlyFromEncryptedFile).toBe(false)
+  })
+})
+
 describe('usePlanStore: flushSave (#104)', () => {
   it('schrijft een openstaande autosave meteen weg, zonder de 800 ms af te wachten', async () => {
     const { store, conn } = await mount()
@@ -788,6 +992,45 @@ describe('usePlanStore: voorbeeld en startscherm (#104)', () => {
     expect(store.current.plan.familyMember.name).toBe('Mika')
     vi.spyOn(console, 'error').mockImplementation(() => {})
     await act(async () => { expect(await store.current.openStored('00000000-0000-4000-8000-000000000999')).toBe('niet-gevonden') })
+  })
+
+  it('openStored brengt de versleutelde herkomst (#12 §4.1) mee terug', async () => {
+    const { store } = await mount()
+    const plan = emptyPlan()
+    act(() => store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    await flush()
+    act(() => store.current.openExample(emptyPlan()))
+    expect(store.current.fromEncryptedFile).toBe(false)
+    await act(async () => { expect(await store.current.openStored(plan.id)).toBe('ok') })
+    expect(store.current.isExample).toBe(false)
+    expect(store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('openStored geldt als versleuteld als de herkomst niet te lezen is (fail-closed)', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = 'Mika' }))
+    await flush()
+    const id = store.current.documentId
+    act(() => store.current.openExample(emptyPlan()))
+    vi.spyOn(conn, 'getMeta').mockRejectedValue(new DOMException('x', 'UnknownError'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await act(async () => { expect(await store.current.openStored(id)).toBe('ok') })
+    expect(store.current.fromEncryptedFile).toBe(true)
+  })
+
+  it('een voorbeeld na een plan uit een versleuteld bestand wordt nooit bewaard, en overschrijft de herkomst niet', async () => {
+    const { store, conn } = await mount()
+    const plan = emptyPlan()
+    act(() => store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    await flush()
+    act(() => store.current.openExample(emptyPlan()))
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    act(() => store.current.addComment(store.current.plan.familyMember.id, 'Fictief'))
+    expect(store.current.isExample).toBe(true)
+    await flush(2000)
+    await act(async () => { await store.current.flushSave() })
+    expect(await storedText(conn)).not.toContain(SECRET)
+    expect(await conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBe(plan.id)
   })
 
   it('startedEmpty is false met een bewaard plan', async () => {

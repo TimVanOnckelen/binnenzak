@@ -1,0 +1,26 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 2,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000078",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [
+    {
+      "by": "Fictieve Begeleider",
+      "at": "2026-12-14T11:30:00.000Z",
+      "summary": "Opmerking over het gezin, leesbaar naast de ciphertext"
+    }
+  ],
+  "comments": [],
+  "encryption": {
+    "alg": "AES-GCM-256",
+    "kdf": "PBKDF2-SHA256",
+    "params": { "iterations": 600000, "salt": "AAAAAAAAAAAAAAAAAAAAAA==" },
+    "iv": "AAAAAAAAAAAAAAAA",
+    "keyRef": null
+  },
+  "payload": "bmVwLWNpcGhlcnRla3N0LWdlZW4tZWNodGUtZ2VnZXZlbnM="
+}

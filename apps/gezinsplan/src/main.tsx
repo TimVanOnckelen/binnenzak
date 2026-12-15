@@ -24,6 +24,23 @@ async function startWipe(): Promise<WipeResult | null> {
   }
 }
 
+/**
+ * #12 (versleuteling.md §7 punt 9): vraag de browser de opslag niet zelf op te ruimen. In Safari
+ * kan opslag van een site zonder interactie na 7 dagen gewist worden, en dan verdwijnen sleutel en
+ * plan samen. Best effort: weigert de browser, dan werkt de app gewoon verder. Niet in de modus
+ * `shared`: daar mag er net niets blijven.
+ */
+function requestPersistentStorage() {
+  if (policy.mode === 'shared') return
+  try {
+    void navigator.storage?.persist?.().catch(() => {})
+  } catch {
+    // Geen StorageManager: niets aan te doen.
+  }
+}
+
+requestPersistentStorage()
+
 void startWipe().then((wipe) => {
   const endReason = policy.mode === 'shared' ? sessionEndReason(window.location.search) : null
   const session: DeviceSession = {

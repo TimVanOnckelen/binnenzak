@@ -12,6 +12,8 @@ import { t } from '../i18n'
 import {
   FormatError,
   decodeFileBytes,
+  decryptEnvelope,
+  encryptEnvelope,
   fromTemplate,
   hasOwn,
   isDate,
@@ -31,6 +33,7 @@ import {
   withoutCollaboration,
   writeEnvelope,
   type Comment,
+  type CryptoErrorCode,
   type Envelope,
   type HistoryEntry,
   type FormatErrorCode,
@@ -318,6 +321,12 @@ export interface OpenedPlan {
   fromTemplate: boolean
   /** De schemaVersion van de bron als er gemigreerd werd, anders null. */
   migratedFrom: number | null
+  /**
+   * Het bestand was versleuteld met een wachtwoordzin (#12). Dan stelt "Bewaren als bestand"
+   * opnieuw de versleutelde export voor, en wordt het bestand niet gekoppeld (spec
+   * versleuteling.md §4.1: geen stille klare kopie).
+   */
+  encrypted?: true
 }
 
 export interface ReadOptions {
@@ -434,6 +443,33 @@ export function openText(text: string, opts: ReadOptions = {}): OpenedPlan {
   return importGpl(t, opts)
 }
 
+/* ---------- versleutelde bestanden (#12, spec versleuteling.md §4 en §5) ---------- */
+
+/**
+ * true als openText faalde omdat het bestand versleuteld is: dan vraagt de app de zin en
+ * roept ze openEncryptedText aan. Waarom via de fout: readEnvelope blijft synchroon (§5.5).
+ */
+export const needsPassphrase = (error: unknown): boolean => error instanceof FormatError && error.code === 'versleuteld'
+
+/**
+ * Een versleuteld `.binnenzak`-bestand openen met de zin. Na het ontsleutelen hetzelfde pad als
+ * elk ander bestand (migratie, schema, sanitizer): het binnenste object is onbetrouwbaar.
+ * De zin en de afgeleide sleutel blijven nergens bewaard.
+ */
+export async function openEncryptedText(text: string, zin: string, opts: ReadOptions = {}): Promise<OpenedPlan> {
+  const env = await decryptEnvelope(parseJsonText(stripBom(text)), zin, APP_ID)
+  return { ...openEnvelopeValue(env, opts), encrypted: true }
+}
+
+/**
+ * Een `.binnenzak`-tekst (uit serializePlan, dus al gesaniteerd en met begrensde history)
+ * versleutelen met een zin. Geeft de tekst van het versleutelde bestand.
+ */
+export async function encryptPlanText(text: string, zin: string): Promise<string> {
+  const env = readEnvelope(parseJsonText(text), APP_ID)
+  return writeEnvelope(await encryptEnvelope(env, zin))
+}
+
 /** Bestandsbytes openen (grootte en UTF-8 eerst, spec §6 en §7). */
 export const openBytes = (bytes: Uint8Array, opts: ReadOptions = {}): OpenedPlan => openText(decodeFileBytes(bytes), opts)
 
@@ -463,6 +499,30 @@ export const formatErrorText = (code: FormatErrorCode): string => {
       return textNotOpened()
   }
 }
+
+/**
+ * Vaste tekst per foutcode van de versleuteling (versleuteling.md §6). Zelfde regel: nooit iets
+ * uit het bestand, de zin of de fout van de browser.
+ */
+const CRYPTO_ERROR_TEXT: Record<CryptoErrorCode, () => string> = {
+  'verkeerde-zin': () => t('versleuteling.fout.verkeerdeZin'),
+  'onbekende-versleuteling': () => t('versleuteling.fout.onbekendeVersleuteling'),
+  'ongeldige-versleuteling': () => t('versleuteling.fout.ongeldigeVersleuteling'),
+  'zin-te-kort': () => t('versleuteling.fout.zinTeKort'),
+  'zin-te-lang': () => t('versleuteling.fout.zinTeLang'),
+  'zinnen-verschillen': () => t('versleuteling.fout.zinnenVerschillen'),
+  'prf-niet-beschikbaar': () => t('versleuteling.fout.prfNietBeschikbaar'),
+  'passkey-geannuleerd': () => t('versleuteling.fout.passkeyGeannuleerd'),
+  'passkey-past-niet': () => t('versleuteling.fout.passkeyPastNiet'),
+  'sleutel-kwijt': () => t('versleuteling.fout.sleutelKwijt'),
+  'geen-webcrypto': () => t('versleuteling.fout.geenWebcrypto'),
+  'herversleutelen-mislukt': () => t('versleuteling.fout.herversleutelenMislukt'),
+  // Intern signaal (het ontgrendelscherm); deze tekst verschijnt alleen in een pad zonder dat scherm.
+  vergrendeld: () => t('versleuteling.fout.vergrendeld'),
+}
+
+/** Vaste tekst per foutcode van de versleuteling, opgelost bij het renderen (taalwissel, #83). */
+export const cryptoErrorText = (code: CryptoErrorCode): string => CRYPTO_ERROR_TEXT[code]()
 
 /** Foutcode van een onbekende fout; alles wat geen FormatError is, telt als `ongeldig`. */
 export const errorCode = (e: unknown): FormatErrorCode => (e instanceof FormatError ? e.code : 'ongeldig')

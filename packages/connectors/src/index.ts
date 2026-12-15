@@ -6,3 +6,12 @@ export * from './errors'
 export { createMemoryConnector, type MemoryData } from './memory'
 export { createIndexedDbConnector, databaseName, type IndexedDbOptions } from './indexeddb'
 export { createFileConnector, REVOKE_DELAY_MS, type FileConnector, type FileConnectorOptions, type FileWindow } from './file'
+export {
+  createEncryptedStore,
+  DEK_ID_KEY,
+  ENCRYPTED_FLAG,
+  MAX_REENCRYPT_ATTEMPTS,
+  UNENCRYPTED_REASON,
+  type EncryptedLocalStore,
+  type EncryptedStoreOptions,
+} from './encrypted'

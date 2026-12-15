@@ -145,7 +145,12 @@ async function renderApp(license: AppLicense) {
       </LicenseContext.Provider>,
     )
   })
-  await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+  // Eerst de sleutelcontrole (KeyGate, #12): zolang die loopt, is er nog geen .editor-pane en
+  // geen startscherm (#104). Daarna het een of het ander.
+  await vi.waitFor(() => {
+    expect(host!.querySelector('.editor-pane, .start')).not.toBeNull()
+    expect(host!.querySelector('.loading')).toBeNull()
+  })
   await act(async () => {})
   // Zonder bewaard plan opent het startscherm (#104). Deze tests willen het plan zelf: "Nieuw
   // plan", of "Plan openen" als de licentie alleen-lezen is en nieuw uit staat.

@@ -6,6 +6,7 @@ import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
 import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
 import { textSharedLogout } from './texts'
 import { LICENSE_SHARED_KEY } from '../deviceMode'
+import { PASSKEY_OFF_FLAG } from '../keyring'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
 type SharedInfo = { idleMinutes: number } | null
@@ -187,6 +188,8 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
         <li>{t('infoDialog.t28')}</li>
       </ul>
 
+      {!shared && <EncryptionLimits />}
+
       <SharedDeviceSection shared={shared} />
 
       <h2>{t('infoDialog.t29')}</h2>
@@ -197,6 +200,28 @@ function Privacy({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
 
       <Contact />
     </article>
+  )
+}
+
+/**
+ * De eerlijke grenzen van de versleuteling (#12, spec versleuteling.md §1.2), in begrijpelijke
+ * taal. Waarom zo uitgebreid: wie een plan over een gezin bewaart, moet weten waar de bescherming
+ * ophoudt, niet alleen dat ze er is (ADR-0004).
+ */
+function EncryptionLimits() {
+  return (
+    <>
+      <h2>{t('versleuteling.info.titel')}</h2>
+      <p>{t('versleuteling.info.intro')}</p>
+      <ul>
+        <li><Rich id="versleuteling.info.profiel" /></li>
+        <li>{t('versleuteling.info.sleutelInProfiel')}</li>
+        <li>{t('versleuteling.info.schadelijk')}</li>
+        <li>{t('versleuteling.info.zwakkeZin')}</li>
+        <li>{t('versleuteling.info.metadata')}</li>
+        <li><Rich id="versleuteling.info.geenHerstel" /></li>
+      </ul>
+    </>
   )
 }
 
@@ -237,6 +262,12 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
             <tr>
               <td><code>{IDB_DATABASES[1]}</code></td>
               <td>{t('techniek.indexedDB')}</td>
+              <td>{t('versleuteling.info.sleutelDoel')}</td>
+              <td>{t('versleuteling.info.sleutelDuur')}</td>
+            </tr>
+            <tr>
+              <td><code>{IDB_DATABASES[2]}</code></td>
+              <td>{t('techniek.indexedDB')}</td>
               <td>{t('infoDialog.recentDoel')}</td>
               <td>{t('infoDialog.recentDuur')}</td>
             </tr>
@@ -269,6 +300,12 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
               <td>{t('techniek.sessionStorage')}</td>
               <td>{t('licentie.gedeeldDoel')}</td>
               <td>{t('licentie.gedeeldDuur')}</td>
+            </tr>
+            <tr>
+              <td><code>{PASSKEY_OFF_FLAG}</code></td>
+              <td>{t('techniek.sessionStorage')}</td>
+              <td>{t('versleuteling.passkeyUitVlagDoel')}</td>
+              <td>{t('versleuteling.passkeyUitVlagDuur')}</td>
             </tr>
           </tbody>
         </table>

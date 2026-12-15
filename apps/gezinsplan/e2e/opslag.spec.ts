@@ -30,26 +30,48 @@ async function bestand(page: Page, item: string) {
 /** Wat er in localStorage staat, sleutel per sleutel. */
 const localStorageSleutels = (page: Page) => page.evaluate(() => Object.keys(localStorage))
 
-/** De naam in het plan dat nu in IndexedDB staat (of null), rechtstreeks uit de database. */
+/**
+ * De naam in het plan dat nu in IndexedDB staat (of null), rechtstreeks uit de database. Sinds
+ * #12 is het record versleuteld: we ontsleutelen het hier zoals de app (sleutel uit
+ * `binnenzak-gezinsplan-sleutels`, AAD per document), en controleren meteen dat de ruwe tekst
+ * de naam niet bevat (versleuteling.md §8.1 test 1, in een echte browser).
+ */
 const bewaardeNaam = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<string | null>((resolve) => {
-        const req = indexedDB.open('binnenzak-gezinsplan')
-        req.onsuccess = () => {
-          const db = req.result
-          const tx = db.transaction(['documents', 'meta'])
-          const cur = tx.objectStore('meta').get('current')
-          cur.onsuccess = () => {
-            if (!cur.result) return resolve(null)
-            const doc = tx.objectStore('documents').get(cur.result.value)
-            doc.onsuccess = () => resolve(doc.result ? JSON.parse(doc.result.text).payload.familyMember.name : null)
-          }
-          tx.oncomplete = () => db.close()
-        }
+  page.evaluate(async () => {
+    const open = (name: string) =>
+      new Promise<IDBDatabase | null>((resolve) => {
+        const req = indexedDB.open(name)
+        req.onsuccess = () => resolve(req.result)
         req.onerror = () => resolve(null)
-      }),
-  )
+      })
+    const get = <T,>(db: IDBDatabase, store: string, key: string) =>
+      new Promise<T | undefined>((resolve) => {
+        const r = db.transaction(store).objectStore(store).get(key)
+        r.onsuccess = () => resolve(r.result as T | undefined)
+      })
+    const db = await open('binnenzak-gezinsplan')
+    if (!db) return null
+    const cur = await get<{ value: string }>(db, 'meta', 'current')
+    const doc = cur ? await get<{ id: string; text: string }>(db, 'documents', cur.value) : undefined
+    db.close()
+    if (!doc) return null
+    const rec = JSON.parse(doc.text) as { bz: string; iv: string; ct: string }
+    if (rec.bz !== 'rec') throw new Error('onversleuteld record in IndexedDB')
+    const keys = await open('binnenzak-gezinsplan-sleutels')
+    const dek = keys ? await get<{ key: CryptoKey }>(keys, 'keys', 'dek') : undefined
+    keys?.close()
+    if (!dek) throw new Error('geen sleutel')
+    const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+    const plain = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: bytes(rec.iv), additionalData: new TextEncoder().encode(`binnenzak/v1/record/gezinsplan/doc/${doc.id}`) },
+      dek.key,
+      bytes(rec.ct),
+    )
+    const name = JSON.parse(new TextDecoder().decode(plain)).payload.familyMember.name as string
+    // Korte namen (zoals "Sam") kunnen toevallig in base64 voorkomen; vanaf 6 tekens niet meer.
+    if (name.length >= 6 && doc.text.includes(name)) throw new Error('naam leesbaar in IndexedDB')
+    return name
+  })
 
 // Een gewoon plan met een naam: het voorbeeld wordt nooit bewaard (#104, B-18), dus daarmee test je geen autosave.
 async function voorbeeldMetNaam(page: Page, naam: string) {
@@ -67,8 +89,8 @@ test('een plan blijft na herladen bewaard, in IndexedDB en niet in localStorage'
   // Alleen het tijdstip van de back-upherinnering (#17), nooit inhoud.
   expect(await localStorageSleutels(page)).toEqual(['gezinsplan_backup_since'])
   const databases = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
-  // Het plan zelf en de lijst met recente plannen (#104); verder niets.
-  expect([...databases].sort()).toEqual(['binnenzak-gezinsplan', 'binnenzak-recent'])
+  // Het plan, apart de sleutel van dit toestel (#12) en de lijst met recente plannen (#104); verder niets.
+  expect([...databases].sort()).toEqual(['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels', 'binnenzak-recent'])
 })
 
 test('een plan uit een oudere versie (gezinsplan_autosave) wordt gemigreerd en localStorage is daarna leeg', async ({ page }) => {

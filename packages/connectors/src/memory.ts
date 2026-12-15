@@ -136,6 +136,19 @@ export function createMemoryConnector(opts: { data?: MemoryData } = {}): LocalSt
       if (i >= 0) data.backups.splice(i, 1)
     },
 
+    async replaceTexts(input) {
+      // Eerst alles controleren, dan pas wijzigen: een fout is altijd "niets gebeurd".
+      checkRemove({ metaAbsent: input.metaAbsent, metaEquals: input.metaEquals })
+      const docs = new Map(input.docs.map((d) => [d.id, d]))
+      if (docs.size !== data.documents.size) throw new ConflictError()
+      for (const d of data.documents.values()) if (docs.get(d.id)?.etag !== d.etag) throw new ConflictError()
+      const backups = new Map(input.backups.map((b) => [b.id, b]))
+      if (backups.size !== data.backups.length || data.backups.some((b) => !backups.has(b.id))) throw new ConflictError()
+      for (const d of data.documents.values()) d.text = docs.get(d.id)!.text
+      for (const b of data.backups) b.text = backups.get(b.id)!.text
+      setMetaSync(input.meta ?? {})
+    },
+
     async clear() {
       data.documents.clear()
       data.backups.length = 0

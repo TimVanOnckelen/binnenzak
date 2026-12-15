@@ -383,6 +383,69 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       expect(await store.listBackups()).toEqual([])
     }))
 
+    it('replaceTexts vervangt alle teksten en meta in één stap, met dezelfde etags (#12)', withStore(async ({ store }) => {
+      const a = await store.save(doc('a'), { id: 'a', name: 'a' })
+      const b = await store.save(doc('b'), { id: 'b', name: 'b' })
+      await store.commit({ backups: [{ text: 'b1', reason: 'r' }, { text: 'b2', reason: 'r' }] })
+      const bks = await store.listBackups()
+      await store.replaceTexts({
+        docs: [{ id: 'a', etag: a.etag, text: 'A' }, { id: 'b', etag: b.etag, text: 'B' }],
+        backups: bks.map((x) => ({ id: x.id, text: x.text.toUpperCase() })),
+        meta: { vlag: true },
+        metaAbsent: ['vlag'],
+      })
+      const ra = await store.open(a)
+      expect(ra.text).toBe('A')
+      expect(ra.ref.etag).toBe(a.etag)
+      expect((await store.open(b)).text).toBe('B')
+      expect((await store.listBackups()).map((x) => [x.id, x.text, x.reason])).toEqual(bks.map((x) => [x.id, x.text.toUpperCase(), 'r']))
+      expect(await store.getMeta('vlag')).toBe(true)
+      // Een ander tabblad bewaart met de oude etag: dat lukt nog (de inhoud veranderde niet).
+      await store.save(doc('a2'), { ref: a, ifMatch: a.etag })
+    }))
+
+    it('replaceTexts: een gewijzigde etag, een extra of ontbrekend document, of een verdwenen back-up verandert niets', withStore(async ({ store, second }) => {
+      const other = await second()
+      const a = await store.save(doc('a'), { id: 'a', name: 'a' })
+      await store.commit({ backups: [{ text: 'b1', reason: 'r' }] })
+      const [bk] = await store.listBackups()
+      const full = () => ({ docs: [{ id: 'a', etag: a.etag, text: 'A' }], backups: [{ id: bk.id, text: 'B' }], meta: { vlag: true } })
+      const unchanged = async () => {
+        expect((await store.open(a)).text).not.toBe('A')
+        expect((await store.listBackups()).map((x) => x.text)).not.toContain('B')
+        expect(await store.getMeta('vlag')).toBeUndefined()
+      }
+      // Een document dat de oproeper niet kent (een ander tabblad maakte het net aan).
+      const extra = await other.save(doc('x'), { id: 'x', name: 'x' })
+      await expect(store.replaceTexts(full())).rejects.toBeInstanceOf(ConflictError)
+      await unchanged()
+      await other.delete(extra)
+      // Een document dat er niet (meer) is.
+      await expect(store.replaceTexts({ ...full(), docs: [...full().docs, { id: 'weg', etag: 'e', text: 'W' }] })).rejects.toBeInstanceOf(ConflictError)
+      await unchanged()
+      // Een back-up die er niet is: nooit terugzetten.
+      await expect(store.replaceTexts({ ...full(), backups: [...full().backups, { id: 9999, text: 'X' }] })).rejects.toBeInstanceOf(ConflictError)
+      await unchanged()
+      // Een gewijzigde etag.
+      const a2 = await other.save(doc('a gewijzigd'), { ref: a, ifMatch: a.etag })
+      await expect(store.replaceTexts(full())).rejects.toBeInstanceOf(ConflictError)
+      expect((await store.open(a2)).text).toBe(doc('a gewijzigd'))
+      // Een back-up die intussen verwijderd werd.
+      await other.deleteBackup(bk.id)
+      await expect(store.replaceTexts({ ...full(), docs: [{ id: 'a', etag: a2.etag, text: 'A' }] })).rejects.toBeInstanceOf(ConflictError)
+      expect(await store.listBackups()).toEqual([])
+      expect(await store.getMeta('vlag')).toBeUndefined()
+    }))
+
+    it('replaceTexts: metaAbsent en metaEquals zoals bij commit', withStore(async ({ store }) => {
+      await store.setMeta({ vlag: true, sleutel: 'oud' })
+      await expect(store.replaceTexts({ docs: [], backups: [], meta: { x: 1 }, metaAbsent: ['vlag'] })).rejects.toBeInstanceOf(ConflictError)
+      await expect(store.replaceTexts({ docs: [], backups: [], meta: { x: 1 }, metaEquals: { sleutel: 'nieuw' } })).rejects.toBeInstanceOf(ConflictError)
+      expect(await store.getMeta('x')).toBeUndefined()
+      await store.replaceTexts({ docs: [], backups: [], meta: { x: 1 }, metaEquals: { sleutel: 'oud' } })
+      expect(await store.getMeta('x')).toBe(1)
+    }))
+
     it('clear wist documenten, back-ups en meta', withStore(async ({ store }) => {
       const ref = await store.saveAtomic(doc(1), { id: 'a', name: 'a' }, { meta: { current: 'a' }, backups: [{ text: 'x', reason: 'r' }] })
       await store.clear()

@@ -3,8 +3,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { RECENT_DATABASE, type DevicePolicy } from '@binnenzak/core'
-import App from './App'
-import { DeviceSessionContext } from './deviceMode'
 import { examplePlan } from './model'
 import { newDocumentMeta, openText, serializePlan } from './format/gezinsplan'
 import { t } from './i18n'
@@ -17,13 +15,17 @@ beforeAll(() => {
 
 let root: Root | undefined
 let host: HTMLElement
-// De opslag van de app onthoudt de IndexedDB-fabriek van haar eerste verbinding (createIndexedDbConnector):
-// alle tests delen daarom één fabriek, en elke test laat ze leeg achter.
-const idb = new IDBFactory()
+// De sleutelring (#12, keyring.ts) is één per tabblad (module-singleton) en onthoudt de
+// IndexedDB-fabriek en de sleutel van haar eerste verbinding. Waarom per test een nieuwe fabriek en
+// vi.resetModules(): elke test is zo een nieuw tabblad op een leeg toestel, zonder een sleutel in
+// het geheugen die niet meer bij de (gewiste) opslag past.
+let idb = new IDBFactory()
 const saved: string[] = []
 const network = { fetch: vi.fn(), beacon: vi.fn(), xhr: vi.fn() }
 
 beforeEach(() => {
+  idb = new IDBFactory()
+  vi.resetModules()
   vi.stubGlobal('indexedDB', idb)
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
   vi.stubGlobal('print', vi.fn())
@@ -66,6 +68,8 @@ const APP_DATABASE = 'binnenzak-gezinsplan'
 const SHARED: DevicePolicy = { mode: 'shared', idleTimeoutMs: 600_000, source: 'organisatie-config' }
 
 async function renderApp(policy?: DevicePolicy) {
+  const { default: App } = await import('./App')
+  const { DeviceSessionContext } = await import('./deviceMode')
   host = document.createElement('div')
   document.body.append(host)
   root = createRoot(host)
@@ -105,9 +109,15 @@ async function recordCounts() {
   }
   return out
 }
-/** Zonder het migratiemerkteken (meta): dat is geen inhoud. */
+/**
+ * Zonder het migratiemerkteken (meta) en zonder de sleutel van dit toestel (#12, versleuteling.md
+ * §3.1): geen van beide is inhoud. Een document of een recente verwijzing telt wel mee.
+ */
+const KEY_DATABASE = 'binnenzak-gezinsplan-sleutels'
 const withoutMeta = (counts: Record<string, number>) =>
-  Object.fromEntries(Object.entries(counts).filter(([key]) => key !== `${APP_DATABASE}/meta`))
+  Object.fromEntries(
+    Object.entries(counts).filter(([key]) => key !== `${APP_DATABASE}/meta` && !key.startsWith(`${KEY_DATABASE}/`)),
+  )
 const noNetwork = () => {
   expect(network.fetch).not.toHaveBeenCalled()
   expect(network.beacon).not.toHaveBeenCalled()
@@ -159,7 +169,7 @@ describe('voorbeeld bekijken', () => {
     expect(melding.closest('[aria-live="polite"]')).not.toBeNull()
     // Na ruim de autosave-tijd staat er niets in de documentopslag en niets in de recente lijst.
     await new Promise((r) => setTimeout(r, 1500))
-    // Alleen het migratiemerkteken (meta) mag er staan: geen document en geen recente verwijzing.
+    // Alleen het migratiemerkteken (meta) en de toestelsleutel mogen er staan: geen document en geen recente verwijzing.
     const rest = withoutMeta(await recordCounts())
     expect(rest).toEqual({})
     noNetwork()

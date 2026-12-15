@@ -196,6 +196,9 @@ describe.each(stores)('§11.11 eenmalige migratie van localStorage naar %s', (_l
       ['toekomst/schema-99.binnenzak', 'nieuwere-payload'],
       ['toekomst/format-2.binnenzak', 'nieuwere-envelop'],
       ['geldig/versleuteld.binnenzak', 'versleuteld'],
+      // Versleuteling.md §5.5 en §8.1 test 22: lokaal bestaat geen versleutelde envelop (we bewaren met
+      // de toestelsleutel). Zo'n record wordt dus nooit overschreven.
+      ['geldig/versleuteld-pbkdf2.binnenzak', 'versleuteld'],
     ] as const) {
       const storage = new MemoryStorage()
       const text = fixture(name).text
