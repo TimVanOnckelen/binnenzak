@@ -13,14 +13,23 @@
 // opt-in: de app had die controle niet; ze daar aanzetten hoort in een eigen issue, zodat een
 // deploy van de app niet onverwacht rood wordt.
 //
-// --fout-pad (#110, tweede review): een pad dat niet bestaat. Verwacht een echt 404-antwoord van
-// de Pull Zone en past daarop de denylist van --streng toe. Waarom: een Edge Rule of foutpagina
-// van Bunny die alleen op een 404 een NEL- of Report-To-header zet, laat de browser rapporten
-// buiten binnenzak.be sturen; Playwright (L3) ziet die niet als verzoek van de pagina. Waarom
-// alleen de denylist en niet de verwachte headers: of Bunny de Edge Rules ook op een 404 toepast,
-// is nog niet geweten (spec website §11); een ontbrekende CSP op een statische foutpagina lekt
-// niets, een rapportage-eindpunt wel. Alleen samen met --streng: zonder denylist zou een foutpad
-// niets controleren en toch groen geven.
+// --fout-pad (#110, tweede en derde review): een pad dat niet bestaat. Verwacht een echt
+// 404-antwoord van de Pull Zone en controleert daarop:
+//   1. de denylist van --streng. Waarom: een Edge Rule of foutpagina van Bunny die alleen op een
+//      404 een NEL- of Report-To-header zet, laat de browser rapporten buiten binnenzak.be sturen;
+//      Playwright (L3) ziet die niet als verzoek van de pagina;
+//   2. dat de body byte voor byte onze eigen dist/404.html is (--fout-sha256, SHA-256 zoals L1
+//      voor index.html). Waarom: zonder die vergelijking is "het is onze statische 404.html" een
+//      aanname. Toont Bunny zijn eigen foutpagina en laadt die iets van een ander domein, dan zou
+//      alles anders groen blijven. Met de hash weten we dat de foutpagina alleen laadt wat onze
+//      404.html laadt (eigen CSS, eigen favicon), en dat heeft de site-guard vóór de upload
+//      gecontroleerd. L3 opent het foutpad bovendien in Chrome (apps/site/e2e/live.spec.ts).
+// Waarom de verwachte headers (en dus de CSP) op het foutpad niet standaard geëist worden: of
+// Bunny de Edge Rules ook op een 404 toepast, is nog niet geweten (spec website §11). Zolang dat
+// onbekend is, maakt de hash de controle sluitend: de site heeft geen script en geen meta-CSP
+// nodig, dus zonder CSP-header kan onze eigen 404.html nog altijd niets van elders laden.
+// --fout-headers zet de eis aan zodra vaststaat dat de Edge Rules daar gelden (bunny.md §10.5).
+// Alleen samen met --streng: zonder denylist zou een foutpad minder controleren dan het lijkt.
 //
 // --config (#110): de publieke website heeft een eigen headersbestand (ADR-0014). Zonder --config
 // is het altijd hosting/security-headers.json van de app, zoals voorheen.
@@ -226,18 +235,92 @@ export function vergelijkHeaders(verwacht, ontvangen, bron = 'hosting/security-h
  * Bewust een denylist en geen allowlist: een CDN stuurt altijd eigen headers (Server, CDN-Cache,
  * Date, ETag), die we niet kunnen opsommen zonder bij elke wijziging van Bunny rood te worden.
  */
-const VERBODEN_LIVE = /^(set-cookie|nel|report-to|reporting-endpoints|link|refresh|access-control-allow-.*|content-security-policy-report-only|clear-site-data)$/
+//
+// Speculation-Rules (#110, derde review): wijst naar een JSON met regels voor prefetch en
+// prerender, en die JSON mag op een andere host staan; de browser haalt hem buiten de pagina om.
+const VERBODEN_LIVE = /^(set-cookie|nel|report-to|reporting-endpoints|link|refresh|speculation-rules|access-control-allow-.*|content-security-policy-report-only|clear-site-data)$/
 
-/** Namen (kleine letters, gesorteerd) van de verboden headers in een Headers-object. */
-export function verbodenLiveHeaders(ontvangen) {
+// Alt-Svc (RFC 7838): protocol-id "=" quoted-string met [host] ":" poort, gevolgd door
+// parameters (ma=, persist=). Bewust streng: wat we niet kunnen lezen, laten we niet door.
+const ALT_SVC_ITEM = /^([!#$%&'*+.^_`|~0-9A-Za-z-]+)="([^"]*)"((?:\s*;\s*[!#$%&'*+.^_`|~0-9A-Za-z-]+=(?:[!#$%&'*+.^_`|~0-9A-Za-z-]+|"[^"]*"))*)$/
+const ALT_SVC_AUTORITEIT = /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]*):([0-9]{1,5})$/
+
+/**
+ * Geeft true als een Alt-Svc-waarde een andere host dan `eigenHost` noemt, of niet te lezen is.
+ *
+ * Waarom (#110, derde review): met Alt-Svc opent de browser een volgende verbinding naar het
+ * genoemde alternatief, zonder dat Playwright (L3) dat als verzoek naar die host ziet. Een
+ * alternatief zonder host (h3=":443", de gewone HTTP/3-aankondiging van een CDN) of met
+ * dezelfde host blijft bij binnenzak.be en mag. "clear" wist alternatieven en mag ook.
+ */
+export function altSvcNoemtAndereHost(waarde, eigenHost) {
+  const zuiver = String(waarde).trim()
+  if (zuiver === 'clear') return false
+  if (zuiver === '') return true
+  const eigen = String(eigenHost ?? '').toLowerCase()
+  for (const deel of zuiver.split(',')) {
+    const item = ALT_SVC_ITEM.exec(deel.trim())
+    if (!item) return true
+    const autoriteit = ALT_SVC_AUTORITEIT.exec(item[2])
+    if (!autoriteit) return true
+    const host = autoriteit[1].toLowerCase()
+    if (host !== '' && host !== eigen) return true
+  }
+  return false
+}
+
+/**
+ * Namen (kleine letters, gesorteerd) van de verboden headers in een Headers-object. Met
+ * `eigenHost` telt ook een Alt-Svc die een andere host noemt; zonder `eigenHost` telt elke
+ * Alt-Svc met een host als verboden (geen host om mee te vergelijken = niet te beoordelen).
+ */
+export function verbodenLiveHeaders(ontvangen, eigenHost) {
   const namen = new Set()
   for (const naam of ontvangen.keys()) {
     const klein = naam.toLowerCase()
     if (VERBODEN_LIVE.test(klein)) namen.add(klein)
   }
+  const altSvc = ontvangen.get('alt-svc')
+  if (altSvc !== null && altSvcNoemtAndereHost(altSvc, eigenHost)) namen.add('alt-svc')
   // Set-Cookie staat in fetch apart; keys() toont het, maar voor de zekerheid ook getSetCookie().
   if (typeof ontvangen.getSetCookie === 'function' && ontvangen.getSetCookie().length) namen.add('set-cookie')
   return [...namen].sort()
+}
+
+// Bovengrens voor de body van een foutpad. Onze 404.html is een paar kB; een groter antwoord is
+// in elk geval niet het onze, en een onbegrensde lees zou een CI-runner kunnen laten vastlopen.
+const MAX_FOUT_BODY = 256 * 1024
+const SHA256_HEX = /^[0-9a-f]{64}$/
+
+/** Leest hoogstens `max` bytes van de body. Geeft null als de body groter is. */
+async function leesBegrensd(res, max) {
+  if (!res.body) return new Uint8Array(0)
+  const lezer = res.body.getReader()
+  const delen = []
+  let totaal = 0
+  for (;;) {
+    const { done, value } = await lezer.read()
+    if (done) break
+    totaal += value.byteLength
+    if (totaal > max) {
+      await lezer.cancel()
+      return null
+    }
+    delen.push(value)
+  }
+  const bytes = new Uint8Array(totaal)
+  let i = 0
+  for (const d of delen) {
+    bytes.set(d, i)
+    i += d.byteLength
+  }
+  return bytes
+}
+
+/** SHA-256 in kleine hex, via WebCrypto (geen eigen cryptografie). */
+async function sha256Hex(bytes) {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes))
+  return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 /**
@@ -254,6 +337,8 @@ export async function controleerLive(
     fetch: f = fetch,
     bron = 'hosting/security-headers.json',
     streng = false,
+    foutSha256,
+    foutHeaders = false,
   } = {},
 ) {
   let url
@@ -264,6 +349,11 @@ export async function controleerLive(
   }
   if (url.protocol !== 'https:') throw new ConfigFout('alleen https-adressen')
   if (foutPaden.length && !streng) throw new ConfigFout('foutpaden vragen streng: zonder denylist controleren ze niets')
+  // Zonder hash zou een foutpagina van Bunny (met iets van een ander domein) groen blijven.
+  if (foutPaden.length && (typeof foutSha256 !== 'string' || !SHA256_HEX.test(foutSha256))) {
+    throw new ConfigFout('foutpaden vragen foutSha256: de SHA-256 (64 tekens kleine hex) van dist/404.html')
+  }
+  if (foutHeaders && !foutPaden.length) throw new ConfigFout('foutHeaders zonder foutpaden doet niets')
   for (const pad of [...paden, ...foutPaden]) {
     if (!pad.startsWith('/')) throw new ConfigFout(`pad moet met / beginnen: ${pad}`)
   }
@@ -273,10 +363,17 @@ export async function controleerLive(
     if (res.status !== 404) {
       // Geen Location of andere waarde in de log: alleen pad en status.
       fouten.push(`${pad} gaf status ${res.status}, verwacht 404 (echt foutantwoord van de Pull Zone)`)
-    } else {
-      for (const naam of verbodenLiveHeaders(res.headers)) fouten.push(`${pad} ${naam}: verboden header op het 404-antwoord (ADR-0014), zet de Bunny-functie of Edge Rule uit`)
+      await res.body?.cancel()
+      continue
     }
-    await res.body?.cancel()
+    for (const naam of verbodenLiveHeaders(res.headers, url.hostname)) fouten.push(`${pad} ${naam}: verboden header op het 404-antwoord (ADR-0014), zet de Bunny-functie of Edge Rule uit`)
+    if (foutHeaders) for (const a of vergelijkHeaders(config.headers, res.headers, bron)) fouten.push(`${pad} ${a}`)
+    // Alleen of de body gelijk is, nooit de body zelf: een vreemde foutpagina hoort niet in een CI-log.
+    const body = await leesBegrensd(res, MAX_FOUT_BODY)
+    if (body === null) fouten.push(`${pad} body van het 404-antwoord is te groot (meer dan ${MAX_FOUT_BODY} bytes), dus niet onze dist/404.html`)
+    else if ((await sha256Hex(body)) !== foutSha256) {
+      fouten.push(`${pad} body van het 404-antwoord is niet gelijk aan dist/404.html (SHA-256): toont Bunny een eigen foutpagina? Zie docs/hosting/bunny.md §10.5`)
+    }
   }
   for (const pad of paden) {
     const res = await f(new URL(pad, url).href, { method: 'GET', redirect: 'manual', cache: 'no-store' })
@@ -286,7 +383,7 @@ export async function controleerLive(
     }
     const afwijkingen = vergelijkHeaders(config.headers, res.headers, bron)
     // Alleen de naam: de waarde van een cookie of rapportage-eindpunt hoort niet in een CI-log.
-    if (streng) for (const naam of verbodenLiveHeaders(res.headers)) afwijkingen.push(`${naam}: verboden header (ADR-0014), zet de Bunny-functie of Edge Rule uit`)
+    if (streng) for (const naam of verbodenLiveHeaders(res.headers, url.hostname)) afwijkingen.push(`${naam}: verboden header (ADR-0014), zet de Bunny-functie of Edge Rule uit`)
     for (const a of afwijkingen) fouten.push(`${pad} ${a}`)
     if (afwijkingen.length) {
       // Diagnose: alleen headernamen plus de server- en cachestatus, geen andere waarden.
@@ -305,8 +402,8 @@ export async function controleerLive(
   return fouten
 }
 
-const MET_WAARDE = new Set(['--controleer', '--build', '--pad', '--fout-pad', '--config'])
-const ZONDER_WAARDE = new Set(['--streng'])
+const MET_WAARDE = new Set(['--controleer', '--build', '--pad', '--fout-pad', '--fout-sha256', '--config'])
+const ZONDER_WAARDE = new Set(['--streng', '--fout-headers'])
 
 /**
  * Leest de opdrachtregel. Strikt: een onbekende of dubbele optie, of een optie zonder waarde,
@@ -357,11 +454,18 @@ export function leesArgumenten(args, cwd = process.cwd()) {
     // --streng gaat over live antwoorden; bij --build zou het stil niets doen.
     if (streng) throw new ConfigFout('--streng hoort bij --controleer, niet bij --build')
     if (foutPaden.length) throw new ConfigFout('--fout-pad hoort bij --controleer, niet bij --build')
+    if (enkel['--fout-sha256'] !== undefined || enkel['--fout-headers']) throw new ConfigFout('--fout-sha256 en --fout-headers horen bij --controleer, niet bij --build')
     return { modus: 'build', bestand: build, paden, configPad, bron }
   }
   // Zonder denylist zou een foutpad niets controleren en toch groen geven.
   if (foutPaden.length && !streng) throw new ConfigFout('--fout-pad vraagt --streng')
-  return { modus: 'controleer', basis: controleer, paden, configPad, bron, streng, foutPaden }
+  const foutSha256 = enkel['--fout-sha256']
+  const foutHeaders = enkel['--fout-headers'] === true
+  // Zonder hash is "het is onze eigen 404.html" een aanname (zie --fout-pad bovenaan).
+  if (foutPaden.length && foutSha256 === undefined) throw new ConfigFout('--fout-pad vraagt --fout-sha256 (de SHA-256 van dist/404.html)')
+  if (foutSha256 !== undefined && !SHA256_HEX.test(foutSha256)) throw new ConfigFout('--fout-sha256 verwacht 64 tekens kleine hex')
+  if ((foutSha256 !== undefined || foutHeaders) && !foutPaden.length) throw new ConfigFout('--fout-sha256 en --fout-headers vragen --fout-pad')
+  return { modus: 'controleer', basis: controleer, paden, configPad, bron, streng, foutPaden, foutSha256, foutHeaders }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -385,7 +489,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         console.log('security-headers: de build heeft de volledige meta-CSP vóór het eerste script.')
       }
     } else {
-      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], foutPaden: a.foutPaden, bron: a.bron, streng: a.streng })
+      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], foutPaden: a.foutPaden, foutSha256: a.foutSha256, foutHeaders: a.foutHeaders, bron: a.bron, streng: a.streng })
       if (fouten.length) {
         for (const f of fouten) console.error(`security-headers: ${f}`)
         console.error(`security-headers: de live headers wijken af van ${a.bron}. Pas de Edge Rules aan volgens docs/hosting/bunny.md.`)
@@ -393,7 +497,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       } else {
         console.log(
           `security-headers: ${2 + a.paden.length} paden gecontroleerd, alle headers gelijk aan ${a.bron}` +
-            (a.streng ? `, geen verboden extra headers; ${a.foutPaden.length} foutpad(en) gaven 404 zonder verboden headers.` : '.'),
+            (a.streng ? `, geen verboden extra headers; ${a.foutPaden.length} foutpad(en) gaven 404 met onze eigen 404.html en zonder verboden headers${a.foutHeaders ? ', met de verwachte headers' : ''}.` : '.'),
         )
       }
     }

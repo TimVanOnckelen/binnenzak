@@ -69,6 +69,7 @@ jobs:
     environment: site-production
     outputs:
       index-sha256: ${{ steps.manifest.outputs.index-sha256 }}
+      fout-sha256: ${{ steps.manifest.outputs.fout-sha256 }}
       css: ${{ steps.manifest.outputs.css }}
 
     steps:
@@ -120,6 +121,8 @@ jobs:
         run: |
           set -euo pipefail
           echo "index-sha256=$(sha256sum apps/site/dist/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          # Voor L2: het foutpad moet byte voor byte onze eigen 404.html tonen (zie hieronder).
+          echo "fout-sha256=$(sha256sum apps/site/dist/404.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           css="$(cd apps/site/dist && find assets -type f -name '*.css' | LC_ALL=C sort | head -n1)"
           if [[ -z "$css" ]]; then
             echo "::error::Geen CSS-bestand in apps/site/dist/assets."
@@ -217,14 +220,20 @@ jobs:
         # zulke rapporten niet als verzoek van de pagina (ADR-0014 punt 1 en 3, ADR-0001).
         # Bewust "verwachte headers gelijk plus een denylist", niet letterlijk "exact": Bunny stuurt
         # altijd eigen headers (Server, CDN-Cache, Date, ETag); zie spec website §12.3.
+        # Op het foutpad: de body moet onze eigen dist/404.html zijn (FOUT_SHA256). Waarom: anders
+        # is "het is onze statische 404.html" een aanname, en een foutpagina van Bunny die iets
+        # van een ander domein laadt, bleef groen. De CSP wordt daar (nog) niet geëist, omdat niet
+        # geweten is of de Edge Rules op een 404 gelden; zie spec §12.3 en bunny.md §10.5.
+        # Een ander foutpad per run: een 404 dat Bunny eerder cachete, verbergt anders een wijziging.
         env:
           CSS: ${{ needs.build-en-upload.outputs.css }}
-        run: node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer "$SITE_URL" --pad /begeleiders.html --pad /privacy.html --pad /it-en-dpo.html --pad /dpia.html --pad /prijzen.html --pad /404.html --pad "$CSS" --pad /favicon.svg --fout-pad /binnenzak-controle-bestaat-niet.html
+          FOUT_SHA256: ${{ needs.build-en-upload.outputs.fout-sha256 }}
+        run: node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer "$SITE_URL" --pad /begeleiders.html --pad /privacy.html --pad /it-en-dpo.html --pad /dpia.html --pad /prijzen.html --pad /404.html --pad "$CSS" --pad /favicon.svg --fout-pad "/binnenzak-controle-bestaat-niet-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.html" --fout-sha256 "$FOUT_SHA256"
 
       - name: Dependencies installeren (voor Playwright)
         run: npm ci
 
-      - name: "L3: geen enkel verzoek buiten de eigen host, geen CSP-fout"
+      - name: "L3: geen enkel verzoek buiten de eigen host, geen CSP-fout, ook niet op de foutpagina"
         run: |
           google-chrome --version
           npm run e2e:site

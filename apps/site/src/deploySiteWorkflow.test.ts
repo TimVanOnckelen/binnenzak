@@ -103,6 +103,21 @@ describe('deploy-site.yml (T12)', () => {
     for (const f of foutPaden) expect(PAGINAS.some((p) => p.href === f), `${f} is geen bestaande pagina`).toBe(false)
   })
 
+  // #110, derde review: zonder hash is "het foutpad toont onze eigen 404.html" een aanname. Een
+  // foutpagina van Bunny die iets van een ander domein laadt, zou anders groen blijven.
+  it('L2 vergelijkt de body van het foutpad met de SHA-256 van dist/404.html uit de build', () => {
+    const blok = jobBlok('controle-live')
+    const l2 = blok.split('\n').find((x) => x.includes('scripts/security-headers.mjs') && x.includes('--controleer')) as string
+    expect(l2).toContain('--fout-sha256 "$FOUT_SHA256"')
+    expect(blok).toMatch(/^ {10}FOUT_SHA256: \$\{\{ needs\.build-en-upload\.outputs\.fout-sha256 \}\}$/m)
+    expect(regel(UPLOAD, 'outputs')).toBeDefined()
+    expect(jobBlok(UPLOAD)).toMatch(/^ {6}fout-sha256: \$\{\{ steps\.manifest\.outputs\.fout-sha256 \}\}$/m)
+    expect(jobBlok(UPLOAD)).toContain('echo "fout-sha256=$(sha256sum apps/site/dist/404.html | cut -d\' \' -f1)" >> "$GITHUB_OUTPUT"')
+    // Een willekeurig foutpad per run: een 404 dat Bunny eerder in de cache zette, verbergt anders
+    // een foutpagina of header die nu anders is.
+    expect(l2).toMatch(/--fout-pad "\/[a-z-]+\$GITHUB_RUN_ID-\$GITHUB_RUN_ATTEMPT\.html"/)
+  })
+
   it('SITE_URL staat alleen in controle-live: anders test Playwright vóór de upload de live site', () => {
     const voor = deployYml.slice(0, deployYml.indexOf('\njobs:'))
     expect(voor).not.toContain('SITE_URL')

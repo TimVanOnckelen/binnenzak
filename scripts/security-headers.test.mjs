@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import {
   ConfigFout,
   HEADERS_PAD,
+  altSvcNoemtAndereHost,
   cacheControlVoor,
   controleerLive,
   controleerMetaCsp,
@@ -180,6 +182,7 @@ describe('verbodenLiveHeaders en controleerLive met streng', () => {
     ['Access-Control-Allow-Credentials', 'true'],
     ['Content-Security-Policy-Report-Only', "default-src 'none'; report-uri https://r.example.org"],
     ['Clear-Site-Data', '"cookies"'],
+    ['Speculation-Rules', '"https://x.example.org/regels.json"'],
   ])('streng: %s live faalt, met naam en pad maar zonder waarde', async (naam, waarde) => {
     const fouten = await controleerLive('https://site.binnenzak.example', { config, paden: ['/'], fetch: met({ [naam]: waarde }), streng: true })
     expect(fouten.some((f) => f.startsWith(`/ ${naam.toLowerCase()}: verboden`))).toBe(true)
@@ -213,10 +216,15 @@ describe('verbodenLiveHeaders en controleerLive met streng', () => {
 describe('controleerLive met foutPaden (echt 404-antwoord)', () => {
   const config = valideerSecurityHeaders({ headers: GELDIG.headers })
   const BASIS = 'https://site.binnenzak.example'
-  const stub = (status, extra = {}) => async () => new Response('', { status, headers: extra })
+  // De body van onze eigen dist/404.html in deze tests, en zijn SHA-256 zoals de manifeststap
+  // van deploy-site.yml die met sha256sum berekent.
+  const EIGEN_404 = '<!doctype html><title>Pagina niet gevonden</title><p>Deze pagina bestaat niet.</p>\n'
+  const SHA = createHash('sha256').update(EIGEN_404).digest('hex')
+  const stub = (status, extra = {}, body = EIGEN_404) => async () => new Response(body, { status, headers: extra })
+  const opties = (fetch, meer = {}) => ({ config, paden: [], foutPaden: ['/bestaat-niet'], fetch, streng: true, foutSha256: SHA, ...meer })
 
-  it('groen: een 404 zonder verboden headers, ook zonder de verwachte headers', async () => {
-    expect(await controleerLive(BASIS, { config, paden: [], foutPaden: ['/bestaat-niet'], fetch: stub(404, { Server: 'BunnyCDN-DE1' }), streng: true })).toEqual([])
+  it('groen: een 404 met onze eigen 404.html en zonder verboden headers, ook zonder de verwachte headers', async () => {
+    expect(await controleerLive(BASIS, opties(stub(404, { Server: 'BunnyCDN-DE1' })))).toEqual([])
   })
 
   it.each([
@@ -225,30 +233,131 @@ describe('controleerLive met foutPaden (echt 404-antwoord)', () => {
     ['Reporting-Endpoints', 'x="https://r.example.org"'],
     ['Content-Security-Policy-Report-Only', "default-src 'none'; report-uri https://r.example.org"],
     ['Set-Cookie', '__bunny=abc; Path=/'],
+    ['Speculation-Rules', '"https://r.example.org/regels.json"'],
   ])('rood: %s op het 404-antwoord, met pad en naam maar zonder waarde', async (naam, waarde) => {
-    const fouten = await controleerLive(BASIS, { config, paden: [], foutPaden: ['/bestaat-niet'], fetch: stub(404, { [naam]: waarde }), streng: true })
+    const fouten = await controleerLive(BASIS, opties(stub(404, { [naam]: waarde })))
     expect(fouten.some((f) => f.startsWith(`/bestaat-niet ${naam.toLowerCase()}: verboden`))).toBe(true)
     expect(fouten.join('\n')).not.toContain(waarde)
     expect(fouten.join('\n')).not.toMatch(/example\.org/)
   })
 
+  // #110, derde review: zonder deze vergelijking is "het is onze eigen statische 404.html" een
+  // aanname. Een foutpagina van Bunny die een script of afbeelding van een ander domein laadt,
+  // zou anders groen blijven.
+  it('rood: een andere body op het foutpad (bv. de foutpagina van Bunny), zonder de body in de melding', async () => {
+    const vreemd = '<!doctype html><img src="https://cdn.example.org/logo.png"><p>404 Not Found</p>'
+    const fouten = await controleerLive(BASIS, opties(stub(404, {}, vreemd)))
+    expect(fouten.join('\n')).toMatch(/\/bestaat-niet .*niet gelijk aan dist\/404\.html/)
+    expect(fouten.join('\n')).not.toMatch(/example\.org|Not Found|<img/)
+  })
+
+  it('rood: een lege body op het foutpad', async () => {
+    const fouten = await controleerLive(BASIS, opties(stub(404, {}, null)))
+    expect(fouten.join('\n')).toMatch(/niet gelijk aan dist\/404\.html/)
+  })
+
+  it('rood: een body groter dan de grens wordt niet volledig gelezen en faalt', async () => {
+    const groot = 'x'.repeat(2 * 1024 * 1024)
+    const fouten = await controleerLive(BASIS, opties(stub(404, {}, groot)))
+    expect(fouten.join('\n')).toMatch(/\/bestaat-niet .*te groot/)
+  })
+
+  it('ook de verboden headers worden gemeld als de body afwijkt (beide fouten zichtbaar)', async () => {
+    const fouten = await controleerLive(BASIS, opties(stub(404, { NEL: '{}' }, 'anders')))
+    expect(fouten.some((f) => f.startsWith('/bestaat-niet nel: verboden'))).toBe(true)
+    expect(fouten.some((f) => /niet gelijk aan dist\/404\.html/.test(f))).toBe(true)
+  })
+
   it('rood: een foutpad dat 200 geeft (dan controleren we het 404-antwoord niet echt)', async () => {
-    const fouten = await controleerLive(BASIS, { config, paden: [], foutPaden: ['/bestaat-niet'], fetch: stub(200), streng: true })
+    const fouten = await controleerLive(BASIS, opties(stub(200)))
     expect(fouten.join('\n')).toMatch(/\/bestaat-niet gaf status 200, verwacht 404/)
   })
 
   it('rood: een foutpad dat doorverwijst (een redirect verbergt het 404-antwoord)', async () => {
-    const fouten = await controleerLive(BASIS, { config, paden: [], foutPaden: ['/bestaat-niet'], fetch: stub(302, { Location: 'https://elders.example/' }), streng: true })
+    const fouten = await controleerLive(BASIS, opties(stub(302, { Location: 'https://elders.example/' })))
     expect(fouten.join('\n')).toMatch(/302/)
     expect(fouten.join('\n')).not.toContain('elders.example')
   })
 
   it('weigert foutPaden zonder streng: zonder denylist zou het foutpad niets controleren', async () => {
-    await expect(controleerLive(BASIS, { config, paden: [], foutPaden: ['/x'], fetch: stub(404) })).rejects.toThrow(ConfigFout)
+    await expect(controleerLive(BASIS, opties(stub(404), { streng: false }))).rejects.toThrow(ConfigFout)
+  })
+
+  it('weigert foutPaden zonder foutSha256: zonder vergelijking blijft een vreemde foutpagina groen', async () => {
+    await expect(controleerLive(BASIS, opties(stub(404), { foutSha256: undefined }))).rejects.toThrow(ConfigFout)
+  })
+
+  it.each([['te kort', 'abc'], ['hoofdletters', SHA.toUpperCase()], ['geen hex', 'z'.repeat(64)]])('weigert een foutSha256 die geen SHA-256 in kleine hex is (%s)', async (_n, sha) => {
+    await expect(controleerLive(BASIS, opties(stub(404), { foutSha256: sha }))).rejects.toThrow(ConfigFout)
   })
 
   it('weigert een foutpad dat niet met / begint', async () => {
-    await expect(controleerLive(BASIS, { config, paden: [], foutPaden: ['x'], fetch: stub(404), streng: true })).rejects.toThrow(ConfigFout)
+    await expect(controleerLive(BASIS, opties(stub(404), { foutPaden: ['x'] }))).rejects.toThrow(ConfigFout)
+  })
+
+  // Zodra vaststaat dat de Edge Rules van Bunny ook op een 404 gelden (spec website §11), zet
+  // --fout-headers ook daar de verwachte headers (en dus de CSP) als eis.
+  it('met foutHeaders: een 404 zonder de verwachte headers faalt, met de verwachte headers is het groen', async () => {
+    const zonder = await controleerLive(BASIS, opties(stub(404), { foutHeaders: true }))
+    expect(zonder.join('\n')).toMatch(/\/bestaat-niet Content-Security-Policy: ontbreekt/)
+    expect(await controleerLive(BASIS, opties(stub(404, config.headers), { foutHeaders: true }))).toEqual([])
+  })
+
+  it('weigert foutHeaders zonder foutPaden: dan zou de optie stil niets doen', async () => {
+    await expect(controleerLive(BASIS, opties(stub(404), { foutPaden: [], foutHeaders: true }))).rejects.toThrow(ConfigFout)
+  })
+})
+
+// #110, derde review: Alt-Svc laat de browser een volgende verbinding naar een andere host
+// openen, zonder dat Playwright (L3) dat als verzoek naar die host ziet. Een alternatief op
+// dezelfde host (h3=":443", de gewone HTTP/3-aankondiging van een CDN) mag wel.
+describe('Alt-Svc met --streng', () => {
+  const config = valideerSecurityHeaders({ headers: GELDIG.headers })
+  const BASIS = 'https://site.binnenzak.example'
+  const met = (waarde) => async () => new Response('', { status: 200, headers: { ...config.headers, 'Alt-Svc': waarde } })
+
+  it.each([
+    ['h3=":443"; ma=86400'],
+    ['h3=":443"; ma=86400, h3-29=":443"; ma=86400'],
+    ['clear'],
+    ['h3="site.binnenzak.example:443"'],
+    ['h3="SITE.binnenzak.example:8443"; persist=1'],
+  ])('groen: %s (zelfde host of clear)', async (waarde) => {
+    expect(altSvcNoemtAndereHost(waarde, 'site.binnenzak.example')).toBe(false)
+    expect(await controleerLive(BASIS, { config, paden: ['/'], fetch: met(waarde), streng: true })).toEqual([])
+  })
+
+  it.each([
+    ['h3="alt.example.org:443"'],
+    ['h3=":443", h2="alt.example.org:443"; ma=60'],
+    ['h3="binnenzak.example:443"'],
+    ['h3="[2001:db8::1]:443"'],
+    ['h3=":443" ongeldig'],
+    ['h3=alt.example.org:443'],
+    [''],
+  ])('rood: %s (andere host of niet te beoordelen), zonder de waarde in de melding', async (waarde) => {
+    expect(altSvcNoemtAndereHost(waarde, 'site.binnenzak.example')).toBe(true)
+    if (waarde === '') return // een lege header kan fetch niet als aparte waarde doorgeven
+    const fouten = await controleerLive(BASIS, { config, paden: ['/'], fetch: met(waarde), streng: true })
+    expect(fouten.some((f) => f.startsWith('/ alt-svc: verboden'))).toBe(true)
+    expect(fouten.join('\n')).not.toMatch(/example\.org|2001:db8/)
+  })
+
+  it('rood: een Alt-Svc naar een andere host op het 404-antwoord', async () => {
+    const body = 'eigen 404'
+    const fouten = await controleerLive(BASIS, {
+      config,
+      paden: [],
+      foutPaden: ['/bestaat-niet'],
+      fetch: async () => new Response(body, { status: 404, headers: { 'Alt-Svc': 'h3="alt.example.org:443"' } }),
+      streng: true,
+      foutSha256: createHash('sha256').update(body).digest('hex'),
+    })
+    expect(fouten.some((f) => f.startsWith('/bestaat-niet alt-svc: verboden'))).toBe(true)
+  })
+
+  it('zonder streng blijft Alt-Svc ongemoeid (de controle van de app)', async () => {
+    expect(await controleerLive('https://app.binnenzak.example', { config, paden: ['/'], fetch: met('h3="alt.example.org:443"') })).toEqual([])
   })
 })
 
@@ -326,7 +435,7 @@ describe('leesArgumenten (--config, #110)', () => {
 
   it('zonder --config: het bestand van de app, zoals voorheen', () => {
     const a = leesArgumenten(['--controleer', 'https://x.example', '--pad', '/a.svg'], ROOT)
-    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false, foutPaden: [] })
+    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false, foutPaden: [], foutHeaders: false })
   })
 
   it('met --config: het opgegeven bestand, relatief tegenover de werkmap', () => {
@@ -349,15 +458,30 @@ describe('leesArgumenten (--config, #110)', () => {
     expect(() => leesArgumenten(args, ROOT)).toThrow(ConfigFout)
   })
 
-  it('--fout-pad verzamelt paden voor een echt 404-antwoord', () => {
-    const a = leesArgumenten(['--streng', '--controleer', 'https://x.example', '--fout-pad', '/a', '--fout-pad', '/b'], ROOT)
+  const SHA = 'a'.repeat(64)
+
+  it('--fout-pad verzamelt paden voor een echt 404-antwoord, met --fout-sha256', () => {
+    const a = leesArgumenten(['--streng', '--controleer', 'https://x.example', '--fout-pad', '/a', '--fout-pad', '/b', '--fout-sha256', SHA], ROOT)
     expect(a.modus === 'controleer' && a.foutPaden).toEqual(['/a', '/b'])
+    expect(a.modus === 'controleer' && a.foutSha256).toBe(SHA)
+    expect(a.modus === 'controleer' && a.foutHeaders).toBe(false)
+  })
+
+  it('--fout-headers eist de verwachte headers ook op het foutpad', () => {
+    const a = leesArgumenten(['--streng', '--controleer', 'https://x.example', '--fout-pad', '/a', '--fout-sha256', SHA, '--fout-headers'], ROOT)
+    expect(a.modus === 'controleer' && a.foutHeaders).toBe(true)
   })
 
   it.each([
-    ['--fout-pad zonder --streng (zonder denylist controleert het niets)', ['--controleer', 'https://x.example', '--fout-pad', '/x']],
+    ['--fout-pad zonder --streng (zonder denylist controleert het niets)', ['--controleer', 'https://x.example', '--fout-pad', '/x', '--fout-sha256', SHA]],
     ['--fout-pad zonder waarde', ['--streng', '--controleer', 'https://x.example', '--fout-pad']],
     ['--fout-pad met --build', ['--build', 'dist/index.html', '--fout-pad', '/x']],
+    ['--fout-pad zonder --fout-sha256 (dan is de foutpagina niet de onze)', ['--streng', '--controleer', 'https://x.example', '--fout-pad', '/x']],
+    ['--fout-sha256 zonder --fout-pad', ['--streng', '--controleer', 'https://x.example', '--fout-sha256', SHA]],
+    ['--fout-sha256 die geen SHA-256 is', ['--streng', '--controleer', 'https://x.example', '--fout-pad', '/x', '--fout-sha256', 'abc']],
+    ['--fout-sha256 twee keer', ['--streng', '--controleer', 'https://x.example', '--fout-pad', '/x', '--fout-sha256', SHA, '--fout-sha256', SHA]],
+    ['--fout-headers zonder --fout-pad', ['--streng', '--controleer', 'https://x.example', '--fout-headers']],
+    ['--fout-headers met --build', ['--build', 'dist/index.html', '--fout-headers']],
   ])('weigert %s', (_naam, args) => {
     expect(() => leesArgumenten(args, ROOT)).toThrow(ConfigFout)
   })

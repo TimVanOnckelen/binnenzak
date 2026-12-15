@@ -308,7 +308,19 @@ In dezelfde Pull Zone, geen derde dienst en geen redirect bij de registrar (ADR-
 | Perma-Cache, Origin Shield buiten de EU | **uit** | Verwerking enkel in de EU (E3). |
 | Cache Expiration Time en Browser Cache Expiration | **5 minuten** | Zoals §2, Cache. Geen purge vanuit CI. |
 
-⏳ Niet geweten (spec §11): hoe Bunny een eigen 404-pagina toont (vermoedelijk een bestand `bunnycdn_errors/404.html` in de Storage Zone) en of de Edge Rules ook op een 404 gelden. De build bevat `404.html`; kijk de rest na bij het instellen. `controle-live` (L2) vraagt een niet-bestaand pad op, eist status 404 en faalt als dat antwoord een verboden header meestuurt (`NEL`, `Report-To`, `Set-Cookie`, …). Zet dus geen Edge Rule of foutpagina-instelling die zulke headers toevoegt, ook niet alleen voor fouten.
+⏳ Niet geweten (spec §11): hoe Bunny een eigen 404-pagina toont (vermoedelijk een bestand `bunnycdn_errors/404.html` in de Storage Zone) en of de Edge Rules ook op een 404 gelden. De build bevat `404.html`; kijk de rest na bij het instellen.
+
+`controle-live` vraagt bij elke run een ander niet-bestaand pad op en eist:
+
+- **L2:** status 404, geen verboden header (`NEL`, `Report-To`, `Set-Cookie`, `Speculation-Rules`, een `Alt-Svc` naar een andere host, …), en een body die **byte voor byte** gelijk is aan `apps/site/dist/404.html` uit dezelfde build (SHA-256). Toont Bunny zijn eigen foutpagina, dan wordt L2 dus rood, ook als die pagina er onschuldig uitziet. Zorg bij het instellen dat Bunny op een 404 onze `404.html` toont (vermoedelijk door ze ook als `bunnycdn_errors/404.html` in de Storage Zone te zetten; nog na te kijken, en de upload doet dat nu niet). Lukt dat niet zonder workaround, dan beslist de PO vóór de livegang.
+- **L3:** Chrome opent dat foutpad en faalt bij elk verzoek naar een andere host, een CSP-fout of een cookie. Status 200 wordt daar niet geëist.
+
+De CSP (en de andere verwachte headers) wordt op het foutpad **nog niet** geëist, omdat niet geweten is of de Edge Rules op een 404 gelden. Zolang dat onbekend is, maakt de hash de controle sluitend: onze 404.html laadt alleen de eigen CSS en favicon en heeft geen script. Blijkt bij het instellen dat de Edge Rules ook op een 404 gelden, voeg dan `--fout-headers` toe aan de L2-regel in `deploy-site.yml`; vanaf dan is ook de CSP op het foutpad een eis.
+
+- [ ] Nagekeken hoe Bunny een 404 van de site toont, en dat het onze `404.html` is (L2 groen op het foutpad).
+- [ ] Nagekeken of de Edge Rules op een 404 gelden. Zo ja: `--fout-headers` toegevoegd aan L2.
+
+Zet geen Edge Rule of foutpagina-instelling die verboden headers toevoegt, ook niet alleen voor fouten.
 
 ### 10.6 Logs
 
@@ -332,7 +344,7 @@ Maak de environment `site-production` aan vóór de eerste run (*Settings → En
 
 1. Audit, lint, tests, privacy-guard op de bron, build, site-guard (bron, build en headers) en de browsertests van de site (E1 tot E7).
 2. Upload met `scripts/bunny-upload.sh apps/site/dist`: eerst alles wat geen HTML is, dan de pagina's, `index.html` als laatste. Niets wordt verwijderd.
-3. Job `controle-live`: L1 (de live `index.html` is de build, tot 10 minuten wachten), L2 (op `/`, `/index.html`, elke pagina uit de sitemap, het CSS-bestand en `/favicon.svg` zijn de headers uit `hosting/site-security-headers.json` aanwezig met dezelfde waarde, en met `--streng` komt er geen verboden extra header mee; op een echt 404-antwoord (`--fout-pad`) geldt alleen die denylist. Dat is "verwachte headers gelijk plus een denylist", niet letterlijk "exact": de eigen headers van Bunny zoals `Server` en `CDN-Cache` zijn toegestaan, zie spec website §12.3. Verboden: `Set-Cookie`, `NEL`, `Report-To`, `Reporting-Endpoints`, `Link`, `Refresh`, `Access-Control-Allow-*`, `Content-Security-Policy-Report-Only`, `Clear-Site-Data`; faalt L2 daarop, zet dan de Bunny-functie of Edge Rule uit die de header toevoegt, bv. Bunny Shield, een bot-challenge of de CORS-optie), L3 (Chrome opent elke pagina en faalt bij één verzoek buiten de eigen host, een CSP-fout of een cookie in de browser na het laden) en, zodra `SITE_URL` = `https://binnenzak.be`, L4 (301 van `www`, `http` → `https`).
+3. Job `controle-live`: L1 (de live `index.html` is de build, tot 10 minuten wachten), L2 (op `/`, `/index.html`, elke pagina uit de sitemap, het CSS-bestand en `/favicon.svg` zijn de headers uit `hosting/site-security-headers.json` aanwezig met dezelfde waarde, en met `--streng` komt er geen verboden extra header mee; op een echt 404-antwoord (`--fout-pad`) gelden die denylist en een body gelijk aan `dist/404.html` (SHA-256, §10.5). Dat is "verwachte headers gelijk plus een denylist", niet letterlijk "exact": de eigen headers van Bunny zoals `Server` en `CDN-Cache` zijn toegestaan, zie spec website §12.3. Verboden: `Set-Cookie`, `NEL`, `Report-To`, `Reporting-Endpoints`, `Link`, `Refresh`, `Speculation-Rules`, `Access-Control-Allow-*`, `Content-Security-Policy-Report-Only`, `Clear-Site-Data`, en een `Alt-Svc` die een andere host noemt (`h3=":443"` mag); faalt L2 daarop, zet dan de Bunny-functie of Edge Rule uit die de header toevoegt, bv. Bunny Shield, een bot-challenge of de CORS-optie), L3 (Chrome opent elke pagina en een niet-bestaand pad, en faalt bij één verzoek buiten de eigen host, een CSP-fout of een cookie in de browser na het laden) en, zodra `SITE_URL` = `https://binnenzak.be`, L4 (301 van `www`, `http` → `https`).
 
 ### 10.9 Rollback
 
