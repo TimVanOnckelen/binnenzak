@@ -7,7 +7,7 @@
 // de CSP in de hosting-headers (#2, B-05).
 //
 //   node scripts/privacy-guard.mjs          bronbestanden (apps/, packages/, services/, docs/*.html)
-//   node scripts/privacy-guard.mjs --dist   build-output (dist/), na `npm run build`
+//   node scripts/privacy-guard.mjs --dist   build-output (dist/ en apps/shell/dist/), na `npm run build`
 //
 // Exitcodes: 0 = geen overtredingen, 1 = overtreding(en), 2 = configuratiefout of niets gescand.
 //
@@ -377,13 +377,31 @@ function walk(dir, root, uit) {
   return uit
 }
 
+/**
+ * Workspaces die (nog) naar een eigen dist/ bouwen in plaats van naar dist/ in de root. De shell
+ * (#106) bouwt naar apps/shell/dist tot #108 de deploy samenvoegt; dan verhuist ze naar dist/ en
+ * valt deze regel weg.
+ */
+export const EIGEN_DISTS = ['apps/shell']
+
+const isMap = (p) => existsSync(p) && statSync(p).isDirectory()
+
 /** Alle bestanden in dist/. Elke tekstbestand telt, niet alleen bekende extensies: public/ wordt 1-op-1 gekopieerd. */
 export function distPaden(root = REPO_ROOT) {
   const dist = join(root, 'dist')
-  if (!existsSync(dist) || !statSync(dist).isDirectory()) {
+  if (!isMap(dist)) {
     throw new ConfigFout('dist/ bestaat niet; draai eerst `npm run build`')
   }
-  return walk(dist, root, []).sort()
+  const paden = walk(dist, root, [])
+  for (const ws of EIGEN_DISTS) {
+    // Bestaat de workspace, dan is haar build verplicht: een vergeten build mag geen stille groene
+    // guard geven (#106). Een checkout zonder die workspace (bv. een test) slaat ze over.
+    if (!existsSync(join(root, ws, 'package.json'))) continue
+    const eigen = join(root, ws, 'dist')
+    if (!isMap(eigen)) throw new ConfigFout(`${ws}/dist/ bestaat niet; draai eerst \`npm run build\``)
+    walk(eigen, root, paden)
+  }
+  return paden.sort()
 }
 
 function scan(paden, root, allowlist) {
