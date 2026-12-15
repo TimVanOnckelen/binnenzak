@@ -175,6 +175,48 @@ describe('"Opnieuw beginnen" op het ontgrendelscherm (spec §11 punt 13 en 18, r
     return a
   }
   const recent = (app: string) => createRecentStore({ app, mode: () => 'personal', indexedDB: factory, log: () => {} })
+  const byText = (selector: string, text: string) => [...host!.querySelectorAll(selector)].find((b) => b.textContent?.trim() === text)
+
+  it('de bevestiging noemt de passkey, in de toon van de andere wis-bevestigingen', async () => {
+    await deviceWithPasskey()
+    await render('personal')
+    await vi.waitFor(() => expect(byText('button', t('versleuteling.unlockLost'))).toBeTruthy())
+    await act(async () => (byText('button', t('versleuteling.unlockLost')) as HTMLElement).click())
+    // Annuleren: zo blijft het toestel ongewijzigd en is er geen herlaadbeurt nodig.
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    await act(async () => (byText('button', t('versleuteling.unlockStartOver')) as HTMLElement).click())
+    expect(confirm).toHaveBeenCalledWith(t('versleuteling.unlockStartOverConfirm'))
+    const text = t('versleuteling.unlockStartOverConfirm')
+    expect(text).toMatch(/passkey/i)
+    expect(text).toContain('opnieuw aanzet')
+    // Nog altijd vergrendeld: annuleren wist niets.
+    expect(host!.textContent).toContain(t('versleuteling.unlockTitle'))
+  })
+
+  it('na forgetEverything en herladen: een melding dat de passkey uit staat, één keer, zonder inhoud in sessionStorage', async () => {
+    await deviceWithPasskey()
+    const { forgetEverything, getKeyring } = await import('./keyring')
+    await forgetEverything(getKeyring())
+    // Alleen een vaste vlag: geen inhoud, geen naam, geen id.
+    const stored = Object.keys(sessionStorage).map((k) => `${k}=${sessionStorage.getItem(k)}`)
+    expect(stored).toEqual(['binnenzak_gezinsplan_passkey_uit=1'])
+
+    // "Herladen": een nieuw tabblad met dezelfde opslag.
+    vi.resetModules()
+    await render('personal')
+    await vi.waitFor(() => expect(host!.textContent).toContain(t('app.gewistPasskeyUit')))
+    expect(host!.textContent).not.toContain(t('versleuteling.unlockTitle'))
+    // De vlag is meteen weg: een volgende herlaadbeurt toont de melding niet opnieuw.
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it('zonder de vlag geen melding over de passkey bij de start', async () => {
+    await render('personal')
+    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
+    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+    expect(host!.textContent).not.toContain(t('app.gewistPasskeyUit'))
+  })
 
   it('forgetEverything wist ook de recente lijst van deze app, niet die van een andere app', async () => {
     await deviceWithPasskey()

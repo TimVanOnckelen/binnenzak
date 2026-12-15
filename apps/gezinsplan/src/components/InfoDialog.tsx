@@ -6,6 +6,7 @@ import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
 import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
 import { textSharedLogout } from './texts'
 import { LICENSE_SHARED_KEY } from '../deviceMode'
+import { PASSKEY_OFF_FLAG } from '../keyring'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
 type SharedInfo = { idleMinutes: number } | null
@@ -293,6 +294,12 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
               <td>{t('techniek.sessionStorage')}</td>
               <td>{t('licentie.gedeeldDoel')}</td>
               <td>{t('licentie.gedeeldDuur')}</td>
+            </tr>
+            <tr>
+              <td><code>{PASSKEY_OFF_FLAG}</code></td>
+              <td>{t('techniek.sessionStorage')}</td>
+              <td>{t('versleuteling.passkeyUitVlagDoel')}</td>
+              <td>{t('versleuteling.passkeyUitVlagDuur')}</td>
             </tr>
           </tbody>
         </table>

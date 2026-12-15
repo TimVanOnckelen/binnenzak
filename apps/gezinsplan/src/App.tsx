@@ -32,6 +32,7 @@ import {
   passkeyIsOn,
   passkeysBeforeWipe,
   registerForUnlock,
+  takePasskeyOffNotice,
   turnOffPasskey,
   turnOnPasskey,
   unlock,
@@ -750,6 +751,22 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       removePageRule()
     }
   }, [printSrc, pageSize, orientation])
+
+  // Na "Opnieuw beginnen" op het ontgrendelscherm herlaadt de pagina. Pas hier kan de app zeggen
+  // dat de passkey uit staat, met dezelfde melding als na "Gegevens van dit toestel wissen"
+  // (§11 punt 13). Waarom: die bescherming mag niet stil wegvallen (ADR-0004, B-04). De vlag
+  // wordt bij het lezen gewist, dus de melding komt één keer. Niet in `shared`: daar is er
+  // geen sleutel en dus geen passkey.
+  useEffect(() => {
+    if (shared || !takePasskeyOffNotice()) return
+    showNotice({
+      id: 'wipe',
+      tone: 'warning',
+      text: t('app.gewistPasskeyUit'),
+      focus: true,
+      action: { label: textPasskeyMenu(), onSelect: () => setPasskeyOpen(true) },
+    })
+  }, [shared, showNotice])
 
   const wipe = async () => {
     // Wissen neemt ook de sleutel mee, en dus de passkey (spec §11 punt 13). De volgende

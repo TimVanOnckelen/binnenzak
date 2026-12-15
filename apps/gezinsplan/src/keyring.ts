@@ -115,6 +115,35 @@ export async function passkeysBeforeWipe(k: Keyring): Promise<string[] | null> {
 export const forgetPasskeysAfterWipe = (k: Keyring, ids: readonly string[]) => forgetPasskeyCredentials(k.webauthn, ids)
 
 /**
+ * sessionStorage-vlag: "Opnieuw beginnen" op het ontgrendelscherm zette de passkey uit (§11 punt 13).
+ * Waarom een vlag: na het wissen herlaadt de pagina, en pas daarna kan de app de melding
+ * `app.gewistPasskeyUit` tonen (zoals na "Gegevens van dit toestel wissen"). Waarom sessionStorage:
+ * de vlag hoeft alleen die ene herlaadbeurt van dit tabblad te overleven. De waarde is altijd `1`:
+ * geen inhoud, geen naam, geen id (ADR-0001). De app wist ze meteen bij het lezen.
+ */
+export const PASSKEY_OFF_FLAG = 'binnenzak_gezinsplan_passkey_uit'
+
+function markPasskeyOff() {
+  try {
+    window.sessionStorage.setItem(PASSKEY_OFF_FLAG, '1')
+  } catch {
+    // Geblokkeerd: dan ontbreekt alleen de melding na het herladen. De bevestiging vooraf
+    // (`versleuteling.unlockStartOverConfirm`) zei het al. Zie de restrisico's in de PR.
+  }
+}
+
+/** Leest en wist de vlag in één keer, zodat de melding maar één keer verschijnt. */
+export function takePasskeyOffNotice(): boolean {
+  try {
+    const set = window.sessionStorage.getItem(PASSKEY_OFF_FLAG) !== null
+    window.sessionStorage.removeItem(PASSKEY_OFF_FLAG)
+    return set
+  } catch {
+    return false
+  }
+}
+
+/**
  * Wist de recente lijst van deze app (`binnenzak-recent`, startscherm §4). Waarom: de
  * verwijzingen wijzen na het wissen naar plannen die niet meer bestaan. Best effort: ze bevatten
  * alleen UUID's en tijdstippen, geen inhoud (B-30). Een fout mag het wissen van het plan en de
@@ -136,13 +165,18 @@ async function clearRecent(): Promise<void> {
 /**
  * "Opnieuw beginnen" zonder passkey: de records zijn zonder de passkey niet te openen. Wist de
  * records, de sleutel en de recente lijst van deze app; de volgende start maakt een nieuwe
- * sleutel, zonder passkey. De oude passkey opent daarna niets meer.
+ * sleutel, zonder passkey. Dat zegt de bevestiging op het ontgrendelscherm
+ * (`versleuteling.unlockStartOverConfirm`), en na het herladen de melding `app.gewistPasskeyUit`
+ * (via PASSKEY_OFF_FLAG). De oude passkey opent daarna niets meer.
  */
 export async function forgetEverything(k: Keyring): Promise<void> {
   const ids = (await passkeysBeforeWipe(k)) ?? []
   // clear() wist sinds de review ook de sleutel (en de DEK in het geheugen), zoals bij
   // "Gegevens van dit toestel wissen".
   await k.store.clear()
+  // Meteen na het wissen van de sleutel: vanaf hier staat de passkey uit, ook als iets
+  // hieronder nog misloopt en de gebruiker het opnieuw probeert.
+  markPasskeyOff()
   await forgetPasskeysAfterWipe(k, ids)
   await clearRecent()
 }
