@@ -1173,6 +1173,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               readOnly={readOnly || licenseReadOnly || loading}
               onMove={store.setPosition}
               onArrange={store.clearAllPositions}
+              onEdit={update}
             />
             <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
           </section>
