@@ -36,7 +36,8 @@ on:
         default: ""
         type: string
 
-# Alleen lezen: de upload gebruikt de deploysleutel van Bunny, niet GITHUB_TOKEN.
+# Alleen lezen als standaard: de upload gebruikt de deploysleutel van Bunny, niet GITHUB_TOKEN.
+# De deploy-job zet zijn eigen, beperkte rechten (#96).
 permissions:
   contents: read
 
@@ -68,6 +69,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: license-api-production
+    # GITHUB_TOKEN van deze job (#96): lezen van de code, en actions: read voor de controle van
+    # de environment. De upload zelf gebruikt de deploysleutel van Bunny, niet GITHUB_TOKEN.
+    permissions:
+      contents: read
+      actions: read
 
     steps:
       - name: Checkout (volledige geschiedenis, voor de controle van de rollback)
@@ -75,6 +81,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Vóór elke stap die de deploysleutel ziet (#96): de environment moet exact beperkt zijn tot
+      # de branch main. Een tripwire tegen een verkeerde instelling, geen grens: deze job heeft de
+      # environment al, en een branch kan via workflow_dispatch deze stap weghalen. De echte grens
+      # is de environmentregel zelf (README, Setup stap 5). Het script komt uit deze checkout
+      # (de workflow-commit), nog vóór "Commit kiezen" een oudere commit uitcheckt.
+      - name: Environment controleren (alleen main, vóór de deploysleutel)
+        id: environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/environments/license-api-production" > "$RUNNER_TEMP/environment.json"
+          gh api "repos/$REPO/environments/license-api-production/deployment-branch-policies" > "$RUNNER_TEMP/branch-policies.json"
+          node services/license-api/scripts/controleer-environment.mjs "$RUNNER_TEMP/environment.json" "$RUNNER_TEMP/branch-policies.json"
 
       - name: Commit kiezen
         id: doel

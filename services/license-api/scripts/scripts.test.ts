@@ -12,6 +12,8 @@ import { main, maakSleutel } from './sleutel-maken.mjs'
 import { controleerBundel } from './controleer-bundel.mjs'
 // @ts-expect-error .mjs zonder types; alleen in deze test
 import { malwareAdvisories } from './audit-rollback.mjs'
+// @ts-expect-error .mjs zonder types; alleen in deze test
+import { controleerEnvironment } from './controleer-environment.mjs'
 import { createSigner } from '../src/sign'
 import { createSigningKey, createTestEnv } from '../src/testkit'
 
@@ -195,3 +197,65 @@ describe('controleer-bundel.mjs', () => {
     expect(controleerBundel('import { DatabaseSync } from "node:sqlite"')).toEqual(['node-import of require'])
   })
 })
+
+// #96: de deploysleutel is een environment-secret, en de environment moet beperkt zijn tot main.
+// Dit is een tripwire tegen een verkeerde instelling, geen grens (zie het script).
+describe('controleer-environment.mjs', () => {
+  const env = (policy: unknown) => ({ id: 1, name: 'license-api-production', deployment_branch_policy: policy })
+  const geldigBeleid = { protected_branches: false, custom_branch_policies: true }
+  const lijst = (...items: unknown[]) => ({ total_count: items.length, branch_policies: items })
+  const main = { id: 7, node_id: 'x', name: 'main', type: 'branch' }
+
+  it('geldig: alleen de branch main', () => {
+    expect(controleerEnvironment(env(geldigBeleid), lijst(main))).toEqual([])
+  })
+
+  it('geen beleid (elke branch mag deployen): faalt', () => {
+    expect(controleerEnvironment(env(null), lijst())).not.toEqual([])
+    expect(controleerEnvironment({ name: 'license-api-production' }, lijst(main))).not.toEqual([])
+  })
+
+  it('protected_branches (elke beschermde branch, niet alleen main): faalt', () => {
+    expect(controleerEnvironment(env({ protected_branches: true, custom_branch_policies: false }), lijst())).not.toEqual([])
+    expect(controleerEnvironment(env({ protected_branches: true, custom_branch_policies: true }), lijst(main))).not.toEqual([])
+  })
+
+  it('main plus een extra branch: faalt', () => {
+    expect(controleerEnvironment(env(geldigBeleid), lijst(main, { ...main, id: 8, name: 'release' }))).not.toEqual([])
+  })
+
+  it.each(['*', 'main*', 'ma?n', 'Main', 'refs/heads/main', 'main '])('een patroon of andere naam %j: faalt', (name) => {
+    expect(controleerEnvironment(env(geldigBeleid), lijst({ ...main, name }))).not.toEqual([])
+  })
+
+  it('type tag (een tag main, geen branch): faalt', () => {
+    expect(controleerEnvironment(env(geldigBeleid), lijst({ ...main, type: 'tag' }))).not.toEqual([])
+    expect(controleerEnvironment(env(geldigBeleid), lijst({ id: 7, name: 'main' }))).not.toEqual([])
+  })
+
+  it('een lijst die niet volledig is (paginering) of niet klopt met total_count: faalt', () => {
+    expect(controleerEnvironment(env(geldigBeleid), { total_count: 2, branch_policies: [main] })).not.toEqual([])
+    expect(controleerEnvironment(env(geldigBeleid), { branch_policies: [main] })).not.toEqual([])
+  })
+
+  it('een onleesbare respons faalt, en gooit niet', () => {
+    for (const [e, p] of [
+      [null, lijst(main)],
+      [env(geldigBeleid), null],
+      [env('x'), lijst(main)],
+      [env({ protected_branches: 'false', custom_branch_policies: 'true' }), lijst(main)],
+      [env(geldigBeleid), { total_count: 1, branch_policies: 'main' }],
+      [env(geldigBeleid), { total_count: 1, branch_policies: [null] }],
+      [[], []],
+    ]) {
+      expect(controleerEnvironment(e, p)).not.toEqual([])
+    }
+  })
+
+  it('de foutmeldingen bevatten geen invoer van de API (geen echo)', () => {
+    const fouten: string[] = controleerEnvironment(env(geldigBeleid), lijst({ ...main, name: '<script>boos</script>' }))
+    expect(fouten.length).toBeGreaterThan(0)
+    for (const f of fouten) expect(f).not.toContain('boos')
+  })
+})
+

@@ -42,8 +42,29 @@ describe('deploy-license-api.yml', () => {
     for (const forbidden of ['DATABASE', 'LICENSE_SIGNING_JWK', 'LOG_PEPPER']) expect(zonderCommentaar).not.toContain(forbidden)
   })
 
-  it('alleen leesrechten voor GITHUB_TOKEN', () => {
+  it('GITHUB_TOKEN: alleen lezen op workflowniveau; de deploy-job krijgt alleen wat de controles nodig hebben', () => {
+    // Bewust aangepast in #96: de environmentcheck leest de environment (actions: read).
     expect(doc.permissions).toEqual({ contents: 'read' })
+    expect(doc.jobs.deploy.permissions).toEqual({ contents: 'read', actions: 'read' })
+    expect(doc.jobs['poort-livegang'].permissions).toBeUndefined()
+  })
+
+  it('de environmentcheck staat direct na de checkout, vóór elke stap die een secret ziet (#96)', () => {
+    const steps = doc.jobs.deploy.steps as { id?: string; name: string; run?: string; env?: Record<string, string> }[]
+    const check = steps.findIndex((s) => s.id === 'environment')
+    expect(check).toBe(1)
+    const eersteSecret = steps.findIndex((s) => JSON.stringify(s).includes('secrets.'))
+    expect(eersteSecret).toBeGreaterThan(check)
+    const stap = steps[check]
+    expect(JSON.stringify(stap)).not.toContain('secrets.')
+    expect(stap.env?.GH_TOKEN).toBe('${{ github.token }}')
+    expect(stap.run).toMatch(/set -euo pipefail/)
+    expect(stap.run).toContain('environments/license-api-production"')
+    expect(stap.run).toContain('environments/license-api-production/deployment-branch-policies"')
+    expect(stap.run).toContain('node services/license-api/scripts/controleer-environment.mjs')
+    // Geen `if:` en geen continue-on-error: de controle kan niet overgeslagen worden.
+    expect((stap as Record<string, unknown>).if).toBeUndefined()
+    expect((stap as Record<string, unknown>)['continue-on-error']).toBeUndefined()
   })
 
   it('rollback: de invoer commit gaat via env naar kies-commit.sh met de ancestor-check, nooit rechtstreeks in een script', () => {
