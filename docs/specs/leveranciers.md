@@ -77,6 +77,7 @@ Alleen voor leveranciers die **geen klantgegevens, metadata van eindgebruikers o
 | **Anthropic** (VS) | Claude-agents en de code-review in CI | Ziet alleen code, issues en PR's. Geen klantdata | `CLAUDE.md` verbiedt klantdata in de repo. Er komt nooit data van gebruikers in prompts | 2027-12 |
 | **Let's Encrypt** (ISRG, VS) | TLS-certificaat voor `app.binnenzak.be`, aangevraagd via Bunny | Alleen de domeinnaam (ACME, Certificate Transparency). Geen klantgegevens en geen metadata van eindgebruikers | Uitzondering aanvaard door de PO op 2026-12-14. Het certificaat wordt automatisch vernieuwd. Een Europese CA blijft mogelijk als een klant dat eist | 2027-12 |
 | **npm-registry** (GitHub/Microsoft, VS) | Dependencies bij de build | Alleen bij het bouwen. Gebruikers maken geen contact | Lockfile, `npm ci` en een dependency-audit in CI. Niets laden vanaf een CDN in productie | 2027-12 |
+| **Playwright-browserdownloads** (Microsoft, VS: `playwright.azureedge.net` en opvolgers) | WebKit (en zo nodig Firefox) voor de e2e-tests in CI | Alleen in CI, een testbrowser. Geen klantgegevens, geen metadata van eindgebruikers; gebruikers maken geen contact. Aanvaard door de PO op 2026-12-15 (B-52) | Alleen in de CI-job, versie vastgezet via de Playwright-versie in de lockfile, nooit in productie of in de build-output | 2027-12 |
 
 ## Bewust niet gekozen
 
