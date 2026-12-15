@@ -37,11 +37,12 @@ Platte `.html`-bestanden in de root van de site, geen mappen per pagina. Waarom:
 | `/leveranciers.html` | Onze leveranciers | DPO, IT | Publieke versie van het leveranciersregister (B-45): per leverancier de entiteit en het land, waarvoor, welke gegevens en de stand van de toets in gewone taal. **Geen configuratiedetails** (sleutels, secrets, namen van zones of interne instellingen) | #111 |
 | `/dpia.html` | Documenten voor je DPIA | DPO | De documenten uit #32, als statische bestanden op `binnenzak.be`. Zolang ze niet juridisch goedgekeurd zijn: "beschikbaar zodra ze juridisch goedgekeurd zijn"; de pagina zegt dat ze er nog niet zijn. Het contact via mail blijft (§6.4) | #111, #32 |
 | `/prijzen.html` | Prijzen | DIR | Gratis voor de lokale versie (B-10), staffels voor organisaties (B-29), **zonder bedragen** tot Q-01 beslist is (§4.3) | #111, #33 |
+| `/toegankelijkheid.html` | Toegankelijkheidsverklaring | iedereen | Doel (WCAG 2.2 AA, EN 301 549), hoe we het nagaan, eerlijke stand van zaken, contact (B-09, #29) | #29 |
 | `/404.html` | Pagina niet gevonden | iedereen | Link naar de start | #110 |
 
 Op elke pagina:
 
-- **Kop:** logo (lokaal SVG), de navigatie naar de zeven pagina's hierboven, en de knop "Open Gezinsplan" (`<a href="https://app.binnenzak.be/">`).
+- **Kop:** logo (lokaal SVG), de navigatie naar de acht pagina's hierboven, en de knop "Open Gezinsplan" (`<a href="https://app.binnenzak.be/">`).
 - **Voet:** het contactadres als `mailto:`-link (§6.4), de link naar de broncode zodra #8 dat toelaat (B-12), en een link naar `/privacy.html`.
 
 **Bewust niet in de sitemap:** een contactformulier, een nieuwsbrief, een demo-aanvraag, een blog, een zoekfunctie, een taalwissel (§7), een loginknop anders dan de link naar de app.

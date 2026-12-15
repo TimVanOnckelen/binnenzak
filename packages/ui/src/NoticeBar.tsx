@@ -1,5 +1,6 @@
 import type { KeyboardEvent } from 'react'
 import { Button } from './Button'
+import { noticeTextId } from './noticeTextId'
 
 export type NoticeTone = 'info' | 'warning' | 'error'
 
@@ -42,7 +43,9 @@ export function NoticeBar({
   return (
     <div className={`notice notice-${tone}`} data-notice-id={id} onKeyDown={onKeyDown}>
       <span className="notice-tone">{TONE_LABEL[tone]}</span>
-      <span className="notice-text">{text}</span>
+      <span className="notice-text" id={id ? noticeTextId(id) : undefined}>
+        {text}
+      </span>
       {actions.map((a) => (
         <Button key={a.label} variant="link" inline className="notice-action" onClick={a.onSelect}>
           {a.label}

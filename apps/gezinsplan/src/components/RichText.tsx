@@ -1,4 +1,4 @@
-import { Button } from '@binnenzak/ui'
+import { Button, noticeTextId } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { qrAlt } from '../types/planDSL'
 import { useContext, useEffect, useRef, useState } from 'react'
@@ -12,6 +12,9 @@ import { useNotice } from './useNotice'
 import { PlanContext } from './PlanContext'
 import { PLAN_MAX_BYTES, fitsInPlan, jsonBytes } from '../planSize'
 import { textImageTooLarge } from './texts'
+
+/** Vast id van de melding over een geweigerde afbeelding: de knop "Afbeelding" wijst ze aan (WCAG 3.3.1). */
+export const AFBEELDING_MELDING_ID = 'afbeelding-geweigerd'
 
 const textImagesRefused = (n: number, reason: ImageRefusal) =>
   t(reason === 'tooLarge' ? 'richText.afbeeldingenTeGroot' : 'richText.afbeeldingenExtern', { n })
@@ -44,6 +47,11 @@ export function RichText({ value, onChange, placeholder, autoFocus, onDone, onEn
   const empty = isEmptyHtml(value)
   const viewRef = useRef<HTMLDivElement>(null)
   const refocus = useRef(false)
+  // Na een geweigerde afbeelding hoort de melding bij dit veld (WCAG 3.3.1), ook nadat de editor
+  // sloot doordat de focus naar de melding ging. De live region zorgt voor de aankondiging
+  // (4.1.3). Een verwijzing naar een melding die al gesloten is, negeren hulpmiddelen.
+  const [geweigerd, setGeweigerd] = useState(false)
+  const beschrijving = geweigerd ? noticeTextId(AFBEELDING_MELDING_ID) : undefined
 
   // Na sluiten met Escape, Ctrl+Enter of Klaar: de focus terug op het veld (WCAG 2.4.3).
   useEffect(() => {
@@ -61,6 +69,7 @@ export function RichText({ value, onChange, placeholder, autoFocus, onDone, onEn
         tabIndex={0}
         // Met tekst erin is de naam die tekst zelf (WCAG 2.5.3: de naam bevat de zichtbare tekst);
         // dat het bewerkbaar is, staat in de beschrijving. Leeg: het plaatsaanduidingstekstje.
+        aria-describedby={beschrijving}
         {...(empty ? { 'aria-label': placeholder } : { 'aria-description': t('richText.tekstBewerken') })}
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('a')) return
@@ -84,6 +93,8 @@ export function RichText({ value, onChange, placeholder, autoFocus, onDone, onEn
       placeholder={placeholder}
       className={className}
       onEnterAtEnd={onEnterAtEnd}
+      beschrijving={beschrijving}
+      onGeweigerd={setGeweigerd}
       onClose={(terugNaarVeld) => {
         if (terugNaarVeld) refocus.current = true
         setEditing(false)
@@ -98,9 +109,13 @@ function ActiveEditor({
   onChange,
   onClose,
   onEnterAtEnd,
+  beschrijving,
+  onGeweigerd,
   placeholder,
   className,
 }: {
+  beschrijving?: string
+  onGeweigerd: (geweigerd: boolean) => void
   value: string
   onChange: (html: string) => void
   onClose: (terugNaarVeld?: boolean) => void
@@ -132,7 +147,10 @@ function ActiveEditor({
       // Pasted/dropped HTML is sanitized before it is parsed, so external images and
       // script vectors never reach the live editor DOM. Refused images are reported at once.
       ...createRichTextEditorProps({
-        onImagesRefused: (n, reason) => notify({ tone: 'warning', text: textImagesRefused(n, reason) }),
+        onImagesRefused: (n, reason) => {
+          notify({ tone: 'warning', id: AFBEELDING_MELDING_ID, text: textImagesRefused(n, reason) })
+          onGeweigerd(true) // een stabiele setState, net als notify
+        },
         remainingBytes: () => PLAN_MAX_BYTES - planBytes(),
       }),
       attributes: { 'aria-label': placeholder ?? t('richText.tekst'), class: 'rt' },
@@ -188,13 +206,13 @@ function ActiveEditor({
 
   return (
     <div ref={wrapRef} className={`rt-editing ${className ?? ''}`}>
-      {editor && <Toolbar editor={editor} busyRef={busyRef} onDone={() => onClose(true)} />}
+      {editor && <Toolbar editor={editor} busyRef={busyRef} onDone={() => onClose(true)} beschrijving={beschrijving} onGeweigerd={onGeweigerd} />}
       <EditorContent editor={editor} />
     </div>
   )
 }
 
-function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.MutableRefObject<boolean>; onDone: () => void }) {
+function Toolbar({ editor, busyRef, onDone, beschrijving, onGeweigerd }: { editor: Editor; busyRef: React.MutableRefObject<boolean>; onDone: () => void; beschrijving?: string; onGeweigerd: (geweigerd: boolean) => void }) {
   // Re-render on selection changes so active states stay correct.
   const [, force] = useState(0)
   const { notify } = useNotice()
@@ -220,11 +238,17 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
       // instead of showing an image that silently disappears on the next save.
       void pickedImageToDataUrl(file).then((r) => {
         // Hard limit of 10 MB per plan (ADR-0003 punt 6).
-        if (r.ok && fitsInPlan(planBytes(), jsonBytes(r.src))) return editor.chain().focus().setImage({ src: r.src }).run()
-        // Eerst terug in de editor, dan de melding met focus: na het sluiten keert de focus zo
-        // terug naar de editor in plaats van naar het bovenaan gelegen begin van de pagina.
+        if (r.ok && fitsInPlan(planBytes(), jsonBytes(r.src))) {
+          onGeweigerd(false)
+          return editor.chain().focus().setImage({ src: r.src }).run()
+        }
+        // De focus blijft in de editor: een melding met focus laat de editor sluiten (blur) en dan is
+        // het veld waaraan de melding hoort verdwenen. De fout (role=alert) wordt meteen
+        // aangekondigd (WCAG 4.1.3), hangt als beschrijving aan het veld en de knop (3.3.1), en
+        // Alt+Shift+M brengt je naar de melding.
         editor.commands.focus()
-        notify({ tone: 'error', text: r.ok ? textImageTooLarge() : r.message, focus: true })
+        notify({ tone: 'error', id: AFBEELDING_MELDING_ID, text: r.ok ? textImageTooLarge() : r.message })
+        onGeweigerd(true)
       })
     }
     input.oncancel = () => {
@@ -256,7 +280,7 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
       {editor.isActive('table') && <Tb title={t('richText.rijToevoegen')} onClick={() => editor.chain().focus().addRowAfter().run()}>{t('richText.rij')}</Tb>}
       {editor.isActive('table') && <Tb title={t('richText.kolomToevoegen')} onClick={() => editor.chain().focus().addColumnAfter().run()}>{t('richText.kolom')}</Tb>}
       {editor.isActive('table') && <Tb title={t('richText.tabelVerwijderen')} onClick={() => editor.chain().focus().deleteTable().run()}>{t('richText.tabelWeg')}</Tb>}
-      <Tb title={t('richText.afbeeldingInvoegen')} onClick={() => insertImage()}>{t('richText.afbeelding')}</Tb>
+      <Tb title={t('richText.afbeeldingInvoegen')} onClick={() => insertImage()} describedBy={beschrijving}>{t('richText.afbeelding')}</Tb>
       <Tb title={t('richText.qrCodeInvoegen')} onClick={() => insertQr()}>{t('richText.qrCode')}</Tb>
       <span className="tb-fill" />
       <Tb title={t('richText.klaarMetBewerkenEsc')} onClick={onDone}>{t('richText.klaar')}</Tb>
@@ -264,7 +288,7 @@ function Toolbar({ editor, busyRef, onDone }: { editor: Editor; busyRef: React.M
   )
 }
 
-function Tb({ title, onClick, active = false, children }: { title: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
+function Tb({ title, onClick, active = false, describedBy, children }: { title: string; onClick: () => void; active?: boolean; describedBy?: string; children: React.ReactNode }) {
   return (
     <Button
       variant="bare"
@@ -272,6 +296,7 @@ function Tb({ title, onClick, active = false, children }: { title: string; onCli
       title={title}
       aria-label={title}
       aria-pressed={active}
+      aria-describedby={describedBy}
       onMouseDown={(e) => e.preventDefault() /* keep focus in the editor */}
       onClick={onClick}
     >

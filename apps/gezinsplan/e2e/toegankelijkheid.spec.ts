@@ -119,3 +119,56 @@ test.describe('opmerkingenpaneel', () => {
     expect(await axeOvertredingen(page)).toEqual([])
   })
 })
+
+test.describe('sluitknop van een melding op touch (WCAG 2.5.8)', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 })
+
+  test('is minstens 44 x 44 px', async ({ page }) => {
+    await page.goto('/')
+    // "Voorbeeld bekijken" opent het voorbeeldplan met een melding die we kunnen sluiten.
+    await page.locator('main.start').getByRole('button', { name: /Voorbeeld bekijken/ }).click()
+    const knop = page.locator('.notice').getByRole('button', { name: 'Melding sluiten' })
+    await expect(knop).toBeVisible()
+    expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+    const doos = await knop.boundingBox()
+    expect(doos!.width).toBeGreaterThanOrEqual(44)
+    expect(doos!.height).toBeGreaterThanOrEqual(44)
+  })
+})
+
+test('een geweigerde afbeelding wordt aangekondigd en aan de knop gekoppeld (WCAG 3.3.1, 4.1.3)', async ({ page }) => {
+  await laadVoorbeeld(page)
+  await page.locator('.pv-card').first().focus()
+  await page.keyboard.press('Enter') // bewerkmodus
+  await page.locator('.pv-editing .rt-view').first().focus()
+  await page.keyboard.press('Enter')
+  const toolbar = page.locator('.pv-editing .rt-toolbar')
+  await expect(toolbar).toBeVisible()
+  const knop = toolbar.getByRole('button', { name: 'Afbeelding invoegen' })
+  await expect(knop).not.toHaveAttribute('aria-describedby', /.+/)
+  const kiezer = page.waitForEvent('filechooser')
+  await knop.click()
+  // Geen afbeelding: de app weigert het bestand met een foutmelding.
+  await (await kiezer).setFiles({ name: 'geen-afbeelding.png', mimeType: 'image/png', buffer: Buffer.from('dit is tekst') })
+  const melding = page.locator('.notices-live[role="alert"] .notice-text')
+  await expect(melding).toContainText('kan niet gelezen worden')
+  const id = await melding.getAttribute('id')
+  expect(id).toBeTruthy()
+  // De focus blijft in de editor, zodat het veld waaraan de melding hoort, blijft bestaan.
+  await expect(knop).toHaveAttribute('aria-describedby', id!)
+  await expect(knop).toHaveAccessibleDescription(/kan niet gelezen worden/)
+  await expect(toolbar).toBeVisible()
+})
+
+test('een geweigerde foto wordt aangekondigd en aan de fotoknop gekoppeld (WCAG 3.3.1, 4.1.3)', async ({ page }) => {
+  await openApp(page)
+  const knop = page.getByRole('button', { name: 'Foto toevoegen' })
+  await expect(knop).not.toHaveAttribute('aria-describedby', /.+/)
+  const kiezer = page.waitForEvent('filechooser')
+  await knop.click()
+  await (await kiezer).setFiles({ name: 'geen-foto.png', mimeType: 'image/png', buffer: Buffer.from('dit is tekst') })
+  const melding = page.locator('.notices-live[role="alert"] .notice-text')
+  await expect(melding).toContainText('kan niet gelezen worden')
+  await expect(knop).toHaveAttribute('aria-describedby', (await melding.getAttribute('id'))!)
+  await expect(knop).toHaveAccessibleDescription(/kan niet gelezen worden/)
+})

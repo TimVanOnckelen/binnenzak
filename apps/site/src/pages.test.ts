@@ -35,8 +35,8 @@ const spec = sitemapUitSpec()
 const bestanden = readdirSync(SITE).filter((n) => n.endsWith('.html')).sort()
 
 describe('sitemap (T13)', () => {
-  it('spec §2 heeft acht pagina’s', () => {
-    expect(spec.map((p) => p.bestand)).toEqual(['index.html', 'begeleiders.html', 'privacy.html', 'it-en-dpo.html', 'leveranciers.html', 'dpia.html', 'prijzen.html', '404.html'])
+  it('spec §2 heeft negen pagina’s', () => {
+    expect(spec.map((p) => p.bestand)).toEqual(['index.html', 'begeleiders.html', 'privacy.html', 'it-en-dpo.html', 'leveranciers.html', 'dpia.html', 'prijzen.html', 'toegankelijkheid.html', '404.html'])
   })
 
   it('PAGINAS in delen.ts is gelijk aan spec §2', () => {
@@ -47,7 +47,7 @@ describe('sitemap (T13)', () => {
     expect(bestanden).toEqual(spec.map((p) => p.bestand).sort())
   })
 
-  it('de navigatie in delen/kop.html linkt naar de zeven pagina’s (alles behalve 404)', () => {
+  it('de navigatie in delen/kop.html linkt naar de acht pagina’s (alles behalve 404)', () => {
     const doc = parse(kopHtml)
     const links = [...doc.querySelectorAll('nav a')].map((a) => a.getAttribute('href'))
     expect(links).toEqual(PAGINAS.filter((p) => p.bestand !== '404.html').map((p) => p.href))

@@ -8,6 +8,7 @@ import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
 import { textSharedLogout } from './texts'
 import { LICENSE_SHARED_KEY } from '../deviceMode'
 import { PASSKEY_OFF_FLAG } from '../keyring'
+import { NoticeSlot } from './Notice'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
 type SharedInfo = { idleMinutes: number } | null
@@ -68,6 +69,9 @@ export function InfoDialog({
           ×
         </Button>
       </div>
+      {/* Een modaal venster maakt de rest van de pagina inert, ook de meldingen: zolang het open is,
+          staan ze hier (WCAG 4.1.3, 2.4.3). Bij sluiten verhuizen ze terug naar de pagina. */}
+      {tab && <NoticeSlot />}
       <div className="info-body">
         {tab === 'over' && <About />}
         {tab === 'privacy' && <Privacy onWipe={onWipe} shared={shared} />}
