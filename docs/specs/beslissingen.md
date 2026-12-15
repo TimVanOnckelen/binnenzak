@@ -109,7 +109,7 @@ Beslist door de PO in een quiz op 15 december 2026.
 
 | ID | Beslissing | Gevolg voor de bouw |
 |---|---|---|
-| B-32 | **Hoogstens 3 lokale back-ups per plan.** Komt er een vierde bij, dan valt de oudste weg. | #76, randgeval 4. Geen bewaartermijn in dagen. |
+| B-32 | **Hoogstens 3 lokale back-ups per toestel (over alle plannen heen); de oudste valt weg, en de app meldt dat.** (aangepast door de PO op 2026-12-15, eerst 'per plan') | #76, randgeval 4. Geen bewaartermijn in dagen. |
 | B-33 | **Het audit-log van de licentie-API wordt 13 maanden bewaard** (een jaar terugkijken plus een maand marge). | `licentie-api.md` §5.3 en §11 punt 2. Zo opnemen in de DPIA (#32). |
 | B-34 | **Een oude publieke sleutel van het licentietoken blijft 21 dagen in de JWKS** na een sleutelwissel. | `licentietoken.md`, open vraag 3. Dekt een toestel dat drie weken offline was. |
 | B-35 | **Een plan-bestand groter dan 30 MB wordt geweigerd** (`te-groot`). | `bestandsformaat.md` §6. |
@@ -123,6 +123,7 @@ Beslist door de PO in een quiz op 15 december 2026.
 | B-43 | **De OpenAPI-beschrijving staat in de publieke repo én op de API zelf** (`GET /openapi.yaml`). | `licentie-api.md` §11 punt 7. Een statisch antwoord zonder inhoud of authenticatie. Wel met dezelfde security headers en rate limiting als de rest van de API. Apart issue. |
 | B-44 | **Wie alle gegevens van het toestel wist of op het ontgrendelscherm 'Opnieuw beginnen' kiest, verliest de passkey-modus.** Vooraf komt er een waarschuwing, achteraf een melding met een knop om de passkey opnieuw aan te zetten. Tot dan beschermt alleen de toestelsleutel een nieuw plan. | #12, spec `versleuteling.md` §11 punt 13. Geen PRF-bevestiging vóór het eerste schrijven. |
 | B-45 | **Het leveranciersregister staat als statische pagina op binnenzak.be (zonder configuratiedetails), vóór de repo publiek is (#8).** | Beslissing PO, 2026-12-15. `apps/site/leveranciers.html`, spec website §2 en P8, P16. De pagina noemt elke leverancier uit `leveranciers.md`; een test bewaakt dat. Past P8 aan: de site belooft geen register "op aanvraag" of "met de broncode" meer. |
+| B-46 | **Activiteit wordt niet gedeeld tussen tabbladen.** In de modus `shared` wist elk tabblad na zijn eigen inactiviteit; 'Ik werk verder' geldt alleen voor dat tabblad. | #76. Zo kan een vergeten tabblad van een vorige gebruiker niet openblijven doordat iemand anders in een ander tabblad werkt (ADR-0007, B-01). |
 
 ## Scope van de pilot (eerste betaalde versie)
 

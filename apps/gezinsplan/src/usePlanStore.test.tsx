@@ -408,9 +408,12 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
     const { store } = await mount(conn)
     expect(store.current.storageUnavailable).toBe('InvalidStateError')
+    expect(store.current.storageDeviceContent).toBe(true)
     expect(localStorage.getItem('gezinsplan_autosave')).not.toBeNull()
     // Een tijdelijke fout: in IndexedDB kan nog een plan staan, dus wissen meldt een mislukking.
     await act(() => expect(store.current.wipe()).rejects.toMatchObject({ name: 'InvalidStateError' }))
+    // Het wissen mislukte: de melding blijft naar 'Gegevens wissen' verwijzen.
+    expect(store.current.storageDeviceContent).toBe(true)
     expect(localStorage.length).toBe(0)
     expect(store.current.plan.familyMember.name).toBe('')
   })
@@ -425,9 +428,26 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
     const { store } = await mount(conn)
     expect(store.current.storageUnavailable).toBe('UnknownError')
+    // localStorage is leeg, maar IndexedDB niet: de melding moet de wis-optie blijven noemen.
+    expect(localStorage.length).toBe(0)
+    expect(store.current.storageDeviceContent).toBe(true)
     await act(() => expect(store.current.wipe()).rejects.toMatchObject({ name: 'UnknownError' }))
     // Wat in IndexedDB staat, is niet gewist: de gebruiker mag dus niet "alles gewist" te zien krijgen.
     expect(data.documents.size + data.backups.length).toBeGreaterThan(0)
+  })
+
+  it('vangnet: faalt de start onverwacht, dan blijft de wis-melding staan, ook met een plan in localStorage (#76)', async () => {
+    localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const stuk = new DOMException('stuk', 'SecurityError')
+    // getItem buiten de try van de migratie: startFromStores verwerpt, het vangnet in de hook neemt over.
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw stuk
+    })
+    const { store } = await mount()
+    vi.mocked(Storage.prototype.getItem).mockRestore()
+    expect(store.current.storageUnavailable).toBe('SecurityError')
+    expect(store.current.storageDeviceContent).toBe(true)
   })
 
   it('Geen IndexedDB in deze browser: wissen lukt, want daar kan niets staan (#76)', async () => {
@@ -435,8 +455,11 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { store } = await mount(createIndexedDbConnector({ app: 'gezinsplan', indexedDB: null }))
     expect(store.current.storageUnavailable).toBe('NotSupportedError')
+    expect(store.current.storageDeviceContent).toBe(true)
     await act(() => store.current.wipe())
     expect(localStorage.length).toBe(0)
+    // Na het wissen staat er niets meer: de melding verwijst niet meer naar 'Gegevens wissen'.
+    expect(store.current.storageDeviceContent).toBe(false)
   })
 
   it('wipe wacht op een lopende save, zodat die het plan niet terugzet', async () => {
@@ -1041,5 +1064,47 @@ describe('usePlanStore: voorbeeld en startscherm (#104)', () => {
     const second = await mount(conn)
     expect(second.store.current.startedEmpty).toBe(false)
     expect(second.store.current.storedId).toBe(first.store.current.documentId)
+  })
+})
+
+describe('usePlanStore: limiet van back-ups (B-32, #76)', () => {
+  const backup = (id: number) => ({ id, text: `{kapot ${id}`, reason: 'geen-json', at: new Date(0).toISOString() })
+
+  /** Een bewaard plan dat niet te lezen is: de start verplaatst het naar de back-ups. */
+  async function withBrokenCurrent(existing: number) {
+    const data = newData()
+    const conn = createMemoryConnector({ data })
+    const ref = await conn.save('{kapot', { name: 'gezinsplan' })
+    await conn.setMeta({ [CURRENT_KEY]: ref.id, [MIGRATED_KEY]: true })
+    for (let i = 1; i <= existing; i++) data.backups.push(backup(i))
+    return { data, conn }
+  }
+
+  it('een vierde back-up verdringt de oudste, en de app meldt dat (zonder inhoud)', async () => {
+    const { data, conn } = await withBrokenCurrent(3)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { store } = await mount(conn)
+    expect(data.backups).toHaveLength(3)
+    expect(store.current.backupTrimmed).toBe(true)
+    expect(store.current.recovered).toHaveLength(3)
+    // De kopie die de gebruiker nu ziet, is de nieuwste en dus niet weggevallen.
+    expect(store.current.recovered.map((r) => r.text)).toContain('{kapot')
+  })
+
+  it('onder de limiet geen melding', async () => {
+    const { conn } = await withBrokenCurrent(2)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { store } = await mount(conn)
+    expect(store.current.recovered).toHaveLength(3)
+    expect(store.current.backupTrimmed).toBe(false)
+  })
+
+  it('wissen haalt de melding weg', async () => {
+    const { conn } = await withBrokenCurrent(3)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { store } = await mount(conn)
+    expect(store.current.backupTrimmed).toBe(true)
+    await act(() => store.current.wipe())
+    expect(store.current.backupTrimmed).toBe(false)
   })
 })

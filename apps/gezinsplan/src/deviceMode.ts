@@ -112,15 +112,17 @@ export function sessionEndReason(search: string): SessionEndReason | null {
 export const isSessionEndedUrl = (search: string) => sessionEndReason(search) !== null
 
 /**
- * Kanaal tussen de tabbladen van deze origin (#13, ADR-0007 §3). Waarom: elk tabblad houdt zijn
- * plan in zijn eigen geheugen, en dat kan wipeOrigin niet wissen. Bij "Afmelden en wissen" zegt
+ * Kanaal tussen de tabbladen van deze origin (#13, ADR-0007 §3). Alleen voor afmelden en de
+ * escalatie naar `shared`, nooit voor activiteit (B-46). De naam is app-specifiek, zodat een andere
+ * binnenzak-app op dezelfde origin (bv. lokaal of bij een zelfhoster) dit tabblad niet laat wissen.
+ * Waarom een kanaal: elk tabblad houdt zijn plan in zijn eigen geheugen, en dat kan wipeOrigin niet wissen. Bij "Afmelden en wissen" zegt
  * dit tabblad de andere dat ze moeten stoppen; die wissen dan zelf hun geheugen en hun
  * sessionStorage. BroadcastChannel blijft binnen de browser en deze origin: geen netwerk, geen
  * CSP-uitzondering, en het bericht bevat geen inhoud.
  * Waarom geen storage-event als terugval: dat vraagt een schrijfactie in localStorage, en in de
  * modus `shared` staat daar niets. Alle browsers die de app ondersteunt, kennen BroadcastChannel.
  */
-export const SESSION_CHANNEL = 'binnenzak-sessie'
+export const SESSION_CHANNEL = 'gezinsplan-sessie'
 const MSG_ENDED = 'beeindigd'
 /** Een ander tabblad werd door de licentie `shared`: tabbladen in `personal` moeten ook wissen (#19). */
 const MSG_SHARED = 'gedeeld'
@@ -394,6 +396,10 @@ const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart', 'input
 /**
  * Wissen na inactiviteit, met een waarschuwing vooraf (WCAG 2.2.1).
  * `warningMsLeft` is null zonder waarschuwing, anders de resterende tijd bij het begin ervan.
+ * Elk tabblad apart (B-46): activiteit en "Ik werk verder" gelden alleen voor dit tabblad en worden
+ * bewust niet gedeeld. Waarom: anders blijft een vergeten tabblad van een vorige gebruiker open
+ * zolang iemand anders in een ander tabblad werkt (ADR-0007, B-01). Wie in twee tabbladen werkt,
+ * krijgt in het stille tabblad een waarschuwing en kan daar 'Ik werk verder' kiezen.
  */
 export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () => void) {
   const [warningMsLeft, setWarningMsLeft] = useState<number | null>(null)

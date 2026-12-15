@@ -271,8 +271,8 @@ describe('endSharedSession', () => {
     expect(navigate).toHaveBeenCalled()
   })
 
-  it('het kanaal heet binnenzak-sessie', () => {
-    expect(SESSION_CHANNEL).toBe('binnenzak-sessie')
+  it('het kanaal heet gezinsplan-sessie (app-specifiek)', () => {
+    expect(SESSION_CHANNEL).toBe('gezinsplan-sessie')
   })
 })
 
@@ -450,6 +450,65 @@ describe('useIdleWipe', () => {
     mount(false, onExpire)
     await advance(60 * 60_000)
     expect(onExpire).not.toHaveBeenCalled()
+  })
+
+  // B-46: activiteit wordt niet gedeeld tussen tabbladen. Een vergeten tabblad van een vorige
+  // gebruiker mag niet openblijven omdat iemand anders in een ander tabblad werkt.
+  describe('elk tabblad apart (B-46)', () => {
+    // Een minimale BroadcastChannel die berichten tussen instanties met dezelfde naam aflevert,
+    // zoals de browser tussen tabbladen doet.
+    function installFakeBroadcastChannel() {
+      const opened: string[] = []
+      const live = new Set<FakeBC>()
+      class FakeBC {
+        onmessage: ((e: MessageEvent) => void) | null = null
+        readonly name: string
+        constructor(name: string) {
+          this.name = name
+          opened.push(name)
+          live.add(this)
+        }
+        postMessage(data: unknown) {
+          for (const other of live) {
+            if (other !== this && other.name === this.name) other.onmessage?.({ data } as MessageEvent)
+          }
+        }
+        close() {
+          live.delete(this)
+        }
+      }
+      vi.stubGlobal('BroadcastChannel', FakeBC)
+      return { opened, FakeBC }
+    }
+
+    it('opent geen kanaal voor activiteit', async () => {
+      const { opened } = installFakeBroadcastChannel()
+      const idle = mount(true, vi.fn())
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })) })
+      await advance(14 * 60_000)
+      act(() => idle.current.extend())
+      expect(opened).toEqual([])
+    })
+
+    it('activiteit en "Ik werk verder" in een ander tabblad verlengen dit tabblad niet', async () => {
+      const { FakeBC } = installFakeBroadcastChannel()
+      const onExpire = vi.fn()
+      mount(true, onExpire)
+      // Het andere tabblad stuurt elke minuut activiteit en een verlenging, op het oude
+      // activiteitskanaal en op het sessiekanaal, in elke vorm die vroeger gebruikt werd.
+      const others = ['binnenzak-activiteit', SESSION_CHANNEL].map((n) => new FakeBC(n))
+      for (let minute = 0; minute < 14; minute++) {
+        await advance(60_000)
+        for (const ch of others) {
+          ch.postMessage({ type: 'activiteit', at: Date.now() })
+          ch.postMessage({ type: 'verlengd', at: Date.now() })
+        }
+      }
+      await advance(59_000)
+      expect(onExpire).not.toHaveBeenCalled()
+      await advance(1_000)
+      expect(onExpire).toHaveBeenCalledTimes(1)
+    })
   })
 })
 

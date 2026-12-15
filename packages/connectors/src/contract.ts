@@ -336,6 +336,40 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       expect(await store.listBackups()).toEqual([])
     }))
 
+    it('B-32: hoogstens 3 back-ups, de oudste valt weg (commit en moveToBackup)', withStore(async ({ store }) => {
+      await store.commit({ backups: [1, 2, 3, 4].map((n) => ({ text: `b${n}`, reason: 'ongeldig' })) })
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['b2', 'b3', 'b4'])
+      await store.commit({ backups: [{ text: 'b5', reason: 'ongeldig' }] })
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['b3', 'b4', 'b5'])
+      const ref = await store.saveAtomic('doc', { id: 'x', name: 'x' }, {})
+      await store.moveToBackup(ref, 'ongeldig')
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['b4', 'b5', 'doc'])
+    }))
+
+    it('B-32: een trim wordt gemeld (alleen het aantal), een afmelding stopt dat, en zonder trim blijft het stil', withStore(async ({ store }) => {
+      const seen: number[] = []
+      const off = store.onBackupsTrimmed((n) => seen.push(n))
+      await store.commit({ backups: [1, 2, 3].map((n) => ({ text: `b${n}`, reason: 'ongeldig' })) })
+      expect(seen).toEqual([])
+      await store.commit({ backups: [{ text: 'b4', reason: 'ongeldig' }] })
+      expect(seen).toEqual([1])
+      const ref = await store.saveAtomic('doc', { id: 'x', name: 'x' }, {})
+      await store.moveToBackup(ref, 'ongeldig')
+      expect(seen).toEqual([1, 1])
+      off()
+      await store.commit({ backups: [{ text: 'b6', reason: 'ongeldig' }] })
+      expect(seen).toEqual([1, 1])
+    }))
+
+    it('B-32: een mislukte stap meldt geen trim', withStore(async ({ store }) => {
+      await store.commit({ backups: [1, 2, 3].map((n) => ({ text: `b${n}`, reason: 'ongeldig' })), meta: { vlag: true } })
+      const seen: number[] = []
+      store.onBackupsTrimmed((n) => seen.push(n))
+      await caught(store.commit({ backups: [{ text: 'b4', reason: 'ongeldig' }], metaAbsent: ['vlag'] }))
+      expect(seen).toEqual([])
+      expect((await store.listBackups()).map((b) => b.text)).toEqual(['b1', 'b2', 'b3'])
+    }))
+
     it('metaAbsent: een gezette sleutel laat de hele stap mislukken', withStore(async ({ store, second }) => {
       const other = await second()
       await other.setMeta({ eenmalig: true })
@@ -362,7 +396,24 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       expect((await store.open(keep)).text).toBe(doc('b'))
     }))
 
-    it('moveToBackup bewaart de ruwe tekst ongewijzigd en haalt het document weg', withStore(async ({ store }) => {
+    // #76: de migratie draait een record terug met `commit({ remove })`, als voorwaardelijke
+    // delete. Een tussentijdse save van een ander tabblad mag daarbij nooit verdwijnen.
+    it('commit({ remove }) verwijdert alleen met de huidige etag, en laat een save van een ander tabblad staan', withStore(async ({ store, second }) => {
+      const other = await second()
+      const mine = await store.save(doc('a'), { id: 'a', name: 'a' })
+      const theirs = await other.save(doc('a, elders gewijzigd'), { ref: mine, ifMatch: mine.etag })
+      const e = await caught(store.commit({ remove: [{ id: 'a', etag: mine.etag }], meta: { m: 1 } }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect((await store.open(theirs)).text).toBe(doc('a, elders gewijzigd'))
+      expect(await store.getMeta('m')).toBeUndefined()
+      // Met de etag van de laatste save lukt het wel.
+      await store.commit({ remove: [{ id: 'a', etag: theirs.etag }] })
+      expect(await store.list()).toEqual([])
+      // Al weg: ook een conflict, geen stille no-op.
+      expect(await caught(store.commit({ remove: [{ id: 'a', etag: theirs.etag }] }))).toBeInstanceOf(ConflictError)
+    }))
+
+    it('moveToBackup bewaart de ruwe tekst ongewijzigd en haalt het document weg',withStore(async ({ store }) => {
       const raw = `\uFEFF{"kapot": "${MARKER_TEXT}" \u{1F600}`
       const ref = await store.save(raw, { id: 'kapot', name: 'k' })
       await store.setMeta({ current: 'kapot' })
