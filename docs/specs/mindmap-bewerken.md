@@ -1,0 +1,413 @@
+# Spec: de mindmap bewerken (posities in het plan, bewerken in de bubble)
+
+- **Status:** Ontwerp, bij [#130](https://github.com/TimVanOnckelen/binnenzak/issues/130). **Wacht op goedkeuring door de PO** (comment of review in de PR). De keuzes die de PO moet bevestigen, staan in **B-54** in [`beslissingen.md`](beslissingen.md) en zijn hieronder gemarkeerd met *(B-54)*.
+- **Gebruikt door:** de kern (#130 deel 2: formaat, normalisatie en store), slepen en verplaatsen (#131), bewerken in de bubble (#132), afdruk, export, tablet en smartphone (#133), en de PDF van [#28](https://github.com/TimVanOnckelen/binnenzak/issues/28).
+- **Bron van de beslissingen:** [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md), [ADR-0006](../adr/0006-samenwerken-asynchroon-via-organisatiecloud.md), [ADR-0007](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md), [ADR-0012](../adr/0012-versleuteld-bestand-verbergt-history-comments-lock.md), [ADR-0016](../adr/0016-onbekende-envelopvelden-bij-versleuteld-bestand.md); B-01, B-06, B-09, B-13, B-17, B-18, B-21, B-53. Bij twijfel wint een aanvaarde ADR.
+- **Licentie:** §2 en §3 (het positiemodel en de schemaversie) horen bij de open bestandsspec en vallen onder CC BY 4.0, zoals [`bestandsformaat.md`](bestandsformaat.md) (B-21).
+
+De woorden **moet**, **mag** en **mag niet** zijn normatief.
+
+## 0. Samenvatting
+
+- Een onderdeel (aspect) of subonderdeel mag een **positie** hebben: `x` en `y`, gehele getallen in **werkvlak-eenheden**, tussen **-5000 en 5000**. Een onderdeel zonder positie staat op de plek van de automatische schikking.
+- Een positie is de **linkerbovenhoek van de kaart**. Bij een onderdeel is ze relatief tegenover het **midden van de naamkaart**. Bij een subonderdeel is ze relatief tegenover de **linkerbovenhoek van zijn onderdeel**: een subonderdeel verhuist mee met zijn onderdeel.
+- **`schemaVersion` wordt 3.** De velden `x` en `y` bestonden al in versie 2, maar zonder betekenis, en de vroegere app schreef er waarden in een ander assenstelsel in. Migratie 2 → 3 wist ze. Een app die alleen versie 2 kent, opent een v3-bestand alleen-lezen (ADR-0003 punt 4). Er is **geen nieuwe ADR** nodig.
+- De posities zitten in de payload, dus in een versleuteld bestand in de ciphertext (ADR-0012, ADR-0016). Er komt niets bij in de envelop.
+- Bij samenvoegen is een positie één waarde per stabiele ID (ADR-0006). Verschillen ze aan beide kanten, dan kiest de gebruiker, in één keuze voor alle posities samen (§5).
+- Eén sleepbeweging is één undo-stap. Pijltjesaanslagen op dezelfde kaart binnen het bestaande venster van 1,5 s zijn samen één stap. "Automatisch schikken" is één stap.
+- Geen nieuwe dependency, geen nieuw domein, geen layout-cache in `localStorage` of IndexedDB.
+
+## 1. Begrippen
+
+| Woord | Betekenis |
+|---|---|
+| Werkvlak | De bewerkweergave van de mindmap uit B-53: een vlak met stippen en een stippellijn die de rand van het afdrukblad toont. |
+| Blad | Het afdrukvoorbeeld en de afdruk: wit, met de zachte kleuren (B-53). Blad en werkvlak gebruiken **dezelfde** indeling (§2.6). |
+| Kaart of bubble | De weergave van één onderdeel (aspect) of subonderdeel. De naamkaart in het midden is de persoon (`familyMember`). |
+| Werkvlak-eenheid | Eén CSS-pixel van de indeling bij zoom 100 %, vóór het schalen naar het scherm of het papier. Dezelfde eenheid als `computeLayout` in `PlanPreview.tsx` vandaag gebruikt. |
+| Automatische schikking | De indeling die `computeLayout` vandaag berekent: onderdelen afwisselend rechts en links van de naam, subonderdelen eronder. |
+
+## 2. Positiemodel
+
+### 2.1 Coördinatenstelsel
+
+- **Oorsprong** voor een onderdeel op het eerste niveau (`aspects[]`): het **midden van de naamkaart**. De x-as wijst naar rechts, de y-as naar beneden (zoals CSS).
+- **Oorsprong** voor een subonderdeel (`aspects[].subAspects[]`): de **linkerbovenhoek van zijn onderdeel**, zoals dat werkelijk getekend wordt (met eigen positie of automatisch).
+- Het punt dat `x` en `y` beschrijven, is de **linkerbovenhoek van de kaart**. Waarom geen middelpunt: een kaart groeit naar beneden als je tekst toevoegt. Met de linkerbovenhoek blijft de titel staan waar de gebruiker hem neerzette.
+- **Eenheid:** werkvlak-eenheden (§1). De eenheid hangt niet af van het papierformaat, de oriëntatie, de zoom of het scherm.
+
+Waarom de naam als oorsprong en niet een hoek van het blad: het blad groeit en krimpt met de inhoud en het papier (§2.6). Het midden van de naamkaart ligt altijd vast, ook als de naam langer wordt.
+
+Waarom een subonderdeel relatief tegenover zijn onderdeel: wie een onderdeel versleept, verwacht dat zijn subonderdelen meekomen. Zo kunnen een verplaatst onderdeel en een verplaatst subonderdeel ook nooit botsen bij samenvoegen (§5).
+
+### 2.2 Velden en grenzen
+
+Op elk aspect, op elk niveau:
+
+| Veld | Type | Verplicht | Regels |
+|---|---|---|---|
+| `x` | integer | nee | `-5000 ≤ x ≤ 5000` |
+| `y` | integer | nee | `-5000 ≤ y ≤ 5000` |
+
+- `x` en `y` komen **samen** voor of allebei niet. Een aspect met maar één van de twee is ongeldig volgens het schema (§3.3) en wordt bij het lezen genormaliseerd (§2.3).
+- **Geen positie** = beide velden ontbreken. Een schrijver **mag niet** `null` schrijven. Een lezer **moet** `null` behandelen als "geen positie" (§2.3).
+- `width` en `height` blijven wat ze in versie 2 waren: optionele eindige getallen, die de app niet gebruikt. Formaat wijzigen valt buiten deze spec (§11).
+- De naamkaart (`familyMember`) heeft **geen** positie: zij is de oorsprong.
+
+Waarom ±5000: een groot plan in de automatische schikking komt tot ongeveer ±1500 (12 onderdelen met lange teksten). ±5000 laat veel ruimte en houdt het blad begrensd: een vervalst bestand met `x: 1e308` kan zo geen blad maken waar de afdruk of de PNG-export op vastloopt (§8 punt 2).
+
+### 2.3 Normalisatie
+
+Een lezer **moet** posities normaliseren **vóór** de schemacontrole, zoals hij dat met een onveilige foto doet (`dropUnsafePhoto`). Een plan met een rare positie opent dus, maar zonder die rare positie. Ook `normalizePlanReport()` past dezelfde regels toe, zodat een positie die in het geheugen ontstond (slepen, store-actie) altijd geldig wordt weggeschreven.
+
+Per aspect, voor het paar (`x`, `y`):
+
+| Invoer | Resultaat | Waarom |
+|---|---|---|
+| Beide ontbreken | Geen positie, niets bijgeschreven | Automatische schikking |
+| `null` (een of beide) | Beide velden weg | "Geen positie" |
+| Een string (`"12"`), boolean, object of array | Beide velden weg | Geen stille omzetting van tekst naar getal |
+| `NaN`, `Infinity`, `-Infinity` (alleen in het geheugen; JSON kent ze niet) | Beide velden weg | Niet eindig |
+| Maar één van de twee is een eindig getal | Beide velden weg | Een halve positie heeft geen betekenis |
+| Eindig getal buiten [-5000, 5000] | Geklemd tot -5000 of 5000 | De gebruiker verliest zijn schikking niet helemaal |
+| Eindig getal met decimalen | Afgerond met `Math.round` | Gehele getallen in het bestand: kleiner en diffbaar |
+| `-0` | `0` | Eén schrijfwijze |
+
+- Klemmen gebeurt **na** afronden.
+- Een gewijzigde of verwijderde positie leidt **niet** tot een melding: posities zijn geen inhoud, en de gebruiker kan altijd "Automatisch schikken".
+- De normalisatie raakt **geen** andere velden en behoudt onbekende velden (ADR-0003 punt 5).
+- Een functie `normalizePosition(x: unknown, y: unknown): { x: number; y: number } | undefined` doet dit, puur en zonder DOM. Alle paden (lezen, `normalizePlanReport`, store-acties) gebruiken ze.
+
+### 2.4 Mix van verplaatste en niet-verplaatste kaarten
+
+1. De app berekent eerst de **automatische schikking voor alle kaarten**, ook voor kaarten met een eigen positie, met de gemeten maten zoals vandaag.
+2. Daarna krijgt elk onderdeel **met** positie zijn eigen plek: linkerbovenhoek = (`x`, `y`) tegenover het midden van de naamkaart.
+3. Een subonderdeel **met** positie komt op linkerbovenhoek van zijn onderdeel + (`x`, `y`).
+4. Een subonderdeel **zonder** positie behoudt de afstand die de automatische schikking het tot zijn onderdeel gaf, en verhuist zo mee met een verplaatst onderdeel.
+
+Gevolg: een kaart verslepen laat **alle andere kaarten staan**. Een verplaatste kaart laat een gat achter in haar kolom; de rest schuift niet op. Dat is bewust: kaarten die vanzelf verspringen, zijn verwarrend.
+
+Een **nieuw** onderdeel heeft geen positie en komt op zijn automatische plek. Een onderdeel **verwijderen** verwijdert zijn positie mee.
+
+De verbindingslijn van de naam naar een onderdeel vertrekt aan de kant waar het midden van de kaart ligt: rechts als het midden van de kaart `≥ 0` is, anders links. Die regel geldt voor elke kaart, met of zonder positie. Bouw: #131.
+
+### 2.5 Overlap
+
+- Er is **geen** automatische botsingscontrole. Een kaart die groeit (meer tekst) of verplaatst wordt, mag een andere overlappen.
+- Tekenvolgorde: de volgorde van het plan (onderdeel, dan zijn subonderdelen). De kaart die bewerkt, gesleept of gefocust wordt, staat tijdelijk bovenaan, zodat ze altijd volledig zichtbaar is (WCAG 2.4.11, §7).
+- De oplossing voor de gebruiker is verslepen of "Automatisch schikken".
+
+### 2.6 Papierformaat, oriëntatie en het blad
+
+- Posities veranderen **nooit** door een ander papierformaat (A4/A3) of een andere oriëntatie. Alleen het blad verandert.
+- Het blad is, zoals vandaag in `computeLayout`: de omhullende rechthoek van alle kaarten, met een marge van 40, minstens 1000 breed, en daarna vergroot tot de verhouding van het papier.
+- De stippellijn op het werkvlak (B-53) is de rand van dat blad.
+- Bij het afdrukken en exporteren schaalt het blad naar de pagina. Alles staat dus altijd op de pagina, maar kaarten ver uit elkaar maken het geheel kleiner. Dat is aanvaard (zie risico's in §10).
+
+## 3. Schemaversie
+
+### 3.1 Beslissing: `schemaVersion` 3
+
+De payload van Gezinsplan gaat naar **`schemaVersion` 3**, met `migrate()` van 2 naar 3.
+
+Waarom niet additief binnen versie 2:
+- `aspect.x` en `aspect.y` bestaan al in versie 2, als "eindig getal", zonder betekenis. De vroegere app (vóór commit `4206b7a`) schreef er wel waarden in: het midden van de kaart in het viewBox-stelsel van de oude SVG-mindmap. Die waarden zijn bij de import uit `localStorage`, `.gpl` en DSL bewaard gebleven (migratie 1 → 2 behoudt eindige `x`/`y`).
+- Krijgen `x`/`y` binnen versie 2 een betekenis, dan staan de kaarten van zulke plannen plots op een willekeurige plek. Een nieuwe betekenis voor een bestaand veld is precies waarvoor ADR-0003 punt 4 een nieuwe versie met migratie vraagt.
+
+Overwogen en niet gekozen: **een nieuw veld (`position: { x, y }`) additief binnen versie 2**, met `x`/`y` als verouderde velden die blijven maar niet gebruikt worden. Voordelen: geen migratie, oudere apps kunnen zo'n plan nog bewerken (ze bewaren het onbekende veld), en een bestaand bestand blijft gekoppeld (§3.4). Nadelen: twee paar coördinaten in de open spec, waarvan één paar dood, en het gepubliceerde v2-schema verandert achteraf. Wil de PO liever dit alternatief, dan is dat een keuze binnen ADR-0003 en vraagt het ook geen ADR. *(B-54)*
+
+### 3.2 Migratie 2 → 3
+
+`migrate2to3(payload)`:
+1. Verwijder `x` en `y` van **elk** aspect, op **elk** niveau (`aspects[]`, `subAspects[]` en dieper).
+2. Laat al het andere ongewijzigd: `width`, `height`, onbekende velden, volgorde van de velden en arrays.
+
+De migratie is puur (geen DOM, geen opslag), zoals `bestandsformaat.md` §4 vraagt. Ze maakt geen nieuwe id's. Een v2-payload zonder `x`/`y` komt er identiek uit, met alleen een andere `schemaVersion` in de envelop.
+
+De keten 1 → 2 → 3 blijft één pad: een oud plan uit `localStorage`, `.gpl` of DSL verliest zijn oude `x`/`y` ook.
+
+### 3.3 Het schema van versie 3
+
+- Nieuw bestand `packages/core/schema/gezinsplan/payload.v3.schema.json`, `$id` `urn:binnenzak:schema:gezinsplan:payload:3`, gelijk aan versie 2 behalve het aspect:
+  ```json
+  "x": { "type": "integer", "minimum": -5000, "maximum": 5000 },
+  "y": { "type": "integer", "minimum": -5000, "maximum": 5000 }
+  ```
+  plus `"dependentRequired": { "x": ["y"], "y": ["x"] }` op het aspect.
+- `payload.v2.schema.json` en `payload.v1.schema.json` blijven **ongewijzigd** (ADR-0003: elke versie voor altijd).
+- De runtime-validatie `isValidPayloadV3` in `apps/gezinsplan/src/format/gezinsplan.ts` spiegelt dat schema exact. Een test bewijst dat Ajv en de runtime-validatie het eens zijn over elke fixture en over gemuteerde payloads (zoals vandaag voor versie 2).
+- Een geldig schema is nog altijd geen veilig bestand: HTML gaat door de sanitizer (`bestandsformaat.md` §8.1).
+
+### 3.4 Gevolgen van de nieuwe versie
+
+| Geval | Gedrag |
+|---|---|
+| De nieuwe app opent een v1- of v2-bestand | Migreert naar 3, `migratedFrom` = 1 of 2. Zoals voor elk gemigreerd bestand koppelt de app het bestand **niet** voor overschrijven (`canLinkOpenedFile` in `fileStorage.ts`): de gebruiker bewaart het bewust opnieuw. Dat geldt eenmalig voor elk bestaand `.binnenzak`-bestand. |
+| De nieuwe app opent een plan uit IndexedDB met versie 2 | Migreert in het geheugen. De autosave schrijft versie 3 pas na de volgende wijziging. Er komen geen posities bij. |
+| Een oudere app (kent alleen versie 2) opent een v3-bestand | Alleen-lezen, met de bestaande melding `nieuwere-payload` (ADR-0003 punt 4). Ze schrijft het niet terug. |
+| Een app opent `schemaVersion` 99 | Ongewijzigd: alleen-lezen. De bestaande fixture `toekomst/schema-99.binnenzak` blijft groen. |
+
+### 3.5 Aan te passen bestanden (deel 2 van #130)
+
+| Bestand | Wat |
+|---|---|
+| `docs/specs/bestandsformaat.md` | §2 voorbeeld (`schemaVersion` 3); §3.1 wordt versie 3 met `x`/`y` volgens §2 van deze spec en een verwijzing hierheen; versie 2 wordt §3.2 "oud", versie 1 §3.3; §4 migratie 2 → 3; §9 het nieuwe schema; §10 de nieuwe fixtures; §11 de nieuwe testgevallen. |
+| `packages/core/schema/gezinsplan/payload.v3.schema.json` | Nieuw (§3.3). |
+| `packages/core/src/testkit.ts` | `gezinsplanV3` in `schemas` en `ajvValidate`; `ajvPayloadValid` kent versie 3. |
+| `apps/gezinsplan/src/format/gezinsplan.ts` | `CURRENT_SCHEMA_VERSION = 3`; `isValidPayloadV3`; `migrate2to3` in `STEPS`; posities normaliseren vóór de schemacontrole, ook in het alleen-lezen-pad (op de kopie). |
+| `apps/gezinsplan/src/positions.ts` | Nieuw, puur: grenzen, `normalizePosition`, en de recepten voor de store (§6.3). |
+| `apps/gezinsplan/src/model.ts` | `normalizePlanReport` gebruikt `normalizePosition`. |
+| `apps/gezinsplan/src/usePlanStore.ts` | Store-acties (§6.3). |
+| Fixtures in `packages/core/fixtures/` | Zie §9.1. |
+| Tests | `format/gezinsplan.test.ts`, `format/versleuteling.test.ts`, `positions.test.ts` (nieuw), `usePlanStore.test.tsx`, `deviceMode.test.tsx`; en tests die vandaag `schemaVersion: 2` verwachten bij het schrijven: `format/storageMigration.test.ts`, `usePlanStore.test.tsx`, `e2e/bestandsformaat.spec.ts`. |
+
+Niet aan te passen: de envelop (`envelope.v1.schema.json`, `envelope.ts`), de versleuteling (`fileCrypto.ts`, `recordCrypto.ts`) en `scripts/maak-versleutelde-fixture.mjs` (die fixture blijft versie 2 en migreert bij het openen).
+
+## 4. Versleuteld bestand
+
+- Posities staan in `payload.aspects[...]`. In een versleuteld bestand is de hele payload ciphertext (`versleuteling.md` §5). Er komt **niets** over posities in de leesbare envelop, ook geen vlag als "heeft eigen schikking".
+- Het lokale record in IndexedDB is versleuteld met de toestelsleutel (laag 1). De posities zitten mee in dat record, zoals de rest van het plan.
+- Er is geen apart veld en geen aparte opslag voor de schikking. Dus ook geen uitzondering zoals B-30.
+- Test: een plan met een herkenbare positie (bv. `x: 4321`, `y: -1234`) versleutelen. Het bestand bevat dan nergens `"x": 4321`, `"x":4321`, `4321` naast een `"x"`-sleutel of `-1234`. Zoek op de JSON-vorm met aanhalingstekens en dubbelpunt: base64 bevat die tekens nooit. Een los getal als `4321` kan wel toevallig in base64 staan.
+
+## 5. Samenvoegen (ADR-0006, voor #23)
+
+Het samenvoegscherm zelf hoort bij #23. Deze regel komt als comment in #23 (letterlijk):
+
+> **Posities (spec `mindmap-bewerken.md` §5).** Een positie is het paar (`x`, `y`) van een aspect, en hoort bij de stabiele `id` van dat aspect. Het paar is één waarde: x van de ene versie en y van de andere worden nooit gemengd. "Geen positie" is ook een waarde.
+> 1. Alleen één kant wijzigde de positie tegenover de gemeenschappelijke basis: neem die kant, automatisch.
+> 2. Beide kanten kwamen op dezelfde waarde uit: geen conflict.
+> 3. Beide kanten wijzigden ze verschillend: een conflict. Alle positieconflicten van één samenvoeging vormen **samen één keuze** ("Schikking van mijn versie" of "Schikking van de andere versie"), met mijn versie voorgeselecteerd. Geen keuze per kaart.
+> 4. Een positie en een tekstwijziging op hetzelfde aspect zijn **geen** conflict: het zijn verschillende eigenschappen.
+> 5. Een aspect verwijderd aan de ene kant en verplaatst aan de andere: de algemene regel voor "verwijderd tegenover gewijzigd" van #23 geldt. Verplaatsen telt als wijzigen.
+> 6. "Automatisch schikken" aan één kant is voor elk aspect "positie gewist": regels 1 tot 3 gelden per aspect, en eventuele conflicten vallen onder de ene keuze van regel 3.
+> 7. Een subonderdeel heeft een positie tegenover zijn onderdeel. Een onderdeel verplaatsen aan de ene kant en zijn subonderdeel aan de andere kant is dus geen conflict.
+> 8. Een subonderdeel dat naar een ander onderdeel verhuist (andere ouder), verliest zijn positie: de oude offset had betekenis tegenover de oude ouder.
+> 9. Is er geen gemeenschappelijke basis, dan is elk verschil een conflict onder regel 3.
+> Er komt geen tijdstempel per positie: "de recentste wint" zou een echt conflict stil oplossen, en ADR-0006 laat de gebruiker kiezen.
+
+Regel 8 geldt ook buiten het samenvoegen: wie in de app een subonderdeel naar een ander onderdeel verplaatst, wist zijn positie (store-recept, §6.3).
+
+## 6. Bewerken in de bubble en undo/redo
+
+### 6.1 Wat je in de bubble bewerkt (B-53, #132)
+
+Een klik op een kaart (zonder slepen, §7.2) of **Enter** op een gefocuste kaart opent ze in bewerkmodus, **in de kaart zelf**:
+
+| Deel | In de kaart | Hoe |
+|---|---|---|
+| Titel | Ja | Een tekstveld zonder opmaak. |
+| Tekstblokken (`details[]`) | Ja: bewerken, toevoegen, verwijderen | De bestaande `RichText`-editor en dezelfde sanitizer (`sanitize.ts`). Geen nieuwe HTML-route. |
+| Kolommen (`sections[]`) | Ja: bewerken; toevoegen en verwijderen via het kaartmenu | Idem `RichText`. |
+| Kleur | Via het kaartmenu | De bestaande kleurkeuze uit `COLORS`; de normalisatie controleert de hexcode. |
+| Subonderdeel toevoegen, onderdeel verwijderen, volgorde | Via het kaartmenu | De bestaande acties van `DomainEditor.tsx`, met de bestaande melding "ongedaan maken" na verwijderen. |
+| Naam en foto van de persoon | Op de naamkaart, zoals de titel | De bestaande fotocontrole. |
+
+- **Escape** sluit de bewerkmodus en zet de focus terug op de kaart. Een klik buiten de kaart sluit ze ook.
+- Bewaren gebeurt via de bestaande autosave. Er is geen knop "Opslaan" in de kaart.
+- De documentweergave (overzicht en stap voor stap) blijft bestaan als tweede manier om alles te bewerken (B-17).
+- Opmerkingen blijven gekoppeld: ze hangen aan `nodeId`, en bewerken of verplaatsen verandert geen enkele `id`.
+- In alleen-lezen (`nieuwere-payload` of licentie `readonly`) opent er geen bewerkmodus en start er geen sleepbeweging. De store weigert de wijziging toch (`editBlocked`).
+
+### 6.2 Wat telt als één undo-stap
+
+De store heeft vandaag `update(recipe, key?)`: opeenvolgende updates met dezelfde `key` binnen `COALESCE_MS` (1500 ms) vormen één stap. Dat blijft.
+
+| Handeling | Aantal stappen | Hoe |
+|---|---|---|
+| Eén sleepbeweging (indrukken, bewegen, loslaten) | 1 | Tijdens het slepen staat de positie alleen in de toestand van de component. Pas bij **loslaten** één `update`, **zonder** `key`. |
+| Slepen afgebroken met Escape of een tweede vinger | 0 | Geen `update`. |
+| Klik zonder beweging (minder dan de sleepdrempel) | 0 | Opent de bewerkmodus; geen positie-update. |
+| Pijltjestoets of verplaatsknop op dezelfde kaart, herhaald binnen 1,5 s | 1 | `update` met `key` = `positie-<id>`. |
+| "Automatisch schikken" | 1 | Eén `update` zonder `key`, die alle posities wist. Zonder posities doet de knop niets (en is ze `disabled`). |
+| Typen in één veld | 1 per veld en venster | Bestaand gedrag (`title-<id>` enz.). |
+
+Een positie die niet verandert (loslaten op dezelfde plek, een pijl tegen de grens), maakt **geen** undo-stap en geen geschiedenisregel.
+
+### 6.3 Store-acties (deel 2 van #130)
+
+In `apps/gezinsplan/src/positions.ts` (puur, getest zonder React):
+
+```ts
+export const POSITION_MIN = -5000
+export const POSITION_MAX = 5000
+export function normalizePosition(x: unknown, y: unknown): { x: number; y: number } | undefined
+/** Zet de positie van het aspect `id` (genormaliseerd). Geeft false als er niets verandert of het aspect niet bestaat. */
+export function setPositionIn(plan: FamilyPlan, id: string, x: number, y: number): boolean
+/** Wist de positie van één aspect. Geeft false als het geen positie had. */
+export function clearPositionIn(plan: FamilyPlan, id: string): boolean
+/** Wist alle posities, op elk niveau. Geeft false als er geen enkele was. */
+export function clearAllPositionsIn(plan: FamilyPlan): boolean
+export const hasPositions: (plan: FamilyPlan) => boolean
+```
+
+In `usePlanStore` (teruggegeven naast `update`, `undo`, `redo`):
+
+```ts
+setPosition(id: string, x: number, y: number, opts?: { coalesce?: boolean }): void
+clearPosition(id: string): void
+clearAllPositions(): void
+```
+
+- Elke actie loopt via `update`, dus via `editBlocked`, de undo-geschiedenis (`HISTORY_LIMIT`), `noteEdit` (een vaste geschiedenisregel zonder inhoud) en de bestaande autosave.
+- Een actie die niets zou veranderen, roept `update` **niet** aan (de actie controleert vooraf op de huidige toestand). Zo komen er geen lege undo-stappen en geen geschiedenisregel "bewerkt" bij alleen een klik.
+- `coalesce: true` gebruikt de `key` `positie-<id>` (toetsenbord en verplaatsknoppen). Slepen gebruikt het niet.
+- Geen enkele actie schrijft zelf naar opslag. Alleen de bestaande autosave bewaart, en die doet in de modus `shared` niets naar IndexedDB of `localStorage` (`storesFor`, #13).
+
+## 7. Toegankelijkheid (B-09, WCAG 2.2 AA)
+
+### 7.1 Zonder slepen (2.5.7) en met het toetsenbord (2.1.1)
+
+- Elke kaart is één tabstop (`tabindex="0"`), met een toegankelijke naam = de titel van het onderdeel en een rolbeschrijving uit i18n ("kaart"). De tabvolgorde is de **volgorde van het plan** (onderdeel, dan zijn subonderdelen), niet de plek op het werkvlak. Een schermlezer leest het plan dus altijd in dezelfde logische volgorde.
+- Op een gefocuste kaart, **niet** in bewerkmodus:
+  - pijltjestoetsen: verplaatsen met **10** eenheden; **Shift** + pijl: **50** eenheden;
+  - **Enter**: bewerken; **Escape** in bewerkmodus: terug naar de kaart.
+- In bewerkmodus doen de pijltjestoetsen wat ze in een tekstveld altijd doen: ze verplaatsen **nooit** de kaart.
+- **Verplaatsknoppen** (links, rechts, omhoog, omlaag), zichtbaar bij de geselecteerde of gefocuste kaart, met een toegankelijke naam uit i18n ("Naar links verplaatsen" enz.). Ze verplaatsen met 10 eenheden, met dezelfde samenvoeging tot één undo-stap.
+- Elke plek die met slepen bereikbaar is, is ook met toetsen en knoppen bereikbaar: de stap van 10 deelt de grenzen van ±5000. Wie fijner sleept, bereikt een tussenplek die met toetsen tot op 5 eenheden benaderd wordt. Dat volstaat voor 2.5.7, dat een alternatief vraagt, geen pixelgelijkheid.
+- "Automatisch schikken" is een gewone knop, bereikbaar met het toetsenbord.
+
+### 7.2 Doelgrootte (2.5.8), focus (2.4.7, 2.4.11) en meldingen (4.1.3)
+
+- Verplaatsknoppen, de sleepgreep (§8.2) en de knoppen in de kaart zijn minstens **24 × 24 CSS-pixels** op het scherm, ook bij een lage zoom van het werkvlak. Wordt het werkvlak zo ver uitgezoomd dat ze kleiner zouden worden, dan schalen de knoppen niet mee (ze staan buiten de geschaalde laag, of hebben een minimum).
+- De focus is zichtbaar volgens de focus-token van `@binnenzak/ui`. Op het **witte blad in donker thema** krijgt de focusring een tweede, contrasterende rand, zodat het contrast tegen wit én tegen de donkere omgeving minstens 3:1 is (1.4.11).
+- Een gefocuste kaart wordt in beeld gescrold als ze onder de werkbalk of buiten het zichtbare deel zou vallen (2.4.11), en staat tijdelijk bovenaan (§2.5).
+- Na een verplaatsing met toetsen of knoppen, na "Automatisch schikken" en na het afbreken van een sleepbeweging komt er een korte melding in een `aria-live="polite"`-gebied, bv. "Kaart «School» verplaatst" of "De mindmap is opnieuw geschikt". Geen coördinaten, wel de titel (die staat lokaal in de browser). Bij herhaalde pijltjesaanslagen hoogstens één melding per samengevoegde stap.
+- **Privacy:** de melding mag de titel noemen, maar komt **nooit** in een log, een foutmelding of het diagnoserapport (ADR-0001, B-16).
+
+### 7.3 Andere criteria
+
+- Kleur is nooit de enige drager van betekenis (1.4.1): de bovenrand van een kaart is versiering, de titel staat er altijd.
+- Teksten via i18n (`nl-BE.json`), ook de rolbeschrijving en de meldingen (B-07).
+- De leesweergave (#88) blijft het tekstalternatief van de mindmap.
+- Een axe-check in CI op het werkvlak, in licht en donker thema (#131, #133).
+
+## 8. Toestellen (B-06)
+
+### 8.1 Muis en pen
+
+- Pointer Events. Een sleepbeweging start pas na een drempel van **4 CSS-pixels**; daaronder is het een klik (bewerken).
+- De hele kaart is sleepbaar, behalve de velden in bewerkmodus.
+
+### 8.2 Touch op tablet (iPad, Safari)
+
+- Eén vinger op de **sleepgreep** (in de kop van de kaart) versleept de kaart. De greep heeft `touch-action: none`.
+- Eén vinger elders op het werkvlak of op een kaart scrolt, zoals nu. Twee vingers zoomen (de bestaande pinch-zoom in `PlanPreview.tsx`).
+- Komt er tijdens het slepen een tweede vinger bij, dan breekt het slepen af (de kaart gaat terug, geen undo-stap) en neemt de pinch-zoom over.
+- Een tik op de kaart (niet op de greep) opent de bewerkmodus. Het schermtoetsenbord mag de kaart in bewerkmodus niet bedekken: de app scrolt de kaart in beeld (`visualViewport`).
+
+Waarom een greep op touch en niet de hele kaart: anders kan wie scrolt, per ongeluk een kaart verslepen. Lang indrukken is een alternatief, maar botst op iOS met het tekstselectiemenu.
+
+### 8.3 Smartphone (vanaf 360 px) *(B-54)*
+
+- **Geen slepen op een smartphone** (`useIsPhone`, `max-width: 600px`): de greep is er niet. Het scherm is te klein om nauwkeurig te slepen naast scrollen en pinch-zoom, en B-06 legt op smartphone de nadruk op lezen en kleine aanvullingen.
+- Wel: **bewerken in de bubble** en **verplaatsen met de verplaatsknoppen** (in het kaartmenu).
+- De posities van een plan dat op een laptop geschikt werd, worden op de smartphone gewoon getoond.
+
+## 9. Afdruk en export
+
+- Afdrukvoorbeeld, afdruk, PNG en SVG (`html-to-image`) gebruiken **dezelfde indeling** als het werkvlak (§2.4 tot §2.6): eigen posities waar ze er zijn, de automatische schikking elders. Er is één functie voor de indeling; het werkvlak tekent er stippen en de bladrand rond, het blad niet (B-53).
+- Het blad past altijd op de pagina (§2.6), bij A4 en A3, staand en liggend. De pixelgrootte van de PNG hangt af van het papier, niet van de posities, zoals vandaag.
+- Bedieningselementen (greep, verplaatsknoppen, focusring) staan **niet** in de afdruk en de export.
+- De dossierwaardige PDF van #28 gebruikt dezelfde indeling. Dat komt als comment in #28.
+
+## 10. Gedeeld toestel (ADR-0007, B-01)
+
+- Posities zitten **alleen in het plan**. Er is geen aparte layout-cache.
+- UI-toestand (geselecteerde kaart, bewerkmodus, zoom, de laatste stand van een sleepbeweging) bestaat alleen in het geheugen van React. Ze komt **nooit** in `localStorage`, `sessionStorage`, IndexedDB of Cache Storage, in geen enkele modus.
+- In de modus `shared` bewaart de autosave niets (bestaand gedrag, #13). Een test bewijst dat de nieuwe store-acties daar niets aan veranderen.
+
+### Risico's die de PO kent
+
+- Een kaart ver weg slepen maakt de afdruk kleiner (§2.6). Remedie: "Automatisch schikken". Een waarschuwing als de schaal te klein wordt, valt buiten deze spec.
+- Elk bestaand `.binnenzak`-bestand opent na de update één keer als gemigreerd en ongekoppeld (§3.4).
+- Een collega met een oudere, nog openstaande versie van de app ziet een v3-plan alleen-lezen tot hij herlaadt.
+
+## 11. Bewust niet in deze spec
+
+- Formaat wijzigen (`width`, `height`): blijft bewaard maar ongebruikt, tenzij de PO het vraagt.
+- Botsingscontrole of "kaarten duwen elkaar weg".
+- Uitlijnen op een raster, meerdere kaarten tegelijk selecteren of verslepen, de naamkaart verplaatsen.
+- Diepere niveaus dan één niveau subonderdelen: hun posities blijven bewaard en worden genormaliseerd, maar niet getoond (zoals `bestandsformaat.md` §3.1).
+- Het samenvoegscherm zelf (#23) en de PDF zelf (#28).
+
+## 12. Formaten: fixtures
+
+### 12.1 Nieuwe en gewijzigde fixtures (deel 2 van #130)
+
+Altijd met fictieve gegevens.
+
+| Fixture | Inhoud | Verwachting |
+|---|---|---|
+| `geldig/plan-v3.binnenzak` | Het plan "Sam" in versie 3, met posities op een onderdeel (`x: 420, y: -180`), een subonderdeel (`x: 34, y: 96`), een positie op de grens (`x: -5000, y: 5000`) en een onderdeel zonder positie | Schema v3 geldig; round-trip byte-gelijk |
+| `geldig/plan-v3-zonder-posities.binnenzak` | Versie 3 zonder een enkele positie | Round-trip byte-gelijk; geen `x`/`y` na opslaan |
+| `geldig/onbekende-velden-v3.binnenzak` | Zoals `onbekende-velden.binnenzak`, in versie 3, met een positie | Onbekende velden blijven, ook na een verplaatsing |
+| `oud/plan-v2-oude-posities.binnenzak` | Versie 2 met oude `x`/`y` (stelsel van de vroegere app, bv. `x: 812.5, y: 377`) op onderdeel en subonderdeel, plus `width`, `height` en een onbekend veld | `migrate(2)` → geldige v3 zonder `x`/`y`, met `width`, `height` en het onbekende veld |
+| `ongeldig/positie-buiten-grenzen.binnenzak` | v3, `x: 99999, y: -7000.4` | Schema ongeldig; de lezer opent het wel, met `x: 5000, y: -5000` |
+| `ongeldig/positie-string.binnenzak` | v3, `x: "12", y: 30` | Schema ongeldig; de lezer opent het zonder positie |
+| `ongeldig/positie-half.binnenzak` | v3, alleen `x: 10` | Schema ongeldig; de lezer opent het zonder positie |
+| `ongeldig/positie-null.binnenzak` | v3, `x: null, y: null` | Schema ongeldig; de lezer opent het zonder positie |
+| `ongeldig/positie-decimaal.binnenzak` | v3, `x: 10.6, y: -0.4` | Schema ongeldig (geen integer); de lezer opent het met `x: 11, y: 0` |
+
+De bestaande v2-fixtures (`geldig/plan-v2.binnenzak` enz.) blijven ongewijzigd en geldig tegen het v2-schema. Ze zijn vanaf nu ook migratiefixtures: `migrate(2, ...)` moet er een geldige v3 van maken. De fixture `toekomst/schema-99.binnenzak` blijft ongewijzigd.
+
+Zoals bij `history-201.binnenzak` geldt voor de `ongeldig/positie-*`-fixtures: het schema faalt (Ajv en `isValidPayloadV3` zijn het eens), maar de lezer opent ze na normalisatie. Zo zegt een bestand van een ander hulpmiddel met een rare positie nooit "beschadigd".
+
+## 13. Foutgevallen
+
+| Geval | Gedrag | Melding |
+|---|---|---|
+| Positie ongeldig, half, `null`, buiten de grenzen of met decimalen | Normaliseren (§2.3), bestand opent | Geen |
+| Positie op een aspect waarvan de `id` dubbel was | De normalisatie geeft het tweede aspect een nieuwe id; de positie blijft bij het aspect waarop ze stond | Geen |
+| `schemaVersion` 3 in een app die versie 2 kent | Alleen-lezen | Bestaande tekst `nieuwere-payload` |
+| `schemaVersion` > 3 | Alleen-lezen; posities op een kopie genormaliseerd om te tonen; nooit teruggeschreven | Bestaande tekst `nieuwere-payload` |
+| Store-actie op een onbekende `id` | Niets, geen undo-stap | Geen |
+| Store-actie in alleen-lezen of tijdens het laden | Niets (`editBlocked`) | Geen |
+| Store-actie met `NaN` of `Infinity` | Genormaliseerd; geeft dat "geen positie" en had het aspect er geen, dan niets | Geen |
+
+Fouten en logs bevatten nooit een positie, een titel of een `id` (`bestandsformaat.md` §7). Een positie is geen persoonsgegeven, maar de regel "nooit veldwaarden in een log" blijft eenvoudig als er geen uitzonderingen zijn.
+
+## 14. Beveiligingsoverwegingen
+
+1. **Elk bestand is onbetrouwbare invoer.** Posities gaan door `normalizePosition` voordat ze in een stijl (`left`, `top`) belanden. React zet ze als getal via het CSSOM. Dat valt niet onder `style-src` en kan geen CSS-injectie geven, want het is altijd een getal.
+2. **Beschikbaarheid.** De grenzen van ±5000 begrenzen de grootte van het blad. De PNG-export schaalt naar het papier, niet naar het blad, dus een vervalste positie kan het geheugen niet laten ontploffen.
+3. **Prototype-vervuiling.** Posities worden gelezen met `hasOwn` en via objectspreiding gekopieerd (`bestandsformaat.md` §8.4). Een `__proto__`-sleutel in een aspect wordt geen positie.
+4. **Versleuteling.** Posities zitten in de payload en zijn dus versleuteld in een versleuteld bestand en in het lokale record (§4). Geen eigen cryptografie: er verandert niets aan `fileCrypto.ts` of `recordCrypto.ts`.
+5. **Metadata.** Er komt niets in de leesbare envelop (ADR-0012, ADR-0016) en niets in de lijst met recente documenten (B-30).
+6. **Geen netwerk.** Geen nieuwe dependency, geen nieuw domein. De CSP blijft ongewijzigd.
+7. **Logs en diagnose.** Geen positie, titel of `aria-live`-tekst in een log of diagnoserapport (B-16).
+8. **Gedeeld toestel.** Geen UI-toestand in blijvende opslag (§10).
+
+## 15. Testgevallen
+
+### 15.1 Kern (deel 2 van #130), Vitest
+
+1. **Ajv en de runtime zijn het eens:** voor elke fixture geeft `isValidPayloadV3` (versie 3), `isValidPayloadV2` (versie 2) en Ajv hetzelfde oordeel, plus voor gemuteerde payloads: `x` als string, `x` zonder `y`, `x: 5001`, `x: -5001`, `x: 1.5`, `x: null`, positie op een subonderdeel, positie op een derde niveau.
+2. **Migratie 2 → 3:** `oud/plan-v2-oude-posities.binnenzak` en elke v2-fixture in `geldig/` worden een geldige v3; geen `x`/`y` meer op welk niveau ook; `width`, `height`, onbekende velden en de volgorde blijven; de invoer verandert niet (puur); `migrate(3, p)` geeft `p` terug (idempotent).
+3. **Keten 1 → 3:** elke fixture in `oud/` met versie 1 en elke fixture in `import/` geeft een geldige v3 zonder oude `x`/`y`.
+4. **Round-trip:** `geldig/plan-v3.binnenzak` en `geldig/plan-v3-zonder-posities.binnenzak` openen en meteen bewaren geeft byte-gelijke tekst.
+5. **Opslaan en heropenen:** een plan met posities → `serializePlan` → `openText` → dezelfde posities; idem via de store (autosave in een `MemoryStore` en opnieuw laden), via "Bewaren als bestand" en daarna "Openen", en via een versleutelde export (`encryptPlanText` → `openEncryptedText`).
+6. **Plan zonder posities blijft zonder:** een v2-plan zonder `x`/`y` openen, een tekst wijzigen en bewaren: geen enkel aspect in de payload heeft `x` of `y`; buiten `schemaVersion` en de bewerkte tekst is de payload gelijk.
+7. **Hogere versie:** `toekomst/schema-99.binnenzak` opent alleen-lezen, de payload is ongewijzigd en de store schrijft niets (bestaande test, blijft groen). Een v3-bestand in een app met `CURRENT_SCHEMA_VERSION = 2` (gesimuleerd via `runMigrations`) geeft `nieuwere-payload`.
+8. **Normalisatie per geval** (`normalizePosition` en via `openText`): `NaN`, `Infinity`, `-Infinity`, `"12"`, `true`, `{}`, `[]`, `null`, half paar, `5001` → `5000`, `-99999` → `-5000`, `10.6` → `11`, `-0.4` → `0`, `-0` → `0`. Elk geval een eigen test.
+9. **Versleuteld:** een plan met `x: 4321, y: -1234` → `encryptPlanText`: de tekst bevat `"x": 4321`, `"x":4321`, `"y": -1234` en `"y":-1234` niet; na ontsleutelen staan de posities er terug. Idem voor het lokale record (`EncryptedStore`): de bewaarde bytes bevatten die patronen niet.
+10. **Store-acties:** `setPosition` zet een positie (genormaliseerd), `clearPosition` wist er één, `clearAllPositions` wist ze op elk niveau. Na elke actie draait één `undo` precies die actie terug en zet één `redo` ze terug.
+11. **Samenvoegen in de undo:** drie `setPosition(id, …, { coalesce: true })` binnen 1,5 s zijn één undo-stap; zonder `coalesce` zijn het er drie; na meer dan 1,5 s (nep-klok) zijn het er twee.
+12. **Geen lege stappen:** `setPosition` naar dezelfde waarde, `clearPosition` zonder positie, `clearAllPositions` zonder posities en een onbekende `id`: `past` blijft even lang, `history` krijgt geen regel.
+13. **Alleen-lezen:** in een plan met `readOnly` en met `licenseReadOnly` doen de drie acties niets.
+14. **Gedeeld toestel:** in de modus `shared` (`storesFor` met een `shared`-beleid) en met gespioneerde `localStorage.setItem`, `sessionStorage.setItem` en `indexedDB.open`: na `setPosition`, `clearPosition`, `clearAllPositions`, `undo` en `redo` is niets daarvan aangeroepen.
+15. **Geen inhoud in fouten:** de bestaande test §11.8 van `bestandsformaat.md` met een markeertekst krijgt een variant met de markering in een positieveld (`x: "markeer-4c1d"`): het bestand opent en niets in log of fout bevat de markering.
+
+### 15.2 Voor de volgende issues (ter info)
+
+- #131: slepen bij zoom 50 %, 100 % en maximaal komt onder de aanwijzer uit (unit test op de omrekening); Escape breekt af zonder undo-stap; een tweede vinger breekt af; e2e op WebKit met touch-emulatie zonder dat de pagina meescrolt; pijltjestoetsen en verplaatsknoppen; `aria-live`-melding; "Automatisch schikken" en Ctrl+Z.
+- #132: Enter en klik openen de bewerkmodus, Escape zet de focus terug, pijltjes in een tekstveld verplaatsen de kaart niet, opmerkingen blijven aan hun `nodeId`.
+- #133: afdruk en PNG/SVG volgen de posities en passen op A4 en A3, staand en liggend; geen greep of knoppen in de export; op 360 px geen greep, wel verplaatsknoppen.
+- Epic: e2e (Chromium en WebKit) die versleept, bewerkt, bewaart, exporteert en heropent.
+
+## 16. Open vragen en wat we niet weten
+
+- **De PO bevestigt B-54**: versie 3 in plaats van een nieuw veld binnen versie 2 (§3.1), en geen slepen op smartphone (§8.3).
+- Hoeveel bestaande plannen oude `x`/`y` bevatten, weten we niet: er is geen telemetrie (ADR-0001), en dat is goed zo. De migratie gaat uit van "mogelijk veel".
+- Het canvas van B-53 kon de architect niet openen. Details als de plaats van de sleepgreep, de vorm van de verplaatsknoppen en of "Automatisch schikken" een bevestiging vraagt, komen uit het design (#129) en horen in #131. Deze spec legt alleen vast wat het formaat en de toegankelijkheid vragen.
+- De stapgroottes (10 en 50) en de grens ±5000 zijn voorstellen, afgeleid uit de constanten van `computeLayout` (kaartbreedte 300, minimale bladbreedte 1000). Ze zijn nog niet nagemeten op echte of grote plannen; #131 meet de automatische schikking van het voorbeeldplan na en past de grens aan als die te krap blijkt.
