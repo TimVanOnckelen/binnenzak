@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { seatStatus } from './admin'
+import { base64urlDecode } from '@binnenzak/license'
+import { INACTIVE_AFTER_DAYS, seatStatus } from './admin'
 import { cutoffs, dayStamp } from './cleanup'
 import { DAY_MS, OID_1, OID_2, OID_ADMIN, OID_B, T0, TID_A, TID_B, createTestEnv, responseValidator, type TestEnv } from './testkit'
 
@@ -102,6 +103,124 @@ describe('seats bij POST /v1/token', () => {
       expect((await login(env, oid)).status).toBe(200)
     }
     expect(seats(env)).toHaveLength(30)
+  })
+})
+
+const oid = (i: number) => `00000000-0000-4000-8000-${String(10_000 + i).padStart(12, '0')}`
+const tenantStatus = async (env: TestEnv) => (await call(env, 'GET', '/v1/tenant', await env.adminToken())).body
+
+describe('staffel voor de beheerder (AC 3, BH1)', () => {
+  it.each([
+    [25, 'binnen'],
+    [26, 'overschreden'],
+    [31, 'overschreden'],
+    [32, 'zwaar-overschreden'],
+  ])('BH1: %i actieve gebruikers bij tot-25: tier, tierLimit, seats.active en tierStatus %s (S13)', async (n, status) => {
+    const env = await createTestEnv()
+    for (let i = 0; i < n; i++) await env.repo.occupySeat(env.tenantA, oid(i), today, `${today}T00:00:00Z`)
+    const body = await tenantStatus(env)
+    expect(body.subscription.tier).toBe('tot-25')
+    expect(body.subscription.tierLimit).toBe(25)
+    expect(body.seats.active).toBe(n)
+    expect(body.tierStatus).toBe(status)
+  })
+
+  it('BH1: een onbekende staffel geeft tierLimit null en tierStatus onbekend', async () => {
+    const env = await createTestEnv({ endsOn: null })
+    await env.repo.addSubscription(env.tenantA, { tier: 'pilot', apps: ['gezinsplan'], features: [], startsOn: '2027-01-01', endsOn: '2027-12-31', status: 'actief' })
+    const body = await tenantStatus(env)
+    expect(body.subscription.tierLimit).toBeNull()
+    expect(body.tierStatus).toBe('onbekend')
+  })
+
+  it('inactieve en vrijgegeven seats tellen niet mee voor de staffel', async () => {
+    const env = await createTestEnv()
+    for (let i = 0; i < 26; i++) await env.repo.occupySeat(env.tenantA, oid(i), '2027-02-01', '2027-02-01T00:00:00Z')
+    expect((await tenantStatus(env)).tierStatus).toBe('binnen')
+    expect((await tenantStatus(env)).seats).toEqual({ active: 0, inactive: 26, released: 0 })
+  })
+})
+
+describe('seat-levensloop, gelijk aan de simulator (AC 1, B-28)', () => {
+  it('SL1: de eerste aanmelding telt 1', async () => {
+    const env = await createTestEnv()
+    await login(env)
+    expect((await tenantStatus(env)).seats.active).toBe(1)
+  })
+
+  it('SL2 en SL3: laatst actief 30 dagen geleden telt mee, 31 dagen geleden niet', async () => {
+    const env = await createTestEnv()
+    await login(env)
+    env.clock.now = T0 + 30 * DAY_MS
+    expect((await tenantStatus(env)).seats.active).toBe(1)
+    env.clock.now = T0 + 31 * DAY_MS
+    expect((await tenantStatus(env)).seats).toEqual({ active: 0, inactive: 1, released: 0 })
+  })
+
+  it('SL4 en SL5: vrijgeven telt meteen niet meer, opnieuw aanmelden telt weer', async () => {
+    const env = await createTestEnv()
+    await login(env)
+    const id = seats(env)[0].id as string
+    await call(env, 'POST', `/v1/seats/${id}/release`, await env.adminToken())
+    expect((await tenantStatus(env)).seats).toEqual({ active: 0, inactive: 0, released: 1 })
+    await login(env)
+    expect((await tenantStatus(env)).seats).toEqual({ active: 1, inactive: 0, released: 0 })
+  })
+
+  it('SL6: de tijdlijn van Jens uit de simulator: laatst actief op dag 60, vrij op dag 91', async () => {
+    const env = await createTestEnv({ endsOn: '2028-12-31' })
+    const day = (n: number) => T0 + n * DAY_MS
+    // Dag 2: eerste aanmelding; tot dag 60 om de paar dagen.
+    for (let d = 2; d <= 60; d += 3) {
+      env.clock.now = day(d)
+      await login(env)
+    }
+    env.clock.now = day(60)
+    await login(env)
+    for (const [d, active] of [
+      [61, 1],
+      [90, 1],
+      [91, 0],
+    ] as const) {
+      env.clock.now = day(d)
+      expect((await tenantStatus(env)).seats.active, `dag ${d}`).toBe(active)
+    }
+  })
+
+  it('B-28: de grens in de code is "laatst actief < vandaag − 30", dus vrij op dag INACTIVE_AFTER_DAYS + 1', () => {
+    expect(INACTIVE_AFTER_DAYS).toBe(30)
+    expect(seatStatus({ lastActiveOn: '2027-01-01', releasedOn: null }, '2027-01-31')).toBe('actief')
+    expect(seatStatus({ lastActiveOn: '2027-01-01', releasedOn: null }, '2027-02-01')).toBe('inactief')
+  })
+})
+
+describe('geen blokkade bij overschrijding (AC 2, B-11)', () => {
+  const decode = (token: string) => {
+    const [h, p] = token.split('.')
+    const dec = (x: string) => JSON.parse(new TextDecoder().decode(base64urlDecode(x)))
+    return { header: dec(h), payload: dec(p) }
+  }
+
+  it('NB1 en NB2: bij tot-25 met 40 actieve seats krijgen een 41e en een bestaande gebruiker een token', async () => {
+    const env = await createTestEnv()
+    for (let i = 0; i < 40; i++) await env.repo.occupySeat(env.tenantA, oid(i), today, `${today}T00:00:00Z`)
+    expect((await tenantStatus(env)).tierStatus).toBe('zwaar-overschreden')
+    const nieuw = await login(env, oid(40))
+    expect(nieuw.status).toBe(200)
+    const bestaand = await login(env, oid(3))
+    expect(bestaand.status).toBe(200)
+    expect((await tenantStatus(env)).seats.active).toBe(41)
+  })
+
+  it('NB3: de token heeft geen nieuwe claim of header, ook niet bij een zware overschrijding', async () => {
+    const env = await createTestEnv()
+    for (let i = 0; i < 40; i++) await env.repo.occupySeat(env.tenantA, oid(i), today, `${today}T00:00:00Z`)
+    const res = await login(env, oid(40))
+    const { header, payload } = decode(JSON.parse(await res.text()).token)
+    expect(Object.keys(header)).toEqual(['alg', 'typ', 'kid'])
+    expect(Object.keys(payload).sort()).toEqual(['apps', 'deviceMode', 'exp', 'features', 'graceUntil', 'iat', 'iss', 'sub', 'tid', 'tier'].sort())
+    for (const v of Object.values(payload)) expect(String(v)).not.toMatch(/^(binnen|overschreden|zwaar-overschreden|onbekend)$/)
+    expect(JSON.stringify(payload)).not.toMatch(/overschreden|tierStatus|tierLimit/)
   })
 })
 
@@ -213,15 +332,20 @@ describe('beheer-endpoints en tenantisolatie', () => {
           endsOn: '2027-12-31',
           status: 'actief',
           graceUntil: '2028-01-14',
+          tierLimit: 25,
         },
         seats: { active: 1, inactive: 0, released: 0 },
+        tierStatus: 'binnen',
       },
     })
   })
 
   it('GET /v1/tenant werkt ook zonder of met een verlopen abonnement', async () => {
     const none = await createTestEnv({ endsOn: null })
-    expect((await call(none, 'GET', '/v1/tenant', await none.adminToken())).body.subscription).toBeNull()
+    // BH2: zonder abonnement geen staffelstatus.
+    const r = await call(none, 'GET', '/v1/tenant', await none.adminToken())
+    expect(r.body.subscription).toBeNull()
+    expect(r.body.tierStatus).toBeNull()
     const expired = await createTestEnv({ endsOn: '2027-01-31' })
     expect((await call(expired, 'GET', '/v1/tenant', await expired.adminToken())).body.subscription.status).toBe('verlopen')
   })

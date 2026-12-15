@@ -466,7 +466,7 @@ components:
     Subscription:
       type: object
       additionalProperties: false
-      required: [tier, apps, features, startsOn, endsOn, status, graceUntil]
+      required: [tier, apps, features, startsOn, endsOn, status, graceUntil, tierLimit]
       properties:
         tier:
           $ref: '#/components/schemas/Name'
@@ -489,6 +489,18 @@ components:
           enum: [actief, gratie, verlopen, opgezegd]
         graceUntil:
           $ref: '#/components/schemas/Date'
+        tierLimit:
+          description: Grens van de staffel (B-29), of null voor een staffel buiten de vaste tabel.
+          type: [integer, 'null']
+          minimum: 1
+
+    TierStatus:
+      description: |
+        Staffelstatus (B-29): `binnen` tot en met de grens, `zwaar-overschreden` vanaf +25%
+        (`actief × 4 ≥ grens × 5`), daartussen `overschreden`; `onbekend` voor een staffel buiten
+        de vaste tabel. Alleen informatie: niemand wordt geblokkeerd (B-11).
+      type: string
+      enum: [binnen, overschreden, zwaar-overschreden, onbekend]
 
     SeatCounts:
       type: object
@@ -502,7 +514,7 @@ components:
     TenantResponse:
       type: object
       additionalProperties: false
-      required: [tenantId, provider, deviceMode, subscription, seats]
+      required: [tenantId, provider, deviceMode, subscription, seats, tierStatus]
       properties:
         tenantId:
           $ref: '#/components/schemas/Guid'
@@ -518,6 +530,11 @@ components:
             - type: 'null'
         seats:
           $ref: '#/components/schemas/SeatCounts'
+        tierStatus:
+          description: '`seats.active` tegenover `subscription.tierLimit`; null zonder abonnement.'
+          oneOf:
+            - $ref: '#/components/schemas/TierStatus'
+            - type: 'null'
 
     Seat:
       type: object

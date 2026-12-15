@@ -12,8 +12,13 @@ import { ApiError } from './http'
 import type { AuditCursor, AuditRow, Repository, SeatRow, Tenant } from './db/repository'
 import { SEAT_ID } from './validate'
 import { addDays, bounds, isoDate, subscriptionStatus } from './token'
+import { subscriptionTierStatus } from './tiers'
 
-/** Na zoveel dagen zonder activiteit is een seat `inactief` (ADR-0005 punt 4). */
+/**
+ * Na zoveel dagen zonder activiteit is een seat `inactief` (ADR-0005 punt 4). De grens is
+ * `last_active_on < vandaag − 30`: vrij op dag 31 (B-28). De simulator `docs/seats.html` volgt
+ * deze regel (SL8 bewaakt dat).
+ */
 export const INACTIVE_AFTER_DAYS = 30
 
 export type SeatStatus = 'actief' | 'inactief' | 'vrijgegeven'
@@ -50,6 +55,9 @@ export async function getTenant(repo: Repository, tenant: Tenant, nowSec: number
   const today = isoDate(nowSec)
   const sub = await repo.currentSubscription(tenant.id, today)
   const seats = await repo.countSeats(tenant.id, addDays(today, -INACTIVE_AFTER_DAYS))
+  // "Actief" is exact seatStatus(...) === 'actief' (countSeats gebruikt dezelfde regel, SL7). Alleen
+  // informatie voor de beheerder: niemand wordt op basis hiervan geblokkeerd (B-11).
+  const tier = subscriptionTierStatus(sub, seats.active)
   return {
     tenantId: tenant.externalTenantId,
     provider: tenant.provider,
@@ -65,8 +73,10 @@ export async function getTenant(repo: Repository, tenant: Tenant, nowSec: number
             endsOn: sub.endsOn,
             status: subscriptionStatus(sub, nowSec),
             graceUntil: isoDate(bounds(sub.endsOn).graceEnd),
+            tierLimit: tier === null ? null : tier.tierLimit,
           },
     seats,
+    tierStatus: tier === null ? null : tier.tierStatus,
   }
 }
 
