@@ -49,7 +49,7 @@ Vraag schriftelijk na, bij voorkeur als bijlage bij de verwerkersovereenkomst:
 
 ### Configuratie van de licentie-API (voorstel, [#18](https://github.com/TimVanOnckelen/binnenzak/issues/18), nog niet ingesteld)
 
-Spec: [`licentie-api.md`](licentie-api.md) §8 en §9. Setup en sleutelbeheer: [`services/license-api/README.md`](../../services/license-api/README.md). Niets hiervan gaat live zolang de repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` niet exact `ja` is. De PO zet die pas als Bunny vraag 1, 3 en 4 hierboven schriftelijk positief beantwoord heeft en deze tabel dat toont.
+Spec: [`licentie-api.md`](licentie-api.md) §8 en §9. Setup en sleutelbeheer: [`services/license-api/README.md`](../../services/license-api/README.md). Niets hiervan gaat live zolang de repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` niet exact `ja` is. De PO zet die pas als Bunny **alle** vragen hierboven (1 tot 5) schriftelijk positief beantwoord heeft en de rij van Bunny in de tabel *Leveranciers die gegevens of uitgeleverde code verwerken* voor **E1 tot en met E5** ✅ toont, en deze tabel dat bevestigt. Waarom de volledige toets: de API verwerkt licentiegegevens (tenant-ID's en pseudonieme `oid`'s), dus een gedocumenteerde uitzondering is uitgesloten (ADR-0010, regel 3).
 
 | Onderdeel | Instelling |
 |---|---|

@@ -75,6 +75,30 @@ describe('deploy-license-api.yml', () => {
     expect(rollback.run).toMatch(/exit 1\s*$/)
   })
 
+  it('audit blokkeert een gewone deploy, maar niet een rollback', () => {
+    // Een advisory van vandaag mag een rollback bij een incident niet tegenhouden (review #18).
+    const steps = doc.jobs.deploy.steps as { id?: string; name: string; if?: string; run?: string }[]
+    expect(steps.find((s) => s.id === 'doel')!.run).toMatch(/-n "\$\{INVOER:-\}".*rollback=ja/)
+    const audits = steps.filter((s) => s.run?.includes('npm audit'))
+    expect(audits).toHaveLength(2)
+    const blokkerend = audits.find((s) => s.name === 'Audit')!
+    expect(blokkerend.if).toBe("steps.doel.outputs.rollback != 'ja'")
+    const rollback = audits.find((s) => s.name !== 'Audit')!
+    expect(rollback.if).toBe("steps.doel.outputs.rollback == 'ja'")
+    expect(rollback.run).toContain('::warning::')
+    expect(rollback.run).not.toMatch(/exit [1-9]/)
+    expect(rollback.run).not.toMatch(/set -[a-z]*e/)
+  })
+
+  it('de poort noemt de volledige toets van ADR-0010 (E1 tot E5, Q-03 vraag 1 tot 5)', () => {
+    // De API verwerkt licentiegegevens: een gedeeltelijke toets (alleen vraag 1, 3 en 4) volstaat niet.
+    expect(yml).not.toMatch(/vraag 1, 3 en 4/)
+    expect(yml).toMatch(/E1 tot (en met )?E5/)
+    const warning = JSON.stringify(doc.jobs['poort-livegang'])
+    expect(warning).toContain('vraag 1 tot 5')
+    expect(warning).toContain('E1 tot E5')
+  })
+
   it('alle acties staan op een volledige commit-SHA', () => {
     const uses = [...yml.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1])
     expect(uses.length).toBeGreaterThan(0)

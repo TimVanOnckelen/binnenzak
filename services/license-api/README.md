@@ -10,7 +10,7 @@ Het controlevlak voor licenties ([ADR-0005](../../docs/adr/0005-licenties-gesche
 
 De code en de tests zijn klaar; **productie is dicht**. Twee dingen houden de livegang tegen, bewust:
 
-1. De repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` staat niet op `ja`. De PO zet die pas na de schriftelijke antwoorden van Bunny op Q-03 vraag 1, 3 en 4 ([leveranciersregister](../../docs/specs/leveranciers.md)).
+1. De repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` staat niet op `ja`. De PO zet die pas na de schriftelijke, positieve antwoorden van Bunny op alle vragen van Q-03 (1 tot 5), als het [leveranciersregister](../../docs/specs/leveranciers.md) voor Bunny E1 tot en met E5 als ✅ toont (spec §8.1).
 2. Er is nog geen databaseclient voor Bunny Database (`src/db/bunny.ts`, spec open vraag 3). Tot dan geeft elk request `503`.
 
 Daarnaast is `packages/license/jwks.json` leeg tot een mens de eerste sleutel maakt (zie [Sleutelbeheer](#sleutelbeheer)). Tot dan geeft `POST /v1/token` `503` en faalt de smoketest.
@@ -59,7 +59,7 @@ Pas na de antwoorden van Bunny. Elke stap hieronder is manueel; CI doet geen van
    - hoe variabelen binnenkomen (`process.env` of `Deno.env`);
    - welke header het IP van de client draagt (we lezen `CDN-ClientIP`; een header die de client zelf kan zetten, zoals `X-Forwarded-For`, mag niet);
    - de endpoints `/compute/script/{id}/code` en `/compute/script/{id}/publish` van de Bunny-API.
-7. Pas daarna zet de PO `LICENTIE_API_LIVEGANG_KLAAR` op `ja`.
+7. Pas daarna, en pas als E1 tot en met E5 voor Bunny in het register op ✅ staan, zet de PO `LICENTIE_API_LIVEGANG_KLAAR` op `ja`.
 
 ## Deploy
 
@@ -76,7 +76,7 @@ CI krijgt nooit de databasegegevens, `LICENSE_SIGNING_JWK` of `LOG_PEPPER`. Migr
 
 ## Rollback
 
-"Run workflow" op `main` met de invoer **commit** = de volledige SHA (40 tekens) van een eerdere commit op `main`. De workflow stopt als die commit geen voorouder van `main` is (`scripts/kies-commit.sh`). Hij bouwt en test die commit en deployt ze met dezelfde smoketest.
+"Run workflow" op `main` met de invoer **commit** = de volledige SHA (40 tekens) van een eerdere commit op `main`. De workflow stopt als die commit geen voorouder van `main` is (`scripts/kies-commit.sh`). Hij bouwt en test die commit en deployt ze met dezelfde smoketest. `npm audit` geeft dan alleen een waarschuwing en blokkeert niet: een advisory van vandaag mag een rollback bij een incident niet tegenhouden. Plan daarna een fix-forward.
 
 - Een rollback raakt de database niet. Daarom zijn migraties **alleen additief** (test T11): oudere code werkt met het nieuwere schema. Een migratie die iets verwijdert of hernoemt, is verboden zolang een vorige versie nog terug moet kunnen.
 - Is de API zelf het probleem en helpt geen eerdere commit: zet het Edge Script uit in het dashboard van Bunny. De apps werken dan verder op hun gecachete token (7 dagen plus 14 dagen gratie, spec licentietoken §5).

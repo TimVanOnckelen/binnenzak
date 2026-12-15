@@ -12,7 +12,7 @@ De woorden **moet**, **mag** en **mag niet** zijn normatief.
 | Vraag | Antwoord |
 |---|---|
 | Wat | Een serverless API op `https://api.binnenzak.be`: SSO-token in, licentietoken uit, plus vier beheer-endpoints |
-| Waar | Bunny.net Edge Scripting met Bunny Database (B-23). **Productie pas na** de schriftelijke antwoorden van Bunny op Q-03 vraag 1, 3 en 4 (leveranciersregister). Terugval: Scaleway (ADR-0010) |
+| Waar | Bunny.net Edge Scripting met Bunny Database (B-23). **Productie pas na** de schriftelijke antwoorden van Bunny op alle vragen van Q-03 (1 tot 5) en E1 tot E5 aangetoond in het leveranciersregister (§8.1). Terugval: Scaleway (ADR-0010) |
 | Identiteit | Alleen Microsoft Entra ID in v1 (B-14). Google volgt na de pilot |
 | Wie mag wat | App-rol `Binnenzak.User` voor `POST /v1/token`. App-rol `Binnenzak.Admin` voor de beheer-endpoints (§3.3). Allebei beheerd in de Entra van de klant |
 | Gegevens | `tenants`, `subscriptions`, `seats`, `audit_log` (ADR-0005), plus twee technische tabellen. **Geen namen, geen e-mailadressen, geen inhoud, geen IP-adressen** |
@@ -358,14 +358,14 @@ Bunny Shield (WAF, rate limiting aan de rand) is een alternatief, maar is een an
 
 De workflow `.github/workflows/deploy-license-api.yml` deployt alleen als:
 - de ref `refs/heads/main` is (en de environment `license-api-production` is beperkt tot `main`, zoals bij de app);
-- de repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` exact `ja` is. De PO zet die pas als Bunny schriftelijk geantwoord heeft op Q-03 vraag 1, 3 (Edge Scripting en Database in de EU/EER) en 4 (logs), en het register dat toont (ADR-0010 regel 1 en 2).
+- de repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` exact `ja` is. De PO zet die pas als Bunny schriftelijk en positief geantwoord heeft op **alle** vragen van Q-03: 1 (entiteiten en toegang buiten de EU/EER), 2 (controlerende aandeelhouder buiten de EU/EER), 3 (Edge Scripting en Database in de EU/EER), 4 (logs) en 5 (subverwerkers), en het register voor Bunny **E1 tot en met E5** als ✅ toont, inclusief een contract en verwerkersovereenkomst onder EU-recht (E5). De API verwerkt licentiegegevens (tenant-ID's, pseudonieme `oid`'s), dus een uitzondering kan niet (ADR-0010 regel 3) en de volledige toets geldt (ADR-0010 regel 1 en 2).
 
 Tot dan draaien de tests en de build in `ci.yml`, maar gaat er niets naar Bunny.
 
 ### 8.2 Deploy en rollback
 
 - **Deploy** (push op `main` met wijzigingen in `services/license-api/**` of `packages/license/**`, of `workflow_dispatch`): `npm ci`, lint, tests, privacy-guard, build van één ESM-bundel (`vite build --ssr`, geen nieuwe dependency), upload van de bundel naar het Edge Script, en de smoketest (§8.3). Faalt de smoketest, dan deployt de workflow meteen de vorige gedeployde commit opnieuw (automatische rollback) en faalt hij rood.
-- **Rollback** (`workflow_dispatch` met input `commit`): de commit moet een voorouder van `origin/main` zijn (`git merge-base --is-ancestor`), anders stopt de workflow. Hij bouwt en deployt die commit, met dezelfde smoketest.
+- **Rollback** (`workflow_dispatch` met input `commit`): de commit moet een voorouder van `origin/main` zijn (`git merge-base --is-ancestor`), anders stopt de workflow. Hij bouwt en deployt die commit, met dezelfde smoketest. `npm audit` blokkeert een rollback **niet** (alleen een waarschuwing): de audit gebruikt de advisory-database van vandaag, en een nieuw advisory mag de rollback bij een incident niet tegenhouden. De gekozen commit stond al op `main` en doorliep toen de audit.
 - Omdat migraties alleen additief zijn (§5.5), werkt oudere code met het nieuwere schema. Een rollback raakt de database niet.
 - **Secrets in CI:** alleen wat nodig is om de code te uploaden (een deploysleutel voor het script als Bunny die heeft, open vraag 4). **Nooit** de databasegegevens, nooit `LICENSE_SIGNING_JWK`, nooit `LOG_PEPPER`. Die staan alleen als secret in het Edge Script, manueel ingesteld.
 - Werkt de deploysleutel alleen als account-API-sleutel van Bunny, dan is dat een wijziging van de uitzondering voor GitHub in het register ("de deploy-secrets zijn beperkt tot de upload") en beslist een mens (open vraag 4).
