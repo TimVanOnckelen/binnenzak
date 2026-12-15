@@ -52,6 +52,14 @@ interface Item {
 
 const newestFirst = (a: Item, b: Item) => (a.ref.at < b.ref.at ? 1 : a.ref.at > b.ref.at ? -1 : a.ref.id < b.ref.id ? 1 : -1)
 
+/**
+ * Waarom de status eerst leeg en pas daarna de tekst: een tweede "Vergeten" geeft dezelfde tekst,
+ * en een live region die niet verandert, wordt niet opnieuw voorgelezen (WCAG 4.1.3). Waarom niet
+ * in dezelfde tik: dan ziet de schermlezer geen tussenstap. 100 ms is kort genoeg om niet te storen
+ * en lang genoeg voor NVDA, JAWS en VoiceOver om de lege toestand op te merken.
+ */
+const STATUS_DELAY_MS = 100
+
 function RecentListPersonal({
   mode,
   apps,
@@ -75,6 +83,8 @@ function RecentListPersonal({
 
   const [items, setItems] = useState<Item[] | null>(knownEmpty ? [] : null)
   const [status, setStatus] = useState('')
+  const statusTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(statusTimer.current), [])
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   const load = useCallback(async () => {
@@ -103,9 +113,15 @@ function RecentListPersonal({
 
   const storeFor = (app: AppEntry) => stores.find((s) => s.app.id === app.id)?.store
 
+  const announce = (text: string) => {
+    clearTimeout(statusTimer.current)
+    setStatus('')
+    statusTimer.current = setTimeout(() => setStatus(text), STATUS_DELAY_MS)
+  }
+
   const afterChange = async (ok: boolean, okText: string) => {
     setItems(await load())
-    setStatus(ok ? okText : t('shell.recent.mislukt'))
+    announce(ok ? okText : t('shell.recent.mislukt'))
     // De knop die de gebruiker koos, verdwijnt: de focus gaat naar de kop van het blok (WCAG 2.4.3).
     headingRef.current?.focus()
   }

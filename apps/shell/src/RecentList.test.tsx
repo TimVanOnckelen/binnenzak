@@ -172,6 +172,27 @@ describe('RecentList', () => {
     expect(sessionStorage.getItem(HANDOFF_KEY)).toBeNull()
     expect(navigate).not.toHaveBeenCalled()
   })
+  it('een tweede Vergeten leest de status opnieuw voor: eerst leeg, dan de tekst (WCAG 4.1.3)', async () => {
+    const factory = new IDBFactory()
+    await seed(factory, ['2026-12-15T13:05:00.000Z', '2026-12-15T13:06:00.000Z'])
+    const { container } = render(<RecentList mode={personal()} apps={APPS} indexedDB={factory} />)
+    await waitFor(() => expect(items(container)).toHaveLength(2))
+    const status = container.querySelector('[role="status"]')!
+    const seen: string[] = []
+    const observer = new MutationObserver(() => seen.push(status.textContent ?? ''))
+    observer.observe(status, { childList: true, characterData: true, subtree: true })
+    click(items(container)[0].querySelector('button'))
+    await waitFor(() => expect(status.textContent).toBe(t('shell.recent.vergetenGelukt')))
+    click(items(container)[0].querySelector('button'))
+    await waitFor(() => expect(items(container)).toHaveLength(0))
+    await waitFor(() => expect(status.textContent).toBe(t('shell.recent.vergetenGelukt')))
+    observer.disconnect()
+    // Zonder de lege tussenstap zou de tweede melding geen DOM-wijziging zijn, en dus niet voorgelezen.
+    const ok = t('shell.recent.vergetenGelukt')
+    expect(seen.filter((v) => v === ok)).toHaveLength(2)
+    expect(seen.lastIndexOf('')).toBeGreaterThan(seen.indexOf(ok))
+  })
+
   it('verdwijnt meteen als de modus tijdens de sessie shared wordt', async () => {
     const factory = new IDBFactory()
     await seed(factory, ['2026-12-15T13:05:00.000Z'])
