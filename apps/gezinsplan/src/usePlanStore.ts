@@ -32,6 +32,7 @@ import {
   type StartState,
   type StorageLike,
 } from './format/storageMigration'
+import { logError } from './diagnose'
 
 const HISTORY_LIMIT = 100
 // Consecutive updates with the same key within this window form one undo step
@@ -269,7 +270,7 @@ export function usePlanStore(
       const v = await store.getMeta(ENCRYPTED_ORIGIN_KEY)
       return typeof v === 'string' ? v : undefined
     } catch (error) {
-      console.error('Herkomst lezen mislukt:', errorName(error))
+      logError('Herkomst lezen mislukt', error)
       return planId
     }
   }, [store])
@@ -330,7 +331,7 @@ export function usePlanStore(
       serialize: (o: OpenedPlan) => serializeForStorage({ plan: o.plan, meta: o.meta }),
     }).then(async (state) => apply(state, await readOrigin(state)), (error: unknown) => {
       // startFromStores vangt zelf alles op; dit is een vangnet tegen een eeuwige laadtoestand.
-      console.error('Starten mislukt:', errorName(error))
+      logError('Starten mislukt', error)
       // We weten niet wat er op het toestel staat: dus de melding mét wis-verwijzing (ADR-0007).
       apply({ kind: 'unavailable', name: errorName(error), recovered: [], deviceContent: true })
     })
@@ -579,7 +580,7 @@ export function usePlanStore(
       setHistory((h) => ({ past: [...h.past, h.present].slice(-HISTORY_LIMIT), present: doc, future: [] }))
       return 'ok'
     } catch (error) {
-      console.error('Opnieuw openen mislukt:', errorName(error))
+      logError('Opnieuw openen mislukt', error)
       return error instanceof NotFoundError ? 'niet-gevonden' : 'mislukt'
     }
   }, [store, openReadOnly, setReadOnlyBoth, readOriginFor])
@@ -591,7 +592,7 @@ export function usePlanStore(
       // One serialization for both saving and measuring (ADR-0003 punt 6 size limits).
       json = serializeForStorage(doc)
     } catch (error) {
-      console.error('Automatisch bewaren mislukt:', errorName(error))
+      logError('Automatisch bewaren mislukt', error)
       setSaveError(errorName(error))
       setSavedAt(null)
       return
@@ -636,8 +637,8 @@ export function usePlanStore(
       setSaveError(null)
     } catch (error) {
       // Only the type is logged: messages may quote data (ADR-0001).
+      logError('Automatisch bewaren mislukt', error)
       const name = errorName(error)
-      console.error('Automatisch bewaren mislukt:', name)
       if (error instanceof ConflictError) {
         // Een ander tabblad bewaarde dit plan (of verving het). Overschrijven zou zijn werk
         // wissen; zelf samenvoegen doen we niet (ADR-0006). Herladen beslist de gebruiker.

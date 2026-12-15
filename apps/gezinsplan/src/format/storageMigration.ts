@@ -18,9 +18,12 @@
  * Privacy (ADR-0001): we loggen alleen een fouttype of foutcode, nooit inhoud. Een SyntaxError
  * van JSON.parse citeert een stuk van het plan.
  */
-import { FormatError, isCryptoError, isFormatError, isUuid, type FormatErrorCode } from '@binnenzak/core'
+import { FormatError, isFormatError, isUuid, type FormatErrorCode } from '@binnenzak/core'
 import { NotFoundError, type BackupRecord, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import { openEnvelopeValue, openLegacyPlan, type OpenedPlan, type ReadOptions } from './gezinsplan'
+import { errorName, logError } from '../diagnose'
+
+export { errorName }
 
 /** Oude sleutels in localStorage. Sinds #11 alleen nog gelezen (eenmalig) en gewist. */
 export const DOCUMENT_KEY = 'gezinsplan_document'
@@ -79,14 +82,6 @@ export interface StartOptions extends ReadOptions {
   serialize: (opened: OpenedPlan) => string
 }
 
-/** Naam van een fout, zonder boodschap: DOMException is niet overal een Error-subklasse. */
-export const errorName = (error: unknown): string => {
-  if (isFormatError(error) || isCryptoError(error)) return error.code
-  const name = (error as { name?: unknown } | null)?.name
-  // Zelfde allowlist als toConnectorError: een eigen `name` kan in theorie inhoud bevatten (ADR-0001).
-  return typeof name === 'string' && /^[A-Za-z]{1,64}$/.test(name) ? name : 'onbekende fout'
-}
-
 /**
  * Codes waarbij het bewaarde document niet overschreven mag worden. `versleuteld` blijft erbij
  * (versleuteling.md §5.5): lokaal bewaren we met de toestelsleutel, nooit als versleutelde
@@ -116,7 +111,7 @@ function classify(text: string, opts: ReadOptions): Classified {
     return { kind: 'valid', opened }
   } catch (error) {
     const code = isFormatError(error) ? error.code : 'ongeldig'
-    console.error('Kon het bewaarde plan niet laden:', errorName(error))
+    logError('Kon het bewaarde plan niet laden', error)
     return PROTECTED.has(code) ? { kind: 'protected', code } : { kind: 'broken', code }
   }
 }
@@ -159,7 +154,7 @@ function planMigration(doc: string | null, legacy: string | null, opts: StartOpt
         // Spec §5.1 stap 5: misschien kan een mens het nog redden. Vroeger bleef het in
         // localStorage staan; nu als back-up in IndexedDB, zodat er geen inhoud meer in
         // localStorage achterblijft.
-        console.error('Kon het oude plan niet omzetten:', errorName(error))
+        logError('Kon het oude plan niet omzetten', error)
         backups.push({ text: legacy, reason: isFormatError(error) ? error.code : 'ongeldig' })
       }
     }
@@ -195,8 +190,8 @@ async function idbKnownEmpty(store: LocalStore): Promise<boolean> {
 
 /** Wat we zonder IndexedDB nog kunnen tonen: het plan uit localStorage, alleen in het geheugen. */
 async function unavailable(error: unknown, storage: StorageLike, store: LocalStore, opts: StartOptions): Promise<StartState> {
+  logError('Lokale opslag niet beschikbaar', error)
   const name = errorName(error)
-  console.error('Lokale opslag niet beschikbaar:', name)
   let opened: OpenedPlan | undefined
   // Wat er echt in localStorage staat, ook als het onleesbaar of nieuwer is: alleen de aanwezigheid.
   // Kunnen we localStorage niet lezen, dan weten we het niet, en gaan we uit van inhoud.
@@ -210,7 +205,7 @@ async function unavailable(error: unknown, storage: StorageLike, store: LocalSto
     const c = planMigration(storage.getItem(DOCUMENT_KEY), storage.getItem(LEGACY_KEY), opts).primary?.classified
     if (c?.kind === 'valid') opened = c.opened
   } catch (e) {
-    console.error('Kon het bewaarde plan niet lezen:', errorName(e))
+    logError('Kon het bewaarde plan niet lezen', e)
   }
   const deviceContent = localContent || !(await idbKnownEmpty(store))
   return { kind: 'unavailable', name, opened, recovered: [], deviceContent }
@@ -249,7 +244,7 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
     return { kind: 'empty', recovered: [...recovered, { text: opened.text, reason: c.code }] }
   } catch (error) {
     // Het enige exemplaar staat er nog: dan mag de autosave het zeker niet overschrijven.
-    console.error('Back-up van het bewaarde plan mislukt:', errorName(error))
+    logError('Back-up van het bewaarde plan mislukt', error)
     return { kind: 'blocked', code: 'ongeldig', ref: opened.ref, recovered }
   }
 }
@@ -327,7 +322,7 @@ export async function startFromStores(storage: StorageLike, store: LocalStore, o
     return { ...state, recovered: all.map((b) => ({ id: b.id, text: b.text, reason: b.reason })) }
   } catch (error) {
     // Dan tonen we wat deze start zelf opleverde (zonder id: niet te verwijderen via de melding).
-    console.error('Kon de back-ups niet lezen:', errorName(error))
+    logError('Kon de back-ups niet lezen', error)
     return state
   }
 }

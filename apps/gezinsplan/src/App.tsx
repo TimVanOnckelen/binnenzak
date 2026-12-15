@@ -8,12 +8,11 @@ import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { useIsPhone } from './useIsPhone'
 import { NEXT_THEME, useTheme, type Theme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
-import { CRYPTO_ERROR_CODES, FILE_EXTENSION, isCryptoError, type CryptoErrorCode } from '@binnenzak/core'
+import { CRYPTO_ERROR_CODES, FILE_EXTENSION, browserWebAuthn, isCryptoError, prfSupport, type CryptoErrorCode } from '@binnenzak/core'
 import { emptyPlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import {
   cryptoErrorText,
   encryptPlanText,
-  errorCode,
   formatErrorText,
   needsPassphrase,
   openEncryptedText,
@@ -38,7 +37,7 @@ import {
   turnOnPasskey,
   unlock,
 } from './keyring'
-import { OLD_KEY_REASON, errorName } from './format/storageMigration'
+import { OLD_KEY_REASON } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
@@ -68,6 +67,7 @@ import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
 import { useBackupReminder } from './backupReminder'
+import { appBuild, appVersion, buildDiagnose, logError, logErrorCode, recentErrors } from './diagnose'
 import { isLicenseReadOnly, licenseDeviceMode, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
 import { ReadOnlyList } from './components/ReadingView'
 import {
@@ -249,7 +249,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     wipeStore().then(
       () => window.location.reload(),
       (error: unknown) => {
-        console.error('Wissen mislukt:', errorName(error))
+        logError('Wissen mislukt', error)
         showNotice({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })
       },
     )
@@ -398,6 +398,31 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // kiest daar 'Ik werk verder'.
   const endIdle = useCallback(() => endSession('tabblad'), [endSession])
   const idle = useIdleWipe(shared, device.policy.idleTimeoutMs, endIdle)
+  // Diagnoserapport zonder inhoud (#30, B-16): alleen naar het klembord, nooit naar een server.
+  const copyDiagnose = async () => {
+    const prf = await prfSupport(browserWebAuthn()).catch(() => null)
+    const report = buildDiagnose({
+      version: appVersion(),
+      build: appBuild(),
+      userAgent: navigator.userAgent,
+      connector: shared ? 'geheugen' : linkedFile ? 'indexeddb+bestand' : 'indexeddb',
+      license:
+        license.kind === 'gratis'
+          ? { kind: 'gratis' }
+          : { kind: 'organisatie', state: license.status.state, reason: license.status.reason },
+      deviceMode: device.policy.mode,
+      prf,
+      fileSystemAccess: 'showOpenFilePicker' in window,
+      errors: recentErrors(),
+    })
+    try {
+      await navigator.clipboard.writeText(report)
+      notify(t('app.diagnoseGekopieerd'))
+    } catch {
+      logErrorCode('Diagnose kopiëren mislukt', 'klembord-mislukt')
+      notice.notify({ id: 'diagnose', tone: 'error', text: t('app.diagnoseMislukt'), focus: true })
+    }
+  }
   const logout = () => {
     if (!window.confirm(unsavedWork ? textSharedLogoutConfirmUnsaved() : textSharedLogoutConfirm())) return
     endSession('afgemeld')
@@ -449,7 +474,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             setSavedCopy(recoveredCopy)
           }, (error: unknown) => {
             if (!saveFileErrorNotice(error)) return
-            console.error('Kopie bewaren mislukt:', errorName(error))
+            logError('Kopie bewaren mislukt', error)
             showNotice({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
           })
         },
@@ -471,7 +496,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             notify(t('app.deKopieIsVanDit'))
           }, (error: unknown) => {
             shownRecovered.current = id
-            console.error('Kopie verwijderen mislukt:', errorName(error))
+            logError('Kopie verwijderen mislukt', error)
             showNotice({ id: 'recovered-delete', tone: 'error', text: textRecoveredDeleteFailed(), focus: true })
           })
         },
@@ -546,7 +571,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     // de foutnaam gaat naar de log (ADR-0001).
     void recent
       .clear()
-      .catch((error: unknown) => console.error('Recente plannen wissen mislukt:', errorName(error)))
+      .catch((error: unknown) => logError('Recente plannen wissen mislukt', error))
       .then(() => setLastPlan(null))
   }
 
@@ -557,7 +582,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     const shown = saveFileErrorNotice(error)
     // Annuleren is geen fout; anders alleen de naam loggen, nooit een bestandsnaam (ADR-0001).
     if (!shown) return
-    console.error('Bewaren als bestand mislukt:', errorName(error))
+    logError('Bewaren als bestand mislukt', error)
     notice.notify({
       id: 'save-file',
       tone: 'error',
@@ -582,7 +607,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       // Saniteert opnieuw: het bestand verlaat de app (#4, #51).
       text = store.fileText()
     } catch (error) {
-      console.error('Bewaren als bestand mislukt:', errorCode(error))
+      logError('Bewaren als bestand mislukt', error)
       notice.notify({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
       return
     }
@@ -625,7 +650,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const showEncryptedSaveError = (error: unknown) => {
     const shown = saveFileErrorNotice(error)
     if (!shown) return
-    console.error('Versleuteld bewaren mislukt:', errorName(error))
+    logError('Versleuteld bewaren mislukt', error)
     notice.notify({ id: 'save-file', tone: 'error', text: shown.text, focus: true })
   }
 
@@ -675,7 +700,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const passphraseFailed = (error: unknown) => {
     const opening = passphrase?.request.mode === 'open'
     setPassphrase(null)
-    console.error(opening ? 'Openen mislukt:' : 'Versleutelen mislukt:', errorName(error))
+    logError(opening ? 'Openen mislukt' : 'Versleutelen mislukt', error)
     const text = isCryptoError(error) ? cryptoErrorText(error.code) : opening ? openFileErrorText(error) : textSaveFileFailed()
     if (text) notice.notify({ id: opening ? 'open' : 'save-file', tone: 'error', text, focus: true })
   }
@@ -691,7 +716,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     try {
       text = store.fileText({ withoutComments: true })
     } catch (error) {
-      console.error('Bewaren als bestand mislukt:', errorCode(error))
+      logError('Bewaren als bestand mislukt', error)
       notice.notify({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
       return
     }
@@ -724,7 +749,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     const text = openFileErrorText(error)
     if (!text) return
     // Alleen de code of naam loggen: nooit iets uit het bestand (ADR-0001, spec §7).
-    console.error('Openen mislukt:', errorName(error))
+    logError('Openen mislukt', error)
     notice.notify({ id: 'open', tone: 'error', text, focus: true })
   }
 
@@ -844,7 +869,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         replace(await shrinkPlanImages(opened.plan), opened.meta, { fromEncryptedFile })
       } catch (error) {
         // Verkleinen mislukt (bv. DOMParser of structuredClone): laad het al gesanitiseerde plan ongewijzigd.
-        console.error('Verkleinen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
+        logError('Verkleinen mislukt', error)
         replace(opened.plan, opened.meta, { fromEncryptedFile })
       } finally {
         setBusy(false)
@@ -884,7 +909,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     try {
       await fn()
     } catch (error) {
-      console.error('Exporteren mislukt:', error instanceof Error ? error.name : 'onbekende fout')
+      logError('Exporteren mislukt', error)
       notice.notify({ id: 'export', tone: 'error', text: textExportFailed(), focus: true })
     } finally {
       setBusy(false)
@@ -973,7 +998,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         await recent.clear()
       } catch (error) {
         recentFailed = true
-        console.error('Recente plannen wissen mislukt:', errorName(error))
+        logError('Recente plannen wissen mislukt', error)
       }
       // Het startscherm kan open staan: de titel (vaak een kindnaam) mag er niet blijven staan.
       setLastPlan(null)
@@ -997,7 +1022,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         notice.notify({ id: 'wipe-recent', tone: 'error', text: t('app.wipeRecentFailed'), focus: !withPasskey })
       }
     } catch (error) {
-      console.error('Wissen mislukt:', errorName(error))
+      logError('Wissen mislukt', error)
       notice.notify({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })
     }
   }
@@ -1079,6 +1104,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.overGezinsplan'), onSelect: () => setInfo('over'), separatorBefore: true },
               { label: t('app.privacyverklaring'), onSelect: () => setInfo('privacy') },
               { label: t('app.cookieverklaring'), onSelect: () => setInfo('cookies') },
+              { label: t('app.diagnoseKopieren'), onSelect: copyDiagnose },
               // In de modus `shared` vervangt "Afmelden en wissen" het gewone wissen (#13): dat wist
               // alles van de origin en beëindigt de sessie, in plaats van alleen het plan.
               shared
