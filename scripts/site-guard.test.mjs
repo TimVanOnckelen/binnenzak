@@ -342,3 +342,11 @@ describe('site-guard: referentie-CSP (T9)', () => {
     expect(readFileSync(join(adrMap, naam), 'utf8')).toContain(REFERENTIE_CSP)
   })
 })
+
+describe('site-guard: de echte site (CI is groen op de echte bron)', () => {
+  it('de bron en het headersbestand van de repo geven geen overtredingen', () => {
+    const r = draai(ROOT, { onderdelen: ['bron', 'headers'] })
+    expect(r.fout).toBe('')
+    expect(r.code).toBe(0)
+  })
+})

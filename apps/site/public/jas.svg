@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 280">
+  <title>Plaatshouder: een opengeslagen jas met een briefje in de binnenzak</title>
+  <path d="M60 40 L140 20 L160 60 L180 20 L260 40 L290 260 L30 260 Z" fill="#1f4fd6"/>
+  <path d="M140 20 L160 60 L180 20 L200 250 L120 250 Z" fill="#ff7a5c"/>
+  <rect x="134" y="140" width="52" height="60" rx="6" fill="#1d1210" opacity="0.18"/>
+  <rect x="142" y="118" width="36" height="44" rx="3" fill="#ffffff"/>
+  <path d="M148 130h24M148 140h24M148 150h16" stroke="#1f4fd6" stroke-width="3" stroke-linecap="round"/>
+</svg>
