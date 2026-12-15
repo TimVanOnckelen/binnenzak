@@ -39,6 +39,12 @@ export interface WipeDeps {
    * wissen" in `personal` registreert de volgende start hem opnieuw.
    */
   serviceWorker?: { getRegistrations(): Promise<readonly { unregister(): Promise<boolean> }[]> }
+  /**
+   * Wacht op een registratie van de worker die in deze pagina nog loopt (lopendeWorkerRegistratie).
+   * Waarom: getRegistrations() ziet een registratie die nog bezig is niet altijd, en dan zou ze na
+   * het wissen blijven staan (review #108). Begrensd door `timeoutMs`; een fout telt niet.
+   */
+  wachtOpWorker?: () => Promise<unknown>
   /** Krijgt alleen de stap en de foutnaam. Standaard console.warn. */
   log?: (step: WipeStep, errorName: string) => void
   /**
@@ -130,20 +136,25 @@ export async function wipeOrigin(deps: WipeDeps): Promise<WipeResult> {
   clearStorage('localstorage', deps.localStorage)
   clearStorage('sessionstorage', deps.sessionStorage)
 
-  const caches = deps.caches
-  const cacheStep = (async () => {
-    if (!caches) return
-    try {
-      const keys = await caches.keys()
-      await Promise.all(keys.map((k) => caches.delete(k)))
-    } catch (error) {
-      fail('cache-storage', error)
-    }
-  })()
-
   const sw = deps.serviceWorker
+  const wacht = deps.wachtOpWorker
   const swStep = (async () => {
     if (!sw) return
+    if (wacht) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          Promise.resolve().then(wacht),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, deps.timeoutMs ?? 5_000)
+          }),
+        ])
+      } catch {
+        // Een mislukte registratie laat niets achter; het opheffen hieronder kijkt hoe dan ook.
+      } finally {
+        clearTimeout(timer)
+      }
+    }
     try {
       await Promise.all((await sw.getRegistrations()).map((r) => r.unregister()))
       // Waarom nog eens kijken in plaats van op `false` van unregister() te steunen: `false` kan ook
@@ -152,6 +163,21 @@ export async function wipeOrigin(deps: WipeDeps): Promise<WipeResult> {
       if ((await sw.getRegistrations()).length > 0) fail('service-worker', new StepError('UnregisterFailed'))
     } catch (error) {
       fail('service-worker', error)
+    }
+  })()
+
+  // Cache Storage pas na het opheffen van de worker. Waarom: een worker die nog installeert, kan
+  // met cache.addAll de cache opnieuw vullen na een wisstap die te vroeg kwam (review #108,
+  // ADR-0007: Cache Storage leeg in `shared`). Een mislukte stap service-worker houdt dit niet tegen.
+  const caches = deps.caches
+  const cacheStep = (async () => {
+    await swStep
+    if (!caches) return
+    try {
+      const keys = await caches.keys()
+      await Promise.all(keys.map((k) => caches.delete(k)))
+    } catch (error) {
+      fail('cache-storage', error)
     }
   })()
 

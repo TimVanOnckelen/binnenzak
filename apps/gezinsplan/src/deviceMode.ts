@@ -22,6 +22,7 @@ import {
   readLicenseShared as readCoreLicenseShared,
   needsSharedEscalation,
   sessionEndedUrl,
+  lopendeWorkerRegistratie,
   wipeOrigin,
   type DevicePolicy,
   type SessionEndReason,
@@ -167,6 +168,9 @@ export function browserWipeDeps(withSession: boolean): WipeDeps {
     caches: safe(() => window.caches),
     // De service worker hoort bij "alles van deze origin" (#108, shell.md §2.5, §7.4).
     serviceWorker: safe(() => navigator.serviceWorker),
+    // Eerst een registratie afwachten die in deze pagina nog loopt (review #108): die zou het
+    // wissen anders ontglippen.
+    wachtOpWorker: lopendeWorkerRegistratie,
   }
 }
 

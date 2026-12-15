@@ -221,6 +221,60 @@ describe('wipeOrigin: stap service-worker (#108)', () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain(INHOUD)
   })
 
+  // Review #108: een registratie die nog loopt (register() nog niet afgerond) ziet getRegistrations()
+  // soms niet. Het wissen wacht er dus eerst op, en wist Cache Storage pas na het opheffen, zodat een
+  // installatie die nog liep de cache niet opnieuw vult na de stap cache-storage.
+  it('wacht op een lopende registratie vóór het opheffen, en wist de cache pas daarna', async () => {
+    const volgorde: string[] = []
+    let klaar!: () => void
+    const lopend = new Promise<void>((r) => (klaar = r))
+    const c = container(0)
+    const caches = fakeCaches(['binnenzak-shell-1'])
+    caches.keys.mockImplementation(async () => (volgorde.push('cache'), [...caches.set]))
+    const wis = wipeOrigin({
+      knownDatabases: [],
+      caches,
+      wachtOpWorker: () => lopend,
+      serviceWorker: {
+        getRegistrations: async () => (volgorde.push('registraties'), c.getRegistrations()),
+      },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(volgorde).toEqual([])
+    // De registratie komt nu pas tot stand; het wissen moet ze zien en opheffen.
+    c.regs.push({ unregister: vi.fn(async () => (c.regs.splice(0, 1), true)) })
+    klaar()
+    expect(await wis).toEqual({ ok: true, failed: [] })
+    expect(c.regs).toHaveLength(0)
+    expect(volgorde[0]).toBe('registraties')
+    expect(volgorde.indexOf('cache')).toBeGreaterThan(volgorde.lastIndexOf('registraties'))
+    expect(caches.set.size).toBe(0)
+  })
+
+  it('een lopende registratie die blijft hangen, houdt het wissen niet tegen (timeoutMs)', async () => {
+    const caches = fakeCaches(['binnenzak-shell-1'])
+    const result = await wipeOrigin({
+      knownDatabases: [],
+      caches,
+      timeoutMs: 20,
+      wachtOpWorker: () => new Promise(() => {}),
+      serviceWorker: container(1),
+    })
+    expect(result).toEqual({ ok: true, failed: [] })
+    expect(caches.set.size).toBe(0)
+  })
+
+  it('een wachtOpWorker die gooit, telt niet als fout en het wissen gaat door', async () => {
+    const c = container(1)
+    const result = await wipeOrigin({
+      knownDatabases: [],
+      wachtOpWorker: () => Promise.reject(new TypeError('x')),
+      serviceWorker: c,
+    })
+    expect(result).toEqual({ ok: true, failed: [] })
+    expect(c.regs).toHaveLength(0)
+  })
+
   it('een mislukte stap service-worker houdt de andere stappen niet tegen', async () => {
     const local = memoryStorage({ a: INHOUD })
     const caches = fakeCaches(['binnenzak-shell-1'])
