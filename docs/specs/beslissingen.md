@@ -127,6 +127,9 @@ Beslist door de PO in een quiz op 15 december 2026.
 | B-47 | **Aanmelden op een toestel met gratis plannen wordt geblokkeerd** als de licentie de modus `shared` oplegt, tot de plannen als bestand bewaard zijn of de gebruiker bewust "Toch wissen" kiest. | Spec `shell.md` §3.4 en §11 (#105, #107). |
 | B-48 | **Oude links:** staan er al gratis plannen op het toestel, dan slaat de shell het kiesscherm over en neemt "gratis" aan. | Spec `shell.md` §3 en §11 (#105, #106). |
 | B-49 | **De tweede tegel in de launcher heet "Netwerkkaart (ecogram)"**, met de status `binnenkort`. | Spec `shell.md` §5 en §11 (#105, #106, #40). |
+| B-50 | **Geen SPA-fallback onder `/gezinsplan/`:** een onbekend pad (bv. `/gezinsplan/iets`) geeft een 404, zoals `shell.md` §1.1. | #108: het acceptatiecriterium over diepe paden wordt "geeft een 404". |
+| B-51 | **Oude links met `?sessie=` worden strikt doorgestuurd** van `/` naar `/gezinsplan/` op dezelfde origin, met de parameter ongewijzigd en gevalideerd; nooit naar een andere host (geen open redirect). | #108, `shell.md` §1. Test per voorbeeld. |
+| B-52 | **WebKit-e2e in CI mag de browser downloaden van het CDN van Playwright (Microsoft)**, als gedocumenteerde uitzondering in het leveranciersregister: alleen CI, geen gebruikersgegevens. | #108, #31. `PLAYWRIGHT_WEBKIT` mag aan in CI. |
 
 ## Scope van de pilot (eerste betaalde versie)
 
