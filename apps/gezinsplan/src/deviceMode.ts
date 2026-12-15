@@ -8,9 +8,10 @@
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import {
-  DEFAULT_IDLE_TIMEOUT_MINUTES,
+  LICENSE_SHARED_KEY,
   createIdleTimer,
-  parseDeviceConfig,
+  readBuildPolicy as readCoreBuildPolicy,
+  readLicenseShared as readCoreLicenseShared,
   resolveDevicePolicy,
   wipeOrigin,
   type DevicePolicy,
@@ -25,25 +26,21 @@ import type { StorageLike } from './format/storageMigration'
 /** Gezet door Vite `define` (vite.config.ts): de gevalideerde config.json, of null. */
 declare const __BINNENZAK_DEVICE_POLICY__: unknown
 
-/**
- * sessionStorage-sleutel: een licentietoken legde in dit tabblad de modus `shared` op (#19).
- * Waarom sessionStorage: de build zegt `personal`, en na het wissen en herladen moet het tabblad
- * toch `shared` blijven, ook voor de nieuwe token er is. localStorage kan niet (in `shared` staat
- * daar niets), een URL-parameter mag niet (iedereen kan die aanpassen of weglaten). De waarde is
- * geen inhoud en kan de modus alleen strenger maken: wie ze zelf zet, wist hoogstens zijn eigen
- * lokale plannen.
+/*
+ * sessionStorage-sleutel `binnenzak_device_shared`: een licentietoken legde in dit tabblad de modus
+ * `shared` op (#19). Waarom sessionStorage: de build zegt `personal`, en na het wissen en herladen
+ * moet het tabblad toch `shared` blijven, ook voor de nieuwe token er is. localStorage kan niet (in
+ * `shared` staat daar niets), een URL-parameter mag niet (iedereen kan die aanpassen of weglaten).
+ * De waarde is geen inhoud en kan de modus alleen strenger maken. De sleutel en de lezer staan
+ * sinds #106 in @binnenzak/core, gedeeld met de shell.
  */
-export const LICENSE_SHARED_KEY = 'binnenzak_device_shared'
+export { LICENSE_SHARED_KEY }
 
 const sessionStore = () => safe(() => window.sessionStorage)
 
 /** Legde een token in dit tabblad `shared` op? Elke aanwezige waarde telt (fail closed). */
 export function readLicenseShared(storage: Pick<Storage, 'getItem'> | undefined = sessionStore()): boolean {
-  try {
-    return storage?.getItem(LICENSE_SHARED_KEY) != null
-  } catch {
-    return false
-  }
+  return readCoreLicenseShared(storage)
 }
 
 function markLicenseShared(storage: Pick<Storage, 'setItem'> | undefined = sessionStore()) {
@@ -56,23 +53,14 @@ function markLicenseShared(storage: Pick<Storage, 'setItem'> | undefined = sessi
 }
 
 /**
- * De policy van deze build. Valideert de waarde opnieuw, hoewel de build dat al deed.
- * Waarom fail closed (shared) als dat toch mislukt: dan is de bundle gemanipuleerd of kapot, en
- * dan kiezen we de modus die niets op het toestel laat staan.
+ * De policy van deze build (regel in @binnenzak/core, gedeeld met de shell, #106).
  * `licenseShared`: een licentietoken legde in dit tabblad eerder `shared` op (#19).
  */
 export function readBuildPolicy(
   raw: unknown = typeof __BINNENZAK_DEVICE_POLICY__ === 'undefined' ? null : __BINNENZAK_DEVICE_POLICY__,
   licenseShared: boolean = readLicenseShared(),
 ): DevicePolicy {
-  let build: DevicePolicy
-  try {
-    build = parseDeviceConfig(raw === null ? undefined : raw)
-  } catch {
-    build = { mode: 'shared', idleTimeoutMs: DEFAULT_IDLE_TIMEOUT_MINUTES * 60_000, source: 'organisatie-config' }
-  }
-  // Terug naar `personal` kan nooit: resolveDevicePolicy laat shared altijd winnen.
-  return resolveDevicePolicy({ build, token: licenseShared ? { deviceMode: 'shared' } : undefined })
+  return readCoreBuildPolicy(raw, licenseShared)
 }
 
 /**
