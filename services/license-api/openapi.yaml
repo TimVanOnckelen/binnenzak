@@ -111,6 +111,38 @@ paths:
         '503':
           $ref: '#/components/responses/NietBeschikbaar'
 
+  /openapi.yaml:
+    get:
+      operationId: getOpenApi
+      summary: Dit contract zelf, als YAML
+      description: |
+        Byte voor byte de inhoud van `services/license-api/openapi.yaml` in de repo (B-43, spec
+        licentie-API §11 punt 7). Geen authenticatie, geen inhoud, geen queryparameters. Cachebaar.
+      security: []
+      responses:
+        '200':
+          description: Het OpenAPI-bestand
+          headers:
+            Cache-Control:
+              description: public, max-age=3600
+              schema:
+                type: string
+                const: public, max-age=3600
+          content:
+            application/yaml:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/OngeldigVerzoek'
+        '405':
+          $ref: '#/components/responses/MethodeNietToegelaten'
+        '413':
+          $ref: '#/components/responses/TeGroot'
+        '429':
+          $ref: '#/components/responses/TeVeelVerzoeken'
+        '503':
+          $ref: '#/components/responses/NietBeschikbaar'
+
   /v1/tenant:
     get:
       operationId: getTenant

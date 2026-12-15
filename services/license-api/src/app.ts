@@ -20,7 +20,9 @@
  */
 import { LICENSE_ISSUER } from '@binnenzak/license'
 import defaultJwksText from '@binnenzak/license/jwks.json?raw'
-import { ApiError, errorResponse, isApiError, jsonResponse, preflight, withCors } from './http'
+import openapiText from '../openapi.yaml?raw'
+import { publiekeOpenapi } from './openapiPubliek'
+import { ApiError, errorResponse, isApiError, jsonResponse, preflight, withCors, yamlResponse } from './http'
 import { matchPath, type Route } from './routes'
 import { DEFAULT_LIMIT } from './routes'
 import { checkBody, checkSeatId, checkSizes, parseQuery, readBody } from './validate'
@@ -34,6 +36,8 @@ import { checkServiceLimit, checkUserLimit, createIpLimiter, type IpLimiter } fr
 import { createCleanup, dayStamp, minuteStamp, type Cleanup } from './cleanup'
 import { getTenant, listAudit, listSeats, releaseSeat } from './admin'
 import { checkServiceKey, listTierAggregates, serviceKeyDigest, serviceKeyRef } from './intern'
+
+const openapiPubliekText = publiekeOpenapi(openapiText)
 
 export interface AppDeps {
   /** Variabelen en secrets van het Edge Script (spec §9). */
@@ -214,6 +218,11 @@ export function createApp(deps: AppDeps): App {
     if (route.id === 'jwks') {
       // Byte voor byte het meegebouwde bestand: de app en de API vertrouwen dezelfde sleutels.
       return jsonResponse(200, jwksText, { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' })
+    }
+    if (route.id === 'openapi') {
+      // Het bestand uit de repo zonder het interne endpoint van de meldingsdienst (#118, B-43):
+      // geen inhoud, geen authenticatie, geen extra aanvalsoppervlak.
+      return yamlResponse(openapiPubliekText, { 'Cache-Control': 'public, max-age=3600' })
     }
     if (route.id === 'token' && app.signer === null) throw new ApiError(503, 'tijdelijk-niet-beschikbaar')
 
