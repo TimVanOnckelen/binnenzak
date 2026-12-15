@@ -8,6 +8,7 @@
  *
  * Privacy (ADR-0001): fouten zijn een FormatError met alleen een code. Niets hier logt.
  */
+import { t } from '../i18n'
 import {
   FormatError,
   decodeFileBytes,
@@ -23,12 +24,18 @@ import {
   orderKeys,
   parseJsonText,
   randomId,
+  assertNoPlaintextCollaboration,
+  cleanComments,
+  mergeCollaboration,
   readEnvelope,
   runMigrations,
   stripBom,
+  withoutCollaboration,
   writeEnvelope,
+  type Comment,
   type CryptoErrorCode,
   type Envelope,
+  type HistoryEntry,
   type FormatErrorCode,
   type JsonObject,
   type MigrationContext,
@@ -235,15 +242,71 @@ export interface SerializeOptions {
    * over een plan van enkele MB.
    */
   sanitize?: boolean
+  /**
+   * Opmerkingen en geschiedenis weglaten (#24): voor een kopie die naar iemand buiten het team
+   * gaat. Het plan en onbekende velden blijven.
+   */
+  withoutCollaboration?: boolean
 }
 
 /** Plan naar `.binnenzak`-tekst. Gooit FormatError('ongeldig') als het resultaat niet geldig is. */
 export function serializePlan(plan: FamilyPlan, meta: DocumentMeta, opts: SerializeOptions = {}): string {
   const clean = opts.sanitize === false ? plan : normalizePlanReport(plan).plan
-  const env = planToEnvelope(clean, meta)
+  const full = planToEnvelope(clean, meta)
+  const env = opts.withoutCollaboration ? withoutCollaboration(full) : full
   // Liever een melding dan een bestand dat we zelf niet meer openen.
   if (!isValidPayloadV2(env.payload)) throw new FormatError('ongeldig')
+  // Nooit opmerkingen of namen leesbaar naast een versleutelde payload (spec §8 punt 7).
+  assertNoPlaintextCollaboration(env)
   return writeEnvelope(env)
+}
+
+/* ---------- opmerkingen en geschiedenis (#24) ---------- */
+
+const listOf = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
+
+export const commentsOf = (meta: DocumentMeta): Comment[] => listOf<Comment>(meta.envelope.comments)
+export const historyOf = (meta: DocumentMeta): HistoryEntry[] => listOf<HistoryEntry>(meta.envelope.history)
+
+/** Zet opmerkingen en geschiedenis in een kopie van `meta`; de rest van de envelop blijft. */
+export const withCollaboration = (meta: DocumentMeta, history: HistoryEntry[], comments: Comment[]): DocumentMeta => ({
+  ...meta,
+  envelope: { ...meta.envelope, history, comments },
+})
+
+/**
+ * Voegt de opmerkingen en de geschiedenis van twee versies van hetzelfde bestand samen (laag 1
+ * van architectuur §6.4). De rest van `ours` blijft; het scherm waarin de gebruiker de
+ * inhoud kiest, hoort bij het samenvoegen zelf en komt niet uit dit issue.
+ * In de app: usePlanStore.replace, als een bestand van hetzelfde document opent.
+ */
+export const mergeDocumentMeta = (ours: DocumentMeta, theirs: DocumentMeta): DocumentMeta => {
+  const merged = mergeCollaboration(
+    { history: historyOf(ours), comments: commentsOf(ours) },
+    { history: historyOf(theirs), comments: commentsOf(theirs) },
+  )
+  return withCollaboration(ours, merged.history, merged.comments)
+}
+
+/**
+ * Id van elk onderdeel waar een opmerking aan kan hangen, met de naam van het domein of de persoon
+ * waar het bij hoort. Alleen voor het scherm: de namen komen nooit in een geschiedenisregel.
+ * Een detail of onderdeel krijgt de naam van zijn domein.
+ */
+export function nodeLabels(plan: FamilyPlan): Map<string, string> {
+  const labels = new Map<string, string>([[plan.familyMember.id, plan.familyMember.name]])
+  const walk = (aspects: FamilyPlan['aspects']) => {
+    for (const a of aspects) {
+      labels.set(a.id, a.title)
+      for (const d of a.details) {
+        labels.set(d.id, a.title)
+        for (const s of d.sections ?? []) labels.set(s.id, a.title)
+      }
+      if (a.subAspects) walk(a.subAspects)
+    }
+  }
+  walk(plan.aspects)
+  return labels
 }
 
 /* ---------- lezen ---------- */
@@ -290,7 +353,7 @@ function envelopeToPlan(env: Envelope, payload: JsonObject, removedBefore: numbe
   const report = normalizePlanReport(raw as unknown as FamilyPlan)
   return {
     plan: report.plan,
-    meta: { envelope: omitKeys(env, DERIVED), payloadReserved },
+    meta: { envelope: { ...omitKeys(env, DERIVED), comments: cleanComments(listOf<Comment>(env.comments)) }, payloadReserved },
     removedImages: report.removedImages + removedBefore,
   }
 }
@@ -412,46 +475,54 @@ export const openBytes = (bytes: Uint8Array, opts: ReadOptions = {}): OpenedPlan
 
 /* ---------- meldingen (spec §7) ---------- */
 
-const TEXT_NOT_OPENED = 'Dit bestand kon niet geopend worden. Is het een .binnenzak- of .gpl-bestand?'
+const textNotOpened = () => t('melding.fileNotOpened')
 
 /**
  * Vaste tekst per foutcode. Bewust nooit iets uit het bestand of uit de fout zelf: een
  * melding kan op een gedeeld scherm staan (ADR-0001, B-16).
  */
-export const FORMAT_ERROR_TEXT: Record<FormatErrorCode, string> = {
-  'te-groot': 'Dit bestand is te groot om te openen.',
-  'geen-json': TEXT_NOT_OPENED,
-  'geen-envelop': TEXT_NOT_OPENED,
-  'nieuwere-envelop': 'Dit bestand is gemaakt met een nieuwere versie van binnenzak. Werk de app bij en probeer opnieuw.',
-  'andere-app': 'Dit bestand hoort bij een andere binnenzak-app.',
-  // Sinds #12 alleen nog te zien in een pad dat geen zin kan vragen (versleuteling.md §5.5, §6).
-  versleuteld: 'Dit bestand is versleuteld. Open het via Openen, dan vraagt Gezinsplan de wachtwoordzin.',
-  ongeldig: 'Dit bestand is beschadigd of onvolledig en kon niet geopend worden.',
-  'nieuwere-payload':
-    'Dit plan is gemaakt met een nieuwere versie van Gezinsplan. Je kunt het bekijken en exporteren, maar niet wijzigen.',
+export const formatErrorText = (code: FormatErrorCode): string => {
+  switch (code) {
+    case 'te-groot':
+      return t('formaat.teGroot')
+    case 'nieuwere-envelop':
+      return t('formaat.nieuwereEnvelop')
+    case 'andere-app':
+      return t('formaat.andereApp')
+    case 'versleuteld':
+      return t('formaat.versleuteld')
+    case 'ongeldig':
+      return t('formaat.ongeldig')
+    case 'nieuwere-payload':
+      return t('formaat.nieuwerePayload')
+    default:
+      return textNotOpened()
+  }
 }
 
 /**
  * Vaste tekst per foutcode van de versleuteling (versleuteling.md §6). Zelfde regel: nooit iets
  * uit het bestand, de zin of de fout van de browser.
  */
-export const CRYPTO_ERROR_TEXT: Record<CryptoErrorCode, string> = {
-  'verkeerde-zin': 'De wachtwoordzin klopt niet, of het bestand is beschadigd. Probeer opnieuw.',
-  'onbekende-versleuteling': 'Dit bestand is versleuteld op een manier die deze versie niet kent. Werk de app bij en probeer opnieuw.',
-  'ongeldige-versleuteling': 'Dit bestand is beschadigd en kon niet geopend worden.',
-  'zin-te-kort': 'Kies een wachtwoordzin van minstens 12 tekens. Een paar losse woorden werkt goed.',
-  'zin-te-lang': 'Deze wachtwoordzin is te lang. Kies er een van hoogstens 1024 tekens.',
-  'zinnen-verschillen': 'De twee wachtwoordzinnen zijn niet gelijk.',
-  'prf-niet-beschikbaar': 'Ontgrendelen met een passkey kan niet op dit toestel. Je gegevens blijven versleuteld met de sleutel van dit toestel.',
-  'passkey-geannuleerd': 'Het ontgrendelen is afgebroken. Probeer opnieuw.',
-  'passkey-past-niet': 'Deze passkey opent de gegevens op dit toestel niet. Kies de passkey die je voor Gezinsplan maakte.',
-  'sleutel-kwijt': 'De gegevens op dit toestel kunnen niet meer geopend worden. Heb je een back-up, open die dan.',
-  'geen-webcrypto': 'Deze browser kan je gegevens niet veilig bewaren. Exporteer je plan voor je het venster sluit.',
-  'herversleutelen-mislukt':
-    'Het beveiligen is niet gelukt, omdat Gezinsplan in een ander tabblad open staat. Sluit de andere tabbladen en probeer opnieuw.',
+const CRYPTO_ERROR_TEXT: Record<CryptoErrorCode, () => string> = {
+  'verkeerde-zin': () => t('versleuteling.fout.verkeerdeZin'),
+  'onbekende-versleuteling': () => t('versleuteling.fout.onbekendeVersleuteling'),
+  'ongeldige-versleuteling': () => t('versleuteling.fout.ongeldigeVersleuteling'),
+  'zin-te-kort': () => t('versleuteling.fout.zinTeKort'),
+  'zin-te-lang': () => t('versleuteling.fout.zinTeLang'),
+  'zinnen-verschillen': () => t('versleuteling.fout.zinnenVerschillen'),
+  'prf-niet-beschikbaar': () => t('versleuteling.fout.prfNietBeschikbaar'),
+  'passkey-geannuleerd': () => t('versleuteling.fout.passkeyGeannuleerd'),
+  'passkey-past-niet': () => t('versleuteling.fout.passkeyPastNiet'),
+  'sleutel-kwijt': () => t('versleuteling.fout.sleutelKwijt'),
+  'geen-webcrypto': () => t('versleuteling.fout.geenWebcrypto'),
+  'herversleutelen-mislukt': () => t('versleuteling.fout.herversleutelenMislukt'),
   // Intern signaal (het ontgrendelscherm); deze tekst verschijnt alleen in een pad zonder dat scherm.
-  vergrendeld: 'Gezinsplan is vergrendeld. Ontgrendel het met je passkey.',
+  vergrendeld: () => t('versleuteling.fout.vergrendeld'),
 }
+
+/** Vaste tekst per foutcode van de versleuteling, opgelost bij het renderen (taalwissel, #83). */
+export const cryptoErrorText = (code: CryptoErrorCode): string => CRYPTO_ERROR_TEXT[code]()
 
 /** Foutcode van een onbekende fout; alles wat geen FormatError is, telt als `ongeldig`. */
 export const errorCode = (e: unknown): FormatErrorCode => (e instanceof FormatError ? e.code : 'ongeldig')

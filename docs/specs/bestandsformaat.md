@@ -61,7 +61,7 @@ Subobjecten:
 |---|---|
 | `lock` | `by`: string of `null` · `at`: datum · `expiresAt`: datum |
 | history-regel | `by`: string of `null` · `at`: datum · `summary`: string, max. 500 tekens |
-| comment | `id`: UUID · `nodeId`: UUID van een onderdeel in de payload · `by`: string of `null` · `at`: datum · `text`: string · `resolved`: boolean |
+| comment | `id`: UUID · `nodeId`: UUID van een onderdeel in de payload · `by`: string of `null` · `at`: datum · `text`: string · `resolved`: boolean · `statusAt`: datum, optioneel (tijdstip van de laatste statuswijziging; bij samenvoegen wint de recentste, #93) · `deleted`: `true`, optioneel (grafsteen van een verwijderde opmerking: `text` is dan leeg, `by` is `null`, `at` en `statusAt` zijn het tijdstip van verwijderen; bij samenvoegen wint de grafsteen altijd, zodat de tekst niet terugkomt uit een oudere kopie die samengevoegd wordt; een oudere kopie die geopend wordt zonder samenvoegen, bevat de tekst nog wel, #93) |
 | `encryption` | `alg`: string · `kdf`: string of `null` · `params`: object · `iv`: string (base64) · `keyRef`: string of `null` |
 
 `by` is de weergavenaam uit het M365- of Google-account. In de gratis versie zonder account is `by` `null`. Het issue noemde `path` en `salt`; deze spec volgt ADR-0003 (`nodeId`, `params`). Een eventuele salt hoort in `params`.
@@ -193,7 +193,7 @@ De migratie is idempotent: een tweede start doet niets meer. `STORAGE_KEYS` en d
 | < 5 MB | Normaal. |
 | 5 MB tot 10 MB | Waarschuwing. |
 | > 10 MB | Geen afbeeldingen meer toevoegen. Een bestaand bestand opent en bewaart wel, met een waarschuwing (weigeren is gegevensverlies, zoals `src/planSize.ts` al doet). |
-| > 30 MB | De lezer weigert het bestand (`te-groot`). Zo'n bestand komt niet uit onze schrijver en kan de tab laten vastlopen. *Te bevestigen door een mens.* |
+| > 30 MB | De lezer weigert het bestand (`te-groot`). Zo'n bestand komt niet uit onze schrijver en kan de tab laten vastlopen. Bevestigd door de PO (B-35). |
 
 ## 7. Foutgevallen
 

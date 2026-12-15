@@ -12,7 +12,9 @@ name: CI
 # Dependabot houdt de pins up-to-date (.github/dependabot.yml).
 #
 # Om dit afdwingbaar te maken, moet een mens in de repo-instellingen de jobs controle, audit,
-# reproduceerbaar en e2e verplicht maken voor main (branch protection).
+# reproduceerbaar en e2e verplicht maken voor main (branch protection). De volledige instelling en
+# waarom de deploys erop steunen: docs/werkwijze.md, "Branch protection op main". Hernoem je een
+# job, pas dan ook de verplichte checks aan.
 
 on:
   pull_request:
@@ -77,6 +79,12 @@ jobs:
 
       - name: Meta-CSP in de build (tweede laag naast de Edge Rules, #2)
         run: npm run headers:build
+
+      - name: Bundel van de licentie-API (domeinen, eval, node-imports, #18)
+        # `npm run build` bouwt ook services/license-api (lint en tests lopen al via de root).
+        # De privacy-guard --dist kijkt alleen naar dist/ van de app; dit kijkt naar de bundel
+        # die naar het Edge Script gaat, met de code van de dependencies erbij.
+        run: node services/license-api/scripts/controleer-bundel.mjs services/license-api/dist/license-api.mjs
 
   audit:
     runs-on: ubuntu-latest

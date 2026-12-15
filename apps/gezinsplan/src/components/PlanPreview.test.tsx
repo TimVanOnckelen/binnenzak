@@ -22,4 +22,11 @@ describe('PlanPreview', () => {
     expect(html).not.toMatch(/javascript:/i)
     expect(html).not.toMatch(/evil\.example/)
   })
+
+  it('geeft een kaart met role=button geen aparte naam: de zichtbare inhoud is de naam (WCAG 2.5.3)', () => {
+    const html = renderToStaticMarkup(<PlanPreview plan={raw} pageSize="A4" orientation="landscape" onSelect={() => {}} />)
+    expect(html).toMatch(/role="button"/)
+    expect(html).not.toMatch(/role="button"[^>]*aria-label(ledby)?=/)
+    expect(html).toContain('>School<')
+  })
 })

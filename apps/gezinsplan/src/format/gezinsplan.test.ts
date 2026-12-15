@@ -3,7 +3,7 @@ import { FormatError, isValidEnvelope, writeEnvelope, type Envelope } from '@bin
 import { ajvPayloadValid, ajvValidate, fixture, fixtures, fixturesIn } from '../../../../packages/core/src/testkit'
 import {
   CURRENT_SCHEMA_VERSION,
-  FORMAT_ERROR_TEXT,
+  formatErrorText,
   importDsl,
   importGpl,
   isValidPayloadV2,
@@ -260,7 +260,7 @@ describe('§11.8 foutcodes zonder inhoud', () => {
     expect(error).toBeInstanceOf(FormatError)
     const err = error as FormatError
     expect(err.code).toBe(code)
-    const everything = `${err.message} ${err.stack} ${JSON.stringify(err)} ${FORMAT_ERROR_TEXT[err.code]} ${JSON.stringify(log.mock.calls)} ${JSON.stringify(warn.mock.calls)}`
+    const everything = `${err.message} ${err.stack} ${JSON.stringify(err)} ${formatErrorText(err.code)} ${JSON.stringify(log.mock.calls)} ${JSON.stringify(warn.mock.calls)}`
     expect(everything).not.toContain(MARK)
   })
 
@@ -269,7 +269,7 @@ describe('§11.8 foutcodes zonder inhoud', () => {
   })
 
   it('elke code heeft een vaste tekst', () => {
-    for (const text of Object.values(FORMAT_ERROR_TEXT)) expect(text.length).toBeGreaterThan(10)
+    for (const text of (['te-groot','geen-json','geen-envelop','nieuwere-envelop','andere-app','versleuteld','ongeldig','nieuwere-payload'] as const).map(formatErrorText)) expect(text.length).toBeGreaterThan(10)
   })
 })
 

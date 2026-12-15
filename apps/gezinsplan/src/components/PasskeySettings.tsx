@@ -13,23 +13,23 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { isCryptoError, type CryptoErrorCode, type Registration } from '@binnenzak/core'
-import { CRYPTO_ERROR_TEXT } from '../format/gezinsplan'
+import { cryptoErrorText } from '../format/gezinsplan'
 import {
-  TEXT_PASSKEY_BACKUP,
-  TEXT_PASSKEY_BUSY,
-  TEXT_PASSKEY_CLOSE,
-  TEXT_PASSKEY_CONFIRM_AGAIN,
-  TEXT_PASSKEY_CONFIRM_AGAIN_INTRO,
-  TEXT_PASSKEY_DISABLE,
-  TEXT_PASSKEY_DISABLE_CONFIRM,
-  TEXT_PASSKEY_DISABLED_NOTE,
-  TEXT_PASSKEY_ENABLE,
-  TEXT_PASSKEY_EXPLAIN,
-  TEXT_PASSKEY_NO_RECOVERY,
-  TEXT_PASSKEY_ON,
-  TEXT_PASSKEY_ORPHAN,
-  TEXT_PASSKEY_TITLE,
-  TEXT_PASSKEY_TWICE,
+  textPasskeyBackup,
+  textPasskeyBusy,
+  textPasskeyClose,
+  textPasskeyConfirmAgain,
+  textPasskeyConfirmAgainIntro,
+  textPasskeyDisable,
+  textPasskeyDisableConfirm,
+  textPasskeyDisabledNote,
+  textPasskeyEnable,
+  textPasskeyExplain,
+  textPasskeyNoRecovery,
+  textPasskeyOn,
+  textPasskeyOrphan,
+  textPasskeyTitle,
+  textPasskeyTwice,
 } from './texts'
 
 /** Wat de instellingen van de app nodig hebben (keyring.ts), injecteerbaar voor tests. */
@@ -140,7 +140,7 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
   }
 
   const disable = () => {
-    if (!window.confirm(TEXT_PASSKEY_DISABLE_CONFIRM)) return
+    if (!window.confirm(textPasskeyDisableConfirm())) return
     acted.current = true
     setView('bezig')
     actions.turnOff().then(
@@ -159,44 +159,44 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
       }}
     >
       <div className="info-body">
-        <h2 id="passkey-title" ref={heading} tabIndex={-1}>{TEXT_PASSKEY_TITLE}</h2>
-        <p>{TEXT_PASSKEY_EXPLAIN}</p>
+        <h2 id="passkey-title" ref={heading} tabIndex={-1}>{textPasskeyTitle()}</h2>
+        <p>{textPasskeyExplain()}</p>
 
         {view === 'aan' && (
           <>
-            <p><strong>{TEXT_PASSKEY_ON}</strong></p>
-            <p className="small">{TEXT_PASSKEY_DISABLED_NOTE}</p>
+            <p><strong>{textPasskeyOn()}</strong></p>
+            <p className="small">{textPasskeyDisabledNote()}</p>
           </>
         )}
-        {view === 'niet-mogelijk' && <p>{CRYPTO_ERROR_TEXT['prf-niet-beschikbaar']}</p>}
-        {view === 'niet-mogelijk' && orphan && <p className="small">{TEXT_PASSKEY_ORPHAN}</p>}
+        {view === 'niet-mogelijk' && <p>{cryptoErrorText('prf-niet-beschikbaar')}</p>}
+        {view === 'niet-mogelijk' && orphan && <p className="small">{textPasskeyOrphan()}</p>}
         {(view === 'uit' || view === 'bevestig') && (
           <>
-            <p className="passphrase-warning"><strong>{TEXT_PASSKEY_NO_RECOVERY}</strong></p>
-            <p className="small">{TEXT_PASSKEY_TWICE}</p>
+            <p className="passphrase-warning"><strong>{textPasskeyNoRecovery()}</strong></p>
+            <p className="small">{textPasskeyTwice()}</p>
           </>
         )}
-        {view === 'bevestig' && <p>{TEXT_PASSKEY_CONFIRM_AGAIN_INTRO}</p>}
+        {view === 'bevestig' && <p>{textPasskeyConfirmAgainIntro()}</p>}
 
         {error && error !== 'prf-niet-beschikbaar' && (
-          <p role="alert" className="passphrase-error">{CRYPTO_ERROR_TEXT[error]}</p>
+          <p role="alert" className="passphrase-error">{cryptoErrorText(error)}</p>
         )}
-        <p role="status" aria-live="polite" className="small">{view === 'bezig' || view === 'laden' ? TEXT_PASSKEY_BUSY : ''}</p>
+        <p role="status" aria-live="polite" className="small">{view === 'bezig' || view === 'laden' ? textPasskeyBusy() : ''}</p>
 
         <div className="dialog-actions">
           {view === 'uit' && (
             <>
-              <button type="button" className="btn" onClick={onBackup}>{TEXT_PASSKEY_BACKUP}</button>
-              <button type="button" className="btn btn-ink" onClick={enable}>{TEXT_PASSKEY_ENABLE}</button>
+              <button type="button" className="btn" onClick={onBackup}>{textPasskeyBackup()}</button>
+              <button type="button" className="btn btn-ink" onClick={enable}>{textPasskeyEnable()}</button>
             </>
           )}
           {view === 'bevestig' && (
-            <button type="button" className="btn btn-ink" ref={confirmButton} onClick={confirmAgain}>{TEXT_PASSKEY_CONFIRM_AGAIN}</button>
+            <button type="button" className="btn btn-ink" ref={confirmButton} onClick={confirmAgain}>{textPasskeyConfirmAgain()}</button>
           )}
           {view === 'aan' && (
-            <button type="button" className="btn btn-danger" onClick={disable}>{TEXT_PASSKEY_DISABLE}</button>
+            <button type="button" className="btn btn-danger" onClick={disable}>{textPasskeyDisable()}</button>
           )}
-          <button type="button" className="btn" onClick={onClose} disabled={view === 'bezig'}>{TEXT_PASSKEY_CLOSE}</button>
+          <button type="button" className="btn" onClick={onClose} disabled={view === 'bezig'}>{textPasskeyClose()}</button>
         </div>
       </div>
     </dialog>

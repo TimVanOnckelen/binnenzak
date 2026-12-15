@@ -1,0 +1,115 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+
+/*
+ * #88: toegankelijkheid van de mindmap en de leesweergave (opvolging van #16 en #81).
+ * axe draait lokaal in de testbrowser (@axe-core/playwright); er gaat niets naar een server.
+ * Alleen fictieve gegevens (het voorbeeldplan).
+ */
+
+const telefoon = { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
+
+async function laadVoorbeeld(page: Page) {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Bestand' }).click()
+  await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
+  await expect(page.locator('.pv-card').first()).toBeVisible()
+}
+
+const axeOvertredingen = async (page: Page) => {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  return violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`)
+}
+
+test.describe('desktop', () => {
+  test('axe: geen overtredingen in overzicht, mindmap en menu', async ({ page }) => {
+    await laadVoorbeeld(page)
+    expect(await axeOvertredingen(page)).toEqual([])
+    await page.getByRole('button', { name: 'Bestand' }).click()
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+
+  test('axe: geen overtredingen in de verklaringen', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Bestand' }).click()
+    await page.getByRole('menuitem', { name: 'Privacyverklaring' }).click()
+    await expect(page.getByText(/Laatst bijgewerkt: \d{2}\/\d{2}\/\d{4}/)).toBeVisible()
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+
+  test('de mindmap meldt zijn sneltoetsen en zoomt met + - 0', async ({ page }) => {
+    await laadVoorbeeld(page)
+    const venster = page.getByRole('group', { name: /Mindmap van het plan/ })
+    await expect(venster).toHaveAttribute('aria-keyshortcuts', '+ - 0')
+    await expect(page.locator('.preview-hint')).toContainText('+ en -')
+    await venster.focus()
+    const breedte = () => page.locator('.pv-scaler').evaluate((el) => el.getBoundingClientRect().width)
+    const start = await breedte()
+    await page.keyboard.press('+')
+    expect(await breedte()).toBeGreaterThan(start)
+    await page.keyboard.press('0')
+    expect(await breedte()).toBeCloseTo(start, 0)
+  })
+
+  test('de themaschakelaar meldt de nieuwe stand aan schermlezers', async ({ page }) => {
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Bestand' }).click()
+    await page.getByRole('menuitem', { name: /^Thema/ }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Thema: licht' })).toHaveCount(1)
+  })
+})
+
+test.describe('smartphone', () => {
+  test.use(telefoon)
+
+  test('axe: geen overtredingen in de leesweergave en bij het bewerken van een domein', async ({ page }) => {
+    await laadVoorbeeld(page)
+    await expect(page.locator('.read-section').first()).toBeVisible()
+    expect(await axeOvertredingen(page)).toEqual([])
+    await page.locator('.read-section').first().getByRole('button', { name: /bewerken/i }).click()
+    await expect(page.locator('[data-editing-id]')).toHaveCount(1)
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+
+  test('de aanwijzing verwijst naar de leesweergave voor onderdelen', async ({ page }) => {
+    await laadVoorbeeld(page)
+    await expect(page.locator('.preview-hint')).toContainText('leesweergave')
+  })
+
+  test('de focus gaat naar de editor bij Bewerken en terug bij Klaar', async ({ page }) => {
+    await laadVoorbeeld(page)
+    await page.locator('.read-section').first().getByRole('button', { name: /bewerken/i }).click()
+    await expect(page.locator('[data-editing-id] :is(input, [contenteditable="true"], textarea, button)').first()).toBeFocused()
+    await page.locator('[data-editing-id]').getByRole('button', { name: /^Klaar/ }).click()
+    await expect(page.locator('[data-edit-id]').first()).toBeFocused()
+  })
+})
+
+/*
+ * #93: het geopende opmerkingenpaneel, met een opmerking en een geschiedenisregel erin.
+ * Alleen fictieve gegevens.
+ */
+async function openPaneel(page: Page) {
+  await laadVoorbeeld(page)
+  await page.getByRole('button', { name: 'Opmerkingen', exact: true }).click()
+  const paneel = page.getByRole('complementary', { name: 'Opmerkingen en geschiedenis' })
+  await expect(paneel).toBeVisible()
+  await paneel.getByLabel('Jouw naam').fill('Testgebruiker')
+  await paneel.getByLabel('Nieuwe opmerking').fill('Een fictieve opmerking voor de test.')
+  await paneel.getByRole('button', { name: 'Opmerking plaatsen' }).click()
+  await expect(paneel.getByText('Een fictieve opmerking voor de test.')).toBeVisible()
+  return paneel
+}
+
+test.describe('opmerkingenpaneel', () => {
+  test('axe: geen overtredingen op desktop', async ({ page }) => {
+    await openPaneel(page)
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+
+  test('axe: geen overtredingen op 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 })
+    await openPaneel(page)
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+})

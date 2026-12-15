@@ -30,5 +30,8 @@ binnenzak verkoopt vertrouwen. IT-diensten en DPO's willen niet alleen *wat* we 
 | [0008](0008-hosting-bij-eu-provider.md) | Hosting bij een EU-provider | Vervangen door 0010 |
 | [0009](0009-source-available-onder-fsl.md) | Source-available onder de Functional Source License | Aanvaard |
 | [0010](0010-europese-leveranciers.md) | Europese leveranciers, niet alleen gehost in Europa | Aanvaard |
-| 0011 | Monorepo, React/Vite en de UI-bibliotheek | Nog te schrijven bij [#9](https://github.com/TimVanOnckelen/binnenzak/issues/9) en [#14](https://github.com/TimVanOnckelen/binnenzak/issues/14) |
 | [0012](0012-versleuteld-bestand-verbergt-history-comments-lock.md) | Een versleuteld bestand versleutelt ook `history`, `comments` en `lock` | Aanvaard (vult ADR-0003 aan) |
+| 0011 | Monorepo, React/Vite en de UI-bibliotheek | Nog te schrijven bij [#9](https://github.com/TimVanOnckelen/binnenzak/issues/9) en [#14](https://github.com/TimVanOnckelen/binnenzak/issues/14) |
+| [0013](0013-staffelmails-via-aparte-meldingsdienst.md) | Geautomatiseerde staffelmails via een aparte meldingsdienst | Aanvaard (provider open) |
+| [0014](0014-publieke-website-aparte-statische-origin.md) | De publieke website binnenzak.be als aparte statische origin | Aanvaard |
+| [0015](0015-bestandshandles-recente-documenten.md) | Bestandshandles voor recente documenten bewaren we niet (in v1) | Aanvaard |

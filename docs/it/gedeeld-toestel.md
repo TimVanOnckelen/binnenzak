@@ -79,7 +79,7 @@ De modus beperkt wat Gezinsplan zelf achterlaat. Hij kan niet alles op het toest
 Een aanbeveling, zonder garantie: controleer de exacte namen en de werking in de beleidsdocumentatie van je browserversie, en test eerst op één toestel.
 
 - **Browsegegevens wissen bij afsluiten** (Edge en Chrome: het beleid "ClearBrowsingDataOnExitList" of vergelijkbaar), minstens voor cookies, sitegegevens en cache.
-- **Automatisch invullen uitzetten** voor formulieren ("AutofillAddressEnabled" en "AutofillCreditCardEnabled" op uit). Gezinsplan zet zelf `autocomplete="off"` op zijn velden, maar een browserbeleid is een tweede laag.
+- **Automatisch invullen uitzetten** voor formulieren ("AutofillAddressEnabled" en "AutofillCreditCardEnabled" op uit). In de modus `shared` zet Gezinsplan zelf `autocomplete="off"` op zijn velden, ook op het naamveld bij de opmerkingen. Op een persoonlijk toestel vraagt het naamveld `autocomplete="name"` (WCAG 1.3.5), zodat de browser het eigen profiel kan voorstellen. Een browserbeleid blijft een tweede laag.
 - **Wachtwoordbeheer uitzetten** op gedeelde profielen ("PasswordManagerEnabled" op uit).
 - **De map Downloads opkuisen** bij afmelden van Windows, bijvoorbeeld met een aanmeldscript of Opslagzintuig.
 - Waar het kan: **een eigen Windows-account per begeleider** in plaats van één gedeelde login. Dat beschermt ook alles buiten de browser.

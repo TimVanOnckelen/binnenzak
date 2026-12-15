@@ -1,0 +1,9 @@
+/*
+ * Atkinson Hyperlegible Next, zelf gehost (#14, ADR-0001, ADR-0010). Het lettertype komt uit het
+ * npm-pakket @fontsource/atkinson-hyperlegible-next (OFL-1.1) en wordt bij de build in dist/
+ * gebundeld: geen CDN, geen Google Fonts, geen verzoek naar een extern domein. Alleen het
+ * Latijnse subset in de gewichten die de app gebruikt; font-src 'self' volstaat.
+ */
+@import '@fontsource/atkinson-hyperlegible-next/latin-400.css';
+@import '@fontsource/atkinson-hyperlegible-next/latin-600.css';
+@import '@fontsource/atkinson-hyperlegible-next/latin-700.css';

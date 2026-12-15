@@ -10,13 +10,15 @@
  * Privacy (ADR-0001): de bestandsnaam kan de naam van een kind bevatten. Ze staat alleen op het
  * scherm, zoals de rest van het plan, en komt nooit in een log.
  */
+import { t } from '../i18n'
+import { StorageBadge as UiStorageBadge } from '@binnenzak/ui'
 import {
-  TEXT_BADGE_DEVICE,
-  TEXT_BADGE_FAILED,
-  TEXT_BADGE_NOT_SAVED,
-  TEXT_BADGE_OFF,
-  TEXT_BADGE_SHARED_STATUS,
-  TEXT_BADGE_TAB_ONLY,
+  textBadgeDevice,
+  textBadgeFailed,
+  textBadgeNotSaved,
+  textBadgeOff,
+  textBadgeSharedStatus,
+  textBadgeTabOnly,
   textBadgeFile,
   textBadgeSavedAt,
 } from './texts'
@@ -41,25 +43,16 @@ type BadgeState = 'ok' | 'pending' | 'error' | 'off'
 export function StorageBadge({ savedAt, saveError, autosaveOff, fileName, onClick, shared = false }: StorageBadgeProps) {
   const state: BadgeState = autosaveOff ? 'off' : saveError ? 'error' : savedAt ? 'ok' : 'pending'
   const status = shared
-    ? TEXT_BADGE_SHARED_STATUS
-    : state === 'off' ? TEXT_BADGE_OFF : state === 'error' ? TEXT_BADGE_FAILED : state === 'ok' ? textBadgeSavedAt(savedAt!) : TEXT_BADGE_NOT_SAVED
+    ? textBadgeSharedStatus()
+    : state === 'off' ? textBadgeOff() : state === 'error' ? textBadgeFailed() : state === 'ok' ? textBadgeSavedAt(savedAt!) : textBadgeNotSaved()
   return (
-    <button
-      type="button"
-      className="saved storage-badge"
-      data-state={shared ? 'shared' : state}
+    <UiStorageBadge
+      place={shared ? textBadgeTabOnly() : textBadgeDevice()}
+      status={status}
+      state={shared ? 'shared' : state}
+      file={fileName ? textBadgeFile(fileName) : null}
+      title={t('storageBadge.erWordtNietsOnlineBewaard')}
       onClick={onClick}
-      title="Er wordt niets online bewaard. Meer in de privacyverklaring."
-    >
-      <span className="storage-badge-place">{shared ? TEXT_BADGE_TAB_ONLY : TEXT_BADGE_DEVICE}</span>
-      <span aria-hidden="true"> · </span>
-      <span className="storage-badge-status">{status}</span>
-      {fileName && (
-        <>
-          <span aria-hidden="true"> · </span>
-          <span className="storage-badge-file">{textBadgeFile(fileName)}</span>
-        </>
-      )}
-    </button>
+    />
   )
 }

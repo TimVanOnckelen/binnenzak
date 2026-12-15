@@ -29,7 +29,7 @@ describe('inhoudsvelden: autocomplete=off', () => {
     ['Views.tsx', viewsSrc],
     ['DomainEditor.tsx', domainSrc],
   ])('elk tekstveld in %s (ook een nieuw veld later)', (_naam, src) => {
-    const inputs = src.match(/<input\b[\s\S]*?\/>/g) ?? []
+    const inputs = src.match(/<(?:input|TextField)\b[\s\S]*?\/>/g) ?? []
     const tekstvelden = inputs.filter((i) => !/type="(checkbox|radio|file|button)"/.test(i))
     expect(tekstvelden.length).toBeGreaterThan(0)
     for (const i of tekstvelden) expect(i).toContain('autoComplete="off"')

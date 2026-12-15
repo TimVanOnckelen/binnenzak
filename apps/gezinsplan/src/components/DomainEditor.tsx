@@ -1,3 +1,5 @@
+import { Button, TextField } from '@binnenzak/ui'
+import { t } from '../i18n'
 import { FiMoreHorizontal } from 'react-icons/fi'
 import type { Detail, LifeAspect } from '../types'
 import { COLORS } from '../constants'
@@ -49,7 +51,7 @@ export function DomainEditor({
       const f = findAspect(d, aspect.id)
       if (f) f.list.splice(f.list.indexOf(f.aspect), 1)
     })
-    notify(`“${aspect.title || 'Domein'}” verwijderd`)
+    notify(t('domainEditor.domeinVerwijderd', { titel: aspect.title || t('domainEditor.domein') }))
   }
 
   const addSub = () => {
@@ -62,17 +64,20 @@ export function DomainEditor({
   }
 
   return (
-    <section className={isSub ? 'domain domain-sub' : 'domain'} id={`domain-${aspect.id}`} aria-label={aspect.title || 'Domein'}>
+    <section className={isSub ? 'domain domain-sub' : 'domain'} id={`domain-${aspect.id}`} aria-label={aspect.title || t('domainEditor.domeinFallback')}>
       {showTitle && (
         <header className="domain-head">
           <ColorSwatches aspect={aspect} palette={isSub ? SUB_COLORS : COLORS} />
-          <input
+          <TextField
             id={`title-${aspect.id}`}
+            label={isSub ? t('domainEditor.naamVanOnderdeel') : t('domainEditor.naamVanDomein')}
+            labelHidden
+            bare
+            wrapperClassName="domain-title-field"
             className="domain-title"
             autoComplete="off"
             value={aspect.title}
-            placeholder={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
-            aria-label={isSub ? 'Naam van onderdeel' : 'Naam van domein'}
+            placeholder={isSub ? t('domainEditor.naamVanOnderdeel') : t('domainEditor.naamVanDomein')}
             onChange={(e) => {
               const title = e.target.value
               update((d) => {
@@ -83,12 +88,12 @@ export function DomainEditor({
           />
           <Menu
             ariaLabel="Meer acties"
-            className="icon-btn"
+            variant="icon"
             label={<FiMoreHorizontal aria-hidden />}
             items={[
-              { label: 'Naar boven', disabled: index === 0, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, -1) }) },
-              { label: 'Naar beneden', disabled: index === count - 1, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, 1) }) },
-              ...(isSub ? [] : [{ label: 'Onderdeel toevoegen', onSelect: addSub }]),
+              { label: t('domainEditor.naarBoven'), disabled: index === 0, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, -1) }) },
+              { label: t('domainEditor.naarBeneden'), disabled: index === count - 1, onSelect: () => update((d) => { const f = findAspect(d, aspect.id); if (f) moveItem(f.list, index, 1) }) },
+              ...(isSub ? [] : [{ label: t('domainEditor.onderdeelToevoegen'), onSelect: addSub }]),
               { label: isSub ? 'Onderdeel verwijderen' : 'Domein verwijderen', danger: true, separatorBefore: true, onSelect: remove },
             ]}
           />
@@ -104,13 +109,11 @@ export function DomainEditor({
       )}
 
       <div className="domain-actions">
-        <button type="button" className="link-btn" onClick={() => addPoint(aspect.id)}>
-          + Punt
-        </button>
+        <Button variant="link" onClick={() => addPoint(aspect.id)}>
+          {t('domainEditor.punt')}</Button>
         {!isSub && (
-          <button type="button" className="link-btn muted" onClick={addSub}>
-            + Onderdeel
-          </button>
+          <Button variant="link-muted" onClick={addSub}>
+            {t('domainEditor.onderdeel')}</Button>
         )}
       </div>
 
@@ -138,7 +141,7 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
       <div className="point-body">
         <RichText
           value={detail.content}
-          placeholder="Typ hier… (Enter voor een volgend punt)"
+          placeholder={t('domainEditor.typHierEnterVoorEen')}
           autoFocus={focusId === detail.id}
           onDone={() => focusId === detail.id && setFocusId(null)}
           onEnterAtEnd={() => addPoint(aspectId, '', index)}
@@ -149,28 +152,29 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
             {detail.sections.map((section) => (
               <div className="column" key={section.id}>
                 <div className="column-head">
-                  <input
+                  <TextField
+                    label={t('domainEditor.titelVanKolom')}
+                    labelHidden
+                    bare
+                    wrapperClassName="column-title-field"
                     className="column-title"
                     autoComplete="off"
                     value={section.title}
-                    aria-label="Titel van kolom"
                     onChange={(e) => {
                       const title = e.target.value
                       edit((d) => { const s = d.sections?.find((x) => x.id === section.id); if (s) s.title = title }, `col-${section.id}`)
                     }}
                   />
-                  <button
-                    type="button"
-                    className="icon-btn small"
-                    aria-label={`Kolom ${section.title} verwijderen`}
+                  <Button variant="icon" small
+                    aria-label={t('domainEditor.kolomVerwijderen', { titel: section.title })}
                     onClick={() => edit((d) => { d.sections = d.sections?.filter((x) => x.id !== section.id) })}
                   >
                     ×
-                  </button>
+                  </Button>
                 </div>
                 <RichText
                   value={section.content}
-                  placeholder="Inhoud…"
+                  placeholder={t('domainEditor.inhoud')}
                   onChange={(html) => edit((d) => { const s = d.sections?.find((x) => x.id === section.id); if (s) s.content = html }, `colc-${section.id}`)}
                 />
               </div>
@@ -180,17 +184,18 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
       </div>
       <Menu
         ariaLabel="Acties voor dit punt"
-        className="icon-btn point-menu"
+        variant="icon"
+        className="point-menu"
         label={<FiMoreHorizontal aria-hidden />}
         items={[
           ...(index > 0
             ? [{ label: sameRow ? 'Op een eigen rij zetten' : 'Naast vorige punt zetten', onSelect: () => edit((d) => { d.startNewRow = sameRow ? true : false }) }]
             : []),
-          { label: 'Kolom toevoegen', onSelect: () => edit((d) => { d.sections = [...(d.sections ?? []), newSection()] }) },
-          { label: 'Naar boven', disabled: index === 0, separatorBefore: true, onSelect: () => update((dr) => { const f = findAspect(dr, aspectId); if (f) moveItem(f.aspect.details, index, -1) }) },
-          { label: 'Naar beneden', disabled: index === count - 1, onSelect: () => update((dr) => { const f = findAspect(dr, aspectId); if (f) moveItem(f.aspect.details, index, 1) }) },
+          { label: t('domainEditor.kolomToevoegen'), onSelect: () => edit((d) => { d.sections = [...(d.sections ?? []), newSection()] }) },
+          { label: t('domainEditor.naarBoven'), disabled: index === 0, separatorBefore: true, onSelect: () => update((dr) => { const f = findAspect(dr, aspectId); if (f) moveItem(f.aspect.details, index, -1) }) },
+          { label: t('domainEditor.naarBeneden'), disabled: index === count - 1, onSelect: () => update((dr) => { const f = findAspect(dr, aspectId); if (f) moveItem(f.aspect.details, index, 1) }) },
           {
-            label: 'Verwijderen',
+            label: t('domainEditor.verwijderen'),
             danger: true,
             separatorBefore: true,
             onSelect: () => {

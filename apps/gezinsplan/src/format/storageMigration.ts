@@ -19,7 +19,7 @@
  * van JSON.parse citeert een stuk van het plan.
  */
 import { FormatError, isCryptoError, isFormatError, isUuid, type FormatErrorCode } from '@binnenzak/core'
-import { NotFoundError, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
+import { NotFoundError, type BackupRecord, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import { openEnvelopeValue, openLegacyPlan, type OpenedPlan, type ReadOptions } from './gezinsplan'
 
 /** Oude sleutels in localStorage. Sinds #11 alleen nog gelezen (eenmalig) en gewist. */
@@ -220,6 +220,37 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
 }
 
 /**
+ * Een mislukte migratie terugdraaien (#76): het record, de meta en de back-ups van déze poging
+ * verdwijnen weer, zodat de volgende start schoon opnieuw begint en localStorage de enige bron
+ * blijft. Best effort: elke stap faalt los van de andere.
+ * Waarom `delete` als terugval: de strikte `remove` van `commit` faalt (en draait dan ook de
+ * meta niet terug) als het record een andere etag heeft of al weg is. Zonder terugval bleef een
+ * record zonder `current` achter, waardoor de volgende `saveAtomic` op hetzelfde id een
+ * conflict gaf en de app blijvend "niet beschikbaar" bleek.
+ */
+async function rollbackMigration(
+  store: LocalStore,
+  ref: DocumentRef,
+  added: { text: string; reason: string }[],
+  before: ReadonlySet<number>,
+) {
+  const unset = { [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined }
+  await store
+    .commit({ remove: [{ id: ref.id, etag: ref.etag }], meta: unset })
+    .catch(async () => {
+      await store.delete(ref).catch(() => {})
+      await store.setMeta(unset).catch(() => {})
+    })
+  try {
+    for (const b of await store.listBackups()) {
+      if (!before.has(b.id) && added.some((a) => a.text === b.text && a.reason === b.reason)) await store.deleteBackup(b.id)
+    }
+  } catch {
+    // De dedupe bij de volgende start voorkomt dat het er meer worden.
+  }
+}
+
+/**
  * Bepaalt bij de start welk plan de app toont. Idempotent: na een geslaagde migratie staat de
  * marker, en leest een volgende start localStorage niet meer (restanten worden ongelezen gewist).
  *
@@ -257,6 +288,12 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
   const plan = planMigration(storage.getItem(DOCUMENT_KEY), storage.getItem(LEGACY_KEY), opts)
   const meta = { [MIGRATED_KEY]: true }
   let ref: DocumentRef | undefined
+  // Back-ups die al bestaan (een eerdere, teruggedraaide poging): niet nog eens toevoegen, zodat
+  // een herhaalde start geen kopieën opstapelt (#76). `before` dient om bij een terugdraaiing
+  // precies de back-ups van déze poging weer te verwijderen.
+  const existing = await store.listBackups().catch(() => [] as BackupRecord[])
+  const before = new Set(existing.map((b) => b.id))
+  plan.backups = plan.backups.filter((b) => !existing.some((e) => e.text === b.text && e.reason === b.reason))
   try {
     if (plan.primary) {
       const { text, id } = plan.primary
@@ -268,13 +305,7 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
       // Teruglezen vóór we localStorage wissen: pas als het er echt staat, mag het oude weg.
       const back = await store.open(ref).catch(() => null)
       if (back?.text !== text) {
-        // `remove` is strikt: staat het record er niet (meer), dan geeft dat een conflict. De
-        // marker moet dan toch weg, anders wist de volgende stap localStorage terwijl er niets
-        // bewaard is. Daarom als terugval alleen de meta terugzetten.
-        await store
-          .commit({ remove: [{ id: ref.id, etag: ref.etag }], meta: { [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined } })
-          .catch(() => store.setMeta({ [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined }))
-          .catch(() => {})
+        await rollbackMigration(store, ref, plan.backups, before)
         throw { name: 'ReadbackMismatch' }
       }
     } else {

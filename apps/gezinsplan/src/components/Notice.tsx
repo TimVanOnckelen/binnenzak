@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { t } from '../i18n'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { NoticeBar } from '@binnenzak/ui'
 import { NoticeContext, type NoticeApi, type NoticeInput, type NoticeTone } from './useNotice'
 
 // Meer meldingen tegelijk worden onleesbaar; de oudste valt weg.
@@ -17,14 +19,9 @@ interface ShownNotice extends NoticeInput {
 const isJumpShortcut = (e: globalThis.KeyboardEvent) =>
   e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyM'
 
-const TONE_LABEL: Record<NoticeTone, string> = { info: 'Info', warning: 'Let op', error: 'Fout' }
-
 /**
- * Eén melding. Alleen te sluiten door de gebruiker (WCAG 2.2.1: geen tijdslimiet).
- *
- * Geen eigen role: de melding wordt altijd in een live region van de provider gezet die al in
- * de DOM staat. Een role=status/alert-element dat al gevuld wordt toegevoegd, lezen schermlezers
- * niet betrouwbaar voor (WCAG 4.1.3).
+ * Eén melding: de weergave komt uit @binnenzak/ui (#14). Alleen te sluiten door de gebruiker
+ * (WCAG 2.2.1). De live regions en het focusbeheer zitten in NoticeProvider.
  */
 export function Notice({
   id,
@@ -41,29 +38,7 @@ export function Notice({
   actions?: NoticeInput['actions']
   onClose: () => void
 }) {
-  // Escape op de hele melding, niet alleen op de sluitknop: de knop is het enige focusbare
-  // element, maar zo blijft het werken als er later een link of actie bij komt.
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      e.stopPropagation()
-      onClose()
-    }
-  }
-  return (
-    <div className={`notice notice-${tone}`} data-notice-id={id} onKeyDown={onKeyDown}>
-      <span className="notice-tone">{TONE_LABEL[tone]}</span>
-      <span className="notice-text">{text}</span>
-      {[...(action ? [action] : []), ...(actions ?? [])].map((a) => (
-        <button key={a.label} type="button" className="link-btn inline notice-action" onClick={a.onSelect}>
-          {a.label}
-        </button>
-      ))}
-      <button type="button" className="icon-btn small" aria-label="Melding sluiten" onClick={onClose}>
-        ×
-      </button>
-    </div>
-  )
+  return <NoticeBar id={id} tone={tone} text={text} actions={[...(action ? [action] : []), ...(actions ?? [])]} onClose={onClose} />
 }
 
 export function NoticeProvider({ children }: { children: ReactNode }) {
@@ -188,7 +163,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
         {/* Alleen een benoemde landmark als er iets in staat: een lege "Meldingen" is ruis. */}
         <section
           className="notices"
-          aria-label={notices.length > 0 ? 'Meldingen' : undefined}
+          aria-label={notices.length > 0 ? t('notice.meldingen') : undefined}
           aria-keyshortcuts={notices.length > 0 ? 'Alt+Shift+M' : undefined}
           ref={regionRef}
         >

@@ -1,3 +1,4 @@
+import { t } from './i18n'
 import qrcode from 'qrcode-generator'
 import type { FamilyPlan, LifeAspect, Detail, DetailSection, PageOrientation, PageSize } from './types'
 import { COLORS } from './constants'
@@ -27,7 +28,7 @@ export function qrImage(text: string): string {
   qr.make()
   const src = qr.createDataURL(6, 4)
   // Escape the text: it ends up inside an attribute of HTML that is rendered as markup.
-  const alt = `QR-code: ${text}`.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  const alt = t('richText.qrAlt', { tekst: text }).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   return `<img src="${src}" alt="${alt}" />`
 }
 
@@ -55,19 +56,19 @@ export function newDetail(content = ''): Detail {
 }
 
 export function newSection(): DetailSection {
-  return { id: newId(), title: 'Nieuwe kolom', content: '' }
+  return { id: newId(), title: t('model.nieuweKolom'), content: '' }
 }
 
 /** Standard life domains offered when starting a plan. */
 export const STANDARD_DOMAINS = [
-  'School / Werk',
-  'Gezin & Vrienden',
-  'Gezondheid & Welzijn',
-  'Vrije tijd',
-  'Toekomst',
-  'Wonen',
-  'Financiën',
-  'Netwerk & Hulpverlening',
+  t('model.standaardDomein.1'),
+  t('model.standaardDomein.2'),
+  t('model.standaardDomein.3'),
+  t('model.standaardDomein.4'),
+  t('model.standaardDomein.5'),
+  t('model.standaardDomein.6'),
+  t('model.standaardDomein.7'),
+  t('model.standaardDomein.8'),
 ]
 
 export const nextColor = (plan: FamilyPlan): string => {
@@ -77,23 +78,23 @@ export const nextColor = (plan: FamilyPlan): string => {
 
 /** Guiding questions for the step-by-step mode. */
 export const GENERAL_QUESTIONS = [
-  'Wat gaat goed',
-  'Waar maken we ons zorgen over',
-  'Wat willen we bereiken',
-  'Wie kan helpen',
-  'Afspraken',
-  'Volgende stap',
+  t('model.algemeneVraag.1'),
+  t('model.algemeneVraag.2'),
+  t('model.algemeneVraag.3'),
+  t('model.algemeneVraag.4'),
+  t('model.algemeneVraag.5'),
+  t('model.algemeneVraag.6'),
 ]
 
 const DOMAIN_QUESTIONS: { match: RegExp; questions: string[] }[] = [
-  { match: /school|werk|studie|opleiding/i, questions: ['Huidige situatie', 'Sterke vakken', 'Moeilijke vakken', 'Aanwezigheid', 'Contactpersoon school'] },
-  { match: /gezin|familie|vriend/i, questions: ['Woont bij', 'Belangrijke personen', 'Contact met familie', 'Vrienden'] },
-  { match: /gezond|welzijn|zorg/i, questions: ['Lichamelijke gezondheid', 'Slaap & voeding', 'Hoe voelt de jongere zich', 'Betrokken hulpverlening'] },
-  { match: /hobby|vrije tijd|sport/i, questions: ["Hobby's", 'Sport of vereniging', 'Wat geeft energie'] },
-  { match: /toekomst|doel/i, questions: ['Dromen', 'Doelen', 'Wat is er nodig'] },
-  { match: /wonen|huis/i, questions: ['Woonsituatie', 'Wat moet er veranderen'] },
-  { match: /financ|geld/i, questions: ['Inkomen', 'Schulden', 'Budgetbegeleiding'] },
-  { match: /netwerk|hulpverlen/i, questions: ['Betrokken diensten', 'Contactpersonen', 'Steunfiguren'] },
+  { match: /school|werk|studie|opleiding/i, questions: [t('model.domeinVragen1.1'), t('model.domeinVragen1.2'), t('model.domeinVragen1.3'), t('model.domeinVragen1.4'), t('model.domeinVragen1.5')] },
+  { match: /gezin|familie|vriend/i, questions: [t('model.domeinVragen2.1'), t('model.domeinVragen2.2'), t('model.domeinVragen2.3'), t('model.domeinVragen2.4')] },
+  { match: /gezond|welzijn|zorg/i, questions: [t('model.domeinVragen3.1'), t('model.domeinVragen3.2'), t('model.domeinVragen3.3'), t('model.domeinVragen3.4')] },
+  { match: /hobby|vrije tijd|sport/i, questions: [t('model.domeinVragen4.1'), t('model.domeinVragen4.2'), t('model.domeinVragen4.3')] },
+  { match: /toekomst|doel/i, questions: [t('model.domeinVragen5.1'), t('model.domeinVragen5.2'), t('model.domeinVragen5.3')] },
+  { match: /wonen|huis/i, questions: [t('model.domeinVragen6.1'), t('model.domeinVragen6.2')] },
+  { match: /financ|geld/i, questions: [t('model.domeinVragen7.1'), t('model.domeinVragen7.2'), t('model.domeinVragen7.3')] },
+  { match: /netwerk|hulpverlen/i, questions: [t('model.domeinVragen8.1'), t('model.domeinVragen8.2'), t('model.domeinVragen8.3')] },
 ]
 
 export const questionsFor = (title: string): string[] => {
@@ -320,6 +321,7 @@ export function examplePlan(): FamilyPlan {
     '<strong>Welzijn:</strong> Over het algemeen goed, soms onzeker',
   ])
   gezondheid.details[2].sections = [
+    // eslint-disable-next-line binnenzak/geen-harde-teksten -- voorbeeldinhoud van het voorbeeldplan, geen interface-tekst (open punt in #15)
     { id: newId(), title: 'CAW', content: '<p>Ondersteuning voor mentaal welzijn en persoonlijke begeleiding.</p>' },
   ]
   const hobby = newAspect("Hobby's & Toekomst", COLORS[3], [

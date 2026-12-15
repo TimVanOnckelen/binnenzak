@@ -1,11 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { isFormatError, keyDatabaseName, type FormatErrorCode } from '@binnenzak/core'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { appendHistory, isFormatError, keyDatabaseName, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
+import { t } from './i18n'
+import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
 import { ConflictError, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import { getKeyring } from './keyring'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
 import { planBytes } from './planSize'
-import { APP_ID, newDocumentMeta, serializePlan, type DocumentMeta, type OpenedPlan } from './format/gezinsplan'
+import { BACKUP_SINCE_KEY } from './backupReminder'
+import {
+  APP_ID,
+  commentsOf,
+  historyOf,
+  mergeDocumentMeta,
+  newDocumentMeta,
+  serializePlan,
+  withCollaboration,
+  type DocumentMeta,
+  type OpenedPlan,
+} from './format/gezinsplan'
 import {
   CURRENT_KEY,
   DOCUMENT_KEY,
@@ -23,6 +36,23 @@ const HISTORY_LIMIT = 100
 // (e.g. typing in one field), instead of one step per keystroke.
 const COALESCE_MS = 1500
 const AUTOSAVE_MS = 600
+// Bewerkingen binnen dit venster, door dezelfde auteur, zijn één regel in de geschiedenis (#24).
+const EDIT_ENTRY_MS = 30 * 60 * 1000
+
+/**
+ * Noteert dat `by` het plan bewerkte. Alleen een vaste omschrijving, nooit inhoud (ADR-0001):
+ * een regel per bewerkingsronde, geen regel per toetsaanslag.
+ */
+function noteEdit(meta: DocumentMeta, by: string | null, now: Date): DocumentMeta {
+  const history = historyOf(meta)
+  const summary = t('geschiedenis.bewerkt')
+  const last = history[history.length - 1]
+  const at = now.toISOString()
+  if (last && last.by === by && last.summary === summary && now.getTime() - Date.parse(last.at) < EDIT_ENTRY_MS) {
+    return withCollaboration(meta, [...history.slice(0, -1), { ...last, at }], commentsOf(meta))
+  }
+  return withCollaboration(meta, appendHistory(history, { by, at, summary }), commentsOf(meta))
+}
 
 /** A plan plus what the file format keeps around it (envelope fields, unknown fields). */
 interface Doc {
@@ -62,10 +92,11 @@ interface History {
 }
 
 /**
- * Every key this app still writes to localStorage: only settings, never content (#11). Listed in
- * the cookie statement.
+ * Every key this app still writes to localStorage: only settings, one timestamp for the backup
+ * reminder (#17) and the license token (#19, only with an organisation sign-in, never in the
+ * mode `shared`), never content (#11). Listed in the cookie statement. Wiping removes them all.
  */
-export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation']
+export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation', BACKUP_SINCE_KEY, LICENSE_TOKEN_KEY]
 /**
  * IndexedDB databases of this app: the plan itself, and (#12) the device key that encrypts it.
  * Listed in the cookie statement, and wiped in the shared-device mode.
@@ -118,7 +149,20 @@ function measure(doc: Doc): number {
 
 export type StoreStatus = 'loading' | 'ready'
 
-export function usePlanStore(store: LocalStore = getDefaultStore(), storage: StorageLike = getLocalStorage()) {
+export interface PlanStoreOptions {
+  /**
+   * Licentie in `readonly` (#19, B-15): bewerken, ongedaan maken en opmerkingen uit; openen,
+   * bewaren als bestand en exporteren blijven. Los van `readOnly` (een bestand uit een nieuwere
+   * versie), want die twee mogen verschillende dingen: zie spec licentietoken §5.2.
+   */
+  licenseReadOnly?: boolean
+}
+
+export function usePlanStore(
+  store: LocalStore = getDefaultStore(),
+  storage: StorageLike = getLocalStorage(),
+  { licenseReadOnly = false }: PlanStoreOptions = {},
+) {
   // Waarom eerst 'loading': de start is asynchroon. Een bewerkbare editor vóór het laden zou een
   // leeg plan laten bewaren dat het bewaarde plan overschrijft. Tot 'ready' weigert de store elke
   // wijziging en staat de autosave uit.
@@ -138,6 +182,18 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
   const [removedImages, setRemovedImages] = useState(0)
   const [recovered, setRecovered] = useState<Recovered[]>([])
   const lastKey = useRef<{ key: string; at: number } | null>(null)
+  // Naam van wie nu bewerkt. Het veld zelf onthouden we niet tussen sessies (op een gedeeld
+  // toestel zou de volgende gebruiker anders met de naam van de vorige werken, ADR-0007). Let op:
+  // de naam komt wel als `by` in history[] en comments[] van het document, en dat document
+  // bewaart de autosave in IndexedDB (behalve in de modus `shared`). De UI zegt dat ook zo.
+  // Zodra aanmelden bestaat, komt ze uit het M365- of Google-account (architectuur §6.4).
+  const [author, setAuthorState] = useState<string | null>(null)
+  const authorRef = useRef<string | null>(null)
+  const setAuthor = useCallback((name: string) => {
+    const clean = name.trim().slice(0, 100)
+    authorRef.current = clean || null
+    setAuthorState(authorRef.current)
+  }, [])
 
   /** The stored record of the current document (with the etag of the last open or save). */
   const currentRef = useRef<DocumentRef | null>(null)
@@ -156,6 +212,18 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     readOnlyRef.current = next
     setReadOnly(next)
   }, [])
+
+  // Synchroon gespiegeld, zodat een wijziging die een editor nog stuurt, meteen geweigerd wordt.
+  // Waarom useLayoutEffect: vóór de browser tekent en vóór elke gebruikersinvoer.
+  const licenseReadOnlyRef = useRef(licenseReadOnly)
+  useLayoutEffect(() => {
+    licenseReadOnlyRef.current = licenseReadOnly
+  }, [licenseReadOnly])
+  /** Bewerken mag niet: tijdens laden, bij een nieuwer bestand, of bij een licentie in alleen-lezen. */
+  const editBlocked = useCallback(
+    () => readOnlyRef.current !== null || licenseReadOnlyRef.current || statusRef.current !== 'ready',
+    [],
+  )
 
   // Asynchronous start: migrate from localStorage once, then open the current document.
   useEffect(() => {
@@ -223,8 +291,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
 
   /** Applies `recipe` to a deep copy of the plan. Never mutates the current state. No-op while read-only or loading. */
   const update = useCallback((recipe: (draft: FamilyPlan) => void, key?: string) => {
-    // Read-only means read-only: also when an editor would still send a change (spec §4).
-    if (readOnlyRef.current || statusRef.current !== 'ready') return
+    // Read-only means read-only: also when an editor would still send a change (spec §4, #19).
+    if (editBlocked()) return
     setHistory((h) => {
       const draft = structuredClone(h.present.plan)
       recipe(draft)
@@ -234,11 +302,78 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
       lastKey.current = key ? { key, at: now } : null
       return {
         past: coalesce ? h.past : [...h.past, h.present].slice(-HISTORY_LIMIT),
-        present: { plan: draft, meta: h.present.meta, fromEncryptedFile: h.present.fromEncryptedFile },
+        present: { plan: draft, meta: noteEdit(h.present.meta, authorRef.current, draft.updatedAt), fromEncryptedFile: h.present.fromEncryptedFile },
         future: [],
       }
     })
-  }, [])
+  }, [editBlocked])
+
+  /** Past opmerkingen en geschiedenis aan, als één (ongedaan te maken) stap. Niet tijdens laden of alleen-lezen. */
+  const changeCollaboration = useCallback((recipe: (meta: DocumentMeta, now: Date) => DocumentMeta) => {
+    if (editBlocked()) return
+    lastKey.current = null
+    setHistory((h) => {
+      const now = new Date()
+      return {
+        past: [...h.past, h.present].slice(-HISTORY_LIMIT),
+        // fromEncryptedFile blijft staan: een opmerking plaatsen maakt van een plan uit een
+        // versleuteld bestand geen gewoon plan (#12 §4.1, geen stille klare kopie).
+        present: {
+          plan: { ...h.present.plan, updatedAt: now },
+          meta: recipe(h.present.meta, now),
+          fromEncryptedFile: h.present.fromEncryptedFile,
+        },
+        future: [],
+      }
+    })
+  }, [editBlocked])
+
+  /** Een opmerking bij één onderdeel van het plan. Lege tekst wordt genegeerd. */
+  const addComment = useCallback((nodeId: string, text: string) => {
+    const clean = text.trim()
+    if (!clean) return
+    changeCollaboration((meta, now) => {
+      const by = authorRef.current
+      const at = now.toISOString()
+      const comment = newComment({ nodeId, by, at, text: clean }, randomId)
+      return withCollaboration(
+        meta,
+        appendHistory(historyOf(meta), { by, at, summary: t('geschiedenis.opmerkingGeplaatst') }),
+        [...commentsOf(meta), comment],
+      )
+    })
+  }, [changeCollaboration])
+
+  const resolveComment = useCallback((id: string, resolved: boolean) => {
+    changeCollaboration((meta, now) => {
+      const by = authorRef.current
+      const summary = t(resolved ? 'geschiedenis.opmerkingOpgelost' : 'geschiedenis.opmerkingHeropend')
+      return withCollaboration(
+        meta,
+        appendHistory(historyOf(meta), { by, at: now.toISOString(), summary }),
+        setCommentResolved(commentsOf(meta), id, resolved, now.toISOString()),
+      )
+    })
+  }, [changeCollaboration])
+
+  /**
+   * Verwijdert een opmerking, ook uit het bestand (dataminimalisatie, ADR-0001). Ongedaan maken kan.
+   * Er blijft een grafsteen zonder tekst of naam, zodat de tekst niet terugkomt als een oudere
+   * kopie van hetzelfde document opent terwijl deze versie nog open staat en dus samengevoegd
+   * wordt (#93). Waarom de UI niet meer belooft: opent een oudere kopie zonder dat deze versie
+   * open staat (ander plan ertussen, of modus `shared` zonder autosave), dan wordt er niets
+   * samengevoegd en staat de tekst er weer. De oudere kopie zelf bevat de tekst ook nog. De
+   * bevestigingstekst zegt dat daarom eerlijk (ADR-0001, ADR-0007).
+   */
+  const deleteComment = useCallback((id: string) => {
+    changeCollaboration((meta, now) =>
+      withCollaboration(
+        meta,
+        appendHistory(historyOf(meta), { by: authorRef.current, at: now.toISOString(), summary: t('geschiedenis.opmerkingVerwijderd') }),
+        removeComment(commentsOf(meta), id, now.toISOString()),
+      ),
+    )
+  }, [changeCollaboration])
 
   /**
    * Replaces the whole plan (open file, new plan, example). Undoable. Without `meta` it is a new
@@ -246,16 +381,34 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
    * Leaves read-only mode. Ignored while loading: the loaded plan would overwrite it.
    * `fromEncryptedFile`: the plan came from an encrypted file (#12, §4.1); every other replace
    * (plain file, new plan, example) clears that flag, also for the same document id.
+   *
+   * Opent een bestand met hetzelfde document-id als het lopende plan, dan is het een andere
+   * versie van hetzelfde document (bv. de kopie van een collega). Waarom samenvoegen: anders
+   * verdwijnen de opmerkingen en geschiedenis van de versie die nu open staat (#24, ADR-0006
+   * laag 1). Alleen die twee lijsten worden samengevoegd, en dat is puur toevoegen. De inhoud
+   * van het plan komt uit het geopende bestand, zoals voorheen; kiezen tussen twee versies van de
+   * inhoud hoort bij het samenvoegscherm (laag 2) en niet bij dit issue. Ongedaan maken brengt de
+   * vorige toestand volledig terug.
    */
   const replace = useCallback((plan: FamilyPlan, meta?: DocumentMeta, opts?: { fromEncryptedFile?: boolean }) => {
     if (statusRef.current !== 'ready') return
+    // Licentie in alleen-lezen (#19): een bestand openen (met `meta`) mag altijd, een nieuw of
+    // voorbeeldplan maken (zonder `meta`) is bewerken.
+    if (meta === undefined && licenseReadOnlyRef.current) return
     lastKey.current = null
     setReadOnlyBoth(null)
-    setHistory((h) => ({
-      past: [...h.past, h.present].slice(-HISTORY_LIMIT),
-      present: { plan: normalizePlan(plan), meta: meta ?? newDocumentMeta(), fromEncryptedFile: opts?.fromEncryptedFile === true },
-      future: [],
-    }))
+    setHistory((h) => {
+      const sameDocument = meta !== undefined && plan.id === h.present.plan.id
+      return {
+        past: [...h.past, h.present].slice(-HISTORY_LIMIT),
+        present: {
+          plan: normalizePlan(plan),
+          meta: meta === undefined ? newDocumentMeta() : sameDocument ? mergeDocumentMeta(meta, h.present.meta) : meta,
+          fromEncryptedFile: opts?.fromEncryptedFile === true,
+        },
+        future: [],
+      }
+    })
   }, [setReadOnlyBoth])
 
   /** Shows a plan from a newer version without making it editable, and without saving it. */
@@ -323,6 +476,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
       if (error instanceof ConflictError) {
         // Een ander tabblad bewaarde dit plan (of verving het). Overschrijven zou zijn werk
         // wissen; zelf samenvoegen doen we niet (ADR-0006). Herladen beslist de gebruiker.
+        // Ook de opmerkingen en de geschiedenis worden hier dus niet samengevoegd: dat hoort bij
+        // het samenvoegscherm (#23, zie #93).
         stopped.current = true
         pending.current = null
         setConflict(true)
@@ -348,6 +503,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
 
   /** Forgets everything: IndexedDB, localStorage leftovers, undo history and the current plan. */
   const wipe = useCallback(async (): Promise<void> => {
+    // De licentiecache in het geheugen moet ook stoppen met bewaren (license.ts).
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('binnenzak:gewist'))
     for (const k of [DOCUMENT_KEY, LEGACY_KEY, ...LOCAL_STORAGE_KEYS]) {
       try {
         storage.removeItem(k)
@@ -376,27 +533,39 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     // After a save that may still be running: otherwise it would write the plan back.
     const run = queue.current.then(() => store.clear())
     queue.current = run.catch(() => {})
-    await run
+    // Waarom alleen NotSupportedError ingeslikt wordt (#76, ADR-0007): dan heeft deze browser
+    // helemaal geen IndexedDB, dus er kan daar ook niets staan. De toestand `unavailable` zegt
+    // dat niet: die volgt ook uit een tijdelijke fout (geblokkeerde upgrade, UnknownError na een
+    // crash, een mislukte readback) terwijl een plan en back-ups nog in IndexedDB staan. Elke
+    // andere fout gaat dus door naar de aanroeper, die "wissen mislukt" meldt in plaats van een
+    // vals "alles gewist" op een gedeeld toestel. localStorage is hierboven al gewist.
+    await run.catch((error: unknown) => {
+      if (errorName(error) !== 'NotSupportedError') throw error
+    })
   }, [store, storage, setReadOnlyBoth])
 
   const undo = useCallback(() => {
-    if (readOnlyRef.current || statusRef.current !== 'ready') return
+    if (editBlocked()) return
     lastKey.current = null
     setHistory((h) =>
       h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h,
     )
-  }, [])
+  }, [editBlocked])
 
   const redo = useCallback(() => {
-    if (readOnlyRef.current || statusRef.current !== 'ready') return
+    if (editBlocked()) return
     lastKey.current = null
     setHistory((h) =>
       h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h,
     )
-  }, [])
+  }, [editBlocked])
 
   /** The current plan as a `.binnenzak` file (sanitized). Throws a FormatError when it cannot. */
-  const fileText = useCallback(() => serializePlan(history.present.plan, history.present.meta), [history.present])
+  const fileText = useCallback(
+    (opts: { withoutComments?: boolean } = {}) =>
+      serializePlan(history.present.plan, history.present.meta, { withoutCollaboration: opts.withoutComments }),
+    [history.present],
+  )
 
   /**
    * Verwijdert een back-up uit IndexedDB, nadat de gebruiker ze bewaarde of niet meer nodig heeft.
@@ -434,6 +603,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
      */
     fromEncryptedFile: history.present.fromEncryptedFile === true,
     readOnly: readOnly !== null,
+    /** Licentie in alleen-lezen (#19): bewerken uit, openen en exporteren aan. */
+    licenseReadOnly,
     /** Set when autosave is off for this session, with the reason (a FormatError code). */
     autosaveBlocked: blocked,
     /** Another tab changed this plan: autosave is off until the user reloads. */
@@ -441,6 +612,17 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     /** IndexedDB cannot be used (error name): autosave is off this session. */
     storageUnavailable: unavailable,
     update,
+    /** Opmerkingen en geschiedenis van het eigen document (#24). */
+    /** Envelopvelden van het eigen document (voor tests en samenvoegen). */
+    documentMeta: history.present.meta,
+    // Grafstenen van verwijderde opmerkingen blijven in het bestand, maar niet op het scherm.
+    comments: visibleComments(commentsOf(history.present.meta)),
+    fileHistory: historyOf(history.present.meta),
+    author,
+    setAuthor,
+    addComment,
+    resolveComment,
+    deleteComment,
     replace,
     openReadOnly,
     closeReadOnly,
@@ -448,8 +630,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     undo,
     redo,
     fileText,
-    canUndo: !readOnly && history.past.length > 0,
-    canRedo: !readOnly && history.future.length > 0,
+    canUndo: !readOnly && !licenseReadOnly && history.past.length > 0,
+    canRedo: !readOnly && !licenseReadOnly && history.future.length > 0,
     savedAt,
     /** Images removed from the stored plan while loading it (external URLs), for a one-time notice. */
     loadRemovedImages: removedImages,

@@ -22,7 +22,10 @@
 | **Scaleway** (Scaleway SAS, FR, Iliad-groep) | Terugval voor de app en de licentie-API | idem | ⏳ | ⏳ | ⏳ (Paris en Amsterdam) | ⏳ | ⏳ | **Terugval** |
 | **Vimexx** (NL) | Domeinregistrar voor `binnenzak.be` en andere domeinen | WHOIS-gegevens (die van ons) | ⏳ Nederlandse onderneming. Eigendomsstructuur nakijken | ⏳ | – | – | ⏳ algemene voorwaarden en verwerkersovereenkomst | **Gekozen** (2026-12-14) ([#34](https://github.com/TimVanOnckelen/binnenzak/issues/34)) |
 | **Vimexx** (NL) | DNS voor onze domeinen. `app.` en later `api.` verwijzen via een CNAME naar Bunny | DNS-opvragingen (meestal van resolvers, niet van eindgebruikers) | ⏳ | ⏳ | ⏳ waar staan de nameservers? | ⏳ | ⏳ | **Gekozen** (2026-12-14). Geen Bunny DNS, waardoor vraag 3 aan Bunny voor DNS vervalt |
-| Facturatie en mail | Facturen en contact met organisaties | Gegevens van de klantorganisaties | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Nog te kiezen |
+| **Mailgun** (Sinch AB, SE; dienst door Mailgun Technologies, Inc., VS) | Kandidaat voor de staffelmails (ADR-0013), voorkeur van de PO | E-mailadressen en namen van de facturatiecontacten, de inhoud van de mail | ⏳ Sinch AB (SE) | ⏳ **Waarschijnlijk niet voldaan:** de dienst wordt uitgebaat door een Amerikaanse entiteit. Schriftelijk laten bevestigen | ⏳ EU-regio (DE en BE) | ⏳ | ⏳ welke entiteit is de contractpartij? | Kandidaat |
+| **Scaleway Transactional Email** (FR) | Terugval voor de staffelmails | idem | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Kandidaat |
+| **Brevo** (FR) | Alternatief voor de staffelmails | idem | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Kandidaat |
+| Facturatie (boekhouding) | Facturen en betalingen van organisaties | Gegevens van de klantorganisaties | ⏳ | ⏳ | ⏳ | ⏳ | ⏳ | Nog te kiezen |
 
 ### Vragen aan Bunny.net (Q-03)
 
@@ -46,6 +49,22 @@ Vraag schriftelijk na, bij voorkeur als bijlage bij de verwerkersovereenkomst:
 | Headers | CSP en security-headers als **Edge Rules** in de Pull Zone, manueel aangemaakt volgens [`docs/hosting/bunny.md`](../hosting/bunny.md). Enige bron: `hosting/security-headers.json`. Na elke deploy vergelijkt CI de live headers ermee. De build zet dezelfde CSP (zonder `frame-ancestors`) ook als meta-tag, als tweede laag als een Edge Rule ontbreekt ([#2](https://github.com/TimVanOnckelen/binnenzak/issues/2)) |
 | Cache | `index.html` en `/`: `no-cache`. `/assets/*` (gehashte namen): een jaar, `immutable`. De rest: 5 minuten. Geen purge vanuit CI (geen API-sleutel) |
 | Deploy | `.github/workflows/deploy.yml`, alleen vanaf `main` (controle in de workflow, afgedwongen door de environment `production` beperkt tot `main`), upload met `curl` naar de Storage API (geen action van een derde) |
+
+### Configuratie van de licentie-API (voorstel, [#18](https://github.com/TimVanOnckelen/binnenzak/issues/18), nog niet ingesteld)
+
+Spec: [`licentie-api.md`](licentie-api.md) §8 en §9. Setup en sleutelbeheer: [`services/license-api/README.md`](../../services/license-api/README.md). Niets hiervan gaat live zolang de repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` niet exact `ja` is. De PO zet die pas als Bunny **alle** vragen hierboven (1 tot 5) schriftelijk positief beantwoord heeft en de rij van Bunny in de tabel *Leveranciers die gegevens of uitgeleverde code verwerken* voor **E1 tot en met E5** ✅ toont, en deze tabel dat bevestigt. Waarom de volledige toets: de API verwerkt licentiegegevens (tenant-ID's en pseudonieme `oid`'s), dus een gedocumenteerde uitzondering is uitgesloten (ADR-0010, regel 3).
+
+| Onderdeel | Instelling |
+|---|---|
+| Rol | Licentie-API (controlevlak, ADR-0005) als **Edge Script** met **Bunny Database**. Ziet: tenant-ID's en pseudonieme gebruikers-ID's (Entra `oid`), seats, abonnementen en een audit-log. **Geen** namen, e-mailadressen, inhoud of IP-adressen in de database (spec §5.2); het IP komt wel binnen als deel van het request (zie Logging) |
+| Edge Scripting | ⏳ uitvoering in de EU/EER (vraag 3). ⏳ wat de runtime zelf logt, waar en hoe lang (vraag 4). ⏳ of `eval` toegelaten is (spec open vraag 6; de API gebruikt het niet) |
+| Bunny Database | ⏳ algemene beschikbaarheid, clientprotocol, `STRICT` en `ON CONFLICT … DO UPDATE`, opslag in de EU/EER (vraag 3, spec open vraag 3). Tot dan bestaat er geen databaseclient in de code en geeft de API 503. Terugval: Scaleway, met dezelfde repository-interface |
+| Pull Zone | Een aparte Pull Zone voor `api.binnenzak.be` → Edge Script. **Routingfilter EU/EER**, logging **uit** (zoals voor de app, B-23), HTTPS geforceerd. Geen Edge Rules nodig: de API zet haar eigen headers (spec §2) |
+| Domein | `api.binnenzak.be` → CNAME bij Vimexx. ⏳ Het TLS-certificaat komt, zoals bij de app, van Let's Encrypt via Bunny: de uitzondering hieronder noemt alleen `app.binnenzak.be` en moet door de PO uitgebreid worden |
+| Secrets in het Edge Script | `LICENSE_SIGNING_JWK`, `LOG_PEPPER`, `DATABASE_URL`, `DATABASE_TOKEN`. Variabelen: `ENTRA_AUDIENCE`, `ALLOWED_ORIGINS`. Manueel ingesteld, **nooit** in CI of in de repo |
+| Netwerk vanuit de API | Alleen `login.microsoftonline.com` (publieke JWKS van Entra) en de database. CI controleert de bundel op andere domeinen |
+| Toegang vanuit CI | Secret `BUNNY_LICENSE_API_DEPLOY_KEY` (environment `license-api-production`, beperkt tot `main`), alleen om de code van het script te uploaden en te publiceren. ⏳ Bestaat er een sleutel die alleen dit ene script kan bijwerken (spec open vraag 4)? Zo niet, dan is het een account-API-sleutel, die ook de Pull Zones kan wijzigen. Dat verruimt "de deploy-secrets zijn beperkt tot de upload" bij GitHub hieronder, en vraagt eerst een beslissing van de PO |
+| Deploy en rollback | `.github/workflows/deploy-license-api.yml`, alleen vanaf `main`, achter de poort. Rollback naar een eerdere commit op `main` via `workflow_dispatch`; automatische rollback als de smoketest faalt |
 
 ## Gedocumenteerde uitzonderingen
 

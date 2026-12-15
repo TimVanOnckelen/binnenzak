@@ -1,5 +1,10 @@
 import qrcode from "qrcode-generator";
+import { allTranslations, t } from "../i18n";
 import type { FamilyPlan, LifeAspect, Detail, DetailSection } from "../types";
+
+/** Een waarde veilig in een HTML-attribuut zetten: de sanitizer is niet de enige verdediging (ADR-0001). */
+const escapeAttr = (v: string): string =>
+  v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
 export interface DSLParseError {
   line: number;
@@ -87,6 +92,42 @@ function extractTables(
   return { text, tables };
 }
 
+/**
+ * Alt-tekst van een QR-code (via t()). Bij het bewaren wordt ze herkend aan het voorvoegsel van
+ * elke geregistreerde taal en aan de oude nl-BE-vorm, ook als het plan in een andere taal gemaakt werd.
+ */
+export const qrAlt = (text: string) => t("richText.qrAlt", { tekst: text });
+const QR_ALT_LEGACY = /^QR-code:\s*(.+)$/;
+const qrAltMatch = (alt: string) => {
+  for (const sjabloon of allTranslations("richText.qrAlt", { tekst: "\u0000" })) {
+    const prefix = sjabloon.split("\u0000")[0];
+    if (prefix && alt.startsWith(prefix) && alt.length > prefix.length) return [alt, alt.slice(prefix.length).trim()];
+  }
+  return alt.match(QR_ALT_LEGACY);
+};
+
+/**
+ * Bouwt de alt-tekst van een QR-code bij het tonen opnieuw op in de actieve taal. In het plan staat
+ * de tekst van het moment van aanmaken (en dus de taal van toen); zo volgt ze een taalwissel.
+ * Andere afbeeldingen blijven ongemoeid.
+ */
+export function localizeQrAlts(html: string): string {
+  if (!html.includes("<img")) return html;
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  let changed = false;
+  template.content.querySelectorAll("img[alt]").forEach((img) => {
+    const match = qrAltMatch(img.getAttribute("alt") ?? "");
+    if (!match) return;
+    const alt = qrAlt(match[1]);
+    if (alt !== img.getAttribute("alt")) {
+      img.setAttribute("alt", alt);
+      changed = true;
+    }
+  });
+  return changed ? template.innerHTML : html;
+}
+
 function serializeDetail(detail: Detail): string {
   let dsl = "";
   const { text: withoutImages, images } = extractImages(detail.content);
@@ -97,7 +138,7 @@ function serializeDetail(detail: Detail): string {
   dsl += `${prefix} ${plainText}\n`;
 
   images.forEach((image) => {
-    const qrMatch = image.alt.match(/^QR-code:\s*(.+)$/);
+    const qrMatch = qrAltMatch(image.alt);
     if (qrMatch) {
       dsl += `  [qr: ${qrMatch[1]}]\n`;
     } else {
@@ -252,7 +293,7 @@ export function dslToPlan(dsl: string): {
         qr.addData(qrText);
         qr.make();
         const src = qr.createDataURL(6, 4);
-        currentDetail.content += `<img src="${src}" alt="QR-code: ${qrText}" />`;
+        currentDetail.content += `<img src="${escapeAttr(src)}" alt="${escapeAttr(qrAlt(qrText))}" />`;
       }
       continue;
     }

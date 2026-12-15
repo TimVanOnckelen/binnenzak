@@ -9,16 +9,16 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { isCryptoError, type CryptoErrorCode } from '@binnenzak/core'
-import { CRYPTO_ERROR_TEXT } from '../format/gezinsplan'
+import { cryptoErrorText } from '../format/gezinsplan'
 import {
-  TEXT_UNLOCK_BUSY,
-  TEXT_UNLOCK_BUTTON,
-  TEXT_UNLOCK_INTRO,
-  TEXT_UNLOCK_LOST,
-  TEXT_UNLOCK_LOST_INTRO,
-  TEXT_UNLOCK_START_OVER,
-  TEXT_UNLOCK_START_OVER_CONFIRM,
-  TEXT_UNLOCK_TITLE,
+  textUnlockBusy,
+  textUnlockButton,
+  textUnlockIntro,
+  textUnlockLost,
+  textUnlockLostIntro,
+  textUnlockStartOver,
+  textUnlockStartOverConfirm,
+  textUnlockTitle,
 } from './texts'
 
 export interface UnlockScreenProps {
@@ -54,7 +54,7 @@ export function UnlockScreen({ onUnlock, onStartOver }: UnlockScreenProps) {
   }
 
   const startOver = () => {
-    if (!window.confirm(TEXT_UNLOCK_START_OVER_CONFIRM)) return
+    if (!window.confirm(textUnlockStartOverConfirm())) return
     setBusy(true)
     onStartOver().then(
       () => window.location.reload(),
@@ -67,26 +67,26 @@ export function UnlockScreen({ onUnlock, onStartOver }: UnlockScreenProps) {
 
   return (
     <main className="unlock-screen" aria-labelledby="unlock-title">
-      <h1 id="unlock-title">{TEXT_UNLOCK_TITLE}</h1>
-      <p>{TEXT_UNLOCK_INTRO}</p>
+      <h1 id="unlock-title">{textUnlockTitle()}</h1>
+      <p>{textUnlockIntro()}</p>
       <button ref={button} type="button" className="btn btn-ink" onClick={unlock} disabled={busy}>
-        {TEXT_UNLOCK_BUTTON}
+        {textUnlockButton()}
       </button>
-      <p role="status" aria-live="polite" className="small">{busy ? TEXT_UNLOCK_BUSY : ''}</p>
+      <p role="status" aria-live="polite" className="small">{busy ? textUnlockBusy() : ''}</p>
       {error && (
         <p role="alert" className="passphrase-error">
-          {error === 'onbekend' ? CRYPTO_ERROR_TEXT['passkey-geannuleerd'] : CRYPTO_ERROR_TEXT[error]}
+          {error === 'onbekend' ? cryptoErrorText('passkey-geannuleerd') : cryptoErrorText(error)}
         </p>
       )}
       <h2>
         <button type="button" className="link-btn" aria-expanded={lost} aria-controls="unlock-lost" onClick={() => setLost((v) => !v)}>
-          {TEXT_UNLOCK_LOST}
+          {textUnlockLost()}
         </button>
       </h2>
       <div id="unlock-lost" hidden={!lost}>
-        <p>{TEXT_UNLOCK_LOST_INTRO}</p>
+        <p>{textUnlockLostIntro()}</p>
         <button type="button" className="btn btn-danger" onClick={startOver} disabled={busy}>
-          {TEXT_UNLOCK_START_OVER}
+          {textUnlockStartOver()}
         </button>
       </div>
     </main>

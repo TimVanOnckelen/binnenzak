@@ -230,7 +230,17 @@ test('zonder CSP-header draait een ingevoegd inline script nog altijd niet', asy
 
 for (const [knop, controle] of [
   ['Exporteren als PNG', (b: Buffer) => expect([...b.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
-  ['Exporteren als SVG', (b: Buffer) => expect(b.toString('utf8', 0, 200)).toMatch(/^<svg/)],
+  [
+    'Exporteren als SVG',
+    (b: Buffer) => {
+      const svg = b.toString('utf8')
+      expect(svg.slice(0, 200)).toMatch(/^<svg/)
+      // Het lettertype zit ingebed (#14) en er staat geen enkele externe of relatieve url() in
+      // het bestand: wie de SVG opent, maakt geen contact met een server (ADR-0001).
+      expect(svg).toMatch(/@font-face[^}]*url\(["']?data:font\//)
+      expect(svg).not.toMatch(/url\(\s*["']?(?!data:|#)/)
+    },
+  ],
 ] as const) {
   test(`${knop} werkt met de CSP aan, ook met een ingebedde afbeelding`, async ({ page }) => {
     const teller = await telExterneRequests(page)

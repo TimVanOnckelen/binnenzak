@@ -236,6 +236,64 @@ describe.each(stores)('§11.11 eenmalige migratie van localStorage naar %s', (_l
   })
 })
 
+describe.each(stores)('#76: een mislukte migratie in %s laat niets achter en herhaalt zich niet', (_label, make) => {
+  const mismatch = (store: LocalStore) =>
+    vi.spyOn(store, 'open').mockResolvedValueOnce({ ref: { connector: store.id, id: 'x', name: '', etag: 'x' }, text: 'anders' })
+
+  it('ReadbackMismatch met back-ups: ook de back-ups van die poging gaan terug, en de herhaling slaagt met precies één kopie', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    storage.setItem(LEGACY_KEY, LEGACY)
+    const store = make()
+    const spy = mismatch(store)
+    expect((await startFromStores(storage, store, opts)).kind).toBe('unavailable')
+    expect(await store.listBackups()).toEqual([])
+    expect(await store.list()).toEqual([])
+    expect(storage.data.size).toBe(2)
+    spy.mockRestore()
+    const again = await startFromStores(storage, store, opts)
+    expect(again.kind).toBe('loaded')
+    expect(await store.listBackups()).toHaveLength(1)
+    expect(storage.data.size).toBe(0)
+  })
+
+  it('terugdraaien mislukt: een volgende start voegt geen kopieën toe', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(LEGACY_KEY, `{"kapot": "${SECRET}"`)
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    // De terugdraaiing zelf faalt helemaal: back-ups blijven staan.
+    const spy = mismatch(store)
+    vi.spyOn(store, 'commit').mockRejectedValue(new Error('stuk'))
+    vi.spyOn(store, 'delete').mockRejectedValue(new Error('stuk'))
+    vi.spyOn(store, 'deleteBackup').mockRejectedValue(new Error('stuk'))
+    await startFromStores(storage, store, opts)
+    spy.mockRestore()
+    vi.restoreAllMocks()
+    log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    for (let i = 0; i < 3; i++) {
+      mismatch(store)
+      await startFromStores(storage, store, opts)
+    }
+    expect((await store.listBackups()).length).toBeLessThanOrEqual(1)
+  })
+
+  it('de strikte remove faalt bij het terugdraaien: het record verdwijnt toch, en er blijft geen record zonder current', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    const spy = mismatch(store)
+    vi.spyOn(store, 'commit').mockRejectedValueOnce(new Error('conflict'))
+    expect((await startFromStores(storage, store, opts)).kind).toBe('unavailable')
+    expect(await store.list()).toEqual([])
+    expect(await store.getMeta(CURRENT_KEY)).toBeUndefined()
+    expect(await store.getMeta(MIGRATED_KEY)).toBeUndefined()
+    spy.mockRestore()
+    expect((await startFromStores(storage, store, opts)).kind).toBe('loaded')
+    expect(storage.data.size).toBe(0)
+  })
+})
+
 describe.each(stores)('start: het bewaarde document in %s (opvolgpunt #10/PR #72)', (_label, make) => {
   async function withCurrent(text: string) {
     const store = make()

@@ -84,7 +84,8 @@ test('een plan blijft na herladen bewaard, in IndexedDB en niet in localStorage'
   await voorbeeldMetNaam(page, 'Testkind')
   await page.reload()
   await expect(naamVeld(page)).toHaveValue('Testkind')
-  expect(await localStorageSleutels(page)).toEqual([])
+  // Alleen het tijdstip van de back-upherinnering (#17), nooit inhoud.
+  expect(await localStorageSleutels(page)).toEqual(['gezinsplan_backup_since'])
   const databases = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
   // #12: het plan, en apart de sleutel van dit toestel.
   expect(databases.sort()).toEqual(['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels'])
@@ -106,7 +107,7 @@ test('de pagina-instellingen blijven als enige in localStorage', async ({ page }
   await page.getByRole('combobox', { name: 'Papierformaat' }).selectOption('A3')
   await bestand(page, 'Voorbeeldplan laden')
   await expect.poll(() => bewaardeNaam(page)).toBe('Sam')
-  expect((await localStorageSleutels(page)).sort()).toEqual(['gezinsplan_page_orientation', 'gezinsplan_page_size'])
+  expect((await localStorageSleutels(page)).sort()).toEqual(['gezinsplan_backup_since', 'gezinsplan_page_orientation', 'gezinsplan_page_size'])
 })
 
 test('wissen haalt het plan ook uit IndexedDB', async ({ page }) => {
@@ -154,9 +155,16 @@ const aantalKopieen = (page: Page) =>
   )
 
 test('een kopie van een onleesbaar plan blijft gemeld tot ze verwijderd is, en de focus valt niet op <body>', async ({ page }) => {
+  // Flaky (#76): de oude test zette localStorage ná de eerste start. Was die start al klaar, dan
+  // stond de migratiemarker er en wiste de volgende start het restant ongelezen, zodat de melding
+  // wegbleef. Nu staat het restant er vóór de allereerste start, precies één keer (sessionStorage
+  // overleeft het herladen), zoals bij een gebruiker met een plan van een oudere versie.
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('test-geplant')) return
+    sessionStorage.setItem('test-geplant', '1')
+    localStorage.setItem('gezinsplan_document', '{"kapot": "Fictief kind"')
+  })
   await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('gezinsplan_document', '{"kapot": "Fictief kind"'))
-  await page.reload()
   const melding = page.locator('.notice', { hasText: 'Een bewaard plan kon niet geopend worden' })
   await expect(melding).toBeVisible()
   expect(await aantalKopieen(page)).toBe(1)
@@ -171,7 +179,10 @@ test('een kopie van een onleesbaar plan blijft gemeld tot ze verwijderd is, en d
   await page.keyboard.press('Enter')
   await expect(melding).toHaveCount(0)
   await expect.poll(() => aantalKopieen(page)).toBe(0)
-  expect(await page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null)).toBe(true)
+  // De focus wordt na het sluiten van de melding in het volgende frame teruggezet: wacht erop.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null), { timeout: 2000 })
+    .toBe(true)
   await page.reload()
   await expect(naamVeld(page)).toHaveValue('')
   await expect(melding).toHaveCount(0)

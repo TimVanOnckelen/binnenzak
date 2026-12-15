@@ -1,11 +1,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
+import { createIndexedDbConnector, createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
 import { ENCRYPTED_ORIGIN_KEY, IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
-import { openText } from './format/gezinsplan'
+import { commentsOf, historyOf, openText, serializePlan, withCollaboration } from './format/gezinsplan'
 import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
+import { BACKUP_SINCE_KEY, useBackupReminder } from './backupReminder'
 import { fixture } from '../../../packages/core/src/testkit'
 
 type Store = ReturnType<typeof usePlanStore>
@@ -32,8 +33,8 @@ afterEach(() => {
 
 const newData = (): MemoryData => ({ documents: new Map(), backups: [], meta: new Map() })
 
-function Probe({ onStore, conn }: { onStore: (s: Store) => void; conn: LocalStore }) {
-  const store = usePlanStore(conn, localStorage)
+function Probe({ onStore, conn, licenseReadOnly }: { onStore: (s: Store) => void; conn: LocalStore; licenseReadOnly?: boolean }) {
+  const store = usePlanStore(conn, localStorage, { licenseReadOnly })
   useEffect(() => {
     onStore(store)
   })
@@ -186,13 +187,41 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     expect(store.current.fileText()).toContain('toekomstVeld')
   })
 
+  it('wissen laat geen back-uptijdstip achter, ook niet met de back-upherinnering erbij (#17)', async () => {
+    const ref: { current?: { store: Store; backup: ReturnType<typeof useBackupReminder> } } = {}
+    function WithReminder({ conn }: { conn: LocalStore }) {
+      const store = usePlanStore(conn, localStorage)
+      const backup = useBackupReminder({
+        enabled: store.status === 'ready',
+        storage: localStorage,
+        storageKind: 'local',
+        plan: store.documentPlan,
+      })
+      useEffect(() => {
+        ref.current = { store, backup }
+      })
+      return null
+    }
+    root = createRoot(document.createElement('div'))
+    await act(async () => root!.render(<WithReminder conn={createMemoryConnector()} />))
+    await act(async () => {})
+    act(() => ref.current!.store.update((d) => { d.familyMember.name = SECRET }))
+    expect(localStorage.getItem(BACKUP_SINCE_KEY)).not.toBeNull()
+    // Zelfde volgorde als App.wipe.
+    act(() => ref.current!.backup.reset())
+    await act(() => ref.current!.store.wipe())
+    await act(async () => {})
+    expect(localStorage.getItem(BACKUP_SINCE_KEY)).toBeNull()
+    expect(localStorage.length).toBe(0)
+  })
+
   it('wissen verwijdert ook de oude sleutels uit localStorage', async () => {
     const { store } = await mount()
     localStorage.setItem('gezinsplan_autosave', '{}')
     localStorage.setItem('gezinsplan_document', '{}')
     await act(() => store.current.wipe())
     expect(localStorage.length).toBe(0)
-    expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation'])
+    expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since', 'binnenzak_license_token'])
     expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels'])
   })
 })
@@ -368,6 +397,48 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     expect(await conn.list()).toEqual([])
   })
 
+  it('IndexedDB niet beschikbaar: het plan uit localStorage blijft tot de gebruiker wist, en wissen laat niets in localStorage achter (#76)', async () => {
+    const SEC = 'Fictief kind'
+    localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)
+    localStorage.setItem('gezinsplan_document', `{"kapot": "${SEC}"`)
+    localStorage.setItem('gezinsplan_page_size', 'A3')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const conn = createMemoryConnector()
+    const stuk = new DOMException('stuk', 'InvalidStateError')
+    for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
+    const { store } = await mount(conn)
+    expect(store.current.storageUnavailable).toBe('InvalidStateError')
+    expect(localStorage.getItem('gezinsplan_autosave')).not.toBeNull()
+    // Een tijdelijke fout: in IndexedDB kan nog een plan staan, dus wissen meldt een mislukking.
+    await act(() => expect(store.current.wipe()).rejects.toMatchObject({ name: 'InvalidStateError' }))
+    expect(localStorage.length).toBe(0)
+    expect(store.current.plan.familyMember.name).toBe('')
+  })
+
+  it('IndexedDB tijdelijk onbruikbaar terwijl er nog een plan en back-up in staan: wissen meldt een mislukking, geen vals "gewist" (#76)', async () => {
+    const data = newData()
+    const conn = createMemoryConnector({ data })
+    await conn.save(fixture('import/autosave.json').text, { name: 'gezinsplan' })
+    data.backups.push({ id: 1, text: '{"kapot": "Fictief kind"', reason: 'test', at: new Date(0).toISOString() })
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const stuk = new DOMException('stuk', 'UnknownError')
+    for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
+    const { store } = await mount(conn)
+    expect(store.current.storageUnavailable).toBe('UnknownError')
+    await act(() => expect(store.current.wipe()).rejects.toMatchObject({ name: 'UnknownError' }))
+    // Wat in IndexedDB staat, is niet gewist: de gebruiker mag dus niet "alles gewist" te zien krijgen.
+    expect(data.documents.size + data.backups.length).toBeGreaterThan(0)
+  })
+
+  it('Geen IndexedDB in deze browser: wissen lukt, want daar kan niets staan (#76)', async () => {
+    localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { store } = await mount(createIndexedDbConnector({ app: 'gezinsplan', indexedDB: null }))
+    expect(store.current.storageUnavailable).toBe('NotSupportedError')
+    await act(() => store.current.wipe())
+    expect(localStorage.length).toBe(0)
+  })
+
   it('wipe wacht op een lopende save, zodat die het plan niet terugzet', async () => {
     const { store, conn } = await mount()
     let release!: () => void
@@ -511,6 +582,21 @@ describe('usePlanStore: herkomst uit een versleuteld bestand (#12, versleuteling
     expect(await b.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBeUndefined()
   })
 
+  it('een opmerking plaatsen (#24) laat de vlag staan, ook na herladen', async () => {
+    const data = newData()
+    const a = await mount(createMemoryConnector({ data }))
+    const plan = emptyPlan()
+    act(() => a.store.current.replace(plan, undefined, { fromEncryptedFile: true }))
+    await flush()
+    act(() => a.store.current.addComment(plan.familyMember.id, 'Fictieve opmerking'))
+    expect(a.store.current.comments).toHaveLength(1)
+    expect(a.store.current.fromEncryptedFile).toBe(true)
+    await flush()
+    expect(await a.conn.getMeta(ENCRYPTED_ORIGIN_KEY)).toBe(plan.id)
+    const b = await mount(createMemoryConnector({ data }))
+    expect(b.store.current.fromEncryptedFile).toBe(true)
+  })
+
   it('ongedaan maken naar het versleutelde plan geeft de vlag terug', async () => {
     const { store } = await mount()
     act(() => store.current.replace(emptyPlan(), undefined, { fromEncryptedFile: true }))
@@ -558,5 +644,132 @@ describe('privacy: geen inhoud meer in localStorage (acceptatiecriterium #11)', 
     await act(() => store.current.wipe())
     expect(setItem).not.toHaveBeenCalled()
     for (let i = 0; i < localStorage.length; i++) expect(LOCAL_STORAGE_KEYS).toContain(localStorage.key(i))
+  })
+})
+
+describe('usePlanStore: opmerkingen en geschiedenis (#24)', () => {
+  it('plaatst een opmerking met auteur, tijdstip en geschiedenisregel zonder inhoud', async () => {
+    const { store } = await mount()
+    act(() => store.current.setAuthor('An'))
+    const node = store.current.documentPlan.familyMember.id
+    act(() => store.current.addComment(node, '  Let op de overgang  '))
+    const [c] = store.current.comments
+    expect(c).toMatchObject({ nodeId: node, by: 'An', text: 'Let op de overgang', resolved: false })
+    expect(store.current.fileHistory.at(-1)).toMatchObject({ by: 'An', summary: 'Opmerking geplaatst' })
+    expect(JSON.stringify(store.current.fileHistory)).not.toContain('overgang')
+    act(() => store.current.resolveComment(c.id, true))
+    expect(store.current.comments[0].resolved).toBe(true)
+    expect(store.current.fileHistory.at(-1)?.summary).toBe('Opmerking opgelost')
+  })
+
+  it('negeert een lege opmerking en noteert bewerkingen als één regel per ronde', async () => {
+    const { store } = await mount()
+    act(() => store.current.addComment(store.current.documentPlan.familyMember.id, '   '))
+    expect(store.current.comments).toEqual([])
+    act(() => store.current.update((d) => { d.familyMember.name = 'A' }))
+    act(() => store.current.update((d) => { d.familyMember.name = 'AB' }))
+    expect(store.current.fileHistory.filter((e) => e.summary === 'Plan bewerkt')).toHaveLength(1)
+    expect(JSON.stringify(store.current.fileHistory)).not.toContain('AB')
+  })
+
+  it('voegt opmerkingen en geschiedenis samen als een andere versie van hetzelfde document opent (review #24 punt 1)', async () => {
+    const { store } = await mount()
+    const plan = store.current.documentPlan
+    act(() => store.current.setAuthor('An'))
+    act(() => store.current.addComment(plan.familyMember.id, 'van An'))
+    // De kopie van Bo: hetzelfde document (zelfde id), met een eigen opmerking.
+    const theirs = openText(
+      serializePlan(plan, withCollaboration(store.current.documentMeta, [{ by: 'Bo', at: '2026-01-01T09:00:00.000Z', summary: 'Plan bewerkt' }], [
+        { id: '00000000-0000-4000-8000-000000000b0b', nodeId: plan.familyMember.id, by: 'Bo', at: '2026-01-01T09:00:00.000Z', text: 'van Bo', resolved: false },
+      ])),
+    )
+    act(() => store.current.replace(theirs.plan, theirs.meta))
+    expect(store.current.comments.map((c) => c.text).sort()).toEqual(['van An', 'van Bo'])
+    expect(store.current.fileHistory.map((e) => e.by)).toEqual(['Bo', 'An'])
+    // Ongedaan maken brengt de vorige toestand terug, zoals bij elke replace.
+    act(() => store.current.undo())
+    expect(store.current.comments.map((c) => c.text)).toEqual(['van An'])
+  })
+
+  it('voegt niets samen bij een ander document of een nieuw plan', async () => {
+    const { store } = await mount()
+    act(() => store.current.addComment(store.current.documentPlan.familyMember.id, 'eigen'))
+    const other = openText(serializePlan(emptyPlan(), withCollaboration(store.current.documentMeta, [], [])))
+    expect(other.plan.id).not.toBe(store.current.documentPlan.id)
+    act(() => store.current.replace(other.plan, other.meta))
+    expect(store.current.comments).toEqual([])
+    expect(commentsOf(store.current.documentMeta)).toEqual([])
+    expect(historyOf(store.current.documentMeta)).toEqual([])
+  })
+
+  it('bewaart opmerkingen in het bestand maar laat ze weg in een kopie zonder opmerkingen', async () => {
+    const { store } = await mount()
+    act(() => store.current.addComment(store.current.documentPlan.familyMember.id, SECRET))
+    expect(store.current.fileText()).toContain(SECRET)
+    expect(store.current.fileText({ withoutComments: true })).not.toContain(SECRET)
+  })
+})
+
+describe('usePlanStore: licentie in alleen-lezen (#19, spec licentietoken §5.2)', () => {
+  /** Mount met een schakelbare licentievlag. */
+  async function mountLicense(initial: boolean) {
+    const ref: { current?: Store } = {}
+    const conn = createMemoryConnector()
+    root = createRoot(document.createElement('div'))
+    const render = (licenseReadOnly: boolean) =>
+      act(async () => root!.render(<Probe conn={conn} licenseReadOnly={licenseReadOnly} onStore={(s) => { ref.current = s }} />))
+    await render(initial)
+    await act(async () => {})
+    return { store: ref as { current: Store }, conn, render }
+  }
+
+  it('A2: update, ongedaan maken, opnieuw en opmerkingen worden geweigerd', async () => {
+    const { store, render } = await mountLicense(false)
+    act(() => store.current.update((d) => { d.familyMember.name = 'Eerst' }))
+    act(() => store.current.undo())
+    expect(store.current.canRedo).toBe(true)
+    act(() => store.current.redo())
+    expect(store.current.plan.familyMember.name).toBe('Eerst')
+    act(() => store.current.undo())
+
+    await render(true)
+    expect(store.current.licenseReadOnly).toBe(true)
+    expect(store.current.canUndo).toBe(false)
+    expect(store.current.canRedo).toBe(false)
+    act(() => store.current.redo())
+    expect(store.current.plan.familyMember.name).toBe('')
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    expect(store.current.plan.familyMember.name).toBe('')
+    act(() => store.current.addComment(store.current.plan.familyMember.id, 'een opmerking'))
+    expect(store.current.comments).toHaveLength(0)
+    // Een nieuw (leeg) plan maken is bewerken.
+    const before = store.current.documentId
+    act(() => store.current.replace(emptyPlan()))
+    expect(store.current.documentId).toBe(before)
+  })
+
+  it('A1: een bestand openen werkt, en het geopende plan kan als bestand bewaard worden', async () => {
+    const { store, conn } = await mountLicense(true)
+    const opened = openText(fixture('geldig/plan-v2.binnenzak').text)
+    act(() => store.current.replace(opened.plan, opened.meta))
+    expect(store.current.documentId).toBe(opened.plan.id)
+    // Bewaren als bestand (export) blijft mogelijk.
+    expect(openText(store.current.fileText()).plan.id).toBe(opened.plan.id)
+    // Lokaal blijft het geopende plan bewaard (openen is geen bewerken).
+    await flush()
+    expect(openText((await storedText(conn))!).plan.id).toBe(opened.plan.id)
+  })
+
+  it('A1: de licentievlag is los van de alleen-lezenweergave voor een nieuwer bestand', async () => {
+    const { store } = await mountLicense(true)
+    expect(store.current.readOnly).toBe(false)
+    expect(store.current.licenseReadOnly).toBe(true)
+  })
+
+  it('terug naar bewerken als de licentie beter wordt (vernieuwing tijdens de sessie)', async () => {
+    const { store, render } = await mountLicense(true)
+    await render(false)
+    act(() => store.current.update((d) => { d.familyMember.name = 'Nu wel' }))
+    expect(store.current.plan.familyMember.name).toBe('Nu wel')
   })
 })

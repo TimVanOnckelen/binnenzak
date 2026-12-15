@@ -3,8 +3,8 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { CryptoError } from '@binnenzak/core'
 import { PassphraseDialog, type PassphraseDialogProps } from './PassphraseDialog'
-import { CRYPTO_ERROR_TEXT } from '../format/gezinsplan'
-import { TEXT_PASSPHRASE_NO_RECOVERY } from './texts'
+import { cryptoErrorText } from '../format/gezinsplan'
+import { textPassphraseNoRecovery } from './texts'
 
 // Spec versleuteling.md §4.1, §4.2 en §6. Alleen fictieve gegevens.
 
@@ -60,7 +60,7 @@ describe('PassphraseDialog: exporteren', () => {
   it('toont de verplichte waarschuwing, labels en autocomplete new-password, met de focus op de zin', () => {
     const { dialog } = render({ request: { mode: 'export' } })
     expect(dialog.open).toBe(true)
-    expect(dialog.textContent).toContain(TEXT_PASSPHRASE_NO_RECOVERY)
+    expect(dialog.textContent).toContain(textPassphraseNoRecovery())
     const [zin, herhaling] = inputs(dialog)
     expect(zin.type).toBe('password')
     expect(zin.autocomplete).toBe('new-password')
@@ -77,7 +77,7 @@ describe('PassphraseDialog: exporteren', () => {
     type(herhaling, 'kort')
     await submit(dialog)
     expect(props.onEncrypt).not.toHaveBeenCalled()
-    expect(dialog.querySelector('[role=alert]')?.textContent).toBe(CRYPTO_ERROR_TEXT['zin-te-kort'])
+    expect(dialog.querySelector('[role=alert]')?.textContent).toBe(cryptoErrorText('zin-te-kort'))
     expect(zin.getAttribute('aria-invalid')).toBe('true')
     expect(zin.getAttribute('aria-describedby')).toContain(dialog.querySelector('[role=alert]')!.id)
   })
@@ -89,7 +89,7 @@ describe('PassphraseDialog: exporteren', () => {
     type(herhaling, `${ZIN}!`)
     await submit(dialog)
     expect(props.onEncrypt).not.toHaveBeenCalled()
-    expect(dialog.querySelector('[role=alert]')?.textContent).toBe(CRYPTO_ERROR_TEXT['zinnen-verschillen'])
+    expect(dialog.querySelector('[role=alert]')?.textContent).toBe(cryptoErrorText('zinnen-verschillen'))
     expect(herhaling.value).toBe('')
   })
 
@@ -140,7 +140,7 @@ describe('PassphraseDialog: openen', () => {
     const { dialog, props } = render({ request: { mode: 'open' }, onOpen })
     type(inputs(dialog)[0], 'verkeerd verkeerd')
     await submit(dialog)
-    expect(dialog.querySelector('[role=alert]')?.textContent).toBe(CRYPTO_ERROR_TEXT['verkeerde-zin'])
+    expect(dialog.querySelector('[role=alert]')?.textContent).toBe(cryptoErrorText('verkeerde-zin'))
     expect(inputs(dialog)[0].value).toBe('')
     expect(props.onClose).not.toHaveBeenCalled()
     expect(props.onFail).not.toHaveBeenCalled()

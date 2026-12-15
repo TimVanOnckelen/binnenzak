@@ -3,19 +3,27 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import {
+  LICENSE_SHARED_KEY,
   SESSION_CHANNEL,
+  clearRenderedPlan,
   endSharedSession,
+  escalateToShared,
   isSessionEndedMessage,
+  isSharedModeMessage,
+  needsSharedEscalation,
+  policyWithLicense,
   isSessionEndedUrl,
   readBuildPolicy,
   sessionEndReason,
   storesFor,
   useIdleWipe,
+  useLicenseSharedEscalation,
   useSessionEndedBroadcast,
   type SessionChannel,
 } from './deviceMode'
 import { usePlanStore } from './usePlanStore'
 import { LEGACY_KEY } from './format/storageMigration'
+import type { DevicePolicy } from '@binnenzak/core'
 
 // #13, ADR-0007, B-01: de modus `shared` in de app.
 
@@ -268,6 +276,128 @@ describe('endSharedSession', () => {
   })
 })
 
+// #19, ADR-0007, spec licentietoken §9: de licentietoken kan de modus alleen strenger maken, en
+// dan wist de app meteen.
+const PERSONAL: DevicePolicy = { mode: 'personal', idleTimeoutMs: 15 * 60_000, source: 'default' }
+const SHARED: DevicePolicy = { mode: 'shared', idleTimeoutMs: 5 * 60_000, source: 'organisatie-config' }
+
+describe('modus uit de licentietoken', () => {
+  it('policyWithLicense: shared van de token wint, personal van de token maakt niets losser', () => {
+    expect(policyWithLicense(PERSONAL, 'shared')).toMatchObject({ mode: 'shared', source: 'licentie' })
+    expect(policyWithLicense(PERSONAL, 'personal').mode).toBe('personal')
+    expect(policyWithLicense(PERSONAL, null).mode).toBe('personal')
+    expect(policyWithLicense(SHARED, 'personal')).toEqual(SHARED)
+  })
+
+  it('needsSharedEscalation: alleen van personal naar shared', () => {
+    expect(needsSharedEscalation(PERSONAL, 'shared')).toBe(true)
+    expect(needsSharedEscalation(PERSONAL, 'personal')).toBe(false)
+    expect(needsSharedEscalation(PERSONAL, null)).toBe(false)
+    expect(needsSharedEscalation(SHARED, 'shared')).toBe(false)
+  })
+
+  it('readBuildPolicy: een tabblad dat de licentie al shared maakte, start shared, ook bij een personal build', () => {
+    expect(readBuildPolicy(null, true)).toMatchObject({ mode: 'shared', source: 'licentie' })
+    expect(readBuildPolicy({ deviceMode: 'shared', idleTimeoutMinutes: 5 }, true).idleTimeoutMs).toBe(300_000)
+    sessionStorage.setItem(LICENSE_SHARED_KEY, 'iets anders')
+    expect(readBuildPolicy(null).mode).toBe('shared')
+    sessionStorage.clear()
+    expect(readBuildPolicy(null).mode).toBe('personal')
+  })
+
+  it('isSharedModeMessage: alleen exact het eigen bericht', () => {
+    expect(isSharedModeMessage({ type: 'gedeeld' })).toBe(true)
+    expect(isSharedModeMessage({ type: 'gedeeld', x: 1 })).toBe(false)
+    expect(isSharedModeMessage({ type: 'beeindigd' })).toBe(false)
+    expect(isSessionEndedMessage({ type: 'gedeeld' })).toBe(false)
+  })
+
+  it('escalateToShared: markeert het tabblad, verwittigt de andere, wist de blijvende opslag en herlaadt', async () => {
+    const factory = new IDBFactory()
+    await new Promise<void>((resolve) => {
+      const req = factory.open('binnenzak-gezinsplan', 1)
+      req.onupgradeneeded = () => req.result.createObjectStore('s')
+      req.onsuccess = () => {
+        req.result.close()
+        resolve()
+      }
+    })
+    vi.stubGlobal('indexedDB', factory)
+    localStorage.setItem('binnenzak_license_token', 'x')
+    localStorage.setItem('gezinsplan_page_size', 'A3')
+    sessionStorage.setItem('msal.token', 'x')
+    const log: string[] = []
+    const ch = fakeChannel(log)
+    const navigate = vi.fn(() => log.push('navigate'))
+    const result = await escalateToShared({ navigate, openChannel: () => ch })
+    expect(result.ok).toBe(true)
+    expect(ch.posted).toEqual([{ type: 'gedeeld' }])
+    expect(log).toEqual(['post', 'navigate'])
+    expect(localStorage.length).toBe(0)
+    expect((await factory.databases()).length).toBe(0)
+    // De aanmelding (later #21) en de markering blijven: de herladen pagina start in shared.
+    expect(sessionStorage.getItem('msal.token')).toBe('x')
+    expect(sessionStorage.getItem(LICENSE_SHARED_KEY)).not.toBeNull()
+    expect(readBuildPolicy(null).mode).toBe('shared')
+    expect(navigate).toHaveBeenCalledWith('./?sessie=gedeeld')
+    expect(sessionEndReason('?sessie=gedeeld')).toBe('gedeeld')
+  })
+
+  it('afmelden in een tabblad dat de licentie shared maakte: alles weg, maar het tabblad blijft shared', async () => {
+    vi.stubGlobal('indexedDB', new IDBFactory())
+    sessionStorage.setItem(LICENSE_SHARED_KEY, '1')
+    sessionStorage.setItem('msal.token', 'x')
+    await endSharedSession({ navigate: vi.fn(), openChannel: () => fakeChannel([]) })
+    expect(sessionStorage.getItem('msal.token')).toBeNull()
+    expect(readBuildPolicy(null).mode).toBe('shared')
+  })
+
+  function mountEscalation(policy: DevicePolicy, mode: 'personal' | 'shared' | null, ch = fakeChannel([])) {
+    const escalate = vi.fn(async () => {})
+    const seen: boolean[] = []
+    function Probe({ m }: { m: typeof mode }) {
+      seen.push(useLicenseSharedEscalation(policy, m, { escalate, openChannel: () => ch }))
+      return null
+    }
+    root = createRoot(document.createElement('div'))
+    act(() => root!.render(<Probe m={mode} />))
+    return { escalate, seen, ch, rerender: (m: typeof mode) => act(() => root!.render(<Probe m={m} />)) }
+  }
+
+  it('useLicenseSharedEscalation: een token die mid-sessie shared wordt, wist meteen en één keer', () => {
+    const { escalate, seen, rerender } = mountEscalation(PERSONAL, 'personal')
+    expect(escalate).not.toHaveBeenCalled()
+    expect(seen.at(-1)).toBe(false)
+    rerender('shared')
+    expect(seen.at(-1)).toBe(true)
+    expect(escalate).toHaveBeenCalledTimes(1)
+    expect(escalate).toHaveBeenCalledWith({ announce: true })
+    rerender('shared')
+    expect(escalate).toHaveBeenCalledTimes(1)
+  })
+
+  it('useLicenseSharedEscalation: een ander tabblad werd shared, dit personal tabblad wist zonder opnieuw uit te zenden', () => {
+    const { escalate, seen, ch } = mountEscalation(PERSONAL, null)
+    act(() => ch.onmessage!({ data: { type: 'gedeeld' } } as MessageEvent))
+    expect(seen.at(-1)).toBe(true)
+    expect(escalate).toHaveBeenCalledWith({ announce: false })
+    // Een ander bericht doet niets extra.
+    act(() => ch.onmessage!({ data: { type: 'gedeeld' } } as MessageEvent))
+    expect(escalate).toHaveBeenCalledTimes(1)
+  })
+
+  it('useLicenseSharedEscalation: al shared of geen token: niets te doen', () => {
+    const ch = fakeChannel([])
+    const a = mountEscalation(SHARED, 'shared', ch)
+    expect(a.escalate).not.toHaveBeenCalled()
+    expect(ch.onmessage).toBeNull()
+    act(() => root?.unmount())
+    const b = mountEscalation(PERSONAL, null)
+    expect(b.escalate).not.toHaveBeenCalled()
+    expect(b.seen.at(-1)).toBe(false)
+  })
+})
+
 describe('useIdleWipe', () => {
   beforeEach(() => vi.useFakeTimers())
 
@@ -320,5 +450,20 @@ describe('useIdleWipe', () => {
     mount(false, onExpire)
     await advance(60 * 60_000)
     expect(onExpire).not.toHaveBeenCalled()
+  })
+})
+
+describe('clearRenderedPlan (bfcache, #76)', () => {
+  it('haalt het getoonde plan uit de DOM, zodat de momentopname voor de back/forward-cache leeg is', () => {
+    document.body.innerHTML = '<div id="root"><input value="Fictief kind"><p>Fictief plan</p></div>'
+    clearRenderedPlan()
+    expect(document.getElementById('root')?.childNodes.length).toBe(0)
+    expect(document.body.textContent).not.toContain('Fictief')
+    document.body.innerHTML = ''
+  })
+
+  it('zonder #root: geen fout', () => {
+    document.body.innerHTML = ''
+    expect(() => clearRenderedPlan()).not.toThrow()
   })
 })

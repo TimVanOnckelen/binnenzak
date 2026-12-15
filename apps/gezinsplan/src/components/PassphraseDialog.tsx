@@ -11,7 +11,7 @@
  * Privacy en veiligheid:
  * - De zin leeft alleen in de state van deze dialoog en verdwijnt bij het sluiten (unmount).
  *   Na het versleutelen of bij een fout wissen we de velden meteen.
- * - Nooit de zin in een melding of log. Meldingen komen uit vaste teksten (CRYPTO_ERROR_TEXT).
+ * - Nooit de zin in een melding of log. Meldingen komen uit vaste teksten (cryptoErrorText).
  * - Plakken en wachtwoordmanagers mogen (`autocomplete`), §4.2.
  *
  * Toegankelijkheid: native <dialog> met showModal (focusval en Esc), labels bij elk veld, de
@@ -19,26 +19,26 @@
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { checkNewPassphrase, isCryptoError, PASSPHRASE_MAX, type CryptoErrorCode } from '@binnenzak/core'
-import { CRYPTO_ERROR_TEXT } from '../format/gezinsplan'
+import { cryptoErrorText } from '../format/gezinsplan'
 import {
-  TEXT_PASSPHRASE_CANCEL,
-  TEXT_PASSPHRASE_ENCRYPT,
-  TEXT_PASSPHRASE_ENCRYPTING,
-  TEXT_PASSPHRASE_EXPORT_INTRO,
-  TEXT_PASSPHRASE_EXPORT_TITLE,
-  TEXT_PASSPHRASE_HINT,
-  TEXT_PASSPHRASE_LABEL,
-  TEXT_PASSPHRASE_NO_RECOVERY,
-  TEXT_PASSPHRASE_OPEN,
-  TEXT_PASSPHRASE_OPEN_INTRO,
-  TEXT_PASSPHRASE_OPEN_TITLE,
-  TEXT_PASSPHRASE_OPENING,
-  TEXT_PASSPHRASE_READY,
-  TEXT_PASSPHRASE_REOPENED,
-  TEXT_PASSPHRASE_REPEAT_LABEL,
-  TEXT_PASSPHRASE_SAVE,
-  TEXT_PASSPHRASE_SAVE_PLAIN,
-  TEXT_PASSPHRASE_SHOW,
+  textPassphraseCancel,
+  textPassphraseEncrypt,
+  textPassphraseEncrypting,
+  textPassphraseExportIntro,
+  textPassphraseExportTitle,
+  textPassphraseHint,
+  textPassphraseLabel,
+  textPassphraseNoRecovery,
+  textPassphraseOpen,
+  textPassphraseOpenIntro,
+  textPassphraseOpenTitle,
+  textPassphraseOpening,
+  textPassphraseReady,
+  textPassphraseReopened,
+  textPassphraseRepeatLabel,
+  textPassphraseSave,
+  textPassphraseSavePlain,
+  textPassphraseShow,
 } from './texts'
 
 export type PassphraseRequest = { mode: 'export'; reopened?: boolean } | { mode: 'open' }
@@ -146,7 +146,7 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
 
   const errorId = `${id}-fout`
   const hintId = `${id}-hint`
-  const busyText = isExport ? TEXT_PASSPHRASE_ENCRYPTING : TEXT_PASSPHRASE_OPENING
+  const busyText = isExport ? textPassphraseEncrypting() : textPassphraseOpening()
   const describedBy = [isExport ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined
 
   return (
@@ -162,17 +162,17 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
       onClose={onClose}
     >
       <form className="info-body" onSubmit={submit} noValidate>
-        <h2 id={`${id}-titel`}>{isExport ? TEXT_PASSPHRASE_EXPORT_TITLE : TEXT_PASSPHRASE_OPEN_TITLE}</h2>
+        <h2 id={`${id}-titel`}>{isExport ? textPassphraseExportTitle() : textPassphraseOpenTitle()}</h2>
         <div id={`${id}-intro`}>
-          {isExport && request.reopened && <p>{TEXT_PASSPHRASE_REOPENED}</p>}
-          <p>{isExport ? TEXT_PASSPHRASE_EXPORT_INTRO : TEXT_PASSPHRASE_OPEN_INTRO}</p>
-          {isExport && <p className="passphrase-warning"><strong>{TEXT_PASSPHRASE_NO_RECOVERY}</strong></p>}
+          {isExport && request.reopened && <p>{textPassphraseReopened()}</p>}
+          <p>{isExport ? textPassphraseExportIntro() : textPassphraseOpenIntro()}</p>
+          {isExport && <p className="passphrase-warning"><strong>{textPassphraseNoRecovery()}</strong></p>}
         </div>
 
         {phase !== 'klaar' && (
           <>
             <div className="field">
-              <label htmlFor={`${id}-zin`}>{TEXT_PASSPHRASE_LABEL}</label>
+              <label htmlFor={`${id}-zin`}>{textPassphraseLabel()}</label>
               <input
                 ref={first}
                 id={`${id}-zin`}
@@ -191,7 +191,7 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
             </div>
             {isExport && (
               <div className="field">
-                <label htmlFor={`${id}-herhaling`}>{TEXT_PASSPHRASE_REPEAT_LABEL}</label>
+                <label htmlFor={`${id}-herhaling`}>{textPassphraseRepeatLabel()}</label>
                 <input
                   id={`${id}-herhaling`}
                   type={show ? 'text' : 'password'}
@@ -207,22 +207,22 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
                 />
               </div>
             )}
-            {isExport && <p id={hintId} className="muted small">{TEXT_PASSPHRASE_HINT}</p>}
+            {isExport && <p id={hintId} className="muted small">{textPassphraseHint()}</p>}
             <label className="check">
               <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} disabled={phase === 'bezig'} />
-              {TEXT_PASSPHRASE_SHOW}
+              {textPassphraseShow()}
             </label>
           </>
         )}
 
         {error && (
           <p id={errorId} className="passphrase-error" role="alert">
-            {CRYPTO_ERROR_TEXT[error]}
+            {cryptoErrorText(error)}
           </p>
         )}
         {/* Altijd in de DOM, zodat schermlezers de wijziging aankondigen (aria-live). */}
         <p role="status" aria-live="polite" className="small">
-          {phase === 'bezig' ? busyText : phase === 'klaar' ? TEXT_PASSPHRASE_READY : ''}
+          {phase === 'bezig' ? busyText : phase === 'klaar' ? textPassphraseReady() : ''}
         </p>
 
         <div className="dialog-actions">
@@ -239,20 +239,20 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
                 onClose()
               }}
             >
-              {TEXT_PASSPHRASE_SAVE}
+              {textPassphraseSave()}
             </button>
           ) : (
             <button type="submit" className="btn btn-ink" disabled={phase === 'bezig'}>
-              {isExport ? TEXT_PASSPHRASE_ENCRYPT : TEXT_PASSPHRASE_OPEN}
+              {isExport ? textPassphraseEncrypt() : textPassphraseOpen()}
             </button>
           )}
           {isExport && request.reopened && onSavePlain && phase === 'invoer' && (
             <button type="button" className="btn" onClick={onSavePlain}>
-              {TEXT_PASSPHRASE_SAVE_PLAIN}
+              {textPassphraseSavePlain()}
             </button>
           )}
           <button type="button" className="btn" onClick={onClose} disabled={phase === 'bezig'}>
-            {TEXT_PASSPHRASE_CANCEL}
+            {textPassphraseCancel()}
           </button>
         </div>
       </form>

@@ -4,8 +4,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { CryptoError, type Registration } from '@binnenzak/core'
 import { PasskeySettings, type PasskeyActions } from './PasskeySettings'
 import { UnlockScreen } from './UnlockScreen'
-import { CRYPTO_ERROR_TEXT } from '../format/gezinsplan'
-import { TEXT_PASSKEY_NO_RECOVERY, TEXT_PASSKEY_ORPHAN } from './texts'
+import { cryptoErrorText } from '../format/gezinsplan'
+import { textPasskeyNoRecovery, textPasskeyOrphan } from './texts'
 
 // Spec versleuteling.md §3.3, §3.4 en §6. Alleen nep-passkeys.
 
@@ -53,7 +53,7 @@ describe('PasskeySettings', () => {
   it('stap 1: eerst de melding zonder herstel en een knop voor een back-up', async () => {
     const onBackup = vi.fn()
     const el = await render(<PasskeySettings actions={actions()} onBackup={onBackup} onChanged={() => {}} onClose={() => {}} />)
-    expect(el.textContent).toContain(TEXT_PASSKEY_NO_RECOVERY)
+    expect(el.textContent).toContain(textPasskeyNoRecovery())
     await click(button(el, 'Eerst een back-up bewaren'))
     expect(onBackup).toHaveBeenCalled()
   })
@@ -82,7 +82,7 @@ describe('PasskeySettings', () => {
   it('test 10: getClientCapabilities zegt nee: geen knop, wel de uitleg', async () => {
     const el = await render(<PasskeySettings actions={actions({ canUse: async () => false })} onBackup={() => {}} onChanged={() => {}} onClose={() => {}} />)
     expect(button(el, 'Passkey aanzetten')).toBeUndefined()
-    expect(el.textContent).toContain(CRYPTO_ERROR_TEXT['prf-niet-beschikbaar'])
+    expect(el.textContent).toContain(cryptoErrorText('prf-niet-beschikbaar'))
   })
 
   it('PRF blijkt pas bij het registreren te ontbreken: nette melding en uitleg over de wees-passkey', async () => {
@@ -90,8 +90,8 @@ describe('PasskeySettings', () => {
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
     const el = await render(<PasskeySettings actions={a} onBackup={() => {}} onChanged={() => {}} onClose={() => {}} />)
     await click(button(el, 'Passkey aanzetten'))
-    expect(el.textContent).toContain(CRYPTO_ERROR_TEXT['prf-niet-beschikbaar'])
-    expect(el.textContent).toContain(TEXT_PASSKEY_ORPHAN)
+    expect(el.textContent).toContain(cryptoErrorText('prf-niet-beschikbaar'))
+    expect(el.textContent).toContain(textPasskeyOrphan())
     expect(a.turnOn).not.toHaveBeenCalled()
     expect(JSON.stringify(spy.mock.calls)).toBe(JSON.stringify([['Passkey mislukt:', 'prf-niet-beschikbaar']]))
   })
@@ -101,7 +101,7 @@ describe('PasskeySettings', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const el = await render(<PasskeySettings actions={a} onBackup={() => {}} onChanged={() => {}} onClose={() => {}} />)
     await click(button(el, 'Passkey aanzetten'))
-    expect(el.querySelector('[role=alert]')?.textContent).toBe(CRYPTO_ERROR_TEXT['passkey-geannuleerd'])
+    expect(el.querySelector('[role=alert]')?.textContent).toBe(cryptoErrorText('passkey-geannuleerd'))
     expect(button(el, 'Passkey aanzetten')).toBeDefined()
   })
 
@@ -183,7 +183,7 @@ describe('UnlockScreen', () => {
     const unlockButton = button(el, 'Ontgrendelen met passkey')!
     expect(document.activeElement).toBe(unlockButton)
     await click(unlockButton)
-    expect(el.querySelector('[role=alert]')?.textContent).toBe(CRYPTO_ERROR_TEXT['passkey-past-niet'])
+    expect(el.querySelector('[role=alert]')?.textContent).toBe(cryptoErrorText('passkey-past-niet'))
     fail = false
     await click(unlockButton)
     expect(onUnlock).toHaveBeenCalledTimes(2)

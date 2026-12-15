@@ -68,6 +68,15 @@ const ABSOLUUT = new RegExp(String.raw`(?:https?|wss?|ftp):${SEP}(${AUTH})`, 'gi
 // minified objectsleutels (`{ws:e,rows:n}`) buiten de treffers.
 const SCHEMA_ZONDER_SLASHES = new RegExp(String.raw`(?<![\w$.\-])(?:http|wss?|ftp):[\/\\]?(${AUTH})`, 'gi')
 
+/** Een host met een echte TLD (letters of xn--), een IPv4- of een IPv6-adres. */
+export function heeftEchteTld(host) {
+  // Zonder slashes is een ongeldige host geen URL die de browser kan opvragen (bv. minified `WS:$y`).
+  if (host === ONGELDIG) return false
+  if (host.startsWith('[') || /^\d+(\.\d+){0,3}$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) return true
+  const tld = host.split('.').pop() ?? ''
+  return /^[a-z]{2,63}$/i.test(tld) || /^xn--[a-z0-9-]+$/i.test(tld)
+}
+
 // Protocol-relatieve URL's (`//host/x`) erven het schema van de pagina en laden dus ook
 // extern. Buiten strings (zie STRING_RELATIEF) zoeken we ze alleen in laadcontexten,
 // omdat `//` in JS ook commentaar is.
@@ -176,8 +185,16 @@ export function vindHosts(tekst) {
   for (const re of RELATIEF) for (const m of tekst.matchAll(re)) voegToe(m[1], m.index)
   for (const re of [STRING_RELATIEF, SCHEMA_ZONDER_SLASHES]) {
     for (const m of tekst.matchAll(re)) {
+      // Tekens die geen enkele browser in een host aanvaardt (UTS46/STD3), zoals `{` in
+      // `"\\p{L}"` uit een RegExp: dat is geen URL. Percent-encoding blijft wel een treffer.
+      if (!m[1].startsWith('$') && /[{}()<>|^`"'\s]/.test(m[1])) continue
       const host = hostUitAuthority(m[1])
-      if (host !== null && isExternRelatief(host)) treffers.push({ host, regel: regelVan(starts, m.index) })
+      if (host === null || !isExternRelatief(host)) continue
+      // Minified code als `?ws:x.PARSER_MEDIA_TYPE` (DOMPurify) is geen URL: zonder slashes
+      // melden we alleen hosts met een echte TLD (letters of punycode) of een IP-adres. Geen
+      // enkele publieke TLD bevat een underscore of cijfers, dus dit sluit geen echt domein uit.
+      if (re === SCHEMA_ZONDER_SLASHES && !heeftEchteTld(host)) continue
+      treffers.push({ host, regel: regelVan(starts, m.index) })
     }
   }
   for (const m of tekst.matchAll(STRING_RELATIEF_LETTERLIJK)) {
