@@ -219,6 +219,7 @@ export const PlanPreview = forwardRef<
     const changed =
       Object.keys(next).length !== Object.keys(sizes).length ||
       Object.entries(next).some(([k, v]) => !sizes[k] || Math.abs(sizes[k].w - v.w) > 0.5 || Math.abs(sizes[k].h - v.h) > 0.5)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- meten na het renderen kan niet anders; alleen bij echte verandering
     if (changed) setSizes(next)
   })
 
@@ -255,8 +256,10 @@ export const PlanPreview = forwardRef<
     setZoom(z)
   }
   const zoomRef = useRef(zoomTo)
+  // eslint-disable-next-line react-hooks/refs -- 'laatste waarde'-ref voor handlers buiten de render
   zoomRef.current = zoomTo
   const zoomNow = useRef(zoom)
+  // eslint-disable-next-line react-hooks/refs -- idem
   zoomNow.current = zoom
 
   // Na een zoom: houd het punt onder de vingers op zijn plaats.

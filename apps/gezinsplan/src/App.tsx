@@ -573,6 +573,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     const savedPlan = store.documentPlan
     const target = asNew ? null : linkedFile
     // Tijdstip van de momentopname: wijzigingen tijdens het bewaren zitten niet in het bestand.
+    // eslint-disable-next-line react-hooks/purity -- draait in een klik-handler, niet tijdens het renderen (react-hooks 7.1 ziet dat niet)
     const snapshotAt = Date.now()
     // Met een gekoppeld bestand (Chrome, Edge): terugschrijven met ifMatch, zodat een wijziging
     // van elders niet stil overschreven wordt. Anders de kiezer, of een download (Safari, iOS).
