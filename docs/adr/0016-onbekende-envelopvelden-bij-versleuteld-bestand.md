@@ -1,8 +1,8 @@
 # ADR-0016: Onbekende envelopvelden van een versleuteld bestand zitten in de ciphertext
 
-- **Status:** Voorgesteld
+- **Status:** Aanvaard (door de PO op 2026-12-15, comment op PR #77)
 - **Datum:** 2026-12-15
-- **Beslissers:** Tim (PO), na advies van de security-reviewer
+- **Beslissers:** Tim (PO)
 - **Gerelateerd:** ADR-0003 (punt 5), ADR-0012 (punt 3), ADR-0001, ADR-0004; B-24; [#12](https://github.com/TimVanOnckelen/binnenzak/issues/12) (PR #77); spec [`versleuteling.md`](../specs/versleuteling.md) §5 en §11 punt 20
 
 ## Context
