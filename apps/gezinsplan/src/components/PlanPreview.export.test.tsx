@@ -52,3 +52,42 @@ describe('export met ingebed lettertype', () => {
     vi.unstubAllGlobals()
   })
 })
+
+// PDF voor het dossier (#28): lokaal gemaakt als Blob, zonder enig netwerkverzoek (ADR-0001).
+describe('PDF-export', () => {
+  it('maakt een PDF-bestand zonder netwerkverzoek', async () => {
+    const fetchSpy = vi.fn()
+    const beacon = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    vi.stubGlobal('XMLHttpRequest', fetchSpy)
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
+    Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true })
+    let blob: Blob | null = null
+    URL.createObjectURL = (b: Blob | MediaSource) => ((blob = b as Blob), 'blob:test')
+    URL.revokeObjectURL = () => {}
+    // jsdom kent geen indeling: één rechthoek per woord volstaat om de tekst in de PDF te zetten.
+    Range.prototype.getClientRects = () => [{ left: 5, top: 5, width: 40, height: 14 }] as unknown as DOMRectList
+    const names: string[] = []
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      names.push(this.download)
+    }
+    const ref = createRef<PlanPreviewHandle>()
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    act(() => createRoot(host).render(<PlanPreview ref={ref} plan={plan} pageSize="A3" orientation="portrait" />))
+
+    await act(async () => {
+      await ref.current!.exportPdf({ authors: ['An'], now: new Date('2026-12-15T10:00:00Z') })
+    })
+
+    expect(names).toEqual(['Sam-gezinsplan.pdf'])
+    const text = new TextDecoder('latin1').decode(await blob!.arrayBuffer())
+    expect(text.startsWith('%PDF-')).toBe(true)
+    expect(text).toContain('(School)')
+    expect(text).toContain('Auteur\\(s\\): An')
+    expect(text).toMatch(/MediaBox \[0 0 841\.89\d* 1190\.55\d*\]/)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(beacon).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+})

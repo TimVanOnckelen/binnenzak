@@ -3,6 +3,8 @@ import { t, useLocale } from '../i18n'
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { FiArrowDown, FiArrowLeft, FiArrowRight, FiArrowUp, FiMinimize, FiMove, FiZoomIn, FiZoomOut } from 'react-icons/fi'
 import { toPng, toSvg } from 'html-to-image'
+import { buildDossierPdf, dossierTransform } from '../pdf/dossierPdf'
+import { sheetOps } from '../pdf/sheetToPdf'
 import { fontEmbedCSS } from '@binnenzak/ui'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
 import { localizeQrAlts } from '../types/planDSL'
@@ -102,6 +104,8 @@ interface DragSession {
 export interface PlanPreviewHandle {
   exportPng: () => Promise<void>
   exportSvg: () => Promise<void>
+  /** PDF voor het dossier (#28): echte tekst, dezelfde indeling als het scherm, met datum, versie, auteur(s) en paginanummer. */
+  exportPdf: (info: { authors: string[]; now?: Date }) => Promise<void>
   /** PNG data-url at print resolution, used for printing. */
   renderPng: () => Promise<string | null>
 }
@@ -517,6 +521,20 @@ export const PlanPreview = forwardRef<
     exportSvg: async () => {
       const url = await capture((node) => toSvg(node, { ...exportOptions(), style: { transform: 'none' } }))
       if (url) download(url, `${fileBase}.svg`)
+    },
+    exportPdf: async ({ authors, now = new Date() }) => {
+      if (!layout) return
+      const l = layout
+      const tr = dossierTransform(page, l.width, l.height)
+      const ops = await capture(async (node) => sheetOps(node, l, tr))
+      if (!ops) return
+      const bytes = buildDossierPdf(page, ops, { name: plan.familyMember.name, created: now, version: new Date(plan.updatedAt), authors })
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+      try {
+        download(url, `${fileBase}.pdf`)
+      } finally {
+        setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      }
     },
   }))
 

@@ -904,6 +904,13 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     if (plainCopyAllowed()) void run(async () => previewRef.current?.exportSvg())
   }
 
+  // PDF voor het dossier (#28, B-02): auteurs uit de geschiedenis van het document en de huidige auteur.
+  const exportPdf = () => {
+    if (!plainCopyAllowed()) return
+    const authors = [...store.fileHistory.map((h) => h.by), store.author].filter((x): x is string => !!x)
+    void run(async () => previewRef.current?.exportPdf({ authors }))
+  }
+
   // Printing uses a print-resolution image of the sheet so paper matches the preview exactly.
   const print = () =>
     plainCopyAllowed() &&
@@ -1072,6 +1079,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.voorbeeldplanLaden'), onSelect: startExample, separatorBefore: true, disabled: loading || licenseReadOnly },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
+              { label: t('app.exporterenAlsPdf'), onSelect: exportPdf },
               { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: changeTheme, separatorBefore: true },
               ...(shared
                 ? []
