@@ -382,9 +382,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     },
     [onEndSession],
   )
-  // Inactiviteit wist alleen dit tabblad: elk tabblad heeft zijn eigen timer. Waarom niet alle
-  // tabbladen: in een ander tabblad kan iemand net aan het werk zijn, en dat werk zou zonder
-  // waarschuwing verdwijnen. Dat tabblad wist zich na zijn eigen inactiviteit.
+  // Inactiviteit wist alleen dit tabblad, maar activiteit wordt gedeeld tussen de tabbladen
+  // (BroadcastChannel, alleen een tijdstip, #76): een tabblad wist pas als er nergens meer
+  // gewerkt wordt. Waarom niet alle tabbladen tegelijk: dat gebeurt dan vanzelf, elk na zijn waarschuwing.
   const endIdle = useCallback(() => endSession('tabblad'), [endSession])
   const idle = useIdleWipe(shared, device.policy.idleTimeoutMs, endIdle)
   const logout = () => {

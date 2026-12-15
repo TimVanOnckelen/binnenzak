@@ -9,6 +9,7 @@ import {
   endSharedSession,
   escalateToShared,
   isSessionEndedMessage,
+  parseActivityMessage,
   isSharedModeMessage,
   needsSharedEscalation,
   policyWithLicense,
@@ -401,10 +402,10 @@ describe('modus uit de licentietoken', () => {
 describe('useIdleWipe', () => {
   beforeEach(() => vi.useFakeTimers())
 
-  function mount(enabled: boolean, onExpire: () => void) {
+  function mount(enabled: boolean, onExpire: () => void, open?: () => SessionChannel | undefined) {
     const ref: { current?: ReturnType<typeof useIdleWipe> } = {}
     function Probe() {
-      const idle = useIdleWipe(enabled, 15 * 60_000, onExpire)
+      const idle = useIdleWipe(enabled, 15 * 60_000, onExpire, open)
       useEffect(() => {
         ref.current = idle
       })
@@ -443,6 +444,104 @@ describe('useIdleWipe', () => {
     act(() => { window.dispatchEvent(new MouseEvent('mousemove')) })
     await advance(5 * 60_000)
     expect(onExpire).toHaveBeenCalledTimes(1)
+  })
+
+  describe('activiteit delen tussen tabbladen (#76)', () => {
+    const msg = (type: string, at = Date.now()) => ({ data: { type, at } }) as MessageEvent
+
+    it('activiteit in een ander tabblad houdt dit tabblad open, en bevat alleen een soort en een tijdstip', async () => {
+      const onExpire = vi.fn()
+      const ch = fakeChannel([])
+      mount(true, onExpire, () => ch)
+      await advance(10 * 60_000)
+      act(() => { ch.onmessage?.(msg('activiteit')) })
+      await advance(14 * 60_000 + 59_000)
+      expect(onExpire).not.toHaveBeenCalled()
+      await advance(1_000)
+      expect(onExpire).toHaveBeenCalledTimes(1)
+    })
+
+    it('eigen activiteit wordt gedeeld (hoogstens eens per 5 s), zonder inhoud', async () => {
+      const ch = fakeChannel([])
+      mount(true, vi.fn(), () => ch)
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Geheim' })) })
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' })) })
+      expect(ch.posted).toEqual([{ type: 'activiteit', at: Date.now() }])
+      await advance(5_000)
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c' })) })
+      expect(ch.posted).toHaveLength(2)
+      expect(JSON.stringify(ch.posted)).not.toContain('Geheim')
+    })
+
+    it('tijdens de waarschuwing wordt gewone activiteit niet gedeeld en een bericht verlengt niet', async () => {
+      const onExpire = vi.fn()
+      const ch = fakeChannel([])
+      const idle = mount(true, onExpire, () => ch)
+      await advance(14 * 60_000)
+      expect(idle.current.warningMsLeft).not.toBeNull()
+      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })) })
+      expect(ch.posted).toEqual([])
+      act(() => { ch.onmessage?.(msg('activiteit')) })
+      expect(idle.current.warningMsLeft).not.toBeNull()
+      await advance(60_000)
+      expect(onExpire).toHaveBeenCalledTimes(1)
+    })
+
+    it('"Ik werk verder" wordt gedeeld, en verlengt een tabblad in waarschuwing', async () => {
+      const a = fakeChannel([])
+      const idleA = mount(true, vi.fn(), () => a)
+      await advance(14 * 60_000)
+      act(() => idleA.current.extend())
+      expect(a.posted).toEqual([{ type: 'verlengd', at: Date.now() }])
+      act(() => root?.unmount())
+      const onExpire = vi.fn()
+      const b = fakeChannel([])
+      const idleB = mount(true, onExpire, () => b)
+      await advance(14 * 60_000)
+      expect(idleB.current.warningMsLeft).not.toBeNull()
+      act(() => { b.onmessage?.(msg('verlengd')) })
+      expect(idleB.current.warningMsLeft).toBeNull()
+      expect(onExpire).not.toHaveBeenCalled()
+    })
+
+    it('valse, vervalste of verouderde berichten worden genegeerd', async () => {
+      const onExpire = vi.fn()
+      const ch = fakeChannel([])
+      mount(true, onExpire, () => ch)
+      await advance(10 * 60_000)
+      for (const data of [
+        { type: 'activiteit' },
+        { type: 'activiteit', at: Date.now(), extra: 'x' },
+        { type: 'andere', at: Date.now() },
+        { type: 'activiteit', at: Date.now() - 5 * 60_000 },
+        { type: 'activiteit', at: 'nu' },
+        'activiteit',
+        null,
+      ]) act(() => { ch.onmessage?.({ data } as MessageEvent) })
+      await advance(5 * 60_000)
+      expect(onExpire).toHaveBeenCalledTimes(1)
+    })
+
+    it('sluit het kanaal bij het ontkoppelen, en zonder BroadcastChannel werkt het wissen gewoon', async () => {
+      const ch = fakeChannel([])
+      mount(true, vi.fn(), () => ch)
+      act(() => root?.unmount())
+      root = undefined
+      expect(ch.closed).toBe(true)
+      expect(ch.onmessage).toBeNull()
+      const onExpire = vi.fn()
+      mount(true, onExpire, () => undefined)
+      await advance(15 * 60_000)
+      expect(onExpire).toHaveBeenCalledTimes(1)
+    })
+
+    it('parseActivityMessage: alleen exact { type, at } met een tijdstip dichtbij nu', () => {
+      expect(parseActivityMessage({ type: 'activiteit', at: 1000 }, 1000)).toBe('activiteit')
+      expect(parseActivityMessage({ type: 'verlengd', at: 1000 }, 30_000)).toBe('verlengd')
+      expect(parseActivityMessage({ type: 'verlengd', at: 1000 }, 100_000)).toBeNull()
+      expect(parseActivityMessage({ type: 'activiteit', at: NaN }, 0)).toBeNull()
+      expect(parseActivityMessage([], 0)).toBeNull()
+    })
   })
 
   it('in personal gebeurt er niets', async () => {

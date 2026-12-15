@@ -95,7 +95,8 @@ export const needsSharedEscalation = (policy: DevicePolicy, tokenMode: 'personal
  * - `afgemeld` (`?sessie=beeindigd`): "Afmelden en wissen", in dit of een ander tabblad. Alle
  *   open tabbladen van Gezinsplan zijn gewist.
  * - `tabblad` (`?sessie=tabblad`): alleen dit tabblad (inactiviteit, terug uit de
- *   back/forward-cache). Andere tabbladen wissen zich na hun eigen inactiviteit.
+ *   back/forward-cache). Activiteit wordt gedeeld tussen de tabbladen (zie `useIdleWipe`): een
+ *   tabblad wist zich pas als er in geen enkel tabblad meer activiteit was.
  * - `gedeeld` (`?sessie=gedeeld`): de licentie legde de modus `shared` op terwijl dit tabblad
  *   `personal` was (#19). Wat op het toestel stond, is gewist, ook in de andere tabbladen.
  * Waarom twee waarden: het scherm mag niet meer beloven dan er gebeurd is.
@@ -388,16 +389,56 @@ export function useLicenseSharedEscalation(
   return byToken || byOtherTab
 }
 
+/**
+ * Kanaal waarmee de tabbladen van deze origin hun activiteit delen (#76, randgeval 6). Aparte
+ * naam: de sessieberichten hierboven blijven exact `{ type }`. Het bericht bevat alleen een soort
+ * en een tijdstip, nooit inhoud; BroadcastChannel blijft binnen de browser en deze origin.
+ */
+export const ACTIVITY_CHANNEL = 'binnenzak-activiteit'
+const MSG_ACTIVITY = 'activiteit'
+/** "Ik werk verder" in een tabblad: de andere tabbladen in waarschuwing verlengen ook. */
+const MSG_EXTENDED = 'verlengd'
+/** Hoogstens één activiteitsbericht per zoveel ms: toetsen en scrollen zouden anders overspoelen. */
+export const ACTIVITY_SHARE_INTERVAL_MS = 5_000
+/** Een bericht dat ouder (of verder in de toekomst) is dan dit, negeren we. */
+const ACTIVITY_MAX_SKEW_MS = 60_000
+
+export function openActivityChannel(): SessionChannel | undefined {
+  return safe(() => (typeof BroadcastChannel === 'function' ? new BroadcastChannel(ACTIVITY_CHANNEL) : undefined))
+}
+
+/**
+ * Een activiteitsbericht van een ander tabblad is onbetrouwbare invoer: exact `{ type, at }` met
+ * een bekend type en een tijdstip dichtbij nu. Anders negeren we het.
+ */
+export function parseActivityMessage(data: unknown, now: number): 'activiteit' | 'verlengd' | null {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return null
+  const keys = Object.keys(data).sort()
+  if (keys.length !== 2 || keys[0] !== 'at' || keys[1] !== 'type') return null
+  const { type, at } = data as { type: unknown; at: unknown }
+  if (typeof at !== 'number' || !Number.isFinite(at) || Math.abs(now - at) > ACTIVITY_MAX_SKEW_MS) return null
+  return type === MSG_ACTIVITY || type === MSG_EXTENDED ? type : null
+}
+
 /** Activiteit voor de inactiviteitstimer. Bewust geen mousemove: een bewegende muis is geen werk. */
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'wheel', 'touchstart', 'input'] as const
 
 /**
  * Wissen na inactiviteit, met een waarschuwing vooraf (WCAG 2.2.1).
  * `warningMsLeft` is null zonder waarschuwing, anders de resterende tijd bij het begin ervan.
+ * Activiteit (en "Ik werk verder") wordt gedeeld met de andere tabbladen van deze origin, alleen
+ * als tijdstip: wie in één tabblad werkt, houdt de andere niet laten wissen onder zijn handen. Een
+ * ontvangen bericht verlengt nooit tijdens een waarschuwing, behalve "verlengd" (een bewuste keuze).
  */
-export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () => void) {
+export function useIdleWipe(
+  enabled: boolean,
+  timeoutMs: number,
+  onExpire: () => void,
+  openChannel: () => SessionChannel | undefined = openActivityChannel,
+) {
   const [warningMsLeft, setWarningMsLeft] = useState<number | null>(null)
   const timerRef = useRef<IdleTimer | null>(null)
+  const shareExtendRef = useRef<(() => void) | null>(null)
   const expireRef = useRef(onExpire)
   useEffect(() => {
     expireRef.current = onExpire
@@ -428,7 +469,34 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
       timer.check()
       schedule()
     }
-    const onActivity = () => timer.activity()
+    const channel = safe(openChannel)
+    const post = (type: string) => {
+      if (!channel) return
+      try {
+        channel.postMessage({ type, at: Date.now() })
+      } catch {
+        // Delen mag het wissen van dit tabblad nooit raken.
+      }
+    }
+    let lastShared = -Infinity
+    const onActivity = () => {
+      timer.activity()
+      // Alleen echte activiteit delen: tijdens een waarschuwing telt ze ook lokaal niet.
+      const t = Date.now()
+      if (timer.state() === 'active' && t - lastShared >= ACTIVITY_SHARE_INTERVAL_MS) {
+        lastShared = t
+        post(MSG_ACTIVITY)
+      }
+    }
+    if (channel) {
+      channel.onmessage = (e) => {
+        const kind = parseActivityMessage(e.data, Date.now())
+        if (kind === MSG_ACTIVITY) timer.activity()
+        else if (kind === MSG_EXTENDED) timer.extend()
+      }
+    }
+    // Eigen "verlengen" ook delen: ref zodat `extend` (buiten dit effect) erbij kan.
+    shareExtendRef.current = () => post(MSG_EXTENDED)
     const onWake = () => tick()
     for (const e of ACTIVITY_EVENTS) window.addEventListener(e, onActivity, { capture: true, passive: true })
     document.addEventListener('visibilitychange', onWake)
@@ -439,14 +507,22 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
       clearTimeout(handle)
       timer.stop()
       timerRef.current = null
+      shareExtendRef.current = null
+      if (channel) {
+        channel.onmessage = null
+        safe(() => channel.close())
+      }
       for (const e of ACTIVITY_EVENTS) window.removeEventListener(e, onActivity, { capture: true })
       document.removeEventListener('visibilitychange', onWake)
       window.removeEventListener('focus', onWake)
       window.removeEventListener('pageshow', onWake)
     }
-  }, [enabled, timeoutMs])
+  }, [enabled, timeoutMs, openChannel])
 
-  const extend = useCallback(() => timerRef.current?.extend(), [])
+  const extend = useCallback(() => {
+    timerRef.current?.extend()
+    shareExtendRef.current?.()
+  }, [])
   return { warningMsLeft, extend }
 }
 
