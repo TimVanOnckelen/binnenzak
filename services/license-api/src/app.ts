@@ -13,6 +13,10 @@
  *  6. Entra-token (401/503), app-rol (403), tenant (403, en dan wordt er niets bewaard);
  *  7. rate limit per gebruiker in de database (429);
  *  8. het endpoint zelf, daarna eventueel de opruiming.
+ *
+ * Het interne endpoint (`role: 'dienst'`, #20, ADR-0013) volgt een aparte tak: elke `Origin` en
+ * elke preflight geeft 403 (stap 3), en in plaats van stap 6 en 7 komen de dienstsleutel (503 als
+ * die niet geconfigureerd is, anders 401) en een eigen limiet per sleutel. Nooit een Entra-token.
  */
 import { LICENSE_ISSUER } from '@binnenzak/license'
 import defaultJwksText from '@binnenzak/license/jwks.json?raw'
@@ -26,9 +30,10 @@ import { createSigner, type Signer } from './sign'
 import { tokenTerms, isoDate } from './token'
 import { DatabaseUnavailable, type Repository } from './db/repository'
 import { errorName, formatConfigLog, formatRequestLog, importPepper, tenantRef, type LogSink } from './log'
-import { checkUserLimit, createIpLimiter, type IpLimiter } from './ratelimit'
+import { checkServiceLimit, checkUserLimit, createIpLimiter, type IpLimiter } from './ratelimit'
 import { createCleanup, dayStamp, minuteStamp, type Cleanup } from './cleanup'
 import { getTenant, listAudit, listSeats, releaseSeat } from './admin'
+import { checkServiceKey, listTierAggregates, serviceKeyDigest, serviceKeyRef } from './intern'
 
 export interface AppDeps {
   /** Variabelen en secrets van het Edge Script (spec §9). */
@@ -57,6 +62,8 @@ interface Ready {
   signer: Signer | null
   ipLimiter: IpLimiter
   cleanup: Cleanup
+  /** HMAC van de dienstsleutel; null = niet of ongeldig geconfigureerd (alleen het interne endpoint 503). */
+  service: { digest: Uint8Array; ref: string } | null
 }
 
 export interface App {
@@ -91,6 +98,17 @@ export function createApp(deps: AppDeps): App {
       log(formatConfigLog(t, 'LICENSE_SIGNING_JWK'))
     }
     const pepperKey = await importPepper(config.logPepper)
+    // Alleen de HMAC blijft in het geheugen, niet de sleutel zelf: zo kan ze niet per vergissing in
+    // een object belanden dat gelogd of geserialiseerd wordt.
+    let service: Ready['service'] = null
+    if (config.serviceKey !== null) {
+      const digest = await serviceKeyDigest(pepperKey, config.serviceKey)
+      service = { digest, ref: serviceKeyRef(digest) }
+    } else if (config.serviceKeyState === 'ongeldig') {
+      // Gezet maar ongeldig is een fout van een mens: één logregel met de naam, nooit de waarde.
+      // Niet gezet is normaal tot de meldingsdienst live gaat (#101): dan geen log.
+      log(formatConfigLog(t, 'MELDINGEN_DIENSTSLEUTEL'))
+    }
     return {
       config,
       repo: deps.repository,
@@ -99,6 +117,7 @@ export function createApp(deps: AppDeps): App {
       signer,
       ipLimiter: createIpLimiter(pepperKey, now),
       cleanup: createCleanup(deps.repository, now),
+      service,
     }
   }
 
@@ -128,6 +147,12 @@ export function createApp(deps: AppDeps): App {
       const { routes, pathId } = matchPath(url.pathname)
       if (routes.length === 0) throw new ApiError(404, 'niet-gevonden')
       entry.route = routes[0].template
+      // Server naar server (ADR-0013): een browser heeft hier niets te zoeken. Geen preflight,
+      // geen Origin, geen CORS-headers, ook niet voor de eigen app-origins.
+      const internal = routes.some((r) => r.role === 'dienst')
+      if (internal && (request.method === 'OPTIONS' || request.headers.get('Origin') !== null)) {
+        throw new ApiError(403, 'origin-niet-toegelaten')
+      }
       if (request.method === 'OPTIONS') {
         response = preflight(request, app.config.allowedOrigins)
       } else {
@@ -191,6 +216,21 @@ export function createApp(deps: AppDeps): App {
       return jsonResponse(200, jwksText, { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' })
     }
     if (route.id === 'token' && app.signer === null) throw new ApiError(503, 'tijdelijk-niet-beschikbaar')
+
+    if (route.role === 'dienst') {
+      // Fail closed voor alleen deze route: zonder geldige sleutel in de configuratie bestaat er
+      // geen manier om binnen te raken, en de rest van de API blijft werken.
+      if (app.service === null) throw new ApiError(503, 'tijdelijk-niet-beschikbaar')
+      await checkServiceKey(app.pepperKey, app.service.digest, request.headers.get('Authorization'))
+      await migrate(app.repo)
+      const nowSec = Math.floor(now() / 1000)
+      // Pas na de sleutel: ongeldige pogingen schrijven niets in de database (laag 1 geldt wel).
+      await checkServiceLimit(app.repo, app.pepperKey, app.service.ref, nowSec)
+      // Geen `tr` in de log: het antwoord gaat over meerdere tenants.
+      const limit = typeof query.limit === 'number' ? query.limit : (DEFAULT_LIMIT[route.id] ?? 0)
+      const cursor = typeof query.cursor === 'string' ? query.cursor : undefined
+      return jsonResponse(200, JSON.stringify(await listTierAggregates(app.repo, nowSec, limit, cursor)))
+    }
 
     const identity = await app.entra.verify(request.headers.get('Authorization'))
     if (route.role === null || !identity.roles.includes(route.role)) throw new ApiError(403, 'geen-app-rol')

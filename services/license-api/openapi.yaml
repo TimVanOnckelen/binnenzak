@@ -259,6 +259,54 @@ paths:
         '503':
           $ref: '#/components/responses/NietBeschikbaar'
 
+  /v1/intern/staffels:
+    get:
+      operationId: listTierAggregates
+      summary: Staffeloverzicht voor de meldingsdienst (intern, server naar server)
+      description: |
+        Alleen voor de meldingsdienst (ADR-0013 punt 2, B-27, #101). Authenticatie met de
+        dienstsleutel (`MELDINGEN_DIENSTSLEUTEL`), **nooit** met een Entra-token. Per tenant met een
+        huidig, niet verlopen abonnement alleen aggregaten: staffel, grens, aantal actieve gebruikers
+        en de staffelstatus. Nooit `oid`'s, de Entra-`tid`, seat-ID's of auditregels. `tenantRef` is
+        de interne `tenants.id`, niet de Entra-`tid`. Gesorteerd op `tenantRef`.
+
+        Een request met een `Origin`-header, en elke preflight, krijgt 403 zonder CORS-headers. Is de
+        dienstsleutel niet (geldig) geconfigureerd, dan geeft alleen dit endpoint 503. Hoogstens 60
+        requests per uur per sleutel. De API verstuurt zelf niets.
+      security:
+        - dienstsleutel: []
+      parameters:
+        - $ref: '#/components/parameters/InternLimit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Een pagina aggregaten
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TierAggregatesResponse'
+        '400':
+          $ref: '#/components/responses/OngeldigVerzoek'
+        '401':
+          $ref: '#/components/responses/OngeldigeDienstsleutel'
+        '403':
+          $ref: '#/components/responses/Geweigerd'
+        '405':
+          $ref: '#/components/responses/MethodeNietToegelaten'
+        '413':
+          $ref: '#/components/responses/TeGroot'
+        '429':
+          $ref: '#/components/responses/TeVeelVerzoeken'
+        '431':
+          $ref: '#/components/responses/TeGroot'
+        '500':
+          $ref: '#/components/responses/InterneFout'
+        '503':
+          $ref: '#/components/responses/NietBeschikbaar'
+
 components:
   securitySchemes:
     entra:
@@ -269,6 +317,14 @@ components:
         Een access token van Microsoft Entra ID (v2.0, RS256) met onze API als audience, de scope
         `license.read` en de app-rol `Binnenzak.User` of `Binnenzak.Admin` (spec §3.1). Nooit
         gelogd, nooit bewaard.
+    dienstsleutel:
+      type: http
+      scheme: bearer
+      description: |
+        De dienstsleutel van de meldingsdienst (spec §4.7): 32 random bytes in base64url (43
+        tekens), als secret `MELDINGEN_DIENSTSLEUTEL` in de API en in de meldingsdienst. Geen JWT.
+        Alleen geldig op `/v1/intern/staffels`. Nooit gelogd, nooit bewaard (alleen een HMAC in het
+        geheugen).
 
   parameters:
     SeatsLimit:
@@ -289,6 +345,15 @@ components:
         minimum: 1
         maximum: 200
         default: 50
+    InternLimit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 500
+        default: 100
     Cursor:
       name: cursor
       in: query
@@ -330,6 +395,17 @@ components:
             $ref: '#/components/schemas/Error'
     Geweigerd:
       description: geen-app-rol, tenant-onbekend, geen-abonnement, licentie-verlopen of origin-niet-toegelaten
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    OngeldigeDienstsleutel:
+      description: Geen, kapotte of verkeerde dienstsleutel, of een Entra-token in plaats van de dienstsleutel
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            const: Bearer
       content:
         application/json:
           schema:
@@ -596,6 +672,43 @@ components:
           oneOf:
             - $ref: '#/components/schemas/Guid'
             - type: 'null'
+
+    TierAggregate:
+      type: object
+      additionalProperties: false
+      required: [tenantRef, tier, tierLimit, active, tierStatus]
+      properties:
+        tenantRef:
+          description: De interne `tenants.id` (random), niet de Entra-`tid`.
+          type: string
+          pattern: '^t_[A-Za-z0-9_-]{22}$'
+        tier:
+          $ref: '#/components/schemas/Name'
+        tierLimit:
+          type: [integer, 'null']
+          minimum: 1
+        active:
+          type: integer
+          minimum: 0
+        tierStatus:
+          $ref: '#/components/schemas/TierStatus'
+
+    TierAggregatesResponse:
+      type: object
+      additionalProperties: false
+      required: [date, tenants, nextCursor]
+      properties:
+        date:
+          description: De dag (UTC) waarop `active` berekend is.
+          $ref: '#/components/schemas/Date'
+        tenants:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/TierAggregate'
+        nextCursor:
+          type: [string, 'null']
+          pattern: '^[A-Za-z0-9_-]{1,64}$'
 
     AuditList:
       type: object

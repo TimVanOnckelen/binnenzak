@@ -59,6 +59,22 @@ describe('smoketest.mjs', () => {
     expect(fouten).toContain('4 preflight vreemde origin geeft 403')
   })
 
+  it('slaagt ook met een ingestelde dienstsleutel (401 zonder sleutel)', async () => {
+    const env = await createTestEnv({ env: { MELDINGEN_DIENSTSLEUTEL: 'B'.repeat(42) + 'A' } })
+    expect(await smoketest({ baseUrl: BASE, fetchFn: fetchVia(env), jwksText: env.signing.jwksText })).toEqual([])
+  })
+
+  it('faalt als het interne endpoint zonder sleutel of met een Origin iets zou geven', async () => {
+    const env = await createTestEnv()
+    const open = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/intern/staffels')) return new Response('{}', { status: 200, headers: { 'Cache-Control': 'no-store' } })
+      return fetchVia(env)(input, init)
+    }) as typeof fetch
+    const fouten = await smoketest({ baseUrl: BASE, fetchFn: open, jwksText: env.signing.jwksText })
+    expect(fouten).toContain('6 intern zonder sleutel geeft 401 of 503')
+    expect(fouten).toContain('6 intern met Origin geeft 403')
+  })
+
   it('weigert een URL die geen https-origin is', async () => {
     for (const baseUrl of ['http://api.binnenzak.be', 'https://api.binnenzak.be/pad', 'geen-url']) {
       await expect(smoketest({ baseUrl, fetchFn: fetch, jwksText: '' })).rejects.toThrow()

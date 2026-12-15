@@ -94,6 +94,16 @@ export interface SeatCounts {
   released: number
 }
 
+/** Eén rij van het staffeloverzicht: alleen aggregaten, nooit een oid of seat (ADR-0013 punt 2). */
+export interface TierAggregateRow {
+  tenantId: string
+  tier: string
+  /** Van het huidige abonnement; alleen om verlopen abonnementen weg te filteren, niet voor buiten. */
+  endsOn: string
+  status: 'actief' | 'opgezegd'
+  active: number
+}
+
 export interface CleanupCutoffs {
   /** Seats met last_active_on hiervoor worden verwijderd (vandaag − 90 dagen). */
   seatsBefore: string
@@ -120,6 +130,13 @@ export interface Repository {
    * `before` is de laatste regel van de vorige pagina (cursor).
    */
   listAudit(tenantId: string, before: AuditCursor | null, limit: number): Promise<AuditRow[]>
+  /**
+   * Staffeloverzicht over **alle** tenants (#20, ADR-0013): per tenant met een huidig abonnement het
+   * aantal actieve seats. De enige query die buiten één tenant leest om iets naar buiten te geven.
+   * Alleen voor `GET /v1/intern/staffels` (dienstsleutel); nooit gebruiken in een beheer-endpoint.
+   * Gesorteerd op `tenants.id` (random), `afterTenantId` is de cursor.
+   */
+  tierAggregates(today: string, inactiveBefore: string, afterTenantId: string | null, limit: number): Promise<TierAggregateRow[]>
   /** Verhoogt de teller van een venster en geeft de nieuwe stand. De bucket is al gepseudonimiseerd. */
   hitRateLimit(bucket: string, windowStart: number): Promise<number>
   /**
@@ -362,6 +379,37 @@ export class SqlRepository implements Repository {
       done += rows.length
       if (rows.length < FILL_BATCH) return
     }
+  }
+
+  async tierAggregates(today: string, inactiveBefore: string, afterTenantId: string | null, limit: number): Promise<TierAggregateRow[]> {
+    check(DATE.test(today) && DATE.test(inactiveBefore) && Number.isSafeInteger(limit) && limit >= 1 && limit <= 501)
+    check(afterTenantId === null || INTERNAL_ID.test(afterTenantId))
+    // Eén query per pagina. "Huidig abonnement" en "actief" zijn exact dezelfde regels als
+    // currentSubscription en countSeats (SL7 bewaakt dat). Alleen aggregaten komen terug.
+    const rows = await this.db.all(
+      `SELECT t.id AS tenant_id, s.tier AS tier, s.ends_on AS ends_on, s.status AS status,
+         (SELECT count(*) FROM seats se
+          WHERE se.tenant_id = t.id
+            AND (se.released_on IS NULL OR se.released_on < se.last_active_on)
+            AND se.last_active_on >= ?) AS active
+       FROM tenants t
+       JOIN subscriptions s ON s.id = (
+         SELECT s2.id FROM subscriptions s2
+         WHERE s2.tenant_id = t.id AND s2.starts_on <= ?
+         ORDER BY s2.starts_on DESC, s2.id DESC LIMIT 1)
+       WHERE t.id > ?
+       ORDER BY t.id
+       LIMIT ?`,
+      [inactiveBefore, today, afterTenantId ?? '', limit],
+    )
+    return rows.map((r) => {
+      check(typeof r.tenant_id === 'string' && INTERNAL_ID.test(r.tenant_id))
+      check(typeof r.tier === 'string' && NAME.test(r.tier))
+      check(typeof r.ends_on === 'string' && DATE.test(r.ends_on))
+      check(r.status === 'actief' || r.status === 'opgezegd')
+      check(typeof r.active === 'number' && Number.isSafeInteger(r.active) && r.active >= 0)
+      return { tenantId: r.tenant_id as string, tier: r.tier as string, endsOn: r.ends_on as string, status: r.status as 'actief' | 'opgezegd', active: r.active as number }
+    })
   }
 
   async hitRateLimit(bucket: string, windowStart: number): Promise<number> {

@@ -7,6 +7,7 @@
 // iets anders doet dan de spec vraagt: een andere JWKS dan packages/license/jwks.json, een
 // tekensleutel die niet in die JWKS staat (POST /v1/token geeft dan 503 in plaats van 401), een
 // verzoek met extra velden dat niet geweigerd wordt, of CORS/caching die te ruim staat.
+// Ook het interne endpoint (#20): zonder dienstsleutel nooit 200, met een Origin altijd 403.
 // De uitvoer bevat alleen de naam van de mislukte controle, nooit antwoorden van de server.
 
 import { readFileSync } from 'node:fs'
@@ -74,6 +75,16 @@ export async function smoketest({ baseUrl, fetchFn = fetch, jwksText }) {
   const tenant = await req('GET', '/v1/tenant', { headers: { Origin: VREEMDE_ORIGIN } })
   check('5 geen Allow-Origin voor een vreemde origin', tenant.headers.get('Access-Control-Allow-Origin') === null && noStore(tenant))
   await tenant.text()
+
+  // 6. Het interne endpoint voor de meldingsdienst (#20, ADR-0013): zonder dienstsleutel nooit 200
+  // (401, of 503 zolang het secret niet gezet is), met een Origin altijd 403 zonder CORS-headers.
+  const intern = await req('GET', '/v1/intern/staffels')
+  check('6 intern zonder sleutel geeft 401 of 503', intern.status === 401 || intern.status === 503)
+  check('6 no-store op het interne endpoint', noStore(intern) && geenSter(intern))
+  await intern.text()
+  const internOrigin = await req('GET', '/v1/intern/staffels', { headers: { Origin: VREEMDE_ORIGIN } })
+  check('6 intern met Origin geeft 403', internOrigin.status === 403 && internOrigin.headers.get('Access-Control-Allow-Origin') === null)
+  await internOrigin.text()
   return fouten
 }
 
