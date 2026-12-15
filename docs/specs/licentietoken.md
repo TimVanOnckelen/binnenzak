@@ -291,10 +291,10 @@ Geen tenant-ID, gebruikers-ID of tier in een melding.
 - **Geen nieuwe dependency:** alles met WebCrypto, zoals de spec versleuteling. Een audited JWT-bibliotheek (bv. `jose`) is het alternatief; de reden om ze niet te nemen is dat we maar één algoritme met een strikte header nodig hebben, en dat de verificatie zelf in WebCrypto gebeurt.
 
 **Open vragen (voor een mens):**
-1. Is `readonly` voor iemand die **nooit** een geldige token had (eerste start offline, of cache kapot en offline) de juiste keuze? Het alternatief (gratie zonder token) is te omzeilen door de cache te wissen.
-2. Mag een organisatiegebruiker in `readonly` zich afmelden en verder werken in de gratis lokale versie (B-10)? Technisch kan dat; deze spec houdt het niet tegen.
-3. Bevestigt de PO de 21 dagen (in plaats van 14) voor het weghouden van een oude sleutel?
-4. Bescherming tegen een teruggezette klok: bewust niet in v1. Akkoord?
+1. ✅ Beslist (B-39): ja. Is `readonly` voor iemand die **nooit** een geldige token had (eerste start offline, of cache kapot en offline) de juiste keuze? Het alternatief (gratie zonder token) is te omzeilen door de cache te wissen.
+2. ✅ Beslist (B-40): ja. Mag een organisatiegebruiker in `readonly` zich afmelden en verder werken in de gratis lokale versie (B-10)? Technisch kan dat; deze spec houdt het niet tegen.
+3. ✅ Beslist (B-34): 21 dagen. Bevestigt de PO de 21 dagen (in plaats van 14) voor het weghouden van een oude sleutel?
+4. ✅ Beslist (B-42): niet in v1. Bescherming tegen een teruggezette klok: bewust niet in v1. Akkoord?
 5. Waar bewaart #18 de privésleutel bij Bunny (Edge Scripting-secrets)? Hangt af van de openstaande vragen in het leveranciersregister.
 
 ## 10. Testgevallen

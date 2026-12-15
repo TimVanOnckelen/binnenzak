@@ -193,7 +193,7 @@ De migratie is idempotent: een tweede start doet niets meer. `STORAGE_KEYS` en d
 | < 5 MB | Normaal. |
 | 5 MB tot 10 MB | Waarschuwing. |
 | > 10 MB | Geen afbeeldingen meer toevoegen. Een bestaand bestand opent en bewaart wel, met een waarschuwing (weigeren is gegevensverlies, zoals `src/planSize.ts` al doet). |
-| > 30 MB | De lezer weigert het bestand (`te-groot`). Zo'n bestand komt niet uit onze schrijver en kan de tab laten vastlopen. *Te bevestigen door een mens.* |
+| > 30 MB | De lezer weigert het bestand (`te-groot`). Zo'n bestand komt niet uit onze schrijver en kan de tab laten vastlopen. Bevestigd door de PO (B-35). |
 
 ## 7. Foutgevallen
 
