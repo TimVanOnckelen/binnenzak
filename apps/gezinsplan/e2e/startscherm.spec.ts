@@ -36,20 +36,62 @@ test.beforeEach(async ({ page }) => {
 test('zonder plan toont de app het startscherm met keuzes en de drie regels', async ({ page }) => {
   await page.goto('/')
   await expect(start(page)).toBeVisible()
-  const h1 = page.getByRole('heading', { level: 1 })
-  await expect(h1).toHaveText('Waar wil je mee beginnen?')
-  await expect(h1).toBeFocused()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Wat in je binnenzak zit, is van jou.')
+  await expect(page.getByRole('heading', { level: 2, name: 'Waar wil je mee beginnen?' })).toBeVisible()
   await expect(keuze(page, 'Nieuw plan')).toBeVisible()
   await expect(keuze(page, 'Plan openen (bestand)')).toBeVisible()
   await expect(keuze(page, 'Voorbeeld bekijken')).toBeVisible()
   await expect(keuze(page, 'Verder met je laatste plan')).toHaveCount(0)
-  await expect(start(page).locator('.start-rules li')).toHaveCount(3)
-  await expect(start(page)).toContainText('Je plan staat alleen op dit toestel, in deze browser.')
+  await expect(start(page).locator('.storage-badge')).toContainText('Op dit toestel')
+  await expect(start(page)).toContainText('Niets gaat naar binnenzak. Bewaar je plan ook als bestand.')
+})
+
+test('het linkerpaneel heeft de achtergrond van --merk en toont de h1', async ({ page }) => {
+  await page.goto('/')
+  const paneel = start(page).locator('.start-panel')
+  await expect(paneel.getByRole('heading', { level: 1, name: 'Wat in je binnenzak zit, is van jou.' })).toBeVisible()
+  // Vergelijk met de berekende kleur van het token zelf, in beide thema's.
+  for (const thema of ['light', 'dark']) {
+    await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), thema)
+    const { achtergrond, merk } = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.style.backgroundColor = 'var(--merk)'
+      document.body.append(probe)
+      const merk = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return { achtergrond: getComputedStyle(document.querySelector('.start-panel')!).backgroundColor, merk }
+    })
+    expect(achtergrond).toBe(merk)
+  }
+})
+
+test('op het startscherm staan geen bewerkknoppen in de kop, wel het menu Bestand', async ({ page }) => {
+  await page.goto('/')
+  await expect(start(page)).toBeVisible()
+  const kop = page.getByRole('banner')
+  await expect(kop.getByRole('button', { name: 'Bestand', exact: true })).toBeVisible()
+  await expect(kop.getByRole('navigation', { name: 'Weergave' })).toHaveCount(0)
+  await expect(kop.getByRole('button', { name: /Ongedaan maken/ })).toHaveCount(0)
+  await expect(kop.getByRole('button', { name: /Opnieuw/ })).toHaveCount(0)
+  await expect(kop.getByRole('button', { name: /Opmerkingen/i })).toHaveCount(0)
+  await expect(kop.getByRole('button', { name: 'Afdrukken' })).toHaveCount(0)
+  await keuze(page, 'Nieuw plan').click()
+  await expect(kop.getByRole('navigation', { name: 'Weergave' })).toBeVisible()
+  await expect(kop.getByRole('button', { name: 'Afdrukken' })).toBeVisible()
+})
+
+test('de titel van de keuzes toont geen kader bij :focus zonder toetsenbord', async ({ page }) => {
+  await page.goto('/')
+  const titel = start(page).locator('h2.start-title')
+  await titel.evaluate((el) => (el as HTMLElement).focus())
+  await page.mouse.click(1, 1)
+  await titel.evaluate((el) => (el as HTMLElement).focus())
+  const stijl = await titel.evaluate((el) => getComputedStyle(el).outlineStyle)
+  expect(['none', 'auto']).toContain(stijl)
 })
 
 test('toetsenbord: Tab loopt door de keuzes in de volgorde van de spec, met zichtbare focus', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
   // Naar de eerste keuze in het startscherm (de kop en de werkbalk komen eerst in de volgorde).
   await keuze(page, 'Nieuw plan').focus()
   await expect(keuze(page, 'Nieuw plan')).toBeFocused()
@@ -75,6 +117,13 @@ test.describe('360 px', () => {
     await pastOpHetScherm(page)
     expect(await axeOvertredingen(page)).toEqual([])
   })
+  test('het blauwe paneel staat bovenaan en is niet hoger dan 320 px', async ({ page }) => {
+    await page.goto('/')
+    const paneel = await start(page).locator('.start-panel').boundingBox()
+    const keuzes = await keuze(page, 'Nieuw plan').boundingBox()
+    expect(paneel!.height).toBeLessThanOrEqual(320)
+    expect(keuzes!.y).toBeGreaterThanOrEqual(paneel!.y + paneel!.height)
+  })
 })
 
 for (const thema of ['light', 'dark'] as const) {
@@ -93,6 +142,10 @@ test.describe('breed scherm (twee kolommen)', () => {
     await page.goto('/')
     await expect(start(page)).toBeVisible()
     await pastOpHetScherm(page)
+    const paneel = await start(page).locator('.start-panel').boundingBox()
+    const keuzes = await keuze(page, 'Nieuw plan').boundingBox()
+    expect(paneel!.x).toBe(0)
+    expect(keuzes!.x).toBeGreaterThanOrEqual(paneel!.width)
     for (const thema of ['light', 'dark']) {
       await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), thema)
       expect(await axeOvertredingen(page)).toEqual([])
