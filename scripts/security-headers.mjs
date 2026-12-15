@@ -6,6 +6,10 @@
 //
 //   node scripts/security-headers.mjs --controleer https://app.binnenzak.be [--pad /assets/x.js]...
 //   node scripts/security-headers.mjs --build dist/index.html
+//   node scripts/security-headers.mjs --config hosting/site-security-headers.json --controleer https://binnenzak.be
+//
+// --config (#110): de publieke website heeft een eigen headersbestand (ADR-0014). Zonder --config
+// is het altijd hosting/security-headers.json van de app, zoals voorheen.
 //
 // vergelijkt de headers die de live site echt stuurt met het bestand. Bunny zet ze via Edge
 // Rules die een mens manueel aanmaakt (docs/hosting/bunny.md); zonder deze controle zou een
@@ -16,7 +20,7 @@
 // Bewust zonder dependencies, net als de privacy-guard.
 
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
@@ -181,12 +185,12 @@ const normaliseer = (s) => s.trim().replace(/\s+/g, ' ')
  * Vergelijkt de verwachte headers met een Headers-object. Geeft een lijst met afwijkingen.
  * Bewust zonder de ontvangen waarde: die kan lang zijn, en de verwachte staat in de repo.
  */
-export function vergelijkHeaders(verwacht, ontvangen) {
+export function vergelijkHeaders(verwacht, ontvangen, bron = 'hosting/security-headers.json') {
   const afwijkingen = []
   for (const [naam, waarde] of Object.entries(verwacht)) {
     const echt = ontvangen.get(naam)
     if (echt === null) afwijkingen.push(`${naam}: ontbreekt`)
-    else if (normaliseer(echt) !== normaliseer(waarde)) afwijkingen.push(`${naam}: wijkt af van hosting/security-headers.json`)
+    else if (normaliseer(echt) !== normaliseer(waarde)) afwijkingen.push(`${naam}: wijkt af van ${bron}`)
   }
   return afwijkingen
 }
@@ -196,7 +200,10 @@ export function vergelijkHeaders(verwacht, ontvangen) {
  * Volgt geen redirects: een redirect naar een andere host zou anders de headers van die
  * host controleren.
  */
-export async function controleerLive(basis, { config = laadSecurityHeaders(), paden = ['/', '/index.html'], fetch: f = fetch } = {}) {
+export async function controleerLive(
+  basis,
+  { config = laadSecurityHeaders(), paden = ['/', '/index.html'], fetch: f = fetch, bron = 'hosting/security-headers.json' } = {},
+) {
   let url
   try {
     url = new URL(basis)
@@ -212,7 +219,7 @@ export async function controleerLive(basis, { config = laadSecurityHeaders(), pa
       fouten.push(`${pad} gaf status ${res.status}`)
       continue
     }
-    const afwijkingen = vergelijkHeaders(config.headers, res.headers)
+    const afwijkingen = vergelijkHeaders(config.headers, res.headers, bron)
     for (const a of afwijkingen) fouten.push(`${pad} ${a}`)
     if (afwijkingen.length) {
       // Diagnose: alleen headernamen plus de server- en cachestatus, geen andere waarden.
@@ -231,51 +238,75 @@ export async function controleerLive(basis, { config = laadSecurityHeaders(), pa
   return fouten
 }
 
+const MET_WAARDE = new Set(['--controleer', '--build', '--pad', '--config'])
+
+/**
+ * Leest de opdrachtregel. Strikt: een onbekende of dubbele optie, of een optie zonder waarde,
+ * is een configuratiefout. Waarom: een tikfout als `--confg` zou anders stil de headers van de
+ * app controleren in plaats van die van de site, en de controle zou groen zijn voor het
+ * verkeerde bestand.
+ */
+export function leesArgumenten(args, cwd = process.cwd()) {
+  const enkel = {}
+  const paden = []
+  for (let i = 0; i < args.length; i++) {
+    const optie = args[i]
+    if (!MET_WAARDE.has(optie)) throw new ConfigFout(`onbekende optie of argument op positie ${i + 1}`)
+    const waarde = args[i + 1]
+    if (waarde === undefined || waarde.startsWith('--')) throw new ConfigFout(`${optie} vraagt een waarde`)
+    i++
+    if (optie === '--pad') {
+      paden.push(waarde)
+      continue
+    }
+    if (optie in enkel) throw new ConfigFout(`${optie} staat er twee keer`)
+    enkel[optie] = waarde
+  }
+  const controleer = enkel['--controleer']
+  const build = enkel['--build']
+  if ((controleer === undefined) === (build === undefined)) {
+    throw new ConfigFout('gebruik: [--config bestand.json] --controleer https://host [--pad /pad]... of --build dist/index.html')
+  }
+  let configPad = HEADERS_PAD
+  let bron = 'hosting/security-headers.json'
+  if (enkel['--config'] !== undefined) {
+    if (!enkel['--config'].endsWith('.json')) throw new ConfigFout('--config verwacht een .json-bestand')
+    configPad = resolve(cwd, enkel['--config'])
+    bron = relative(cwd, configPad).split(sep).join('/')
+  }
+  if (build !== undefined) return { modus: 'build', bestand: build, paden, configPad, bron }
+  return { modus: 'controleer', basis: controleer, paden, configPad, bron }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const args = process.argv.slice(2)
-  const b = args.indexOf('--build')
-  if (b >= 0) {
-    // Vóór de upload: de build moet de meta-CSP als tweede laag hebben (zie metaCsp).
-    try {
-      const pad = args[b + 1]
-      if (!pad) throw new ConfigFout('gebruik: --build dist/index.html')
+  try {
+    const a = leesArgumenten(process.argv.slice(2))
+    // De config eerst laden: een ongeldig of ontbrekend bestand stopt alles vóór er een verzoek vertrekt.
+    const config = laadSecurityHeaders(a.configPad)
+    if (a.modus === 'build') {
+      // Vóór de upload: de build moet de meta-CSP als tweede laag hebben (zie metaCsp).
       let html
       try {
-        html = readFileSync(pad, 'utf8')
+        html = readFileSync(a.bestand, 'utf8')
       } catch (e) {
-        throw new ConfigFout(`kan ${pad} niet lezen (${e?.name ?? 'Error'})`)
+        throw new ConfigFout(`kan ${a.bestand} niet lezen (${e?.name ?? 'Error'})`)
       }
-      const fouten = controleerMetaCsp(html, laadSecurityHeaders().headers['Content-Security-Policy'] ?? '')
+      const fouten = controleerMetaCsp(html, config.headers['Content-Security-Policy'] ?? '')
       if (fouten.length) {
         for (const f of fouten) console.error(`security-headers: ${f}`)
         process.exitCode = 1
       } else {
         console.log('security-headers: de build heeft de volledige meta-CSP vóór het eerste script.')
       }
-    } catch (e) {
-      console.error(e instanceof ConfigFout ? `security-headers: configuratiefout: ${e.message}` : `security-headers: onverwachte fout (${e?.name ?? 'Error'})`)
-      process.exitCode = 2
-    }
-    process.exit()
-  }
-  const i = args.indexOf('--controleer')
-  const basis = i >= 0 ? args[i + 1] : undefined
-  const paden = []
-  args.forEach((a, j) => {
-    if (a === '--pad' && args[j + 1]) paden.push(args[j + 1])
-  })
-  if (!basis) {
-    console.error('gebruik: node scripts/security-headers.mjs --controleer https://host [--pad /pad]...')
-    process.exit(2)
-  }
-  try {
-    const fouten = await controleerLive(basis, { paden: ['/', '/index.html', ...paden] })
-    if (fouten.length) {
-      for (const f of fouten) console.error(`security-headers: ${f}`)
-      console.error('security-headers: de live headers wijken af van hosting/security-headers.json. Pas de Edge Rules aan volgens docs/hosting/bunny.md.')
-      process.exitCode = 1
     } else {
-      console.log(`security-headers: ${2 + paden.length} paden gecontroleerd, alle headers gelijk aan hosting/security-headers.json.`)
+      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], bron: a.bron })
+      if (fouten.length) {
+        for (const f of fouten) console.error(`security-headers: ${f}`)
+        console.error(`security-headers: de live headers wijken af van ${a.bron}. Pas de Edge Rules aan volgens docs/hosting/bunny.md.`)
+        process.exitCode = 1
+      } else {
+        console.log(`security-headers: ${2 + a.paden.length} paden gecontroleerd, alle headers gelijk aan ${a.bron}.`)
+      }
     }
   } catch (e) {
     console.error(e instanceof ConfigFout ? `security-headers: configuratiefout: ${e.message}` : `security-headers: onverwachte fout (${e?.name ?? 'Error'})`)

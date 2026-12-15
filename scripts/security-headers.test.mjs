@@ -1,11 +1,16 @@
 // @vitest-environment node
+import { execFileSync } from 'node:child_process'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   ConfigFout,
+  HEADERS_PAD,
   cacheControlVoor,
   controleerLive,
   controleerMetaCsp,
   laadSecurityHeaders,
+  leesArgumenten,
   metaCsp,
   parseCsp,
   valideerSecurityHeaders,
@@ -218,5 +223,56 @@ describe('controleerMetaCsp', () => {
   it('meldt een meta-CSP die afwijkt van de header', () => {
     const doc = html(`${tag(verwacht.replace('https://api.binnenzak.example', 'https://elders.example'))}<script src="/a.js"></script>`)
     expect(controleerMetaCsp(doc, VOLLEDIG)).not.toEqual([])
+  })
+})
+
+// #110: de site heeft een eigen headersbestand (hosting/site-security-headers.json). Dezelfde
+// controle na de deploy, maar met --config. Zonder --config moet alles blijven zoals voor de app.
+describe('leesArgumenten (--config, #110)', () => {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+  it('zonder --config: het bestand van de app, zoals voorheen', () => {
+    const a = leesArgumenten(['--controleer', 'https://x.example', '--pad', '/a.svg'], ROOT)
+    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json' })
+  })
+
+  it('met --config: het opgegeven bestand, relatief tegenover de werkmap', () => {
+    const a = leesArgumenten(['--config', 'hosting/site-security-headers.json', '--controleer', 'https://x.example'], ROOT)
+    expect(a.configPad).toBe(join(ROOT, 'hosting', 'site-security-headers.json'))
+    expect(a.bron).toBe('hosting/site-security-headers.json')
+  })
+
+  it.each([
+    ['--config zonder waarde', ['--controleer', 'https://x.example', '--config']],
+    ['--config gevolgd door een andere optie', ['--config', '--controleer', 'https://x.example']],
+    ['--config zonder .json', ['--config', 'hosting/x.txt', '--controleer', 'https://x.example']],
+    ['--config twee keer', ['--config', 'a.json', '--config', 'b.json', '--controleer', 'https://x.example']],
+    ['een onbekende optie', ['--controleer', 'https://x.example', '--zomaar']],
+    ['--pad zonder waarde', ['--controleer', 'https://x.example', '--pad']],
+    ['geen --controleer en geen --build', ['--config', 'a.json']],
+  ])('weigert %s', (_naam, args) => {
+    expect(() => leesArgumenten(args, ROOT)).toThrow(ConfigFout)
+  })
+
+  it('vergelijkHeaders noemt het juiste bestand in de melding', () => {
+    const afwijkingen = vergelijkHeaders({ 'X-Frame-Options': 'DENY' }, new Headers({ 'x-frame-options': 'SAMEORIGIN' }), 'hosting/site-security-headers.json')
+    expect(afwijkingen).toEqual(['X-Frame-Options: wijkt af van hosting/site-security-headers.json'])
+  })
+
+  it('de CLI laadt de config vóór er iets over het netwerk gaat: exit 2 bij een ontbrekend bestand', () => {
+    let status = 0
+    let stderr = ''
+    try {
+      execFileSync(process.execPath, [join(ROOT, 'scripts', 'security-headers.mjs'), '--config', 'bestaat-niet.json', '--controleer', 'https://binnenzak.invalid'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      })
+    } catch (e) {
+      status = e.status
+      stderr = String(e.stderr)
+    }
+    expect(status).toBe(2)
+    expect(stderr).toMatch(/configuratiefout/)
   })
 })
