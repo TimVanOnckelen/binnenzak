@@ -967,6 +967,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             onOpen={openWithPassphrase}
             onFail={passphraseFailed}
             onClose={() => setPassphrase(null)}
+            shared={shared}
           />
         )}
       </div>

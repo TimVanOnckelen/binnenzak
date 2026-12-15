@@ -166,3 +166,27 @@ describe('PassphraseDialog: openen', () => {
     for (const s of spies) expect(JSON.stringify(s.mock.calls)).not.toContain(ZIN)
   })
 })
+
+// Review #12 (ADR-0007): op een gedeeld toestel mag de wachtwoordmanager van de browser de zin
+// niet aanbieden om op te slaan of invullen; de wipe van de sessie wist die opslag niet.
+describe('PassphraseDialog: gedeeld toestel', () => {
+  for (const mode of ['export', 'open'] as const) {
+    it(`${mode}: autocomplete off en een signaal voor wachtwoordmanagers om het veld te negeren`, () => {
+      const { dialog } = render({ request: { mode }, shared: true })
+      expect(dialog.querySelector('form')!.getAttribute('autocomplete')).toBe('off')
+      for (const input of inputs(dialog)) {
+        expect(input.getAttribute('autocomplete')).toBe('off')
+        expect(input.getAttribute('data-1p-ignore')).not.toBeNull()
+        expect(input.getAttribute('data-lpignore')).toBe('true')
+        expect(input.getAttribute('data-bwignore')).toBe('true')
+        expect(input.getAttribute('data-form-type')).toBe('other')
+      }
+    })
+  }
+
+  it('persoonlijk toestel: de gewone autocomplete, zonder negeer-attributen', () => {
+    const { dialog } = render({ request: { mode: 'export' } })
+    expect(dialog.querySelector('form')!.getAttribute('autocomplete')).toBeNull()
+    for (const input of inputs(dialog)) expect(input.getAttribute('data-lpignore')).toBeNull()
+  })
+})

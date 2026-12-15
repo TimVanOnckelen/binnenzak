@@ -56,6 +56,11 @@ export interface PassphraseDialogProps {
   /** Een fout die de dialoog niet zelf afhandelt. De dialoog sluit; de oproeper toont een melding. */
   onFail: (error: unknown) => void
   onClose: () => void
+  /**
+   * Gedeeld toestel (#13, ADR-0007). Dan biedt de dialoog de zin niet aan de wachtwoordmanager
+   * van de browser aan: die opslag valt buiten de wipe van de sessie (spec §4.2).
+   */
+  shared?: boolean
 }
 
 /** Codes die in de dialoog zelf getoond worden, zodat de gebruiker meteen kan verbeteren. */
@@ -63,7 +68,25 @@ const INLINE: ReadonlySet<CryptoErrorCode> = new Set(['zin-te-kort', 'zin-te-lan
 
 type Phase = 'invoer' | 'bezig' | 'klaar'
 
-export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOpen, onFail, onClose }: PassphraseDialogProps) {
+/*
+ * Waarom op een gedeeld toestel geen autocomplete (spec §4.2, ADR-0007): de wipe van de modus
+ * `shared` wist IndexedDB en localStorage, niet de opgeslagen wachtwoorden van de browser. Een
+ * opgeslagen zin vult de browser dan in voor de volgende gebruiker van hetzelfde profiel, en met
+ * profielsynchronisatie gaat ze naar de cloud van de browserleverancier (ADR-0010).
+ * `autocomplete="off"` alleen volstaat niet: Chrome negeert het voor de vraag "Wachtwoord
+ * opslaan?". De data-attributen zijn de bekende signalen voor 1Password, LastPass, Bitwarden en
+ * Dashlane. type="password" blijft: anders leest een schermlezer de zin voor en toont het scherm
+ * ze aan wie meekijkt. Dat de browser toch nog kan aanbieden, is een restrisico (§4.2).
+ */
+const SHARED_FIELD = {
+  autoComplete: 'off',
+  'data-1p-ignore': '',
+  'data-lpignore': 'true',
+  'data-bwignore': 'true',
+  'data-form-type': 'other',
+} as const
+
+export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOpen, onFail, onClose, shared = false }: PassphraseDialogProps) {
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const first = useRef<HTMLInputElement>(null)
@@ -161,7 +184,7 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
       }}
       onClose={onClose}
     >
-      <form className="info-body" onSubmit={submit} noValidate>
+      <form className="info-body" onSubmit={submit} noValidate autoComplete={shared ? 'off' : undefined}>
         <h2 id={`${id}-titel`}>{isExport ? textPassphraseExportTitle() : textPassphraseOpenTitle()}</h2>
         <div id={`${id}-intro`}>
           {isExport && request.reopened && <p>{textPassphraseReopened()}</p>}
@@ -178,6 +201,7 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
                 id={`${id}-zin`}
                 type={show ? 'text' : 'password'}
                 autoComplete={isExport ? 'new-password' : 'current-password'}
+                {...(shared ? SHARED_FIELD : {})}
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -196,6 +220,7 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
                   id={`${id}-herhaling`}
                   type={show ? 'text' : 'password'}
                   autoComplete="new-password"
+                  {...(shared ? SHARED_FIELD : {})}
                   spellCheck={false}
                   autoCapitalize="off"
                   autoCorrect="off"
