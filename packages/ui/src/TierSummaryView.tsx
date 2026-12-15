@@ -44,7 +44,8 @@ export function TierSummaryView({
   status: TierSummaryStatus
 }) {
   const headingId = useId()
-  const [dismissed, setDismissed] = useState(false)
+  // Gesloten voor welke status: wordt de status erger (of opnieuw overschreden), dan komt de melding terug.
+  const [dismissedFor, setDismissedFor] = useState<string | null>(null)
   const over = status === 'overschreden' || status === 'zwaar-overschreden'
   return (
     <section className="tier-summary" aria-labelledby={headingId}>
@@ -71,7 +72,7 @@ export function TierSummaryView({
           </dd>
         </div>
       </dl>
-      {over && !dismissed && <NoticeBar tone="warning" text={texts.notice} closeLabel={texts.noticeClose} onClose={() => setDismissed(true)} />}
+      {over && dismissedFor !== status && <NoticeBar tone="warning" text={texts.notice} closeLabel={texts.noticeClose} onClose={() => setDismissedFor(status)} />}
     </section>
   )
 }
