@@ -131,18 +131,20 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!restoreFocus.current) return
     restoreFocus.current = false
+    // Een nieuwe melding die zelf de focus vraagt (notify met focus: true) in dezelfde batch, wint.
+    if (pendingFocus.current) return
     const region = regionRef.current
     if (!region) return
-    requestAnimationFrame(() => {
-      const next = region.querySelector<HTMLButtonElement>('.notice button')
-      if (next) return next.focus()
-      const origin = lastOutside.current
-      if (origin && origin.isConnected && !origin.closest('[inert], [hidden]') && !(origin as HTMLButtonElement).disabled) {
-        origin.focus()
-        if (document.activeElement === origin) return
-      }
-      mainRef.current?.focus()
-    })
+    // Rechtstreeks in de effect, zonder requestAnimationFrame: de DOM is hier al bijgewerkt, en een
+    // extra frame laat andere code intussen de focus verplaatsen.
+    const next = region.querySelector<HTMLButtonElement>('.notice button')
+    if (next) return next.focus()
+    const origin = lastOutside.current
+    if (origin && origin.isConnected && !origin.closest('[inert], [hidden]') && !(origin as HTMLButtonElement).disabled) {
+      origin.focus()
+      if (document.activeElement === origin) return
+    }
+    mainRef.current?.focus()
   }, [notices])
 
   const api: NoticeApi = useMemo(() => ({ notify, dismiss, close }), [notify, dismiss, close])
