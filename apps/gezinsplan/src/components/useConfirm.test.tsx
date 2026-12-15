@@ -1,0 +1,64 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { act, useEffect } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { NoticeProvider } from './Notice'
+import { useNotice } from './useNotice'
+import { useConfirm } from './useConfirm'
+import { t } from '../i18n'
+
+beforeAll(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+})
+
+let root: Root | undefined
+let host: HTMLElement | undefined
+afterEach(() => {
+  act(() => root?.unmount())
+  host?.remove()
+})
+
+type Confirm = ReturnType<typeof useConfirm>
+function mount(undo: () => void): Confirm {
+  let confirm: Confirm | undefined
+  function Grab() {
+    const notice = useNotice()
+    const c = useConfirm(notice, undo)
+    useEffect(() => { confirm = c }, [c])
+    return null
+  }
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  act(() => root!.render(<NoticeProvider><Grab /></NoticeProvider>))
+  return confirm!
+}
+const notices = () => [...host!.querySelectorAll('.notice')] as HTMLElement[]
+
+describe('useConfirm', () => {
+  it('toont bij verwijderen de actie Ongedaan maken: die herstelt en sluit de melding', () => {
+    const undo = vi.fn()
+    const confirm = mount(undo)
+    act(() => confirm('Punt verwijderd', { undo: true }))
+    const btn = [...host!.querySelectorAll<HTMLButtonElement>('.notice button')].find((b) => b.textContent === t('app.ongedaanMaken'))!
+    expect(btn).toBeTruthy()
+    act(() => btn.click())
+    expect(undo).toHaveBeenCalledTimes(1)
+    expect(notices()).toHaveLength(0)
+  })
+
+  it('geeft geen undo-actie bij een gewone bevestiging', () => {
+    const confirm = mount(() => {})
+    act(() => confirm('Bewaard'))
+    expect(host!.querySelectorAll('.notice button').length).toBe(1) // alleen sluiten
+  })
+
+  it('plaatst een herhaalde bevestiging als nieuw element in de live region, en houdt er één over', () => {
+    const confirm = mount(() => {})
+    act(() => confirm('Bewaard als bestand'))
+    const first = notices()[0]
+    act(() => confirm('Bewaard als bestand'))
+    expect(notices()).toHaveLength(1)
+    expect(notices()[0]).not.toBe(first)
+    expect(first.isConnected).toBe(false)
+  })
+})

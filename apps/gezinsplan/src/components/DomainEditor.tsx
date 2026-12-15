@@ -3,7 +3,7 @@ import { t } from '../i18n'
 import { FiMoreHorizontal } from 'react-icons/fi'
 import type { Detail, LifeAspect } from '../types'
 import { COLORS } from '../constants'
-import { findAspect, moveItem, newAspect, newSection, stripHtml } from '../model'
+import { findAspect, moveItem, newAspect, newSection } from '../model'
 import { useAddPoint } from './useAddPoint'
 import { usePlan } from './PlanContext'
 import { RichText } from './RichText'
@@ -51,7 +51,7 @@ export function DomainEditor({
       const f = findAspect(d, aspect.id)
       if (f) f.list.splice(f.list.indexOf(f.aspect), 1)
     })
-    notify(t('domainEditor.domeinVerwijderd', { titel: aspect.title || t('domainEditor.domein') }))
+    notify(t('domainEditor.domeinVerwijderd'), { undo: true })
   }
 
   const addSub = () => {
@@ -200,8 +200,8 @@ function PointItem({ aspectId, detail, index, count }: { aspectId: string; detai
             separatorBefore: true,
             onSelect: () => {
               update((dr) => { const f = findAspect(dr, aspectId); if (f) f.aspect.details.splice(index, 1) })
-              const text = stripHtml(detail.content)
-              notify(text ? `Punt “${text.slice(0, 30)}${text.length > 30 ? '…' : ''}” verwijderd` : 'Punt verwijderd')
+              // Geen inhoud van het plan in de melding: ze blijft staan tot de gebruiker ze sluit.
+              notify(t('domainEditor.puntVerwijderd'), { undo: true })
             },
           },
         ]}

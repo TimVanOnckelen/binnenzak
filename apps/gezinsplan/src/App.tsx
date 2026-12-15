@@ -1,4 +1,5 @@
 import { t, useLocale } from './i18n'
+import { useConfirm } from './components/useConfirm'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMessageSquare, FiMinimize2 } from 'react-icons/fi'
 import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
@@ -413,7 +414,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   })
 
   // Bevestigingen zijn gewone Notices in de paginastroom (#134): geen vaste laag, geen tijdslimiet (WCAG 2.2.1).
-  const notify = useCallback((message: string) => notice.notify({ id: 'bevestiging', tone: 'info', text: message }), [notice])
+  const notify = useConfirm(notice, undo)
 
   // Kopieën in de back-ups van IndexedDB (opvolgpunt #10/PR #72): een bewaard plan dat niet te
   // openen was, of een restant van een oudere versie. Eén melding per kopie, de oudste eerst, bij
