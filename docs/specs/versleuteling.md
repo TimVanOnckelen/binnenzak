@@ -199,6 +199,7 @@ De connector bewaart tekst (`StoredDoc.text`, `BackupRecord.text`). Een versleut
 - Bij **openen** van een bestand met `encryption` ≠ `null`: de app vraagt de zin.
 - Een geopend versleuteld bestand wordt na het openen **lokaal met de DEK** bewaard (laag 1 of 2), niet met de zin. De zin en de afgeleide sleutel blijven niet bewaard.
 - **Geen stille klare kopie:** heeft de gebruiker een versleuteld bestand geopend, dan stelt "Bewaren in bestand" standaard opnieuw de versleutelde export voor. Onversleuteld bewaren kan, maar alleen met een expliciete keuze. Zo'n bestand wordt niet gekoppeld voor overschrijven (`canLinkOpenedFile` geeft `false`).
+- **Ook geen stille klare kopie via PNG, SVG of afdrukken** (review van #12): "Exporteren als PNG", "Exporteren als SVG" (in het menu en in de laatste stap) en "Afdrukken" (ook "Opslaan als PDF" in het afdrukvenster) maken een onversleutelde kopie. Kwam het getoonde plan uit een versleuteld bestand, dan vraagt de app eerst dezelfde bevestiging als bij "Toch onversleuteld bewaren" (`versleuteling.passphraseSavePlainConfirm`). Annuleren maakt geen kopie. Dat geldt voor het eigen plan (`fromEncryptedFile`, ook na herladen) en voor een alleen-lezen plan dat uit een versleuteld bestand geopend werd. Afdrukken via de browser zelf (Ctrl+P) zonder de knop toont een lege pagina: de app verbergt alles behalve de afdrukafbeelding, en die bestaat dan niet.
 
 ### 4.2 Eisen aan de zin
 

@@ -238,3 +238,83 @@ describe('"Opnieuw beginnen" op het ontgrendelscherm (spec §11 punt 13 en 18, r
     otherAfter.close()
   })
 })
+
+describe('geen stille klare kopie bij PNG, SVG en afdrukken (spec §4.1, review van #12)', () => {
+  /** Een toestel met een plan dat uit een versleuteld bestand kwam (meta encryptedOrigin, §11 punt 16). */
+  async function planFromEncryptedFile(encrypted: boolean) {
+    const { emptyPlan } = await import('./model')
+    const { newDocumentMeta, serializePlan } = await import('./format/gezinsplan')
+    const { CURRENT_KEY, MIGRATED_KEY } = await import('./format/storageMigration')
+    const { ENCRYPTED_ORIGIN_KEY } = await import('./usePlanStore')
+    const plan = emptyPlan()
+    const keys = createKeyStore({ app: APP, indexedDB: factory })
+    const store = createEncryptedStore(createIndexedDbConnector({ app: APP, indexedDB: factory }), { app: APP, keys: createKeySource(keys) })
+    await store.saveAtomic(serializePlan(plan, newDocumentMeta()), { id: plan.id, name: APP }, {
+      meta: { [MIGRATED_KEY]: true, [CURRENT_KEY]: plan.id, ...(encrypted ? { [ENCRYPTED_ORIGIN_KEY]: plan.id } : {}) },
+    })
+    keys.close()
+    store.close()
+  }
+
+  async function ready() {
+    await render('personal')
+    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
+    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+  }
+  const byText = (selector: string, text: string) => [...host!.querySelectorAll(selector)].find((b) => b.textContent?.trim() === text)
+  const click = async (el: Element | undefined) => {
+    expect(el).toBeTruthy()
+    await act(async () => (el as HTMLElement).click())
+  }
+  const menuItem = async (label: string) => {
+    await click(byText('button', t('app.bestand')))
+    await click(byText('[role="menuitem"]', label))
+  }
+  const flush = () => act(async () => new Promise((r) => setTimeout(r, 30)))
+
+  it.each([
+    ['Exporteren als PNG', () => menuItem(t('app.exporterenAlsPng')), 'toPng'],
+    ['Exporteren als SVG', () => menuItem(t('app.exporterenAlsSvg')), 'toSvg'],
+    ['Afdrukken', () => click(byText('button', t('app.afdrukken'))), 'toPng'],
+  ] as const)('%s: eerst de bevestiging; annuleren maakt geen kopie', async (_naam, kies, fn) => {
+    await planFromEncryptedFile(true)
+    await ready()
+    const image = await import('html-to-image')
+    vi.mocked(image[fn]).mockClear()
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const print = vi.fn()
+    vi.stubGlobal('print', print)
+    await kies()
+    await flush()
+    expect(confirm).toHaveBeenCalledWith(t('versleuteling.passphraseSavePlainConfirm'))
+    expect(image[fn]).not.toHaveBeenCalled()
+    expect(print).not.toHaveBeenCalled()
+  })
+
+  it('na een expliciete keuze gaat de export wel door', async () => {
+    await planFromEncryptedFile(true)
+    await ready()
+    const image = await import('html-to-image')
+    vi.mocked(image.toPng).mockClear()
+    const confirm = vi.fn(() => true)
+    vi.stubGlobal('confirm', confirm)
+    await menuItem(t('app.exporterenAlsPng'))
+    await flush()
+    expect(confirm).toHaveBeenCalledWith(t('versleuteling.passphraseSavePlainConfirm'))
+    await vi.waitFor(() => expect(image.toPng).toHaveBeenCalled())
+  })
+
+  it('een gewoon plan: geen bevestiging bij PNG, SVG of afdrukken', async () => {
+    await planFromEncryptedFile(false)
+    await ready()
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    vi.stubGlobal('print', vi.fn())
+    await menuItem(t('app.exporterenAlsPng'))
+    await menuItem(t('app.exporterenAlsSvg'))
+    await click(byText('button', t('app.afdrukken')))
+    await flush()
+    expect(confirm).not.toHaveBeenCalled()
+  })
+})

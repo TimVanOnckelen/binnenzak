@@ -672,8 +672,13 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     requestAnimationFrame(() => editorPaneRef.current?.focus())
   }
 
+  // Een alleen-lezen plan uit een versleuteld bestand (bv. een nieuwer schema): de store kent
+  // daarvoor geen herkomst (fromEncryptedFile gaat over het eigen plan), maar PNG, SVG en
+  // afdrukken tonen wel dit plan. Daarom hier apart bijgehouden (§4.1).
+  const [readOnlyFromEncrypted, setReadOnlyFromEncrypted] = useState(false)
   const openOpened = async (opened: OpenedPlan, fromEncryptedFile = false) => {
     if (opened.readOnly) {
+      setReadOnlyFromEncrypted(fromEncryptedFile)
       store.openReadOnly(opened.plan)
       notice.notify({ id: 'read-only', tone: 'warning', text: textReadOnly(), focus: true })
     } else {
@@ -729,11 +734,23 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       setBusy(false)
     }
   }
-  const exportPng = () => run(async () => previewRef.current?.exportPng())
-  const exportSvg = () => run(async () => previewRef.current?.exportSvg())
+  // Geen stille klare kopie (#12, versleuteling.md §4.1): een PNG, een SVG en een afdruk (ook
+  // "Opslaan als PDF") zijn onversleutelde kopieën van het plan. Kwam het getoonde plan uit een
+  // versleuteld bestand, dan pas na dezelfde expliciete keuze als bij "Bewaren als bestand".
+  // Waarom bij twijfel vragen: het eigen plan uit een versleuteld bestand telt ook mee als er een
+  // alleen-lezen plan getoond wordt; een vraag te veel kost minder dan een stille klare kopie.
+  const plainCopyAllowed = () =>
+    !(store.fromEncryptedFile || (readOnly && readOnlyFromEncrypted)) || window.confirm(textPassphraseSavePlainConfirm())
+  const exportPng = () => {
+    if (plainCopyAllowed()) void run(async () => previewRef.current?.exportPng())
+  }
+  const exportSvg = () => {
+    if (plainCopyAllowed()) void run(async () => previewRef.current?.exportSvg())
+  }
 
   // Printing uses a print-resolution image of the sheet so paper matches the preview exactly.
   const print = () =>
+    plainCopyAllowed() &&
     run(async () => {
       const src = await previewRef.current?.renderPng()
       if (src) setPrintSrc(src)
