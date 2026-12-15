@@ -36,8 +36,21 @@ export type Op =
       /** Gemeten breedte op het blad (punten): het woord wordt horizontaal naar deze breedte geschaald. */
       w?: number
       tag?: StructTag
+      /**
+       * Een woord dat over regels breekt: de volgende stukken, elk op hun eigen regel. Alle stukken staan
+       * in één stuk gemarkeerde inhoud met `actualText` (het hele woord), zodat zoeken het woord vindt.
+       */
+      frags?: TextFrag[]
+      actualText?: string
     }
   | { k: 'image'; x: number; y: number; w: number; h: number; jpeg: Uint8Array; pxW: number; pxH: number; tag?: StructTag }
+
+export interface TextFrag {
+  x: number
+  y: number
+  text: string
+  w?: number
+}
 
 export type StructRole = 'H1' | 'H2' | 'H3' | 'H4' | 'H5' | 'H6' | 'P' | 'Figure'
 
@@ -125,7 +138,7 @@ export const toWinAnsi = (text: string): Uint8Array => encodeWinAnsi(text).bytes
 /** Alle tekens die in de PDF door een ander teken vervangen worden, zonder dubbels, in volgorde van voorkomen. */
 export function replacedCharacters(pages: PdfPage[]): string[] {
   const all: string[] = []
-  for (const p of pages) for (const op of p.ops) if (op.k === 'text') for (const ch of encodeWinAnsi(op.text).replaced) if (!all.includes(ch)) all.push(ch)
+  for (const p of pages) for (const op of p.ops) if (op.k === 'text') for (const ch of encodeWinAnsi(op.actualText ?? op.text).replaced) if (!all.includes(ch)) all.push(ch)
   return all
 }
 
@@ -254,17 +267,26 @@ export function buildPdf(doc: PdfDocument): Uint8Array {
         }
         lines.push(op.fill && op.stroke ? 'B' : op.fill ? 'f' : 'S', 'Q', 'EMC')
       } else if (op.k === 'text') {
-        const { bytes: b, replaced } = encodeWinAnsi(op.text)
-        if (b.length === 0) continue
         // Waarom Tz: de breedte op het blad is gemeten in het app-lettertype, de PDF tekent Helvetica.
         // Elk woord staat los op zijn gemeten plaats; zonder schaal lopen woorden in elkaar over of
         // buiten de kaart. Begrensd, zodat een rare meting geen onleesbaar smalle of brede tekst geeft.
-        const natural = helveticaWidth(b, op.size, op.bold)
-        const tz = op.w !== undefined && op.w > 0 && natural > 0 ? Math.min(200, Math.max(50, (100 * op.w) / natural)) : 100
+        const parts = [{ x: op.x, y: op.y, text: op.text, w: op.w }, ...(op.frags ?? [])].flatMap((f) => {
+          const { bytes: b } = encodeWinAnsi(f.text)
+          return b.length === 0 ? [] : [{ ...f, b }]
+        })
+        if (parts.length === 0) continue
+        const whole = op.actualText ?? op.text
+        const replaced = encodeWinAnsi(whole).replaced
         open(op.tag)
-        if (replaced.length) lines.push(`/Span << /ActualText ${unicodeString(op.text)} >> BDC`)
-        lines.push('BT', color(op.color, false), `/${fontName(op.bold, op.italic)} ${num(op.size)} Tf`, `${num(tz)} Tz`, `${num(op.x)} ${num(Y(op.y))} Td`, `${literal(b)} Tj`, 'ET')
-        if (replaced.length) lines.push('EMC')
+        // ActualText bij vervangen tekens, en bij een woord in meerdere stukken: de tekst van het geheel.
+        const span = replaced.length > 0 || parts.length > 1
+        if (span) lines.push(`/Span << /ActualText ${unicodeString(whole)} >> BDC`)
+        for (const f of parts) {
+          const natural = helveticaWidth(f.b, op.size, op.bold)
+          const tz = f.w !== undefined && f.w > 0 && natural > 0 ? Math.min(200, Math.max(50, (100 * f.w) / natural)) : 100
+          lines.push('BT', color(op.color, false), `/${fontName(op.bold, op.italic)} ${num(op.size)} Tf`, `${num(tz)} Tz`, `${num(f.x)} ${num(Y(f.y))} Td`, `${literal(f.b)} Tj`, 'ET')
+        }
+        if (span) lines.push('EMC')
         lines.push('EMC')
       } else {
         const name = `Im${images.length + 1}`
@@ -294,7 +316,8 @@ export function buildPdf(doc: PdfDocument): Uint8Array {
   ;['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique'].forEach((f, i) =>
     object(3 + i, `<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`),
   )
-  const author = doc.author?.trim() ? ` /Author ${unicodeString(doc.author)}` : ''
+  // Een e-mailadres hoort nooit in de documenteigenschappen (privacy, ADR-0001); we weigeren elke waarde met '@'.
+  const author = doc.author?.trim() && !doc.author.includes('@') ? ` /Author ${unicodeString(doc.author)}` : ''
   object(
     7,
     `<< /Title ${unicodeString(doc.title)}${author} /Subject ${unicodeString(doc.subject)} /Creator ${unicodeString(doc.creator)} /Producer ${unicodeString(doc.creator)} /CreationDate (${pdfDate(doc.created)}) /ModDate (${pdfDate(doc.created)}) >>`,

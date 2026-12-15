@@ -120,7 +120,7 @@ export function linkOps(layout: Layout, t: Transform): Op[] {
   return ops
 }
 
-type Ctx = { origin: DOMRect; k: number; t: Transform; ops: Op[]; nextId: number }
+export type Ctx = { origin: DOMRect; k: number; t: Transform; ops: Op[]; nextId: number }
 
 const px = (v: string) => parseFloat(v) || 0
 
@@ -173,19 +173,44 @@ function paintBox(ctx: Ctx, el: Element, cs: CSSStyleDeclaration, r: DOMRect) {
   void el
 }
 
+/** Tot deze zijde (px) is een afbeelding "klein": een QR-code, pictogram of logo, waar elke pixel telt. */
+export const SMALL_IMAGE_PX = 256
+
+/**
+ * Hoe een afbeelding naar de canvas gaat. Een kleine afbeelding (QR-code) schalen we zonder
+ * vervaging (nearest-neighbour) naar een geheel veelvoud van haar eigen pixels en bewaren we als JPEG
+ * met kwaliteit 1.0: een QR-code blijft zo scherp en scanbaar. De writer kent geen PNG/Flate, en we
+ * voegen geen dependency toe. Een grote afbeelding (foto) schalen we vloeiend, met kwaliteit 0.88.
+ */
+export function imagePlan(nw: number, nh: number, rw: number, rh: number, cover = false): { w: number; h: number; small: boolean; quality: number } {
+  if (Math.max(nw, nh) <= SMALL_IMAGE_PX) {
+    const m = Math.max(1, Math.min(Math.floor(1400 / Math.max(nw, nh, 1)), Math.ceil((Math.max(rw, rh, 1) * 2) / Math.max(nw, nh, 1))))
+    if (cover) {
+      // Bijgesneden naar het vak: de verhouding van het vak, met de langste zijde op dezelfde maat.
+      const k = (Math.max(nw, nh) * m) / Math.max(rw, rh, 1)
+      return { w: Math.max(1, Math.round(rw * k)), h: Math.max(1, Math.round(rh * k)), small: true, quality: 1 }
+    }
+    return { w: nw * m, h: nh * m, small: true, quality: 1 }
+  }
+  const f = Math.min(1, 1400 / Math.max(rw, rh, 1)) * 2
+  return { w: Math.max(1, Math.round(rw * Math.min(f, 2))), h: Math.max(1, Math.round(rh * Math.min(f, 2))), small: false, quality: 0.88 }
+}
+
 /** JPEG van een afbeelding uit het blad (data-URL), eventueel bijgesneden naar `object-fit: cover` en rond. */
-function imageOp(ctx: Ctx, img: HTMLImageElement, cs: CSSStyleDeclaration, r: DOMRect, tag: StructTag | undefined): Op | null {
+export function imageOp(ctx: Ctx, img: HTMLImageElement, cs: CSSStyleDeclaration, r: DOMRect, tag: StructTag | undefined): Op | null {
   if (!img.complete || !img.naturalWidth || typeof document === 'undefined') return null
   const b = box(ctx, r)
-  const maxPx = 1400
-  const f = Math.min(1, maxPx / Math.max(r.width, r.height, 1)) * 2
-  const w = Math.max(1, Math.round(r.width * Math.min(f, 2)))
-  const h = Math.max(1, Math.round(r.height * Math.min(f, 2)))
+  const nw = img.naturalWidth
+  const nh = img.naturalHeight
+  const cover = cs.objectFit === 'cover'
+  const plan = imagePlan(nw, nh, r.width, r.height, cover)
+  const { w, h } = plan
   const canvas = document.createElement('canvas')
   canvas.width = w
   canvas.height = h
   const g = canvas.getContext('2d')
   if (!g) return null
+  if (plan.small) g.imageSmoothingEnabled = false
   g.fillStyle = '#ffffff'
   g.fillRect(0, 0, w, h)
   if (cs.borderTopLeftRadius.includes('%') && px(cs.borderTopLeftRadius) >= 50) {
@@ -193,13 +218,11 @@ function imageOp(ctx: Ctx, img: HTMLImageElement, cs: CSSStyleDeclaration, r: DO
     g.ellipse(w / 2, h / 2, w / 2, h / 2, 0, 0, Math.PI * 2)
     g.clip()
   }
-  const nw = img.naturalWidth
-  const nh = img.naturalHeight
-  if (cs.objectFit === 'cover') {
+  if (cover) {
     const sc = Math.max(w / nw, h / nh)
     g.drawImage(img, (w - nw * sc) / 2, (h - nh * sc) / 2, nw * sc, nh * sc)
   } else g.drawImage(img, 0, 0, w, h)
-  const url = canvas.toDataURL('image/jpeg', 0.88)
+  const url = canvas.toDataURL('image/jpeg', plan.quality)
   const b64 = url.slice(url.indexOf(',') + 1)
   if (!url.startsWith('data:image/jpeg') || !b64) return null
   const bin = atob(b64)
@@ -207,20 +230,72 @@ function imageOp(ctx: Ctx, img: HTMLImageElement, cs: CSSStyleDeclaration, r: DO
   return { k: 'image', x: b.x, y: b.y, w: b.w, h: b.h, jpeg, pxW: w, pxH: h, tag }
 }
 
-/** `measured`: de rechthoek is de echte maat van de tekst op het scherm; dan schaalt de PDF het woord ernaar. */
-function pushText(ctx: Ctx, text: string, r: DOMRect, cs: CSSStyleDeclaration, tag: StructTag | undefined, measured = true) {
+/** Eén stuk van een woord op één regel, met de rechthoek op het scherm. */
+interface Piece {
+  text: string
+  rect: DOMRect
+}
+
+/**
+ * `measured`: de rechthoek is de echte maat van de tekst op het scherm; dan schaalt de PDF het woord ernaar.
+ * `rest`: een woord dat over regels breekt, staat als één tekstfragment per regel (de eerste is `r`), in één
+ * stuk gemarkeerde inhoud met het hele woord als ActualText: zoeken vindt het woord, en elk stuk blijft op zijn regel.
+ */
+function pushText(ctx: Ctx, text: string, r: DOMRect, cs: CSSStyleDeclaration, tag: StructTag | undefined, measured = true, rest: Piece[] = []) {
   const col = parseColor(cs.color)?.rgb ?? ([0, 0, 0] as const)
   const sizePx = px(cs.fontSize) || 13
-  const b = box(ctx, r)
   const size = sizePx * ctx.t.s
-  const shown = cs.textTransform === 'uppercase' ? text.toUpperCase() : cs.textTransform === 'lowercase' ? text.toLowerCase() : text
-  // De grondlijn ligt op ongeveer 80 % van de tekstrechthoek (stijging van Helvetica).
-  const y = b.y + b.h * 0.81
+  const upper = (x: string) => (cs.textTransform === 'uppercase' ? x.toUpperCase() : cs.textTransform === 'lowercase' ? x.toLowerCase() : x)
   const bold = (parseInt(cs.fontWeight, 10) || (cs.fontWeight === 'bold' ? 700 : 400)) >= 600
-  ctx.ops.push({ k: 'text', x: b.x, y, text: shown, size, bold, italic: cs.fontStyle === 'italic' || cs.fontStyle === 'oblique', color: col, w: measured ? b.w : undefined, tag })
-  if (cs.textDecorationLine.includes('underline')) {
-    ctx.ops.push({ k: 'line', x1: b.x, y1: y + size * 0.12, x2: b.x + b.w, y2: y + size * 0.12, color: col, width: Math.max(0.4, size * 0.06) })
+  const place = (piece: Piece) => {
+    const b = box(ctx, piece.rect)
+    // De grondlijn ligt op ongeveer 80 % van de tekstrechthoek (stijging van Helvetica).
+    return { b, y: b.y + b.h * 0.81, text: upper(piece.text) }
   }
+  const first = place({ text, rect: r })
+  const more = rest.map(place)
+  ctx.ops.push({
+    k: 'text',
+    x: first.b.x,
+    y: first.y,
+    text: first.text,
+    size,
+    bold,
+    italic: cs.fontStyle === 'italic' || cs.fontStyle === 'oblique',
+    color: col,
+    w: measured ? first.b.w : undefined,
+    tag,
+    frags: more.length ? more.map((m) => ({ x: m.b.x, y: m.y, text: m.text, w: measured ? m.b.w : undefined })) : undefined,
+    actualText: more.length ? [first, ...more].map((m) => m.text).join('') : undefined,
+  })
+  if (cs.textDecorationLine.includes('underline')) {
+    for (const m of [first, ...more]) {
+      ctx.ops.push({ k: 'line', x1: m.b.x, y1: m.y + size * 0.12, x2: m.b.x + m.b.w, y2: m.y + size * 0.12, color: col, width: Math.max(0.4, size * 0.06) })
+    }
+  }
+}
+
+/** Groepeert de tekens van een woord per regel tot stukken: tekens op dezelfde hoogte horen bij elkaar. */
+export function groupByLine(chars: { ch: string; rect: DOMRect }[]): Piece[] {
+  const pieces: Piece[] = []
+  let cur: { text: string; left: number; right: number; top: number; bottom: number } | null = null
+  const close = () => {
+    if (cur) pieces.push({ text: cur.text, rect: new DOMRect(cur.left, cur.top, cur.right - cur.left, cur.bottom - cur.top) })
+    cur = null
+  }
+  for (const { ch, rect: q } of chars) {
+    if (cur && Math.abs(q.top - cur.top) < Math.max(1, q.height / 2)) {
+      cur.text += ch
+      cur.right = Math.max(cur.right, q.right)
+      cur.left = Math.min(cur.left, q.left)
+      cur.bottom = Math.max(cur.bottom, q.bottom)
+    } else {
+      close()
+      cur = { text: ch, left: q.left, right: q.right, top: q.top, bottom: q.bottom }
+    }
+  }
+  close()
+  return pieces
 }
 
 function paintText(ctx: Ctx, node: Text, cs: CSSStyleDeclaration, tag: StructTag | undefined) {
@@ -232,13 +307,17 @@ function paintText(ctx: Ctx, node: Text, cs: CSSStyleDeclaration, tag: StructTag
     const rects = [...range.getClientRects()].filter((q) => q.width > 0 && q.height > 0)
     if (rects.length === 1) pushText(ctx, m[0], rects[0], cs, tag)
     else if (rects.length > 1) {
-      // Een woord dat zelf afbreekt: teken per teken, zodat elk stuk op zijn eigen regel staat.
+      // Een woord dat zelf afbreekt: de tekens per regel groeperen tot één fragment, zodat het woord
+      // als geheel doorzoekbaar blijft (ActualText) en elk stuk op zijn eigen regel staat.
+      const chars: { ch: string; rect: DOMRect }[] = []
       for (let i = 0; i < m[0].length; i++) {
         range.setStart(node, m.index! + i)
         range.setEnd(node, m.index! + i + 1)
         const q = range.getClientRects()[0]
-        if (q && q.width > 0) pushText(ctx, m[0][i], q, cs, tag)
+        if (q && q.width > 0) chars.push({ ch: m[0][i], rect: q })
       }
+      const [head, ...rest] = groupByLine(chars)
+      if (head) pushText(ctx, head.text, head.rect, cs, tag, true, rest)
     }
   }
 }
@@ -336,4 +415,14 @@ export function sheetOps(sheet: HTMLElement, layout: Layout, t: Transform): Op[]
     if (n.nodeType === 1) walk(ctx, n as Element, undefined)
   })
   return ctx.ops
+}
+
+/** Onder deze lettergrootte (pt) is de tekst op papier moeilijk te lezen: dan waarschuwen we vóór de export. */
+export const MIN_READABLE_PT = 6
+
+/** De kleinste lettergrootte (pt) van de tekst op het blad, of `null` zonder tekst. */
+export function smallestTextSize(ops: Op[]): number | null {
+  let min: number | null = null
+  for (const op of ops) if (op.k === 'text' && op.size > 0 && (min === null || op.size < min)) min = op.size
+  return min
 }

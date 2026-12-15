@@ -553,6 +553,11 @@
   "pdf.gemaakt": "Gemaakt op {datum} om {tijd}",
   "pdf.versie": "Versie van {datum} om {tijd}",
   "pdf.auteurs": "Auteur(s): {namen}",
+  "pdf.enEenAnder": "en 1 andere",
+  "pdf.enAnderen": "en {n} anderen",
+  "pdf.klaar": "De PDF is klaar.",
+  "pdf.mislukt": "De PDF kon niet gemaakt worden.",
+  "pdf.tekstTeKlein": "De mindmap is groot en de tekst wordt erg klein in de PDF. Kies Automatisch schikken of een groter papierformaat. Je kunt de PDF wel bewaren.",
   "pdf.geenAuteur": "Auteur(s): niet ingevuld",
   "pdf.tekensVervangen": "De PDF kan niet alle tekens tonen: {tekens}. Op het blad staat een gelijkende letter (bv. S voor \u015e). Zoeken en kopi\u00ebren in de PDF geven wel de juiste tekst. Kijk de namen na voor je de PDF in het dossier zet."
 }

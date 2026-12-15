@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildPdf, encodeWinAnsi, replacedCharacters, toWinAnsi, type Op } from './pdfWriter'
-import { authorsLine, buildDossierPdf, dossierTransform, footerOps } from './dossierPdf'
+import { authorsLine, buildDossierPdf, cleanAuthors, dossierTransform, editAuthors, footerLayout, footerOps, FOOTER_SIZE, wrapText } from './dossierPdf'
 import { fitSheet, linkOps, parseColor, parseLinkPath } from './sheetToPdf'
 import { helveticaWidth } from './helvetica'
 import type { Layout } from '../components/mindmapLayout'
@@ -146,8 +146,10 @@ describe('dossierPdf', () => {
   it('meldt dat er geen auteur is', () => {
     expect(authorsLine([' '])).toBe('Auteur(s): niet ingevuld')
   })
-  it('kapt een lange auteurslijst af', () => {
-    expect(authorsLine(['a', 'b', 'c', 'd', 'e'])).toContain('…')
+  it('toont bij meer dan 4 auteurs er 4 en "en N anderen"', () => {
+    expect(authorsLine(['a', 'b', 'c', 'd', 'e'])).toBe('Auteur(s): a, b, c, d en 1 andere')
+    expect(authorsLine(['a', 'b', 'c', 'd', 'e', 'f', 'g'])).toBe('Auteur(s): a, b, c, d en 3 anderen')
+    expect(authorsLine(['a', 'b', 'c', 'd'])).toBe('Auteur(s): a, b, c, d')
   })
   it('geeft de pagina de verhouding van het papier, staand en liggend', () => {
     const land = latin1(buildDossierPdf({ w: 297, h: 210 }, [], info).bytes)
@@ -156,7 +158,7 @@ describe('dossierPdf', () => {
     expect(port).toMatch(/MediaBox \[0 0 595\.27\d* 841\.89\d*\]/)
   })
   it('past ook een blad ver buiten de automatische indeling', () => {
-    const tr = dossierTransform({ w: 297, h: 210 }, 6000, 300)
+    const tr = dossierTransform({ w: 297, h: 210 }, 6000, 300, info)
     expect(tr.s * 6000).toBeLessThanOrEqual(842)
   })
   it('bevat de tekst als doorzoekbare tekst en geen externe verwijzingen', () => {
@@ -175,7 +177,7 @@ describe('dossierPdf', () => {
     expect(dict).not.toContain('/author')
     expect(dict).toContain(`/title <feff${utf16('Gezinsplan')}>`)
     // Op het blad staan wel de naam en de eerste vier auteurs, zoals de gebruiker ze ziet.
-    expect(s).toContain('Auteur\\(s\\): An, Bram, Cas, Dirk, \\205')
+    expect(s).toContain('Auteur\\(s\\): An, Bram, Cas, Dirk en 3 anderen')
     expect(s).not.toContain('Els')
   })
   it('meldt welke tekens vervangen zijn, ook in de voettekst', () => {
@@ -187,11 +189,81 @@ describe('dossierPdf', () => {
     const page = ops.find((o) => o.k === 'text' && o.text.startsWith('Pagina'))
     expect(page && 'tag' in page && page.tag).toBeFalsy()
     const tagged = ops.filter((o) => o.k === 'text' && o.tag)
-    expect(tagged.length).toBe(3)
+    expect(new Set(tagged.map((o) => o.k === 'text' && o.tag!.id)).size).toBe(3)
     expect(tagged.every((o) => o.k === 'text' && o.tag!.id >= 10)).toBe(true)
   })
   it('kapt de voettekst af op de echte breedte van Helvetica', () => {
     const ops = footerOps(300, 300, { ...info, authors: ['W'.repeat(80)] }, 1, 1)
     for (const o of ops) if (o.k === 'text') expect(helveticaWidth(toWinAnsi(o.text), o.size, o.bold)).toBeLessThanOrEqual(300)
+  })
+
+  // Review #28: wie als auteur telt (voorstel): wie het plan bewerkte; opmerkingen tellen niet.
+  it('telt alleen wie het plan bewerkte als auteur, niet wie een opmerking plaatste', () => {
+    const history = [
+      { by: 'An', at: 'x', summary: 'Plan bewerkt' },
+      { by: 'Bonifatius', at: 'x', summary: 'Opmerking geplaatst' },
+      { by: 'Casimir', at: 'x', summary: 'Opmerking opgelost' },
+      { by: 'Dirkje', at: 'x', summary: 'Opmerking heropend' },
+      { by: 'Elsbeth', at: 'x', summary: 'Opmerking verwijderd' },
+      { by: null, at: 'x', summary: '5 oudere wijzigingen samengevat' },
+      { by: 'Fientje', at: 'x', summary: 'Iets onbekends' },
+    ]
+    expect(editAuthors(history, 'Plan bewerkt')).toEqual(['An'])
+    const { bytes } = buildDossierPdf({ w: 297, h: 210 }, [], { ...info, authors: editAuthors(history, 'Plan bewerkt') })
+    const s = latin1(bytes)
+    expect(s).toContain('Auteur\\(s\\): An')
+    for (const n of ['Bonifatius', 'Casimir', 'Dirkje', 'Elsbeth', 'Fientje']) expect(s).not.toContain(n)
+  })
+  it('zet een waarde die op een e-mailadres lijkt nergens in de PDF', () => {
+    expect(cleanAuthors(['an@zorg.be', ' Bram ', 'x@y', 'Bram'])).toEqual(['Bram'])
+    const { bytes } = buildDossierPdf({ w: 297, h: 210 }, [], { ...info, authors: ['an@zorg.be', 'Bram'] })
+    const s = latin1(bytes)
+    expect(s).not.toContain('an@zorg.be')
+    expect(s.toLowerCase()).not.toContain(utf16('an@zorg.be'))
+    expect(s).not.toContain('@')
+    expect(s).toContain('Auteur\\(s\\): Bram')
+    const only = latin1(buildDossierPdf({ w: 297, h: 210 }, [], { ...info, authors: ['an@zorg.be'] }).bytes)
+    expect(only).toContain('niet ingevuld')
+    expect(only).not.toContain('@')
+  })
+  it('laat de schrijver nooit een /Author met een e-mailadres zetten', () => {
+    const base = { title: 'T', subject: 'S', creator: 'C', created: new Date(0), lang: 'nl-BE', pages: [{ width: 100, height: 100, ops: [] as Op[] }] }
+    expect(infoDict(latin1(buildPdf({ ...base, author: 'an@zorg.be' }))).toLowerCase()).not.toContain('/author')
+    expect(infoDict(latin1(buildPdf({ ...base, author: 'An' }))).toLowerCase()).toContain('/author')
+  })
+
+  // Review #28: voettekst minstens 9 pt, niets afkappen.
+  it('zet de voettekst op minstens 9 pt', () => {
+    expect(FOOTER_SIZE).toBeGreaterThanOrEqual(9)
+    for (const o of footerOps(842, 595, info, 1, 1)) if (o.k === 'text') expect(o.size).toBeGreaterThanOrEqual(9)
+  })
+  it('breekt de voettekst af in plaats van auteurs of datum af te kappen', () => {
+    const long = ['Marie-Antoinette Vandenbroucke', 'Jean-Baptiste Vanderstraeten', 'Annelies Verhaeghe-Desmet', 'Christophe Vermeulen']
+    const narrow = footerLayout(300, { ...info, authors: long })
+    const text = narrow.lines.map((l) => l.text).join(' ')
+    for (const n of long) for (const part of n.split(' ')) expect(text).toContain(part)
+    expect(narrow.lines.filter((l) => l.block !== 0).some((l) => l.text.includes('…'))).toBe(false)
+    expect(narrow.lines.filter((l) => l.block === 1).length).toBeGreaterThan(1)
+    for (const l of narrow.lines) expect(helveticaWidth(toWinAnsi(l.text), FOOTER_SIZE, l.bold)).toBeLessThanOrEqual(narrow.width + 0.01)
+    // De hoogte groeit mee, zodat het blad niet over de voettekst valt.
+    expect(narrow.height).toBeGreaterThan(footerLayout(842, info).height)
+    expect(dossierTransform({ w: 80, h: 80 }, 500, 500, { ...info, authors: long }).s).toBeLessThan(dossierTransform({ w: 80, h: 80 }, 500, 500, info).s)
+  })
+  it('breekt een te lang woord per teken, zonder tekst te verliezen', () => {
+    const lines = wrapText('W'.repeat(80), 9, 100)
+    expect(lines.length).toBeGreaterThan(1)
+    expect(lines.join('')).toBe('W'.repeat(80))
+  })
+
+  // Review #28: een woord in meerdere stukken blijft doorzoekbaar.
+  it('zet een afgebroken woord als één stuk inhoud met het hele woord als ActualText', () => {
+    const s = latin1(buildPdf(doc([{
+      k: 'text', x: 10, y: 20, text: 'Dagbe', size: 10, color: [0, 0, 0], actualText: 'Dagbesteding',
+      frags: [{ x: 10, y: 32, text: 'steding' }],
+    }])))
+    expect(s.toLowerCase()).toContain(`/actualtext <feff${utf16('Dagbesteding')}>`)
+    expect(s).toContain('(Dagbe) Tj')
+    expect(s).toContain('(steding) Tj')
+    expect(s.match(/\/Span <</g)).toHaveLength(1)
   })
 })

@@ -76,7 +76,7 @@ describe('PDF-export', () => {
     document.body.appendChild(host)
     act(() => createRoot(host).render(<PlanPreview ref={ref} plan={plan} pageSize="A3" orientation="portrait" />))
 
-    let result: { replaced: string[] } | undefined
+    let result: { replaced: string[]; tooSmall: boolean } | undefined
     await act(async () => {
       result = await ref.current!.exportPdf({ authors: ['An'], now: new Date('2026-12-15T10:00:00Z') })
     })
@@ -87,7 +87,7 @@ describe('PDF-export', () => {
     expect(text).toContain('(School)')
     expect(text).toContain('Auteur\\(s\\): An')
     expect(text).toMatch(/MediaBox \[0 0 841\.89\d* 1190\.55\d*\]/)
-    expect(result).toEqual({ replaced: [] })
+    expect(result).toEqual({ replaced: [], tooSmall: false })
     // Getagd, met de naam in het midden als H1; geen namen in de documenteigenschappen (ADR-0003 punt 9).
     expect(text).toContain('/MarkInfo << /Marked true >>')
     expect(text).toMatch(/\/H1 << \/MCID \d+ >> BDC\nBT[^]*?\(Sam\) Tj/)
@@ -97,6 +97,31 @@ describe('PDF-export', () => {
     expect(infoObj).not.toContain('00530061006d') // "Sam" in UTF-16BE
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(beacon).not.toHaveBeenCalled()
+    vi.unstubAllGlobals()
+  })
+
+  // Onleesbaar klein blad: een waarschuwing vóór de download; de export blijft mogelijk.
+  it('waarschuwt vóór de download als de tekst onder 6 pt zakt, en exporteert toch', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
+    Range.prototype.getClientRects = () => [{ left: 5, top: 5, width: 40, height: 14 }] as unknown as DOMRectList
+    // Een enorm blad op een klein papier: de schaal zakt ver.
+    const big = { ...plan, aspects: Array.from({ length: 400 }, (_, i) => ({ id: `a${i}`, title: `Domein ${i}`, color: '#FF6B6B', details: [] })) }
+    const order: string[] = []
+    HTMLAnchorElement.prototype.click = () => void order.push('download')
+    URL.createObjectURL = () => 'blob:test'
+    URL.revokeObjectURL = () => {}
+    const ref = createRef<PlanPreviewHandle>()
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    act(() => createRoot(host).render(<PlanPreview ref={ref} plan={big} pageSize="A4" orientation="portrait" />))
+    let result: { tooSmall: boolean } | undefined
+    let pt = 0
+    await act(async () => {
+      result = await ref.current!.exportPdf({ authors: [], onTooSmall: (x) => ((pt = x), order.push('waarschuwing')) })
+    })
+    expect(result?.tooSmall).toBe(true)
+    expect(pt).toBeLessThan(6)
+    expect(order).toEqual(['waarschuwing', 'download'])
     vi.unstubAllGlobals()
   })
 })

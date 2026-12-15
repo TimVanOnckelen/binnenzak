@@ -18,6 +18,10 @@ test('PDF-export maakt een dossier-PDF zonder netwerkverzoek', async ({ page }, 
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('menuitem', { name: /Exporteren als PDF/ }).click()])
   const pad = info.outputPath('plan.pdf')
   await download.saveAs(pad)
+  // Statusmelding (WCAG 4.1.3): in de live-regio, zonder de focus te verplaatsen.
+  await expect(page.getByRole('status').filter({ hasText: 'De PDF is klaar.' })).toBeVisible()
+  await expect(page.getByText('De PDF kon niet gemaakt worden.')).toHaveCount(0)
+  if (process.env.PDF_COPY) await download.saveAs(process.env.PDF_COPY)
 
   expect(download.suggestedFilename()).toMatch(/-gezinsplan\.pdf$/)
   expect(verzoeken.filter((u) => !u.startsWith('blob:') && !u.startsWith('data:'))).toEqual([])
