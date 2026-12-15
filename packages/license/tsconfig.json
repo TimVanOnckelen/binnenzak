@@ -1,0 +1,13 @@
+{
+  // Eigen typecheck per pakket (#9/PR #74), zoals connectors en core. jwks.json hoort erbij:
+  // het pakket importeert het bestand (de meegebouwde vertrouwde sleutels, spec §4.1).
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "resolveJsonModule": true,
+    "types": ["vite/client"]
+  },
+  "include": ["src", "jwks.json"]
+}
