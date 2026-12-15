@@ -421,6 +421,13 @@ Wat de bouw anders of preciezer deed dan hierboven, met de reden. **Na te lezen 
 14. **Axe** (§8.2) draait niet: er is geen axe-dependency en dit issue voegt er geen toe. De E2E-tests controleren het toetsenbord expliciet.
 15. **WebKit** (§8.2) draait niet in de E2E-tests: de Playwright-config gebruikt bewust alleen de Chrome van het toestel (geen browserdownloads, ADR-0010). Safari zit in de manuele matrix (§8.3).
 16. **Geen stille klare kopie, ook na herladen** (§4.1): of het plan uit een versleuteld bestand kwam, staat in de meta `encryptedOrigin` (het document-id, geen inhoud), in dezelfde transactie als het plan. Waarom: React-state alleen ging verloren bij herladen, een nieuw tabblad of een herstart, en dan schreef "Bewaren als bestand" (ook de back-upknop bij de passkey) het plan stil als klare tekst weg. Een gewoon geopend bestand, een nieuw plan of het voorbeeld zet de vlag uit. Kan de vlag bij de start niet gelezen worden, dan geldt het plan als versleuteld (fail-closed).
+17. **Na de samenvoeging met main (2026-12-15):**
+    - Een opmerking plaatsen, oplossen of verwijderen (#24) laat `encryptedOrigin` staan. Zonder die regel maakte de eerste opmerking van een plan uit een versleuteld bestand weer een gewoon plan, met een stille klare kopie als gevolg.
+    - **Kopie zonder opmerkingen** (#24) is altijd klare tekst. Bij een plan uit een versleuteld bestand vraagt de app daarom eerst een expliciete bevestiging (zelfde tekst als "Toch onversleuteld bewaren").
+    - Een versleutelde export telt als back-up voor de herinnering van #17 (B-03). Anders zou de herinnering blijven aandringen op een klare kopie.
+    - Alle teksten van de versleuteling staan in `nl-BE.json` (sleutels `versleuteling.*`, #15/#83).
+18. **Startscherm (#103) en ontgrendelen:** op main is het startscherm nog alleen de kernmodule `recent.ts`. De app toont het nog niet; dat volgt in #104. Nu staat het ontgrendelscherm (KeyGate) vóór de hele app. Een test toont dat de recente lijst leesbaar is in de toestand `vergrendeld`, zonder passkey. **Voor #104:** het startscherm moet vóór of naast het ontgrendelscherm komen (of `vergrendeld` tonen) en mag geen plan laden vóór het ontgrendelen. "Opnieuw beginnen" op het ontgrendelscherm wist `binnenzak-recent` niet. Een verwijzing naar een gewist plan blijft dan staan tot het startscherm ze opruimt.
+19. **ArrayBuffer in de sleutelopslag:** het record wordt herkend aan de tag `[object ArrayBuffer]` in plaats van met `instanceof`. Een structured clone kan een buffer uit een andere realm teruggeven (gezien met fake-indexeddb onder jsdom). Even streng: SharedArrayBuffer en views blijven geweigerd, de lengte blijft exact.
 
 ## 12. Voor de DPIA (#32)
 
