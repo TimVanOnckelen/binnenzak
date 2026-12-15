@@ -40,6 +40,23 @@ describe('keepActiveLineInView', () => {
     expect((window.scrollBy as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1]).toBeGreaterThan(0)
   })
 
+  it('scrolt eerst de scrollende voorouder en het venster voor de rest', () => {
+    vi.stubGlobal('visualViewport', { offsetTop: 0, height: 380 })
+    const wrap = document.createElement('div')
+    wrap.style.overflowY = 'auto'
+    Object.defineProperty(wrap, 'scrollHeight', { value: 1000 })
+    Object.defineProperty(wrap, 'clientHeight', { value: 300 })
+    document.body.append(wrap)
+    const input = document.createElement('input')
+    wrap.append(input)
+    input.focus()
+    input.getBoundingClientRect = () => ({ top: 500, bottom: 524, left: 0, right: 100, width: 100, height: 24, x: 0, y: 500, toJSON() {} })
+    window.scrollBy = vi.fn() as unknown as typeof window.scrollBy
+    expect(keepActiveLineInView()).toBe(true)
+    expect(wrap.scrollTop).toBeGreaterThan(0)
+    expect(window.scrollBy).not.toHaveBeenCalled()
+  })
+
   it('doet niets voor een veld dat al zichtbaar is', () => {
     vi.stubGlobal('visualViewport', { offsetTop: 0, height: 380 })
     veld(100)
