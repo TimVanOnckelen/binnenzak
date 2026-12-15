@@ -158,7 +158,7 @@ De keten 1 → 2 → 3 blijft één pad: een oud plan uit `localStorage`, `.gpl`
 | `apps/gezinsplan/src/positions.ts` | Nieuw, puur: grenzen, `normalizePosition`, en de recepten voor de store (§6.3). |
 | `apps/gezinsplan/src/model.ts` | `normalizePlanReport` gebruikt `normalizePosition`. |
 | `apps/gezinsplan/src/usePlanStore.ts` | Store-acties (§6.3). |
-| Fixtures in `packages/core/fixtures/` | Zie §9.1. |
+| Fixtures in `packages/core/fixtures/` | Zie §12.1. |
 | Tests | `format/gezinsplan.test.ts`, `format/versleuteling.test.ts`, `positions.test.ts` (nieuw), `usePlanStore.test.tsx`, `deviceMode.test.tsx`; en tests die vandaag `schemaVersion: 2` verwachten bij het schrijven: `format/storageMigration.test.ts`, `usePlanStore.test.tsx`, `e2e/bestandsformaat.spec.ts`. |
 
 Niet aan te passen: de envelop (`envelope.v1.schema.json`, `envelope.ts`), de versleuteling (`fileCrypto.ts`, `recordCrypto.ts`) en `scripts/maak-versleutelde-fixture.mjs` (die fixture blijft versie 2 en migreert bij het openen).
@@ -200,10 +200,10 @@ Een klik op een kaart (zonder slepen, §7.2) of **Enter** op een gefocuste kaart
 | Tekstblokken (`details[]`) | Ja: bewerken, toevoegen, verwijderen | De bestaande `RichText`-editor en dezelfde sanitizer (`sanitize.ts`). Geen nieuwe HTML-route. |
 | Kolommen (`sections[]`) | Ja: bewerken; toevoegen en verwijderen via het kaartmenu | Idem `RichText`. |
 | Kleur | Via het kaartmenu | De bestaande kleurkeuze uit `COLORS`; de normalisatie controleert de hexcode. |
-| Subonderdeel toevoegen, onderdeel verwijderen, volgorde | Via het kaartmenu | De bestaande acties van `DomainEditor.tsx`, met de bestaande melding "ongedaan maken" na verwijderen. |
+| Subonderdeel toevoegen, onderdeel verwijderen, volgorde | Via het kaartmenu | De bestaande acties van `components/DomainEditor.tsx`, met de bestaande melding "ongedaan maken" na verwijderen. |
 | Naam en foto van de persoon | Op de naamkaart, zoals de titel | De bestaande fotocontrole. |
 
-- **Escape** sluit de bewerkmodus en zet de focus terug op de kaart. Een klik buiten de kaart sluit ze ook.
+- **Escape** sluit de bewerkmodus en zet de focus terug op de kaart. Een klik buiten de kaart sluit ze ook. Waar de focus dan naartoe gaat, staat in §6.5.
 - Bewaren gebeurt via de bestaande autosave. Er is geen knop "Opslaan" in de kaart.
 - De documentweergave (overzicht en stap voor stap) blijft bestaan als tweede manier om alles te bewerken (B-17).
 - Opmerkingen blijven gekoppeld: ze hangen aan `nodeId`, en bewerken of verplaatsen verandert geen enkele `id`.
@@ -254,6 +254,39 @@ clearAllPositions(): void
 - `coalesce: true` gebruikt de `key` `positie-<id>` (toetsenbord en verplaatsknoppen). Slepen gebruikt het niet.
 - Geen enkele actie schrijft zelf naar opslag. Alleen de bestaande autosave bewaart, en die doet in de modus `shared` niets naar IndexedDB of `localStorage` (`storesFor`, #13).
 
+### 6.4 Het kaartmenu
+
+Het kaartmenu bundelt wat niet rechtstreeks in de kaart bewerkt wordt (§6.1) en de verplaatsknoppen (§7.1).
+
+- Elke kaart heeft in haar kop een **menuknop** ("Kaartmenu voor «titel»", i18n), op elk toestel, in en buiten bewerkmodus. De knop is **altijd zichtbaar**: niet alleen bij hover of focus. Waarom: wie met een tik werkt of geen muis heeft, kent geen hover, en een knop die pas verschijnt na focus is op touch niet te vinden (2.5.7, 2.1.1).
+- De menuknop is een eigen doel van minstens 24 × 24 CSS-pixels (§7.2) en ligt **naast** de sleepgreep, niet erop: een tik op de menuknop start nooit een sleepbeweging en opent nooit de bewerkmodus.
+- Het menu is een gewoon knoppenpaneel (geen `role="menu"` met eigen toetsnavigatie): Tab en Shift+Tab lopen erdoor, Escape sluit het. Inhoud, in deze volgorde:
+  1. **Verplaatsen**: de vier verplaatsknoppen (§7.1). Het menu blijft open na een verplaatsing, zodat je meerdere stappen kunt zetten.
+  2. Kleur, kolom toevoegen of verwijderen, subonderdeel toevoegen, volgorde (omhoog of omlaag in het plan), onderdeel verwijderen (§6.1).
+- In alleen-lezen (§6.1) is de menuknop er niet. Op smartphone ontbreekt alleen de greep, het menu is er wel (§8.3).
+- Het menu is UI-toestand: alleen in het geheugen van React (§10).
+
+### 6.5 Focus bij openen, sluiten en verdwijnen (2.4.3, 3.2.2)
+
+De focus valt **nooit** terug op `<body>` of bovenaan de pagina. Elke regel hieronder heeft een terugvalplek, zodat een toetsenbord- of schermlezergebruiker verder kan waar ze was.
+
+| Moment | Focus gaat naar |
+|---|---|
+| Bewerkmodus openen met **Enter**, of met een klik of tik op de kaart buiten een tekstblok of kolom | Het **titelveld** van de kaart (op de naamkaart: het naamveld), cursor aan het einde. Het veld heeft een toegankelijke naam uit i18n ("Titel van het onderdeel"), zodat een schermlezer het aankondigt. |
+| Bewerkmodus openen met een klik of tik **in** een tekstblok of kolom | Dat veld, op de aangeklikte plek. De gebruiker koos die plek zelf. |
+| Sluiten met **Escape** | De kaart zelf (de tabstop van §7.1). |
+| Sluiten met een klik of tik **buiten** de kaart | Het aangeklikte element als dat focus kan krijgen (een andere kaart, een knop). Anders (lege plek op het werkvlak) de kaart die net gesloten werd. |
+| De focus verlaat de kaart met **Tab** of **Shift+Tab** | De bewerkmodus sluit; de focus gaat naar het volgende of vorige element in de tabvolgorde. Er is geen focusval in de kaart. |
+| Kaartmenu sluiten (Escape, of een keuze die de kaart laat staan) | De menuknop van dezelfde kaart. Na kleur of volgorde: idem; de kaart blijft op dezelfde tabstop, alleen haar plaats in de volgorde kan veranderen. |
+| Subonderdeel toevoegen | Het titelveld van het nieuwe subonderdeel, in bewerkmodus (zoals vandaag in `components/DomainEditor.tsx`). |
+| Kaart **verwijderd** (via het kaartmenu of in de documentweergave) | De **volgende** kaart in de volgorde van het plan; is er geen, de **vorige**; is er geen, voor een subonderdeel de kaart van zijn **onderdeel**, anders de knop "Onderdeel toevoegen". Daarnaast komt de bestaande melding met "ongedaan maken" in het `aria-live`-gebied (§7.2); de focus gaat niet naar die melding, maar de knop "ongedaan maken" is met Tab bereikbaar zolang de melding staat. |
+| Kaart verdwijnt door **undo**, **redo** of een samenvoeging terwijl ze gefocust of in bewerkmodus was | Dezelfde terugvalregel als bij verwijderen. |
+| Kaart verschijnt opnieuw door **undo** van een verwijdering | Die kaart. |
+| "Automatisch schikken" | Blijft op de knop. De kaarten verschuiven, de tabvolgorde niet (§7.1). |
+| Plan wordt alleen-lezen terwijl een kaart in bewerkmodus is | De bewerkmodus sluit; de focus gaat naar de kaart. |
+
+Een focuswissel gebeurt alleen als gevolg van een handeling van de gebruiker (Enter, tik, klik, Tab, verwijderen, undo). Focus krijgen alleen opent nooit de bewerkmodus en verplaatst nooit een kaart (3.2.1).
+
 ## 7. Toegankelijkheid (B-09, WCAG 2.2 AA)
 
 ### 7.1 Zonder slepen (2.5.7) en met het toetsenbord (2.1.1)
@@ -263,13 +296,16 @@ clearAllPositions(): void
   - pijltjestoetsen: verplaatsen met **10** eenheden; **Shift** + pijl: **50** eenheden;
   - **Enter**: bewerken; **Escape** in bewerkmodus: terug naar de kaart.
 - In bewerkmodus doen de pijltjestoetsen wat ze in een tekstveld altijd doen: ze verplaatsen **nooit** de kaart.
-- **Verplaatsknoppen** (links, rechts, omhoog, omlaag), zichtbaar bij de geselecteerde of gefocuste kaart, met een toegankelijke naam uit i18n ("Naar links verplaatsen" enz.). Ze verplaatsen met 10 eenheden, met dezelfde samenvoeging tot één undo-stap.
+- **Verplaatsknoppen** (links, rechts, omhoog, omlaag), met een toegankelijke naam uit i18n ("Naar links verplaatsen" enz.). Ze verplaatsen met 10 eenheden, met dezelfde samenvoeging tot één undo-stap.
+  - Ze staan **in het kaartmenu** (§6.4), op elk toestel. Het menu opent met de altijd zichtbare menuknop in de kop van de kaart: één tik, één klik, of Tab naar de menuknop en Enter. Er is dus geen selectie, focus of hover nodig om ze te vinden, en geen sleepbeweging.
+  - De menuknop werkt ook in bewerkmodus. Wie met een tik in bewerkmodus belandt (§8.2), vindt de verplaatsknoppen dus in hetzelfde menu.
+  - Er is geen aparte selectiestatus: "de kaart waarop je werkt" is de kaart waarvan het menu open is, of de gefocuste kaart voor de pijltjestoetsen.
 - Elke plek die met slepen bereikbaar is, is ook met toetsen en knoppen bereikbaar: de stap van 10 deelt de grenzen van ±5000. Wie fijner sleept, bereikt een tussenplek die met toetsen tot op 5 eenheden benaderd wordt. Dat volstaat voor 2.5.7, dat een alternatief vraagt, geen pixelgelijkheid.
 - "Automatisch schikken" is een gewone knop, bereikbaar met het toetsenbord.
 
 ### 7.2 Doelgrootte (2.5.8), focus (2.4.7, 2.4.11) en meldingen (4.1.3)
 
-- Verplaatsknoppen, de sleepgreep (§8.2) en de knoppen in de kaart zijn minstens **24 × 24 CSS-pixels** op het scherm, ook bij een lage zoom van het werkvlak. Wordt het werkvlak zo ver uitgezoomd dat ze kleiner zouden worden, dan schalen de knoppen niet mee (ze staan buiten de geschaalde laag, of hebben een minimum).
+- Verplaatsknoppen, de menuknop (§6.4), de sleepgreep (§8.2) en de knoppen in de kaart zijn minstens **24 × 24 CSS-pixels** op het scherm, ook bij een lage zoom van het werkvlak. Wordt het werkvlak zo ver uitgezoomd dat ze kleiner zouden worden, dan schalen de knoppen niet mee (ze staan buiten de geschaalde laag, of hebben een minimum).
 - De focus is zichtbaar volgens de focus-token van `@binnenzak/ui`. Op het **witte blad in donker thema** krijgt de focusring een tweede, contrasterende rand, zodat het contrast tegen wit én tegen de donkere omgeving minstens 3:1 is (1.4.11).
 - Een gefocuste kaart wordt in beeld gescrold als ze onder de werkbalk of buiten het zichtbare deel zou vallen (2.4.11), en staat tijdelijk bovenaan (§2.5).
 - Na een verplaatsing met toetsen of knoppen, na "Automatisch schikken" en na het afbreken van een sleepbeweging komt er een korte melding in een `aria-live="polite"`-gebied, bv. "Kaart «School» verplaatst" of "De mindmap is opnieuw geschikt". Geen coördinaten, wel de titel (die staat lokaal in de browser). Bij herhaalde pijltjesaanslagen hoogstens één melding per samengevoegde stap.
@@ -294,14 +330,14 @@ clearAllPositions(): void
 - Eén vinger op de **sleepgreep** (in de kop van de kaart) versleept de kaart. De greep heeft `touch-action: none`.
 - Eén vinger elders op het werkvlak of op een kaart scrolt, zoals nu. Twee vingers zoomen (de bestaande pinch-zoom in `PlanPreview.tsx`).
 - Komt er tijdens het slepen een tweede vinger bij, dan breekt het slepen af (de kaart gaat terug, geen undo-stap) en neemt de pinch-zoom over.
-- Een tik op de kaart (niet op de greep) opent de bewerkmodus. Het schermtoetsenbord mag de kaart in bewerkmodus niet bedekken: de app scrolt de kaart in beeld (`visualViewport`).
+- Een tik op de kaart (niet op de greep en niet op de menuknop) opent de bewerkmodus, met de focus volgens §6.5. De menuknop staat naast de greep; wie niet kan slepen, verplaatst de kaart via het kaartmenu (§6.4, §7.1). Het schermtoetsenbord mag de kaart in bewerkmodus niet bedekken: de app scrolt de kaart in beeld (`visualViewport`).
 
 Waarom een greep op touch en niet de hele kaart: anders kan wie scrolt, per ongeluk een kaart verslepen. Lang indrukken is een alternatief, maar botst op iOS met het tekstselectiemenu.
 
 ### 8.3 Smartphone (vanaf 360 px) *(B-54)*
 
 - **Geen slepen op een smartphone** (`useIsPhone`, `max-width: 600px`): de greep is er niet. Het scherm is te klein om nauwkeurig te slepen naast scrollen en pinch-zoom, en B-06 legt op smartphone de nadruk op lezen en kleine aanvullingen.
-- Wel: **bewerken in de bubble** en **verplaatsen met de verplaatsknoppen** (in het kaartmenu).
+- Wel: **bewerken in de bubble** en **verplaatsen met de verplaatsknoppen** in het kaartmenu (§6.4), via de menuknop in de kop van elke kaart.
 - De posities van een plan dat op een laptop geschikt werd, worden op de smartphone gewoon getoond.
 
 ## 9. Afdruk en export
@@ -314,7 +350,7 @@ Waarom een greep op touch en niet de hele kaart: anders kan wie scrolt, per onge
 ## 10. Gedeeld toestel (ADR-0007, B-01)
 
 - Posities zitten **alleen in het plan**. Er is geen aparte layout-cache.
-- UI-toestand (geselecteerde kaart, bewerkmodus, zoom, de laatste stand van een sleepbeweging) bestaat alleen in het geheugen van React. Ze komt **nooit** in `localStorage`, `sessionStorage`, IndexedDB of Cache Storage, in geen enkele modus.
+- UI-toestand (gefocuste kaart, open kaartmenu, bewerkmodus, zoom, de laatste stand van een sleepbeweging) bestaat alleen in het geheugen van React. Ze komt **nooit** in `localStorage`, `sessionStorage`, IndexedDB of Cache Storage, in geen enkele modus.
 - In de modus `shared` bewaart de autosave niets (bestaand gedrag, #13). Een test bewijst dat de nieuwe store-acties daar niets aan veranderen.
 
 ### Risico's die de PO kent
@@ -400,8 +436,8 @@ Fouten en logs bevatten nooit een positie, een titel of een `id` (`bestandsforma
 
 ### 15.2 Voor de volgende issues (ter info)
 
-- #131: slepen bij zoom 50 %, 100 % en maximaal komt onder de aanwijzer uit (unit test op de omrekening); Escape breekt af zonder undo-stap; een tweede vinger breekt af; e2e op WebKit met touch-emulatie zonder dat de pagina meescrolt; pijltjestoetsen en verplaatsknoppen; `aria-live`-melding; "Automatisch schikken" en Ctrl+Z.
-- #132: Enter en klik openen de bewerkmodus, Escape zet de focus terug, pijltjes in een tekstveld verplaatsen de kaart niet, opmerkingen blijven aan hun `nodeId`.
+- #131: slepen bij zoom 50 %, 100 % en maximaal komt onder de aanwijzer uit (unit test op de omrekening); Escape breekt af zonder undo-stap; een tweede vinger breekt af; e2e op WebKit met touch-emulatie zonder dat de pagina meescrolt; pijltjestoetsen en verplaatsknoppen; de verplaatsknoppen zijn bereikbaar via de menuknop met één tik (touch-emulatie), één klik en met het toetsenbord, zonder hover of voorafgaande focus (§6.4); `aria-live`-melding; "Automatisch schikken" en Ctrl+Z.
+- #132: Enter en klik openen de bewerkmodus met de focus op het titelveld (of op het aangeklikte veld), Escape zet de focus terug op de kaart, een klik buiten de kaart volgt §6.5, Tab uit de kaart sluit de bewerkmodus; na verwijderen staat de focus op de volgende, vorige of bovenliggende kaart en nooit op `<body>`; idem na undo en redo (§6.5); pijltjes in een tekstveld verplaatsen de kaart niet, opmerkingen blijven aan hun `nodeId`.
 - #133: afdruk en PNG/SVG volgen de posities en passen op A4 en A3, staand en liggend; geen greep of knoppen in de export; op 360 px geen greep, wel verplaatsknoppen.
 - Epic: e2e (Chromium en WebKit) die versleept, bewerkt, bewaart, exporteert en heropent.
 
