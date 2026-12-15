@@ -4,6 +4,7 @@ import type { FamilyPlan, LifeAspect, Detail, DetailSection, PageOrientation, Pa
 import { COLORS } from './constants'
 import { isSafeImageDataUrl, sanitizeHtml, sanitizeHtmlReport } from './sanitize'
 import { dataUrlToSafeImageDataUrl, type ImageCodec } from './imageUpload'
+import { normalizePosition } from './positions'
 
 /**
  * Nieuwe id: altijd een UUID uit WebCrypto. Het bestandsformaat eist UUID's voor elk onderdeel
@@ -188,20 +189,26 @@ export function normalizePlanReport(raw: FamilyPlan): NormalizeReport {
         },
       ]
     })
-  const fixAspect = (a: Record<string, unknown>): LifeAspect => ({
-    ...a,
-    id: unique(a.id),
-    title: text(a.title),
-    // The colour goes into inline styles; anything but a hex code could be CSS like url(...)
-    // that makes the browser contact an external host.
-    color: typeof a.color === 'string' && HEX_COLOR.test(a.color) ? a.color : COLORS[0],
-    x: finite(a.x),
-    y: finite(a.y),
-    width: finite(a.width),
-    height: finite(a.height),
-    details: fixDetails(asArray(a.details)),
-    subAspects: a.subAspects ? asArray<unknown>(a.subAspects).filter(isRecord).map(fixAspect) : undefined,
-  })
+  const fixAspect = (a: Record<string, unknown>): LifeAspect => {
+    // Same rules as the file reader (spec mindmap-bewerken.md §2.3): a position that was made in
+    // memory (dragging, a store action) is always written as a valid pair, or not at all. The
+    // values end up as `left`/`top` of a card, so they must be bounded numbers.
+    const position = normalizePosition(a.x, a.y)
+    return {
+      ...a,
+      id: unique(a.id),
+      title: text(a.title),
+      // The colour goes into inline styles; anything but a hex code could be CSS like url(...)
+      // that makes the browser contact an external host.
+      color: typeof a.color === 'string' && HEX_COLOR.test(a.color) ? a.color : COLORS[0],
+      x: position?.x,
+      y: position?.y,
+      width: finite(a.width),
+      height: finite(a.height),
+      details: fixDetails(asArray(a.details)),
+      subAspects: a.subAspects ? asArray<unknown>(a.subAspects).filter(isRecord).map(fixAspect) : undefined,
+    }
+  }
   const member: Record<string, unknown> = isRecord(raw.familyMember) ? raw.familyMember : {}
   // The photo is used as <img src>; an external URL would leak that the plan is opened.
   const photo = isSafeImageDataUrl(member.photo) ? member.photo : undefined

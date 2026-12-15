@@ -49,10 +49,11 @@ describe('§11.1 schema tegen de fixtures (Ajv, alleen in tests)', () => {
     },
   )
 
-  it.each(fixturesIn('oud').map((f) => [f.name, f] as const))('%s is een geldige envelop met schemaVersion 1', (_, f) => {
+  // Oud = een schemaVersion onder de huidige van Gezinsplan (3, sinds #130): 1 of 2.
+  it.each(fixturesIn('oud').map((f) => [f.name, f] as const))('%s is een geldige envelop met schemaVersion 1 of 2', (_, f) => {
     const env = parse(f.text)
     expect(ajvValidate.envelope(env)).toBe(true)
-    expect(env.schemaVersion).toBe(1)
+    expect([1, 2]).toContain(env.schemaVersion)
   })
 
   it.each(fixturesIn('ongeldig').map((f) => [f.name, f] as const))('%s faalt op de envelop of op de payload', (_, f) => {

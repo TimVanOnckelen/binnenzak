@@ -1,0 +1,105 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 3,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000112",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [
+    {
+      "by": null,
+      "at": "2026-12-14T10:00:00.000Z",
+      "summary": "Gemaakt",
+      "toekomstVeld": "history"
+    }
+  ],
+  "comments": [
+    {
+      "id": "00000000-0000-4000-8000-000000000113",
+      "nodeId": "00000000-0000-4000-8000-000000000114",
+      "by": null,
+      "at": "2026-12-14T11:30:00.000Z",
+      "text": "Fictieve opmerking",
+      "resolved": false,
+      "toekomstVeld": true
+    }
+  ],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-000000000115",
+      "name": "Sam",
+      "toekomstVeld": "persoon"
+    },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-000000000114",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "x": 120,
+        "y": -80,
+        "width": 320,
+        "height": 240,
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000116",
+            "content": "<p><strong>Situatie:</strong> 2de jaar, secundair onderwijs</p>",
+            "toekomstVeld": [
+              "detail"
+            ]
+          },
+          {
+            "id": "00000000-0000-4000-8000-000000000117",
+            "content": "<p><strong>Sterke punten:</strong> wiskunde, techniek</p>",
+            "startNewRow": false
+          }
+        ],
+        "subAspects": [
+          {
+            "id": "00000000-0000-4000-8000-000000000118",
+            "title": "Vakken",
+            "color": "#FF8C8C",
+            "x": 10,
+            "y": 200,
+            "details": [
+              {
+                "id": "00000000-0000-4000-8000-000000000119",
+                "content": "<p>Wiskunde, tekenen</p>"
+              }
+            ],
+            "toekomstVeld": "subaspect"
+          }
+        ],
+        "toekomstVeld": "aspect"
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000011a",
+        "title": "Gezondheid & Welzijn",
+        "color": "#45B7D1",
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-00000000011b",
+            "content": "<p>Sport regelmatig</p>",
+            "startNewRow": true,
+            "sections": [
+              {
+                "id": "00000000-0000-4000-8000-00000000011c",
+                "title": "CAW",
+                "content": "<p>Begeleiding bij welzijn.</p>",
+                "toekomstVeld": 42
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "toekomstVeld": {
+      "niveau": "payload"
+    }
+  },
+  "toekomstVeld": {
+    "niveau": "envelop"
+  }
+}

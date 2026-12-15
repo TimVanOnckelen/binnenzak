@@ -126,7 +126,7 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     const { store, conn } = await mount()
     expect(store.current.plan.familyMember.name).toBe('Sam')
     expect(localStorage.length).toBe(0)
-    expect(JSON.parse((await storedText(conn))!)).toMatchObject({ app: 'gezinsplan', schemaVersion: 2 })
+    expect(JSON.parse((await storedText(conn))!)).toMatchObject({ app: 'gezinsplan', schemaVersion: 3 })
   })
 
   it('§11.7 een plan met schemaVersion 99 is alleen-lezen en de store schrijft niets', async () => {
@@ -1109,5 +1109,179 @@ describe('usePlanStore: limiet van back-ups (B-32, #76)', () => {
     expect(store.current.backupTrimmed).toBe(true)
     await act(() => store.current.wipe())
     expect(store.current.backupTrimmed).toBe(false)
+  })
+})
+
+describe('usePlanStore: posities van bubbles (#130, spec mindmap-bewerken.md §6.3, §15.1)', () => {
+  const PLAN_V3 = fixture('geldig/plan-v3.binnenzak').text
+  // Id's uit de fixture: onderdeel met positie, subonderdeel met positie, onderdeel zonder positie.
+  const A = '00000000-0000-4000-8000-000000000103'
+  const SUB = '00000000-0000-4000-8000-000000000101'
+  const FREE = '00000000-0000-4000-8000-000000000107'
+
+  const pos = (store: { current: Store }, id: string) => {
+    const all = store.current.plan.aspects.flatMap((a) => [a, ...(a.subAspects ?? [])])
+    const a = all.find((x) => x.id === id)!
+    return a.x === undefined && a.y === undefined ? null : [a.x, a.y]
+  }
+
+  /** Mount en open plan-v3 als bestand: daarna staat er precies één stap (het openen) in de undo. */
+  async function mountWithPlan(conn?: LocalStore, licenseReadOnly?: boolean) {
+    const m = conn ? await mount(conn) : await mount()
+    const opened = openText(PLAN_V3)
+    act(() => m.store.current.replace(opened.plan, opened.meta))
+    if (licenseReadOnly) {
+      await act(async () => root!.render(<Probe conn={m.conn} licenseReadOnly onStore={(s) => { m.store.current = s }} />))
+    }
+    return m
+  }
+
+  it('punt 10: setPosition zet een genormaliseerde positie; één undo draait ze terug en één redo zet ze terug', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.setPosition(FREE, 10.6, 99999))
+    expect(pos(store, FREE)).toEqual([11, 5000])
+    act(() => store.current.undo())
+    expect(pos(store, FREE)).toBeNull()
+    act(() => store.current.redo())
+    expect(pos(store, FREE)).toEqual([11, 5000])
+  })
+
+  it('punt 10: clearPosition wist één positie; één undo brengt ze terug', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.clearPosition(SUB))
+    expect(pos(store, SUB)).toBeNull()
+    expect(pos(store, A)).toEqual([420, -180])
+    act(() => store.current.undo())
+    expect(pos(store, SUB)).toEqual([34, 96])
+    act(() => store.current.redo())
+    expect(pos(store, SUB)).toBeNull()
+  })
+
+  it('punt 10: clearAllPositions wist ze op elk niveau als één stap', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.clearAllPositions())
+    expect([pos(store, A), pos(store, SUB), pos(store, FREE)]).toEqual([null, null, null])
+    expect(JSON.stringify(store.current.plan)).not.toMatch(/"x":|"y":/)
+    act(() => store.current.undo())
+    expect([pos(store, A), pos(store, SUB)]).toEqual([[420, -180], [34, 96]])
+  })
+
+  it('punt 11: coalesce binnen 1,5 s is één stap, zonder coalesce drie, met een pauze twee', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.setPosition(A, 430, -180, { coalesce: true }))
+    act(() => store.current.setPosition(A, 440, -180, { coalesce: true }))
+    act(() => store.current.setPosition(A, 450, -180, { coalesce: true }))
+    act(() => store.current.undo())
+    expect(pos(store, A)).toEqual([420, -180])
+
+    act(() => store.current.setPosition(A, 1, 1))
+    act(() => store.current.setPosition(A, 2, 2))
+    act(() => store.current.setPosition(A, 3, 3))
+    act(() => store.current.undo())
+    expect(pos(store, A)).toEqual([2, 2])
+    act(() => store.current.undo())
+    expect(pos(store, A)).toEqual([1, 1])
+    act(() => store.current.undo())
+    expect(pos(store, A)).toEqual([420, -180])
+
+    act(() => store.current.setPosition(A, 10, 0, { coalesce: true }))
+    act(() => store.current.setPosition(A, 20, 0, { coalesce: true }))
+    // Alleen de klok verzetten, niet de timers: zo start de autosave niet buiten act().
+    vi.setSystemTime(Date.now() + 1600)
+    act(() => store.current.setPosition(A, 30, 0, { coalesce: true }))
+    act(() => store.current.undo())
+    expect(pos(store, A)).toEqual([20, 0])
+    act(() => store.current.undo())
+    expect(pos(store, A)).toEqual([420, -180])
+  })
+
+  it('punt 11: coalesce geldt per kaart: een andere kaart is een nieuwe stap', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.setPosition(A, 430, -180, { coalesce: true }))
+    act(() => store.current.setPosition(SUB, 40, 96, { coalesce: true }))
+    act(() => store.current.undo())
+    expect(pos(store, SUB)).toEqual([34, 96])
+    expect(pos(store, A)).toEqual([430, -180])
+  })
+
+  it('punt 12: een actie die niets verandert, maakt geen undo-stap en geen geschiedenisregel', async () => {
+    const { store } = await mountWithPlan()
+    const meta = store.current.documentMeta
+    const plan = store.current.plan
+    const UNKNOWN = '00000000-0000-4000-8000-0000000009ff'
+    act(() => store.current.setPosition(A, 420, -180))
+    // Afgerond is dit dezelfde plek.
+    act(() => store.current.setPosition(A, 420.3, -179.6))
+    act(() => store.current.setPosition(UNKNOWN, 1, 1))
+    act(() => store.current.setPosition(FREE, NaN, 1))
+    act(() => store.current.clearPosition(FREE))
+    act(() => store.current.clearPosition(UNKNOWN))
+    expect(store.current.plan).toBe(plan)
+    expect(store.current.documentMeta).toBe(meta)
+    // Eén undo brengt het lege plan van vóór het openen terug: er zat geen lege stap tussen.
+    act(() => store.current.undo())
+    expect(store.current.plan.aspects).toHaveLength(0)
+    expect(store.current.canUndo).toBe(false)
+  })
+
+  it('punt 12: clearAllPositions zonder posities doet niets', async () => {
+    const { store } = await mount()
+    const before = store.current.plan
+    act(() => store.current.update((d) => { d.aspects.push({ id: crypto.randomUUID(), title: 'T', color: '#FF6B6B', details: [] }) }))
+    const withAspect = store.current.plan
+    act(() => store.current.clearAllPositions())
+    expect(store.current.plan).toBe(withAspect)
+    act(() => store.current.undo())
+    expect(store.current.plan).toBe(before)
+  })
+
+  it('punt 13: in een alleen-lezen plan (nieuwere versie) doen de acties niets', async () => {
+    const { store } = await mountWithPlan()
+    const own = store.current.documentPlan
+    act(() => store.current.openReadOnly(openText(fixture('toekomst/schema-99.binnenzak').text).plan))
+    act(() => store.current.setPosition(FREE, 1, 2))
+    act(() => store.current.clearPosition(A))
+    act(() => store.current.clearAllPositions())
+    expect(store.current.documentPlan).toBe(own)
+    act(() => store.current.closeReadOnly())
+    expect(pos(store, A)).toEqual([420, -180])
+    expect(pos(store, FREE)).toBeNull()
+  })
+
+  it('punt 13: met een licentie in alleen-lezen doen de acties niets', async () => {
+    const { store } = await mountWithPlan(undefined, true)
+    expect(store.current.licenseReadOnly).toBe(true)
+    const own = store.current.documentPlan
+    act(() => store.current.setPosition(FREE, 1, 2))
+    act(() => store.current.clearPosition(A))
+    act(() => store.current.clearAllPositions())
+    expect(store.current.documentPlan).toBe(own)
+  })
+
+  it('punt 5: posities blijven na autosave en herladen, en in "Bewaren als bestand"', async () => {
+    const conn = createMemoryConnector({ data: newData() })
+    const { store } = await mountWithPlan(conn)
+    act(() => store.current.setPosition(FREE, -250, 125))
+    await flush()
+    const saved = (await storedText(conn))!
+    expect(JSON.parse(saved).schemaVersion).toBe(3)
+    const second = await mount(conn)
+    expect(pos(second.store, A)).toEqual([420, -180])
+    expect(pos(second.store, SUB)).toEqual([34, 96])
+    expect(pos(second.store, FREE)).toEqual([-250, 125])
+    const file = openText(second.store.current.fileText())
+    expect(file.plan.aspects.map((a) => [a.x, a.y])).toEqual([[420, -180], [-5000, 5000], [-250, 125]])
+  })
+
+  it('punt 6: een plan zonder posities krijgt er bij bewerken en bewaren geen bij', async () => {
+    const conn = createMemoryConnector({ data: newData() })
+    const { store } = await mount(conn)
+    const opened = openText(fixture('geldig/plan-v3-zonder-posities.binnenzak').text)
+    act(() => store.current.replace(opened.plan, opened.meta))
+    act(() => store.current.update((d) => { d.aspects[0].title = 'Ander domein' }))
+    await flush()
+    const saved = JSON.parse((await storedText(conn))!) as { payload: unknown }
+    expect(JSON.stringify(saved.payload)).not.toMatch(/"x":|"y":/)
+    expect(store.current.fileText()).not.toMatch(/"x":|"y":/)
   })
 })

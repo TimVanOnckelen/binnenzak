@@ -6,6 +6,7 @@ import { ConflictError, NotFoundError, databaseName, type DocumentRef, type Loca
 import { getKeyring } from './keyring'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
+import { clearAllPositionsIn, clearPositionIn, setPositionIn } from './positions'
 import { planBytes } from './planSize'
 import { BACKUP_SINCE_KEY } from './backupReminder'
 import {
@@ -339,13 +340,20 @@ export function usePlanStore(
     }
   }, [store, storage, setReadOnlyBoth, readOriginFor])
 
-  /** Applies `recipe` to a deep copy of the plan. Never mutates the current state. No-op while read-only or loading. */
-  const update = useCallback((recipe: (draft: FamilyPlan) => void, key?: string) => {
+  /**
+   * Applies `recipe` to a deep copy of the plan. Never mutates the current state. No-op while read-only or loading.
+   * `recipe` returns whether it changed something; `false` means no undo step, no history line and
+   * no autosave (spec mindmap-bewerken.md §6.2). Waarom de controle in de updater en niet vooraf
+   * in de actie: de recipe ziet zo de echte huidige toestand, ook na een vorige actie in dezelfde
+   * render. Waarom een aparte functie naast `update`: een bestaande recipe als
+   * `(d) => (d.startNewRow = false)` geeft per ongeluk `false` terug en mag nooit stil wegvallen.
+   */
+  const change = useCallback((recipe: (draft: FamilyPlan) => boolean, key?: string) => {
     // Read-only means read-only: also when an editor would still send a change (spec §4, #19).
     if (editBlocked()) return
     setHistory((h) => {
       const draft = structuredClone(h.present.plan)
-      recipe(draft)
+      if (!recipe(draft)) return h
       draft.updatedAt = new Date()
       const now = Date.now()
       const coalesce = key && lastKey.current?.key === key && now - lastKey.current.at < COALESCE_MS
@@ -360,6 +368,41 @@ export function usePlanStore(
       }
     })
   }, [editBlocked])
+
+  /** Applies `recipe` to a deep copy of the plan, as one undo step (see `change`). */
+  const update = useCallback(
+    (recipe: (draft: FamilyPlan) => void, key?: string) =>
+      change((draft) => {
+        recipe(draft)
+        return true
+      }, key),
+    [change],
+  )
+
+  /*
+   * Posities van de kaarten (#130, spec mindmap-bewerken.md §6.3). Allemaal via `change`, de kern
+   * van `update`, dus met
+   * editBlocked (alleen-lezen, licentie, laden), de undo-geschiedenis, noteEdit en de bestaande
+   * autosave. Geen enkele actie schrijft zelf naar opslag: in de modus `shared` bewaart de
+   * autosave alleen in het geheugen (#13, ADR-0007). Een actie die niets verandert, maakt geen stap.
+   */
+
+  /**
+   * Zet de positie van kaart `id`. `coalesce` (toetsenbord, verplaatsknoppen): herhalingen op
+   * dezelfde kaart binnen COALESCE_MS zijn één undo-stap. Slepen gebruikt het niet: één
+   * sleepbeweging is al één aanroep bij het loslaten.
+   */
+  const setPosition = useCallback(
+    (id: string, x: number, y: number, opts?: { coalesce?: boolean }) =>
+      change((draft) => setPositionIn(draft, id, x, y), opts?.coalesce ? `positie-${id}` : undefined),
+    [change],
+  )
+
+  /** Wist de positie van één kaart: ze gaat terug naar haar automatische plek. */
+  const clearPosition = useCallback((id: string) => change((draft) => clearPositionIn(draft, id)), [change])
+
+  /** "Automatisch schikken": wist alle posities, als één undo-stap. */
+  const clearAllPositions = useCallback(() => change((draft) => clearAllPositionsIn(draft)), [change])
 
   /** Past opmerkingen en geschiedenis aan, als één (ongedaan te maken) stap. Niet tijdens laden of alleen-lezen. */
   const changeCollaboration = useCallback((recipe: (meta: DocumentMeta, now: Date) => DocumentMeta) => {
@@ -772,6 +815,10 @@ export function usePlanStore(
      */
     storageDeviceContent: deviceContent,
     update,
+    /** Posities van de kaarten (#130): zetten, wissen, alles wissen. Elk één undo-stap. */
+    setPosition,
+    clearPosition,
+    clearAllPositions,
     /** Opmerkingen en geschiedenis van het eigen document (#24). */
     /** Envelopvelden van het eigen document (voor tests en samenvoegen). */
     documentMeta: history.present.meta,
