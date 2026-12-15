@@ -35,7 +35,8 @@ async function voorbereiden(page: Page) {
 const violations = (page: Page) => page.evaluate(() => (window as unknown as { __violations: unknown[] }).__violations)
 
 async function menu(page: Page, item: string) {
-  await page.getByRole('button', { name: 'Bestand' }).click()
+  // exact: het startscherm (#104) heeft ook een knop "Plan openen (bestand)".
+  await page.getByRole('button', { name: 'Bestand', exact: true }).click()
   await page.getByRole('menuitem', { name: item }).click()
 }
 
@@ -153,8 +154,10 @@ async function virtueleAuthenticator(page: Page, hasPrf: boolean) {
 
 const naamVeld = (page: Page) => page.locator('#member-name')
 
+// Een gewoon plan, geen voorbeeld: het voorbeeld wordt nooit bewaard (#104, B-18), dus daarmee
+// test je geen versleutelde opslag.
 async function planMetNaam(page: Page, naam: string) {
-  await menu(page, 'Voorbeeldplan laden')
+  await menu(page, 'Nieuw plan')
   await naamVeld(page).fill(naam)
   await expect(page.getByRole('button', { name: /bewaard om/ })).toBeVisible({ timeout: 10_000 })
 }
@@ -228,13 +231,15 @@ test('passkey kwijt: opnieuw beginnen waarschuwt vooraf en meldt na het herladen
   // Na het herladen: het lege plan, en de melding dat de passkey uit staat.
   await expect(page.getByText('Ontgrendelen met een passkey staat nu uit', { exact: false })).toBeVisible({ timeout: 15_000 })
   await expect(scherm).toHaveCount(0)
-  await expect(naamVeld(page)).not.toHaveValue('Kwijtkind')
+  // Er staat geen plan meer op het toestel, dus het startscherm (#104); het oude plan is weg.
+  await expect(page.locator('main.start')).toBeVisible()
+  await expect(page.getByText('Kwijtkind')).toHaveCount(0)
   expect(bevestigingen).toHaveLength(1)
   expect(bevestigingen[0]).toContain('passkey')
   // De vlag is weg en bevatte geen inhoud: na nog een herlaadbeurt geen melding meer.
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
   await page.reload()
-  await expect(naamVeld(page)).toBeVisible()
+  await expect(page.locator('main.start')).toBeVisible()
   await expect(page.getByText('Ontgrendelen met een passkey staat nu uit', { exact: false })).toHaveCount(0)
 })
 

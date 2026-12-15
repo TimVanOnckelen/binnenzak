@@ -8,7 +8,7 @@ import { useIsPhone } from './useIsPhone'
 import { NEXT_THEME, useTheme, type Theme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
 import { CRYPTO_ERROR_CODES, FILE_EXTENSION, isCryptoError, type CryptoErrorCode } from '@binnenzak/core'
-import { emptyPlan, examplePlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
+import { emptyPlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import {
   cryptoErrorText,
   encryptPlanText,
@@ -46,6 +46,9 @@ import { CommentsPanel } from './components/CommentsPanel'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { NoticeProvider } from './components/Notice'
 import { StorageBadge } from './components/StorageBadge'
+import { StartScreen } from './components/StartScreen'
+import { useRecentPlans, type LastPlan } from './recentPlans'
+import { voorbeeldPlan } from './voorbeeld'
 import { SharedDeviceBadge } from './components/SharedDeviceBadge'
 import { IdleWarning } from './components/IdleWarning'
 import { SessionEnded } from './components/SessionEnded'
@@ -280,6 +283,13 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     if (loadRemovedImages > 0) showNotice({ id: 'images-removed', tone: 'warning', text: textImagesRemoved(loadRemovedImages) })
   }, [loadRemovedImages, showNotice])
   const [mode, setMode] = useState<Mode>('overview')
+  // Startscherm (#104, spec startscherm §1): vanzelf bij de start zonder bewaard plan, en later via
+  // Bestand > Start. `closed` zodra de gebruiker iets koos.
+  const [startMode, setStartMode] = useState<'auto' | 'menu' | 'closed'>('auto')
+  const [lastPlan, setLastPlan] = useState<LastPlan | null>(null)
+  const [lastPlanGone, setLastPlanGone] = useState(false)
+  const startOpener = useRef<HTMLElement | null>(null)
+  const recent = useRecentPlans(shared)
   const phone = useIsPhone()
   const [theme, cycleTheme] = useTheme()
   // Melding voor schermlezers na een themawissel: de menuknop sluit, dus anders is er geen terugkoppeling.
@@ -482,11 +492,40 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     replace(emptyPlan())
     setStep(0)
     setMode('overview')
+    if (startMode !== 'closed') closeStart()
   }
 
-  const loadExample = () => {
+  // Het voorbeeld opent als niet-opgeslagen plan, zonder iets te bewaren (#104).
+  const startExample = () => {
     if (!confirmDiscard(t('app.hetVoorbeeldplanLaden'))) return
-    replace(examplePlan())
+    store.openExample(voorbeeldPlan())
+    setStep(0)
+    setMode('overview')
+    closeStart()
+  }
+
+  const continueLast = async () => {
+    if (!lastPlan) return
+    if (lastPlan.key === store.storedId && lastPlan.key === store.documentId && !store.isExample) return closeStart()
+    // Het voorbeeld is nooit bewaard en wordt hier niet bevestigd: er gaat niets van de gebruiker verloren.
+    if (!store.isExample && !confirmDiscard(t('start.verder'))) return
+    // Een openstaande autosave van het huidige plan eerst wegschrijven, anders gaat die wijziging verloren.
+    await store.flushSave()
+    const result = await store.openStored(lastPlan.key)
+    if (result === 'ok') {
+      setStep(0)
+      return closeStart()
+    }
+    if (result === 'niet-gevonden') {
+      setLastPlanGone(true)
+      setLastPlan(await recent.find(peekStored))
+      return
+    }
+    notice.notify({ id: 'open', tone: 'error', text: t('melding.openFailed'), focus: true })
+  }
+
+  const clearRecent = () => {
+    void recent.clear().then(() => setLastPlan(null))
   }
 
   const fileName = (ext: string) =>
@@ -605,6 +644,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     if (text === undefined) return
     const opened = await openEncryptedText(text, zin)
     await openOpened(opened, true)
+    // Geopend vanaf het startscherm (#104): net als bij een gewoon bestand naar het plan gaan.
+    if (startMode !== 'closed') closeStart()
     setFileLink(null)
   }
 
@@ -665,6 +706,61 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }
 
   const editorPaneRef = useRef<HTMLElement>(null)
+
+  const autoStart = startMode === 'auto' && !loading && store.startedEmpty === true && store.recovered.length === 0 && !readOnly
+  const showStart = autoStart || startMode === 'menu'
+  // Het startscherm verdwijnt: de focus gaat naar het plan, niet naar <body> (WCAG 2.4.3).
+  const closeStart = (toOpener = false) => {
+    setStartMode('closed')
+    requestAnimationFrame(() => {
+      const opener = startOpener.current
+      if (toOpener && opener?.isConnected) opener.focus()
+      else editorPaneRef.current?.focus()
+    })
+  }
+  const openStart = () => {
+    startOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setStartMode('menu')
+  }
+  useEffect(() => {
+    if (startMode !== 'menu') return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      // Escape is dan bedoeld voor een open dialoog of menu, niet voor het startscherm.
+      if (document.querySelector('dialog[open], [role="dialog"], [role="menu"]')) return
+      closeStart(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+    // closeStart leest alleen refs en een setter.
+  }, [startMode])
+
+  // Onthoud dat dit plan bewaard staat (na openen, eerste bewaring of een ander document), niet
+  // bij elke autosave: het id verandert dan niet (spec §4.4). Nooit in `shared`, nooit het voorbeeld.
+  const storedId = store.storedId
+  useEffect(() => {
+    if (storedId && !shared) recent.remember(storedId)
+  }, [storedId, shared, recent])
+
+  // Wat "Verder met je laatste plan" toont, gelezen als het startscherm opent (spec §5.4).
+  const { peekStored } = store
+  useEffect(() => {
+    if (!showStart) return
+    let cancelled = false
+    void recent.find(peekStored).then((found) => {
+      if (!cancelled) setLastPlan(found)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [showStart, recent, peekStored])
+
+  // Het voorbeeld is niet opgeslagen: zeg dat, ook voor een schermlezer (melding is een live region).
+  const isExample = store.isExample
+  useEffect(() => {
+    if (isExample) showNotice({ id: 'voorbeeld', tone: 'info', text: t('voorbeeld.melding') })
+    else hideNotice('voorbeeld')
+  }, [isExample, showNotice, hideNotice])
   // Terug naar het eigen plan: de melding klopt dan niet meer, en de focus mag niet op <body> vallen (WCAG 2.4.3, 4.1.3).
   const closeReadOnly = () => {
     store.closeReadOnly()
@@ -716,6 +812,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           return showOpenError(error)
         }
         await openOpened(opened)
+        if (startMode !== 'closed') closeStart()
         // Het geopende bestand onthouden, zodat "Bewaren als bestand" ernaar terugschrijft.
         setFileLink(files.hasHandle(ref) && canLinkOpenedFile(text, opened) ? { ref, docId: opened.plan.id } : null)
       },
@@ -807,6 +904,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       // Eerst de herinnering: anders telt het nieuwe, lege plan als wijziging en schrijft ze
       // het back-uptijdstip meteen terug (#17).
       backup.reset()
+      // De lijst met recente plannen hoort bij de gegevens van dit toestel (#104).
+      await recent.clear()
+      // Het startscherm kan open staan: de titel (vaak een kindnaam) mag er niet blijven staan.
+      setLastPlan(null)
+      setLastPlanGone(false)
       // Wist ook de pagina-instellingen uit localStorage.
       await store.wipe()
       if (withPasskey) {
@@ -878,12 +980,13 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             label={t('app.bestand')}
             variant="default"
             items={[
+              { label: t('start.menu'), onSelect: openStart, disabled: loading },
               { label: t('app.nieuwPlan'), onSelect: newPlan, disabled: loading || licenseReadOnly },
               { label: t('app.openen'), onSelect: openFile, disabled: loading },
               { label: t('app.bewarenAlsBestand'), onSelect: () => saveFile(), disabled: readOnly || loading },
               { label: textExportEncrypted(), onSelect: exportEncrypted, disabled: readOnly || loading },
               { label: t('opmerkingen.kopieZonder'), onSelect: saveCopyWithoutComments, disabled: readOnly || loading },
-              { label: t('app.voorbeeldplanLaden'), onSelect: loadExample, separatorBefore: true, disabled: loading || licenseReadOnly },
+              { label: t('app.voorbeeldplanLaden'), onSelect: startExample, separatorBefore: true, disabled: loading || licenseReadOnly },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
               { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: changeTheme, separatorBefore: true },
@@ -900,12 +1003,27 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                 : { label: t('app.toestelWissen'), onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
-          <Button variant="primary" onClick={print} disabled={busy}>
+          <Button variant="primary" onClick={print} disabled={busy || showStart}>
             {t('app.afdrukken')}</Button>
         </AppHeader>
 
-        {mode === 'steps' && !readOnly && !licenseReadOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
+        {mode === 'steps' && !showStart && !readOnly && !licenseReadOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 
+        {showStart ? (
+          <StartScreen
+            storage={shared ? 'gedeeld' : 'lokaal'}
+            idleMinutes={Math.round(device.policy.idleTimeoutMs / 60_000)}
+            lastPlan={lastPlan}
+            lastPlanGone={lastPlanGone}
+            canCreate={!licenseReadOnly}
+            onBack={startMode === 'menu' ? () => closeStart(true) : undefined}
+            onNew={newPlan}
+            onOpen={openFile}
+            onExample={startExample}
+            onContinue={() => void continueLast()}
+            onClearList={clearRecent}
+          />
+        ) : (
         <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
           <section className="editor-pane" aria-label={t('app.planBewerken')} ref={editorPaneRef} tabIndex={-1}>
             {loading ? (
@@ -918,7 +1036,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             ) : licenseReadOnly ? (
               <LicenseReadOnlyPanel text={licenseReadOnlyText(license)} />
             ) : mode === 'overview' ? (
-              <OverviewView onLoadExample={loadExample} />
+              <OverviewView onLoadExample={startExample} />
             ) : (
               <StepView steps={steps} current={currentStep} onGo={setStep} onPrint={print} onExportPng={exportPng} onSaveFile={() => saveFile()} />
             )}
@@ -983,6 +1101,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             />
           )}
         </main>
+        )}
 
         <p className="sr-only" role="status">{themeStatus}</p>
 

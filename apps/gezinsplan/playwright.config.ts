@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test'
+import { defineConfig, devices } from '@playwright/test'
 
 /*
  * End-to-end-tests met de echte security-headers aan (#2).
@@ -23,6 +23,14 @@ const PORT = 4173
 const PORT_GEDEELD = 4174
 const OUTDIR_GEDEELD = '../../node_modules/.tmp/dist-gedeeld'
 const GEDEELD_SPEC = /gedeeld-toestel\.spec\.ts$/
+/*
+ * WebKit (#104, B-06): alleen met PLAYWRIGHT_WEBKIT=1. WebKit is geen Chrome die al op het toestel
+ * staat; `npx playwright install webkit` downloadt de browser van een CDN van Microsoft, en dat is
+ * een leverancier die niet in docs/specs/leveranciers.md staat (ADR-0010). Een mens beslist of CI
+ * die download toestaat; tot dan draait dit project alleen lokaal, op een toestel waar WebKit staat.
+ */
+const WEBKIT_SPEC = /startscherm\.spec\.ts$/
+const metWebkit = process.env.PLAYWRIGHT_WEBKIT === '1'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -43,6 +51,9 @@ export default defineConfig({
   },
   projects: [
     { name: 'persoonlijk', testIgnore: GEDEELD_SPEC, use: { baseURL: `http://localhost:${PORT}` } },
+    ...(metWebkit
+      ? [{ name: 'webkit', testMatch: WEBKIT_SPEC, use: { ...devices['Desktop Safari'], channel: undefined, baseURL: `http://localhost:${PORT}` } }]
+      : []),
     { name: 'gedeeld-toestel', testMatch: GEDEELD_SPEC, use: { baseURL: `http://localhost:${PORT_GEDEELD}` } },
   ],
   webServer: [

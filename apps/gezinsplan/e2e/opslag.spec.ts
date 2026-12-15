@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
+import { openApp } from './app'
 import { nepFsa, schijf, zonderFsa } from './fsa'
 
 /*
@@ -72,9 +73,10 @@ const bewaardeNaam = (page: Page) =>
     return name
   })
 
+// Een gewoon plan met een naam: het voorbeeld wordt nooit bewaard (#104, B-18), dus daarmee test je geen autosave.
 async function voorbeeldMetNaam(page: Page, naam: string) {
-  await page.goto('/')
-  await bestand(page, 'Voorbeeldplan laden')
+  await openApp(page)
+  await bestand(page, 'Nieuw plan')
   await naamVeld(page).fill(naam)
   await expect.poll(() => bewaardeNaam(page)).toBe(naam)
   await expect(badge(page)).toContainText('bewaard om')
@@ -87,11 +89,12 @@ test('een plan blijft na herladen bewaard, in IndexedDB en niet in localStorage'
   // Alleen het tijdstip van de back-upherinnering (#17), nooit inhoud.
   expect(await localStorageSleutels(page)).toEqual(['gezinsplan_backup_since'])
   const databases = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name))
-  // #12: het plan, en apart de sleutel van dit toestel.
-  expect(databases.sort()).toEqual(['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels'])
+  // Het plan, apart de sleutel van dit toestel (#12) en de lijst met recente plannen (#104); verder niets.
+  expect([...databases].sort()).toEqual(['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels', 'binnenzak-recent'])
 })
 
 test('een plan uit een oudere versie (gezinsplan_autosave) wordt gemigreerd en localStorage is daarna leeg', async ({ page }) => {
+  // Geen "Nieuw plan": een bewaard leeg plan zou de migratie blokkeren.
   await page.goto('/')
   await page.evaluate((tekst) => localStorage.setItem('gezinsplan_autosave', tekst), readFileSync(fixture('import/autosave.json'), 'utf8'))
   await page.reload()
@@ -103,9 +106,10 @@ test('een plan uit een oudere versie (gezinsplan_autosave) wordt gemigreerd en l
 })
 
 test('de pagina-instellingen blijven als enige in localStorage', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await page.getByRole('combobox', { name: 'Papierformaat' }).selectOption('A3')
-  await bestand(page, 'Voorbeeldplan laden')
+  await bestand(page, 'Nieuw plan')
+  await naamVeld(page).fill('Sam')
   await expect.poll(() => bewaardeNaam(page)).toBe('Sam')
   expect((await localStorageSleutels(page)).sort()).toEqual(['gezinsplan_backup_since', 'gezinsplan_page_orientation', 'gezinsplan_page_size'])
 })
@@ -115,7 +119,9 @@ test('wissen haalt het plan ook uit IndexedDB', async ({ page }) => {
   await bestand(page, 'Gegevens van dit toestel wissen')
   await expect(page.getByText('Alle gegevens op dit toestel zijn gewist')).toBeVisible()
   await page.reload()
-  await expect(naamVeld(page)).toHaveValue('')
+  // Zonder plan toont de app het startscherm (#104), niet meer een leeg plan.
+  await expect(page.locator('main.start')).toBeVisible()
+  await expect(naamVeld(page)).toHaveCount(0)
   expect(await localStorageSleutels(page)).toEqual([])
 })
 
@@ -123,7 +129,7 @@ test('twee tabbladen: het tweede bewaart niet over het werk van het eerste en ze
   await voorbeeldMetNaam(page, 'Tab A')
   const tweede = await context.newPage()
   tweede.on('dialog', (d) => d.accept())
-  await tweede.goto('/')
+  await openApp(tweede)
   await expect(naamVeld(tweede)).toHaveValue('Tab A')
 
   await naamVeld(page).fill('Tab A, gewijzigd')
@@ -164,7 +170,7 @@ test('een kopie van een onleesbaar plan blijft gemeld tot ze verwijderd is, en d
     sessionStorage.setItem('test-geplant', '1')
     localStorage.setItem('gezinsplan_document', '{"kapot": "Fictief kind"')
   })
-  await page.goto('/')
+  await openApp(page)
   const melding = page.locator('.notice', { hasText: 'Een bewaard plan kon niet geopend worden' })
   await expect(melding).toBeVisible()
   expect(await aantalKopieen(page)).toBe(1)
@@ -184,7 +190,7 @@ test('een kopie van een onleesbaar plan blijft gemeld tot ze verwijderd is, en d
     .poll(() => page.evaluate(() => document.activeElement !== document.body && document.activeElement !== null), { timeout: 2000 })
     .toBe(true)
   await page.reload()
-  await expect(naamVeld(page)).toHaveValue('')
+  await expect(page.locator('main.start')).toBeVisible()
   await expect(melding).toHaveCount(0)
 })
 
@@ -255,7 +261,7 @@ test.describe('native pad zoals in Chrome en Edge (nep File System Access API)',
   })
 
   test('openen via de kiezer koppelt een .binnenzak-bestand; annuleren geeft geen foutmelding', async ({ page }) => {
-    await page.goto('/')
+    await openApp(page)
     await bestand(page, 'Openen…')
     await expect(page.locator('.notice')).toHaveCount(0)
 

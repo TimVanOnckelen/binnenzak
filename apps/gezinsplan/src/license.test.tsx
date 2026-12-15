@@ -145,12 +145,22 @@ async function renderApp(license: AppLicense) {
       </LicenseContext.Provider>,
     )
   })
-  // Eerst de sleutelcontrole (KeyGate, #12): zolang die loopt, is er nog geen .editor-pane.
+  // Eerst de sleutelcontrole (KeyGate, #12): zolang die loopt, is er nog geen .editor-pane en
+  // geen startscherm (#104). Daarna het een of het ander.
   await vi.waitFor(() => {
-    expect(host!.querySelector('.editor-pane')).not.toBeNull()
-    expect(host!.querySelector('.editor-pane .loading')).toBeNull()
+    expect(host!.querySelector('.editor-pane, .start')).not.toBeNull()
+    expect(host!.querySelector('.loading')).toBeNull()
   })
   await act(async () => {})
+  // Zonder bewaard plan opent het startscherm (#104). Deze tests willen het plan zelf: "Nieuw
+  // plan", of "Plan openen" als de licentie alleen-lezen is en nieuw uit staat.
+  if (host!.querySelector('.start')) {
+    const nieuw = buttons().find((b) => b.textContent?.trim() === t('start.nieuw'))!
+    const kies = nieuw.disabled ? buttons().find((b) => b.textContent?.trim() === t('start.openen'))! : nieuw
+    await act(async () => kies.click())
+    await vi.waitFor(() => expect(host!.querySelector('.start')).toBeNull())
+    await act(async () => {})
+  }
 }
 
 const $ = <T extends Element = HTMLElement>(sel: string) => host!.querySelector<T>(sel)

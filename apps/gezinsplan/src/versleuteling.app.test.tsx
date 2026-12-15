@@ -57,11 +57,28 @@ async function render(mode: DevicePolicy['mode']) {
 
 const databaseNames = async () => (await factory.databases()).map((d) => d.name)
 
+/**
+ * Wacht tot de app klaar is (na KeyGate) en gaat naar de editor. Zonder bewaard plan opent sinds
+ * #104 eerst het startscherm; deze tests willen de editor, dus dan "Nieuw plan".
+ */
+async function toEditor() {
+  await vi.waitFor(() => {
+    expect(host!.querySelector('.editor-pane, .start')).not.toBeNull()
+    expect(host!.querySelector('.loading')).toBeNull()
+  })
+  if (host!.querySelector('.start')) {
+    const nieuw = [...host!.querySelectorAll('button')].find((b) => b.textContent?.trim() === t('start.nieuw'))
+    expect(nieuw).toBeTruthy()
+    await act(async () => nieuw!.click())
+  }
+  await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
+  await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+}
+
 describe('gedeelde modus en versleuteling (spec §7 punt 12, #13)', () => {
   it('in shared: geen sleutel-DB, geen plan-DB en geen binnenzak-recent, en toch een werkende editor', async () => {
     await render('shared')
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+    await toEditor()
     // Even laten lopen: een luie getKeyring() zou hier de sleutel-DB nog aanmaken.
     await act(async () => new Promise((r) => setTimeout(r, 50)))
     const names = await databaseNames()
@@ -72,7 +89,7 @@ describe('gedeelde modus en versleuteling (spec §7 punt 12, #13)', () => {
 
   it('tegenproef in personal: de sleutel-DB wordt wel aangemaakt (de test hierboven kan dus falen)', async () => {
     await render('personal')
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
+    await toEditor()
     await vi.waitFor(async () => expect(await databaseNames()).toContain(KEY_DB))
   })
 })
@@ -126,8 +143,7 @@ describe('wissen met de passkey aan (spec §11 punt 13, review van #12)', () => 
     await render('personal')
     await vi.waitFor(() => expect(byText('button', t('versleuteling.unlockButton'))).toBeTruthy())
     await click(byText('button', t('versleuteling.unlockButton')))
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+    await toEditor()
 
     const confirm = vi.fn(() => true)
     vi.stubGlobal('confirm', confirm)
@@ -144,8 +160,7 @@ describe('wissen met de passkey aan (spec §11 punt 13, review van #12)', () => 
 
   it('zonder passkey: de gewone bevestiging, en geen melding over een passkey', async () => {
     await render('personal')
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+    await toEditor()
     const confirm = vi.fn(() => true)
     vi.stubGlobal('confirm', confirm)
     await click(byText('button', t('app.bestand')))
@@ -213,8 +228,7 @@ describe('"Opnieuw beginnen" op het ontgrendelscherm (spec §11 punt 13 en 18, r
 
   it('zonder de vlag geen melding over de passkey bij de start', async () => {
     await render('personal')
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+    await toEditor()
     expect(host!.textContent).not.toContain(t('app.gewistPasskeyUit'))
   })
 
@@ -258,8 +272,7 @@ describe('geen stille klare kopie bij PNG, SVG en afdrukken (spec §4.1, review 
 
   async function ready() {
     await render('personal')
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane')).not.toBeNull())
-    await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
+    await toEditor()
   }
   const byText = (selector: string, text: string) => [...host!.querySelectorAll(selector)].find((b) => b.textContent?.trim() === text)
   const click = async (el: Element | undefined) => {

@@ -266,6 +266,12 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
               <td>{t('versleuteling.info.sleutelDuur')}</td>
             </tr>
             <tr>
+              <td><code>{IDB_DATABASES[2]}</code></td>
+              <td>{t('techniek.indexedDB')}</td>
+              <td>{t('infoDialog.recentDoel')}</td>
+              <td>{t('infoDialog.recentDuur')}</td>
+            </tr>
+            <tr>
               <td><code>{LOCAL_STORAGE_KEYS[0]}</code></td>
               <td>{t('techniek.localStorage')}</td>
               <td>{t('infoDialog.t40')}</td>
