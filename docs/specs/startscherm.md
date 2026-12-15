@@ -1,8 +1,8 @@
 # Spec: startscherm en recente documenten
 
-- **Status:** Ontwerp, bij [#103](https://github.com/TimVanOnckelen/binnenzak/issues/103). **Nog goed te keuren door de PO of een privacy-reviewer** (acceptatiecriterium van #103).
+- **Status:** Goedgekeurd door de PO op 2026-12-15 (comment "Ziet er goed uit" op PR [#114](https://github.com/TimVanOnckelen/binnenzak/pull/114)), bij [#103](https://github.com/TimVanOnckelen/binnenzak/issues/103).
 - **Gebruikt door:** de start-UI van Gezinsplan ([#104](https://github.com/TimVanOnckelen/binnenzak/issues/104)) en later de launcher ([#106](https://github.com/TimVanOnckelen/binnenzak/issues/106)).
-- **Bron van de beslissingen:** [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0004](../adr/0004-versleuteling-toestelsleutel-en-passkey.md), [ADR-0007](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md); B-01, B-06, B-07, B-10, B-22; architectuur §5.4. Nieuw voorstel: **B-30** in [`beslissingen.md`](beslissingen.md) en **ADR-0015 (Voorgesteld)** voor bestandshandles (§7.3). Bij twijfel wint een aanvaarde ADR.
+- **Bron van de beslissingen:** [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0004](../adr/0004-versleuteling-toestelsleutel-en-passkey.md), [ADR-0007](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md); B-01, B-06, B-07, B-10, B-22; architectuur §5.4. Aanvaard op 2026-12-15: **B-30** in [`beslissingen.md`](beslissingen.md) en **[ADR-0015](../adr/0015-bestandshandles-recente-documenten.md)** (geen bestandshandles in v1, §7.3). Bij twijfel wint een aanvaarde ADR.
 
 ## 0. Samenvatting
 
@@ -11,7 +11,7 @@
 - Daardoor bevat de lijst geen persoonsgegevens en hoeft ze niet apart versleuteld te worden. Dat is ook de tussenoplossing zolang #12 niet op `main` staat: er is niets om te versleutelen.
 - In de modus `shared` opent de module IndexedDB niet eens. De lijst is altijd leeg en de knop "Verder met je laatste plan" bestaat niet.
 - **Geen netwerkverkeer, geen nieuwe dependency, niets naar onze servers** (§9).
-- Bestandshandles (File System Access API) bewaren we in v1 **niet**: een handle bevat een leesbare bestandsnaam en kan niet versleuteld worden, wat botst met ADR-0004. Of dat later mag, beslist een mens via ADR-0015 (§7.3).
+- Bestandshandles (File System Access API) bewaren we in v1 **niet**: een handle bevat een leesbare bestandsnaam en kan niet versleuteld worden, wat botst met ADR-0004. ADR-0015 (aanvaard) legt dat vast; later kan alleen een nieuwe ADR dat veranderen (§7.3).
 
 ## 1. Wanneer het startscherm verschijnt
 
@@ -148,7 +148,7 @@ Gereserveerde waarden voor `kind`, **niet** in v1:
 
 | `kind` | `key` | Wanneer |
 |---|---|---|
-| `file` | Een `FileSystemFileHandle` (structured clone) | Alleen als ADR-0015 aanvaard wordt (§7.3) |
+| `file` | Een `FileSystemFileHandle` (structured clone) | Niet zolang ADR-0015 geldt; alleen als een nieuwe ADR die vervangt (§7.3) |
 | `connector` | `<connectorId>:<itemId>` (bv. het `driveItem.id` van OneDrive) | Bij #21–#23. Een item-id is een ondoorzichtige code, geen naam. Een pad of bestandsnaam komt er nooit in |
 
 ### 4.2 Persoonsgegevens per veld
@@ -290,9 +290,9 @@ Vindt de app niets bruikbaars, dan is de knop er niet. In Gezinsplan is er vanda
 - De File System Access API voor bestanden van de gebruiker (`showOpenFilePicker`, `showSaveFilePicker`) ontbreekt. Openen gebeurt met `<input type=file>`, bewaren met een download (#11).
 - **Verder met je laatste plan:** precies zoals in Chromium, met de kopie in IndexedDB.
 - **Eigen aandachtspunt:** Safari kan de opslag van een site wissen die het een tijd niet gebruikte (Intelligent Tracking Prevention, standaard na 7 dagen zonder interactie; niet voor een PWA op het beginscherm). Dan zijn het plan **en** de verwijzing weg, samen. De app toont dan geen "Verder" (§5.4 vindt het document niet, of de lijst is leeg). De back-upherinnering (B-03, #17) blijft daarom nodig. **Ik weet niet zeker** of de huidige versies van Safari dat nog precies zo doen; na te gaan in de manuele testmatrix.
-- Er is in WebKit nooit een `kind: 'file'`, ook niet als ADR-0015 aanvaard wordt.
+- Er is in WebKit nooit een `kind: 'file'`, ook niet als een latere ADR bestandshandles in Chromium toelaat.
 
-### 7.3 Bestandshandles bewaren: niet in v1, voorstel ADR-0015
+### 7.3 Bestandshandles bewaren: niet in v1 (ADR-0015, aanvaard)
 
 Het issue vroeg om in Chromium een bestandshandle te bewaren en bij "Verder" de toestemming opnieuw te vragen. Dat botst met een aanvaarde ADR:
 
@@ -300,14 +300,16 @@ Het issue vroeg om in Chromium een bestandshandle te bewaren en bij "Verder" de 
 - In die opslag staat de **bestandsnaam leesbaar** (`handle.name`), en die is vaak de naam van een kind of gezin (B-22).
 - ADR-0004 zegt dat de toestelsleutel **alle** lokale opslag versleutelt, en `versleuteling.md` §3.5 dat een naam met inhoud een aanpassing van die spec vraagt.
 
-Daarom bewaart v1 geen handles. Het voorstel **[ADR-0015](../adr/0015-bestandshandles-recente-documenten.md)** (status Voorgesteld) legt de keuze voor aan een mens. Wordt het aanvaard, dan geldt in Chromium:
+Daarom bewaart v1 geen handles: **[ADR-0015](../adr/0015-bestandshandles-recente-documenten.md)** is op 2026-12-15 door de PO aanvaard. De module weigert elke `kind` behalve `indexeddb`.
+
+Alleen ter informatie, voor het geval een latere ADR ADR-0015 vervangt (alternatief A of B daar), zou in Chromium gelden:
 
 1. Bij het openen of bewaren via de bestandskiezer: een verwijzing `kind: 'file'` met de handle als `key`. Dubbels via `handle.isSameEntry()` (asynchroon, dus vóór de transactie).
 2. Bij "Verder": `queryPermission({ mode: 'readwrite' })`; is dat `prompt`, dan `requestPermission` (vraagt een gebruikersgebaar: de klik op "Verder" zelf).
 3. Toestemming geweigerd: de app opent de kopie in IndexedDB als die er is, en zegt dat terugschrijven naar het bestand een nieuwe keuze vraagt. De verwijzing blijft.
 4. Bestand weg of verplaatst (`NotFoundError` bij `getFile()`): de verwijzing wordt verwijderd, met de melding `start.verderMislukt`.
 
-Tot een beslissing is dit alles buiten scope.
+Dit alles is buiten scope van v1.
 
 ### 7.4 Firefox
 
@@ -389,15 +391,16 @@ Niet in B-06, maar gedraagt zich zoals WebKit (geen File System Access API). In 
 ## 13. Buiten scope
 
 - De start-UI zelf (#104), de launcher (#106), sjablonen (#27).
-- Bestandshandles (`kind: 'file'`), tot een beslissing over ADR-0015.
+- Bestandshandles (`kind: 'file'`): niet in v1 (ADR-0015).
 - Cloudverwijzingen (`kind: 'connector'`), bij #21–#23.
 - Een lijst met meer dan één lokaal document in Gezinsplan: de app heeft vandaag één huidig document.
 - Synchroniseren van de lijst tussen toestellen: kan niet zonder server, en dat willen we niet (ADR-0001).
 
 ## 14. Open vragen voor een mens
 
-1. **Goedkeuring** door de PO of een privacy-reviewer (acceptatiecriterium). Tot dan blijft de status "Ontwerp".
-2. **ADR-0015:** mogen bestandshandles (met een leesbare bestandsnaam) bewaard worden? Mijn advies: nee in v1, de winst (terugschrijven zonder opnieuw kiezen) is klein en de kopie in IndexedDB werkt al.
-3. **B-30 (voorstel):** geen titel in de lijst, maximaal 10 per app, een eigen database `binnenzak-recent`. Te bevestigen.
-4. De teksten van §3.1, vooral `start.regels.cloud.1` ("of op dit toestel als je dat zo kiest"): B-03 zegt dat lokaal alleen kan als de organisatie het toelaat. Moet die zin per organisatie verschillen?
-5. Het gedrag van Safari bij het wissen van sitegegevens (§7.2) is niet geverifieerd.
+Beslist op 2026-12-15 door de PO (PR #114): de goedkeuring van deze spec, ADR-0015 (geen bestandshandles in v1) en B-30 (geen titel, maximaal 10 per app, eigen database `binnenzak-recent`).
+
+Nog open, geen van beide blokkeert de kern (#103):
+
+1. De teksten van §3.1, vooral `start.regels.cloud.1` ("of op dit toestel als je dat zo kiest"): B-03 zegt dat lokaal alleen kan als de organisatie het toelaat. Moet die zin per organisatie verschillen?
+2. Het gedrag van Safari bij het wissen van sitegegevens (§7.2) is niet geverifieerd.
