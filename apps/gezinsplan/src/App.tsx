@@ -27,6 +27,7 @@ import {
   useDeviceSession,
   useDeviceStores,
   useIdleWipe,
+  useLicenseSharedEscalation,
   useSessionEndedBroadcast,
   useSharedLifecycle,
   type SessionEndReason,
@@ -35,7 +36,7 @@ import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
 import { useBackupReminder } from './backupReminder'
-import { isLicenseReadOnly, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
+import { isLicenseReadOnly, licenseDeviceMode, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
 import { ReadOnlyList } from './components/ReadingView'
 import {
   activeLink,
@@ -108,9 +109,13 @@ function App() {
     void endSharedSession({ reason: 'afgemeld', announce: false })
   }, [])
   useSessionEndedBroadcast(policy.mode === 'shared' && !sessionEnded && !ending, endFromOtherTab)
+  // De licentie legt `shared` op (#19, ADR-0007): het plan meteen van het scherm, alles wissen
+  // en herladen in `shared`. Hier en niet in PlanApp: zo wordt PlanApp afgebroken en bewaart
+  // usePlanStore niets meer in IndexedDB.
+  const escalating = useLicenseSharedEscalation(policy, licenseDeviceMode(useAppLicense()))
   if (policy.mode === 'shared' && sessionEnded)
     return <SessionEnded reason={endReason ?? 'afgemeld'} wipeIncomplete={startWipe?.ok === false} />
-  if (ending) return <p className="loading" role="status">{textSessionEnding()}</p>
+  if (ending || escalating) return <p className="loading" role="status">{textSessionEnding()}</p>
   return (
     <NoticeProvider>
       <PlanApp onEndSession={endSession} />

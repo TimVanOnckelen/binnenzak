@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react'
 import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
 import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
 import { textSharedLogout } from './texts'
+import { LICENSE_SHARED_KEY } from '../deviceMode'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
 type SharedInfo = { idleMinutes: number } | null
@@ -256,6 +257,12 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
               <td>{t('techniek.localStorage')}</td>
               <td>{t('licentie.cookieDoel')}</td>
               <td>{t('licentie.cookieDuur')}</td>
+            </tr>
+            <tr>
+              <td><code>{LICENSE_SHARED_KEY}</code></td>
+              <td>{t('techniek.sessionStorage')}</td>
+              <td>{t('licentie.gedeeldDoel')}</td>
+              <td>{t('licentie.gedeeldDuur')}</td>
             </tr>
           </tbody>
         </table>

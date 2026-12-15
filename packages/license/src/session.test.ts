@@ -108,6 +108,58 @@ describe('createLicenseSession', () => {
     expect(storage.map.size).toBe(0)
   })
 
+  it('deviceMode: een token zonder shared geeft personal, zonder geldige token null', async () => {
+    const token = await signTestToken(validClaims(), A0)
+    const session = createLicenseSession({ app: 'gezinsplan', jwks, cache: createLicenseCache(memoryStorage()), fetchToken: async () => token, now: clock(T0).now })
+    expect((await session.start()).deviceMode).toBeNull()
+    expect((await session.refresh()).deviceMode).toBe('personal')
+  })
+
+  it('deviceMode: een vernieuwing met shared maakt de modus meteen strenger, ook als de sessieregel de status vasthoudt', async () => {
+    const storage = memoryStorage()
+    const c = clock(T0 + DAY)
+    storage.map.set(LICENSE_TOKEN_KEY, await signTestToken(validClaims(), A0))
+    // Strengere status (meteen in gratie) én shared: de status blijft active, de modus niet.
+    const sharedEnded = await signTestToken(
+      validClaims({ iat: T0 + DAY, exp: T0 + DAY - 60, graceUntil: T0 + DAY + 13 * DAY, deviceMode: 'shared' }),
+      A0,
+    )
+    const session = createLicenseSession({ app: 'gezinsplan', jwks, cache: createLicenseCache(storage), fetchToken: async () => sharedEnded, now: c.now })
+    const seen: Array<string | null> = []
+    session.subscribe((s) => seen.push(s.deviceMode))
+    expect((await session.start()).deviceMode).toBe('personal')
+    const snap = await session.refresh()
+    expect(snap.status.state).toBe('active')
+    expect(snap.deviceMode).toBe('shared')
+    expect(seen).toEqual(['personal', 'shared'])
+    expect(storage.map.size).toBe(0)
+  })
+
+  it('deviceMode: eenmaal shared, maakt een latere token met personal het niet losser', async () => {
+    const storage = memoryStorage()
+    const tokens = [await signTestToken(validClaims({ deviceMode: 'shared' }), A0), await signTestToken(validClaims(), A0)]
+    const session = createLicenseSession({ app: 'gezinsplan', jwks, cache: createLicenseCache(storage), fetchToken: async () => tokens.shift()!, now: clock(T0).now })
+    await session.start()
+    expect((await session.refresh()).deviceMode).toBe('shared')
+    expect((await session.refresh()).deviceMode).toBe('shared')
+    // Ook de personal-token komt niet in localStorage: de cache bleef in het geheugen.
+    expect(storage.map.size).toBe(0)
+    // Ook een nieuwe start van dezelfde sessie laat de modus staan.
+    expect((await session.start()).deviceMode).toBe('shared')
+  })
+
+  it('restrictToMemory: wist de bewaarde token en bewaart daarna niets meer', async () => {
+    const storage = memoryStorage()
+    const token = await signTestToken(validClaims(), A0)
+    storage.map.set(LICENSE_TOKEN_KEY, token)
+    const session = createLicenseSession({ app: 'gezinsplan', jwks, cache: createLicenseCache(storage), fetchToken: async () => token, now: clock(T0).now })
+    expect((await session.start()).status.state).toBe('active')
+    session.restrictToMemory()
+    expect(storage.map.size).toBe(0)
+    expect((await session.refresh()).status.state).toBe('active')
+    expect(storage.map.size).toBe(0)
+  })
+
   it('C3: een gemanipuleerde token in localStorage wordt geweigerd, de cache gewist, readonly zonder netwerk', async () => {
     const storage = memoryStorage()
     const [h, , s] = segments(await signTestToken(validClaims(), A0))

@@ -29,6 +29,11 @@ export type AppLicense =
       updateNeeded: boolean
       /** De gecachete token wordt nog geverifieerd (enkele ms): geen melding, nog niet bewerken. */
       starting?: boolean
+      /**
+       * De toestelmodus die een geldige token oplegde (ADR-0007), of null. De app combineert die
+       * met de build via `policyWithLicense` en wist meteen als het `shared` wordt.
+       */
+      deviceMode?: 'personal' | 'shared' | null
     }
 
 export const GRATIS: AppLicense = Object.freeze({ kind: 'gratis' })
@@ -71,7 +76,12 @@ export const toAppLicense = (snap: LicenseSnapshot, starting = false): AppLicens
   status: snap.status,
   updateNeeded: snap.updateNeeded,
   starting,
+  deviceMode: snap.deviceMode,
 })
+
+/** De modus die de licentie oplegt, of null (gratis, of nog geen geldige token). */
+export const licenseDeviceMode = (license: AppLicense): 'personal' | 'shared' | null =>
+  license.kind === 'organisatie' ? (license.deviceMode ?? null) : null
 
 /** Hoogstens één vernieuwing per 12 uur terwijl de app open staat (spec §5.4). */
 export const REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000
@@ -79,7 +89,10 @@ export const REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000
 export interface OrganisationLicenseOptions {
   /** Het toegangstoken voor onze API, uit de aanmelding. */
   getSsoToken: () => Promise<string>
-  /** Modus `shared` (ADR-0007): de token blijft alleen in het geheugen. */
+  /**
+   * Modus `shared` (ADR-0007): de token blijft alleen in het geheugen. Wordt dit later `true`,
+   * dan gaat de lopende sessie meteen naar het geheugen; terug naar `false` kan niet.
+   */
   shared: boolean
   /** `oid` en `tid` uit de aanmelding (spec §3.4). */
   expected?: { sub?: string; tid?: string }
@@ -106,12 +119,22 @@ export function createAppLicenseSession({ getSsoToken, shared, expected }: Omit<
  * Start een licentiesessie en houdt ze bij: bij de start uit de cache, daarna een vernieuwing,
  * elke 12 uur opnieuw, en bij `online` als de vorige poging mislukte (spec §5.3, §5.4).
  * Tot de start klaar is: `starting`, zodat er geen melding "alleen lezen" opflitst.
+ * Het resultaat draagt `deviceMode` mee: de app (App.tsx) zet het tabblad meteen in `shared`
+ * en wist, als de token dat oplegt (spec §9). Geef voor `shared` de modus van de huidige
+ * policy door (`useDeviceSession().policy.mode === 'shared'`).
  */
 export function useOrganisationLicense(options: OrganisationLicenseOptions): AppLicense {
   const { session: injected, getSsoToken, shared, expected } = options
   const [session] = useState(() => injected ?? createAppLicenseSession({ getSsoToken, shared, expected }))
   const snap = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot)
   const [started, setStarted] = useState(false)
+
+  // Waarom een effect en niet alleen de keuze bij het maken van de sessie: de modus kan na de
+  // start strenger worden (ADR-0007). De sessie volgt dan meteen, en een token met `shared`
+  // zet ze zelf al in het geheugen.
+  useEffect(() => {
+    if (shared) session.restrictToMemory()
+  }, [session, shared])
 
   useEffect(() => {
     let alive = true

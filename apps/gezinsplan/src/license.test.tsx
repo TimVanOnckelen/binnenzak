@@ -9,6 +9,7 @@ import {
   LicenseContext,
   REFRESH_INTERVAL_MS,
   isLicenseReadOnly,
+  licenseDeviceMode,
   licenseNotice,
   useOrganisationLicense,
   type AppLicense,
@@ -130,6 +131,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 async function renderApp(license: AppLicense) {
@@ -168,6 +170,25 @@ async function loadExampleWhileEditable() {
 }
 
 describe('App met licentie', () => {
+  it('ADR-0007: een token met deviceMode shared in een personal build haalt het plan meteen weg en wist de opslag', async () => {
+    localStorage.setItem('gezinsplan_page_size', 'A3')
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    const shared: AppLicense = { kind: 'organisatie', status: { state: 'active', claims: { ...claims, deviceMode: 'shared' } }, updateNeeded: false, deviceMode: 'shared' }
+    await act(async () => {
+      root!.render(
+        <LicenseContext.Provider value={shared}>
+          <App />
+        </LicenseContext.Provider>,
+      )
+    })
+    expect(host.querySelector('.editor-pane')).toBeNull()
+    expect(host.textContent).toContain(t('melding.sessionEnding'))
+    await vi.waitFor(() => expect(localStorage.length).toBe(0))
+    expect(sessionStorage.getItem('binnenzak_device_shared')).not.toBeNull()
+  })
+
   it('A5: gratis (geen aanmelding): geen licentiemelding, alles werkt zoals nu', async () => {
     await renderApp(GRATIS)
     expect(noticeTexts().join(' ')).not.toMatch(/licentie|Alleen lezen/i)
@@ -320,6 +341,7 @@ function fakeSession(initial: LicenseSnapshot, after: LicenseSnapshot) {
   const session: LicenseSession = {
     start: vi.fn(async () => publish(initial)),
     refresh: vi.fn(async () => publish(after)),
+    restrictToMemory: vi.fn(),
     snapshot: () => snap,
     subscribe: (l) => {
       listeners.add(l)
@@ -330,7 +352,13 @@ function fakeSession(initial: LicenseSnapshot, after: LicenseSnapshot) {
 }
 
 describe('useOrganisationLicense', () => {
-  const snapOf = (status: LicenseStatus, refreshFailed = false): LicenseSnapshot => ({ status, updateNeeded: false, lastError: null, refreshFailed })
+  const snapOf = (status: LicenseStatus, refreshFailed = false, deviceMode: LicenseSnapshot['deviceMode'] = null): LicenseSnapshot => ({
+    status,
+    updateNeeded: false,
+    lastError: null,
+    refreshFailed,
+    deviceMode,
+  })
 
   it('start uit de cache, vernieuwt meteen, en daarna elke 12 uur en bij online na een mislukte poging', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
@@ -354,6 +382,34 @@ describe('useOrganisationLicense', () => {
     expect(session.refresh).toHaveBeenCalledTimes(2)
     await act(async () => window.dispatchEvent(new Event('online')))
     expect(session.refresh).toHaveBeenCalledTimes(3)
+  })
+
+  it('geeft de modus uit de token door aan de app', async () => {
+    const session = fakeSession(snapOf({ state: 'active', claims }, false, 'personal'), snapOf({ state: 'active', claims }, false, 'shared'))
+    const seen: AppLicense[] = []
+    function Probe() {
+      seen.push(useOrganisationLicense({ getSsoToken: async () => 'x', shared: false, session }))
+      return null
+    }
+    host = document.createElement('div')
+    root = createRoot(host)
+    await act(async () => root!.render(<Probe />))
+    expect(licenseDeviceMode(seen.at(-1)!)).toBe('shared')
+    expect(licenseDeviceMode(GRATIS)).toBeNull()
+  })
+
+  it('volgt een latere overgang naar shared: de lopende sessie gaat meteen naar het geheugen', async () => {
+    const session = fakeSession(snapOf({ state: 'active', claims }), snapOf({ state: 'active', claims }))
+    function Probe({ shared }: { shared: boolean }) {
+      useOrganisationLicense({ getSsoToken: async () => 'x', shared, session })
+      return null
+    }
+    host = document.createElement('div')
+    root = createRoot(host)
+    await act(async () => root!.render(<Probe shared={false} />))
+    expect(session.restrictToMemory).not.toHaveBeenCalled()
+    await act(async () => root!.render(<Probe shared />))
+    expect(session.restrictToMemory).toHaveBeenCalled()
   })
 
   it('maakt in de modus shared geen token in localStorage aan en wist een restant', async () => {

@@ -10,7 +10,7 @@
 import type { LicenseCache } from './cache'
 import { TRUSTED_JWKS, type TrustedJwks } from './jwks'
 import { isAtLeastAsPermissive, licenseState } from './state'
-import { LicenseError, type LicenseClaims, type LicenseErrorCode, type LicenseStatus } from './types'
+import { LicenseError, type DeviceModeClaim, type LicenseClaims, type LicenseErrorCode, type LicenseStatus } from './types'
 import { verifyLicenseToken } from './verify'
 
 export interface LicenseSnapshot {
@@ -21,6 +21,13 @@ export interface LicenseSnapshot {
   lastError: LicenseErrorCode | null
   /** De laatste vernieuwing mislukte (netwerk of server): opnieuw proberen bij `online`. */
   refreshFailed: boolean
+  /**
+   * De toestelmodus die een geverifieerde token deze sessie oplegde, of null zonder geldige token.
+   * Eenmaal `shared`, blijft het `shared` tot de sessie eindigt (ADR-0007). Waarom los van
+   * `status.claims`: de sessieregel houdt bij een strengere token de oude status vast, maar een
+   * strengere modus moet de app meteen volgen, anders blijft het plan op een gedeeld toestel staan.
+   */
+  deviceMode: DeviceModeClaim | null
 }
 
 export interface LicenseSessionOptions {
@@ -39,6 +46,11 @@ export interface LicenseSession {
   start(): Promise<LicenseSnapshot>
   /** Haalt een nieuwe token op. Gooit nooit; het resultaat staat in de snapshot. */
   refresh(): Promise<LicenseSnapshot>
+  /**
+   * De app is (intussen) in de modus `shared`: wis de bewaarde token en bewaar vanaf nu alleen in
+   * het geheugen. Kan niet ongedaan gemaakt worden binnen deze sessie.
+   */
+  restrictToMemory(): void
   snapshot(): LicenseSnapshot
   subscribe(listener: (snapshot: LicenseSnapshot) => void): () => void
 }
@@ -50,7 +62,7 @@ export function createLicenseSession(options: LicenseSessionOptions): LicenseSes
   const verify = (token: string) => verifyLicenseToken(token, { jwks, now, expected, issuer })
   const stateOf = (claims: LicenseClaims | null) => licenseState(claims, { app, now })
 
-  let snap: LicenseSnapshot = { status: stateOf(null), updateNeeded: false, lastError: null, refreshFailed: false }
+  let snap: LicenseSnapshot = { status: stateOf(null), updateNeeded: false, lastError: null, refreshFailed: false, deviceMode: null }
   const listeners = new Set<(s: LicenseSnapshot) => void>()
   const publish = (next: LicenseSnapshot) => {
     snap = next
@@ -67,10 +79,16 @@ export function createLicenseSession(options: LicenseSessionOptions): LicenseSes
 
   /**
    * Een token met `deviceMode: shared` mag niet op het toestel blijven (ADR-0007): wat de build
-   * ook zegt, de token kan de modus alleen strenger maken.
+   * ook zegt, de token kan de modus alleen strenger maken. Geeft de modus terug die de sessie
+   * daarna heeft. Waarom nooit terug naar `personal` binnen de sessie: wie de modus eenmaal
+   * strenger maakte, kan ze niet met een latere (of teruggespeelde) token weer losser maken.
    */
-  const applyDeviceMode = (claims: LicenseClaims) => {
-    if (claims.deviceMode === 'shared') cache.toMemoryOnly()
+  const applyDeviceMode = (claims: LicenseClaims, current: DeviceModeClaim | null): DeviceModeClaim => {
+    if (claims.deviceMode === 'shared' || current === 'shared') {
+      cache.toMemoryOnly()
+      return 'shared'
+    }
+    return 'personal'
   }
 
   const start = () =>
@@ -78,10 +96,11 @@ export function createLicenseSession(options: LicenseSessionOptions): LicenseSes
       const token = cache.read()
       let claims: LicenseClaims | null = null
       let lastError: LicenseErrorCode | null = null
+      let deviceMode = snap.deviceMode
       if (token !== null) {
         try {
           claims = await verify(token)
-          applyDeviceMode(claims)
+          deviceMode = applyDeviceMode(claims, deviceMode)
         } catch (error) {
           // Gemanipuleerd, kapot, van een andere gebruiker of met een sleutel die niet meer
           // vertrouwd is: weg ermee, zodat ze niet bij elke start opnieuw faalt (spec §8).
@@ -89,7 +108,7 @@ export function createLicenseSession(options: LicenseSessionOptions): LicenseSes
           cache.clear()
         }
       }
-      return publish({ status: stateOf(claims), updateNeeded: false, lastError, refreshFailed: false })
+      return publish({ status: stateOf(claims), updateNeeded: false, lastError, refreshFailed: false, deviceMode })
     })
 
   const refresh = () =>
@@ -110,17 +129,19 @@ export function createLicenseSession(options: LicenseSessionOptions): LicenseSes
         const code = codeOf(error)
         return publish({ ...snap, lastError: code, updateNeeded: code === 'onbekende-sleutel', refreshFailed: false })
       }
-      applyDeviceMode(claims)
+      const deviceMode = applyDeviceMode(claims, snap.deviceMode)
       // Ook een strengere token wordt bewaard: die geldt vanaf de volgende start.
       cache.write(token)
       const next = stateOf(claims)
       const status = isAtLeastAsPermissive(next.state, snap.status.state) ? next : snap.status
-      return publish({ status, updateNeeded: false, lastError: null, refreshFailed: false })
+      // De modus volgt wel meteen, ook als de status door de sessieregel blijft wat hij was.
+      return publish({ status, updateNeeded: false, lastError: null, refreshFailed: false, deviceMode })
     })
 
   return {
     start,
     refresh,
+    restrictToMemory: () => cache.toMemoryOnly(),
     snapshot: () => snap,
     subscribe(listener) {
       listeners.add(listener)
