@@ -95,7 +95,9 @@ test('S0.2: vite preview geeft /sw.js precies één CSP, de smalle; de pagina\'s
   expect(sw.status()).toBe(200)
   const csp = sw.headersArray().filter((h) => h.name.toLowerCase() === 'content-security-policy')
   expect(csp.map((h) => h.value)).toEqual([SMAL])
-  for (const pad of ['/', '/gezinsplan/']) {
+  // /?x=/sw.js en /gezinsplan/?x=/sw.js: dezelfde controle als controle-live (bunny.md §2). Een pagina
+  // waarvan de URL op /sw.js eindigt, blijft een pagina en krijgt de gewone CSP.
+  for (const pad of ['/', '/gezinsplan/', '/?x=/sw.js', '/gezinsplan/?x=/sw.js']) {
     const res = await request.get(pad)
     expect(res.headersArray().filter((h) => h.name.toLowerCase() === 'content-security-policy').map((h) => h.value), pad).toEqual([GEWOON])
   }

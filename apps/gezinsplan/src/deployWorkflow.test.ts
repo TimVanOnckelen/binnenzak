@@ -111,6 +111,14 @@ describe('deploy.yml: samengevoegde build (#108)', () => {
     expect(blok).not.toContain('/vite.svg')
   })
 
+  it('controle-live eist de gewone CSP op /?x=/sw.js en /gezinsplan/?x=/sw.js (regel 8 triggert exact, niet op een patroon)', () => {
+    const regel = jobBlok('controle-live')
+      .split('\n')
+      .find((r) => r.includes('scripts/security-headers.mjs --controleer'))
+    // Enkele aanhalingstekens: bash mag ? en / niet als glob of iets anders lezen.
+    for (const pad of ["'/?x=/sw.js'", "'/gezinsplan/?x=/sw.js'"]) expect(regel).toContain(`--pad ${pad}`)
+  })
+
   it('controle-live eist een 404 op een onbekend pad onder /gezinsplan/ (B-50)', () => {
     const blok = jobBlok('controle-live')
     expect(blok).toMatch(/\$APP_URL\/gezinsplan\/bestaat-niet-/)

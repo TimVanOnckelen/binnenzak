@@ -13,6 +13,7 @@ import {
   cacheControlVoor,
   controleerLive,
   controleerMetaCsp,
+  edgeRuleUrls,
   headersVoorPad,
   indexBestanden,
   laadSecurityHeaders,
@@ -441,6 +442,11 @@ describe('leesArgumenten (--config, #110)', () => {
     expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false, foutPaden: [], foutHeaders: false })
   })
 
+  it('aanvaardt een pad met een querystring (controle-live: /?x=/sw.js, #108)', () => {
+    const a = leesArgumenten(['--controleer', 'https://x.example', '--pad', '/?x=/sw.js', '--pad', '/gezinsplan/?x=/sw.js'], ROOT)
+    expect(a.paden).toEqual(['/?x=/sw.js', '/gezinsplan/?x=/sw.js'])
+  })
+
   it('met --config: het opgegeven bestand, relatief tegenover de werkmap', () => {
     const a = leesArgumenten(['--config', 'hosting/site-security-headers.json', '--controleer', 'https://x.example'], ROOT)
     expect(a.configPad).toBe(join(ROOT, 'hosting', 'site-security-headers.json'))
@@ -530,7 +536,7 @@ describe('leesArgumenten (--config, #110)', () => {
 // (blok "paden"), zodat hosting/security-headers.json de enige bron blijft.
 describe('paden: headers per pad (#108, ADR-0017)', () => {
   const SMAL = "default-src 'none'; connect-src 'self'"
-  const metPaden = (paden) => ({ ...GELDIG, paden })
+  const metPaden = (paden) => ({ ...GELDIG, paden, hostnamen: ['app.binnenzak.example'] })
 
   it('aanvaardt een exact pad met alleen een eigen CSP', () => {
     const config = valideerSecurityHeaders(metPaden({ '/sw.js': { 'Content-Security-Policy': SMAL } }))
@@ -570,6 +576,54 @@ describe('paden: headers per pad (#108, ADR-0017)', () => {
     expect(headersVoorPad(config, '/gezinsplan/sw.js')).toEqual(GELDIG.headers)
   })
 
+  // #108, review: de Edge Rules triggeren op exacte URL's per hostnaam, dus de lijst hostnamen is
+  // onbetrouwbare invoer die letterlijk in Bunny belandt. Een wildcard of een poort zou van de
+  // exacte URL opnieuw een patroon maken.
+  describe('hostnamen', () => {
+    const SW = { '/sw.js': { 'Content-Security-Policy': SMAL } }
+
+    it('aanvaardt een lijst hostnamen en geeft per hostnaam de exacte URL van het pad', () => {
+      const config = valideerSecurityHeaders({ ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example', 'zone.b-cdn.example'] })
+      expect(config.hostnamen).toEqual(['app.binnenzak.example', 'zone.b-cdn.example'])
+      expect(edgeRuleUrls(config, '/sw.js')).toEqual(['https://app.binnenzak.example/sw.js', 'https://zone.b-cdn.example/sw.js'])
+    })
+
+    it('zonder paden mag hostnamen ontbreken (de site heeft geen headers per pad)', () => {
+      expect(valideerSecurityHeaders(GELDIG).hostnamen).toEqual([])
+    })
+
+    it('edgeRuleUrls weigert een pad zonder eigen headers', () => {
+      const config = valideerSecurityHeaders({ ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example'] })
+      expect(() => edgeRuleUrls(config, '/')).toThrow(ConfigFout)
+      expect(() => edgeRuleUrls(config, '/sw.js?x=1')).toThrow(ConfigFout)
+    })
+
+    it.each([
+      ['paden zonder hostnamen', { ...GELDIG, paden: SW }],
+      ['een lege lijst', { ...GELDIG, paden: SW, hostnamen: [] }],
+      ['een object in plaats van een lijst', { ...GELDIG, paden: SW, hostnamen: { a: 'app.binnenzak.example' } }],
+      ['een wildcard', { ...GELDIG, paden: SW, hostnamen: ['*.binnenzak.example'] }],
+      ['een ster alleen', { ...GELDIG, paden: SW, hostnamen: ['*'] }],
+      ['een poort', { ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example:443'] }],
+      ['een schema', { ...GELDIG, paden: SW, hostnamen: ['https://app.binnenzak.example'] }],
+      ['een pad', { ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example/sw.js'] }],
+      ['hoofdletters', { ...GELDIG, paden: SW, hostnamen: ['App.binnenzak.example'] }],
+      ['één label', { ...GELDIG, paden: SW, hostnamen: ['localhost'] }],
+      ['een lege string', { ...GELDIG, paden: SW, hostnamen: [''] }],
+      ['een getal', { ...GELDIG, paden: SW, hostnamen: [1] }],
+      ['een regeleinde', { ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example\nx.example'] }],
+      ['een dubbele hostnaam', { ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example', 'app.binnenzak.example'] }],
+    ])('weigert %s', (_naam, json) => {
+      expect(() => valideerSecurityHeaders(json)).toThrow(ConfigFout)
+    })
+
+    it('het echte bestand noemt precies de twee hostnamen van de Pull Zone', () => {
+      const config = laadSecurityHeaders()
+      expect(config.hostnamen).toEqual(['app.binnenzak.be', 'binnenzak.b-cdn.net'])
+      expect(edgeRuleUrls(config, '/sw.js')).toEqual(['https://app.binnenzak.be/sw.js', 'https://binnenzak.b-cdn.net/sw.js'])
+    })
+  })
+
   it('het echte bestand geeft /sw.js de smalle CSP uit ADR-0017, en de pagina\'s de gewone', () => {
     const config = laadSecurityHeaders()
     expect(headersVoorPad(config, '/sw.js')['Content-Security-Policy']).toBe(SMAL)
@@ -593,6 +647,45 @@ describe('paden: headers per pad (#108, ADR-0017)', () => {
       const fetchStub = async (url) => antwoord(new URL(url).pathname === '/sw.js' ? '/' : '/')
       const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/sw.js'], fetch: fetchStub })
       expect(fouten.join('\n')).toMatch(/\/sw\.js Content-Security-Policy: wijkt af/)
+    })
+
+    // Bootst de Edge Rules van Bunny na: regel 8 geeft de smalle CSP als de trigger de volledige URL
+    // (met querystring) raakt; regel 1 geeft anders de gewone. Zo toont de test het verschil tussen
+    // een patroon (*/sw.js) en de exacte URL's uit bunny.md §2.
+    const bunny = (regel8) => async (url) => {
+      const pad = new URL(url).pathname + new URL(url).search
+      const csp = regel8(url) ? SMAL : GELDIG.headers['Content-Security-Policy']
+      return new Response('', { status: 200, headers: { ...GELDIG.headers, 'Content-Security-Policy': csp, 'Cache-Control': cacheControlVoor(pad, config.cache) } })
+    }
+    const LOKPADEN = ['/?x=/sw.js', '/gezinsplan/?x=/sw.js']
+
+    it('groen: regel 8 met exacte URL\'s geeft /?x=/sw.js en /gezinsplan/?x=/sw.js de gewone CSP', async () => {
+      const exact = (url) => edgeRuleUrls(config, '/sw.js').includes(url)
+      expect(await controleerLive('https://app.binnenzak.example', { config, paden: ['/sw.js', ...LOKPADEN], fetch: bunny(exact) })).toEqual([])
+    })
+
+    it.each(LOKPADEN)('rood: regel 8 met het patroon */sw.js geeft %s de smalle CSP, met een eigen melding', async (lokpad) => {
+      const patroon = (url) => url.endsWith('/sw.js')
+      const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/sw.js', lokpad], fetch: bunny(patroon) })
+      const tekst = fouten.join('\n')
+      expect(tekst).toContain(`${lokpad} Content-Security-Policy: wijkt af`)
+      expect(tekst).toContain(`${lokpad} Content-Security-Policy: kreeg de CSP van /sw.js; de trigger van die Edge Rule is niet exact`)
+      // /sw.js zelf is wel juist: de fout zit alleen in het te brede patroon.
+      expect(fouten.some((f) => f.startsWith('/sw.js '))).toBe(false)
+    })
+
+    it('geen eigen melding als een pagina een andere, foute CSP krijgt (alleen "wijkt af")', async () => {
+      const fetchStub = async () => new Response('', { status: 200, headers: { ...GELDIG.headers, 'Content-Security-Policy': "default-src 'none'" } })
+      const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/?x=/sw.js'], fetch: fetchStub })
+      expect(fouten.join('\n')).toMatch(/wijkt af/)
+      expect(fouten.join('\n')).not.toMatch(/kreeg de CSP van/)
+    })
+
+    it.each(['//elders.example/', '/\\elders.example/'])('weigert een pad dat naar een andere host wijst (%s)', async (pad) => {
+      const fetchStub = async () => {
+        throw new Error('mag niet opgehaald worden')
+      }
+      await expect(controleerLive('https://app.binnenzak.example', { config, paden: [pad], fetch: fetchStub })).rejects.toThrow(ConfigFout)
     })
 
     it('rood: /sw.js met twee CSP-headers (regel 1 geldt er ook), met een eigen melding', async () => {

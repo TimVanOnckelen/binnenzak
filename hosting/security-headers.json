@@ -1,5 +1,5 @@
 {
-  "$comment": "Enige bron voor de HTTP-headers van de app (#2, ADR-0001, ADR-0010, architectuur §8.1). Bunny past ze toe via Edge Rules die een mens manueel aanmaakt volgens docs/hosting/bunny.md; vite preview leest dit bestand (apps/gezinsplan/vite.config.ts) en de deploy vergelijkt na elke upload de live headers ermee (scripts/security-headers.mjs --controleer). Wijzig je hier iets, werk dan ook docs/hosting/bunny.md en de Edge Rules bij: apps/gezinsplan/src/securityHeaders.test.ts faalt zolang de documentatie afwijkt. cache: de eerste regel waarvan het patroon past, geldt. paden (#108, ADR-0017): alleen de CSP mag per exact pad verschillen; /sw.js (de service worker) moet connect-src 'self' hebben om de eigen bestanden te cachen, terwijl de pagina's connect-src zonder 'self' houden. Alleen 'self' en 'none' zijn daar toegelaten (scripts/security-headers.mjs, scripts/privacy-guard.mjs). Bunny: Edge Rule 8, en regel 1 met Match None op */sw.js (docs/hosting/bunny.md §2).",
+  "$comment": "Enige bron voor de HTTP-headers van de app (#2, ADR-0001, ADR-0010, architectuur §8.1). Bunny past ze toe via Edge Rules die een mens manueel aanmaakt volgens docs/hosting/bunny.md; vite preview leest dit bestand (apps/gezinsplan/vite.config.ts) en de deploy vergelijkt na elke upload de live headers ermee (scripts/security-headers.mjs --controleer). Wijzig je hier iets, werk dan ook docs/hosting/bunny.md en de Edge Rules bij: apps/gezinsplan/src/securityHeaders.test.ts faalt zolang de documentatie afwijkt. cache: de eerste regel waarvan het patroon past, geldt. paden (#108, ADR-0017): alleen de CSP mag per exact pad verschillen; /sw.js (de service worker) moet connect-src 'self' hebben om de eigen bestanden te cachen, terwijl de pagina's connect-src zonder 'self' houden. Alleen 'self' en 'none' zijn daar toegelaten (scripts/security-headers.mjs, scripts/privacy-guard.mjs). Bunny: Edge Rule 8, en regel 1 met Match None, allebei op de exacte URL's https://<hostnaam>/sw.js voor elke hostnaam uit hostnamen, nooit een patroon als */sw.js: dat zou ook /?x=/sw.js raken (docs/hosting/bunny.md §2). hostnamen: alle hostnamen die de Pull Zone bedient; een nieuwe hostnaam vraagt eerst nieuwe triggers in regels 1, 8 en 9.",
   "headers": {
     "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src https://api.binnenzak.be https://graph.microsoft.com https://login.microsoftonline.com https://www.googleapis.com https://oauth2.googleapis.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'none'",
     "Strict-Transport-Security": "max-age=31536000",
@@ -13,5 +13,9 @@
     "/sw.js": {
       "Content-Security-Policy": "default-src 'none'; connect-src 'self'"
     }
-  }
+  },
+  "hostnamen": [
+    "app.binnenzak.be",
+    "binnenzak.b-cdn.net"
+  ]
 }

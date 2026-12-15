@@ -280,10 +280,13 @@ jobs:
       - name: Live security-headers gelijk aan de repo
         # #108: ook /gezinsplan/ (geeft Bunny daar gezinsplan/index.html?) en /sw.js, met de eigen
         # CSP uit het blok "paden" en precies één CSP-header (bunny.md §2, regels 1 en 8).
+        # /?x=/sw.js en /gezinsplan/?x=/sw.js moeten de gewone CSP van de pagina's krijgen: krijgen ze
+        # de smalle CSP van de worker, dan triggert regel 8 op een patroon in plaats van op de exacte
+        # URL, en mist die pagina frame-ancestors en de gewone connect-src.
         env:
           ASSET: ${{ needs.build-and-deploy.outputs.asset }}
           GEZINSPLAN_ASSET: ${{ needs.build-and-deploy.outputs.gezinsplan-asset }}
-        run: node scripts/security-headers.mjs --controleer "$APP_URL" --pad /gezinsplan/ --pad /gezinsplan/index.html --pad "$ASSET" --pad "$GEZINSPLAN_ASSET" --pad /gezinsplan/favicon.svg --pad /sw.js
+        run: node scripts/security-headers.mjs --controleer "$APP_URL" --pad /gezinsplan/ --pad /gezinsplan/index.html --pad "$ASSET" --pad "$GEZINSPLAN_ASSET" --pad /gezinsplan/favicon.svg --pad /sw.js --pad '/?x=/sw.js' --pad '/gezinsplan/?x=/sw.js'
 
       - name: Geen SPA-fallback onder /gezinsplan/ (B-50)
         # Een onbekend pad moet een 404 geven, nooit de launcher of de app (shell.md §1.1). Een

@@ -62,7 +62,44 @@ const CONTROLETEKEN = /[\u0000-\u001f\u007f]/
 // Bewust geen volledige glob: de Edge Rules van Bunny moeten er één-op-één mee overeenkomen.
 const PATROON = /^(?:\*|\/[A-Za-z0-9._~\-/]*\*?)$/
 
-const TOPSLEUTELS = new Set(['$comment', 'headers', 'cache', 'paden'])
+const TOPSLEUTELS = new Set(['$comment', 'headers', 'cache', 'paden', 'hostnamen'])
+
+// Een hostnaam in kleine letters, minstens twee labels, geen poort, geen wildcard. Waarom zo streng:
+// elke hostnaam wordt letterlijk een trigger `https://<hostnaam><pad>` in Bunny (bunny.md §2,
+// regels 1 en 8). Een * of een hoofdletter zou een patroon worden dat meer of minder raakt dan
+// bedoeld, en dan krijgt een pagina de smalle CSP van de worker of de worker de CSP van een pagina.
+const HOSTNAAM = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
+
+/**
+ * Valideert "hostnamen": de hostnamen die de Pull Zone bedient (#108, review). Verplicht zodra er
+ * "paden" zijn. Waarom: een Edge Rule met een wildcard voor sw.js (een ster vóór /sw.js) raakt ook `/?x=/sw.js` als
+ * Bunny de querystring meeneemt, en dan krijgt een pagina de smalle CSP van de worker, zonder
+ * frame-ancestors. Met exacte URL's per hostnaam bestaat dat risico niet, en dan moet de lijst
+ * hostnamen hier staan, zodat bunny.md er één-op-één mee te vergelijken is.
+ */
+function valideerHostnamen(hostnamen, paden) {
+  if (hostnamen === undefined) {
+    if (Object.keys(paden).length) throw new ConfigFout('"paden" vraagt "hostnamen": de Edge Rules triggeren op exacte URL\'s per hostnaam')
+    return []
+  }
+  if (!Array.isArray(hostnamen) || hostnamen.length === 0) throw new ConfigFout('"hostnamen" moet een niet-lege lijst zijn')
+  const gezien = new Set()
+  for (const h of hostnamen) {
+    if (typeof h !== 'string' || !HOSTNAAM.test(h)) throw new ConfigFout('hostnamen: ongeldige hostnaam (kleine letters, geen poort, geen wildcard)')
+    if (gezien.has(h)) throw new ConfigFout(`hostnamen: "${h}" staat er twee keer in`)
+    gezien.add(h)
+  }
+  return [...hostnamen]
+}
+
+/**
+ * De exacte URL's waarop de Edge Rules voor een pad uit "paden" moeten triggeren: één per hostnaam
+ * (bunny.md §2, regel 8, en de uitzondering op regel 1). Bewust geen patroon (zie valideerHostnamen).
+ */
+export function edgeRuleUrls(config, pad) {
+  if (!Object.prototype.hasOwnProperty.call(config.paden ?? {}, pad)) throw new ConfigFout(`geen eigen headers voor ${pad}`)
+  return (config.hostnamen ?? []).map((h) => `https://${h}${pad}`)
+}
 
 // Een exact pad, zonder *, querystring of `..`. Waarom exact: de Edge Rule van Bunny voor /sw.js
 // (bunny.md §2, regel 8) en de uitzondering op regel 1 moeten precies dit ene bestand raken; een
@@ -128,6 +165,7 @@ export function valideerSecurityHeaders(json) {
   }
   const { headers, cache } = json
   const paden = valideerPaden(json.paden)
+  const hostnamen = valideerHostnamen(json.hostnamen, paden)
   if (headers === null || typeof headers !== 'object' || Array.isArray(headers)) throw new ConfigFout('"headers" ontbreekt')
   const namen = Object.keys(headers)
   if (namen.length === 0) throw new ConfigFout('"headers" is leeg')
@@ -143,7 +181,7 @@ export function valideerSecurityHeaders(json) {
   }
 
   // "cache" is optioneel: zonder cacheregels stelt de Pull Zone zelf een korte cachetijd in (docs/hosting/bunny.md §5).
-  if (cache === undefined) return { headers: { ...headers }, cache: [], paden }
+  if (cache === undefined) return { headers: { ...headers }, cache: [], paden, hostnamen }
   if (!Array.isArray(cache) || cache.length === 0) throw new ConfigFout('"cache" is leeg: laat de sleutel weg als er geen cacheregels zijn')
   cache.forEach((regel, i) => {
     if (regel === null || typeof regel !== 'object') throw new ConfigFout(`cache[${i}]: verwacht een object`)
@@ -156,7 +194,7 @@ export function valideerSecurityHeaders(json) {
   // en die kennen we niet.
   if (cache.at(-1).patroon !== '*') throw new ConfigFout('de laatste cacheregel moet het patroon "*" hebben')
 
-  return { headers: { ...headers }, cache: cache.map((r) => ({ patroon: r.patroon, cacheControl: r.cacheControl })), paden }
+  return { headers: { ...headers }, cache: cache.map((r) => ({ patroon: r.patroon, cacheControl: r.cacheControl })), paden, hostnamen }
 }
 
 export function laadSecurityHeaders(pad = HEADERS_PAD) {
@@ -424,6 +462,9 @@ export async function controleerLive(
   if (foutHeaders && !foutPaden.length) throw new ConfigFout('foutHeaders zonder foutpaden doet niets')
   for (const pad of [...paden, ...foutPaden]) {
     if (!pad.startsWith('/')) throw new ConfigFout(`pad moet met / beginnen: ${pad}`)
+    // `//elders.example/` begint ook met / maar is voor new URL een andere host. Dan zou de controle
+    // de headers van die host vergelijken en groen kunnen zijn voor de verkeerde site.
+    if (new URL(pad, url).origin !== url.origin) throw new ConfigFout('pad wijst naar een andere host')
   }
   const fouten = []
   for (const pad of foutPaden) {
@@ -459,6 +500,18 @@ export async function controleerLive(
       afwijkingen.push('Content-Security-Policy: staat er meer dan één keer (twee Edge Rules op dit pad?)')
     } else {
       afwijkingen.push(...vergelijkHeaders(verwacht, res.headers, bron))
+      // #108, review: een pad dat zelf geen eigen CSP heeft (bv. /?x=/sw.js) maar wel de smalle CSP
+      // van een pad uit "paden" krijgt, wijst op een Edge Rule met een patroon in plaats van een
+      // exacte URL. Een eigen melding, omdat de oorzaak dan in Bunny zit en niet in de build: die
+      // pagina mist frame-ancestors en de gewone connect-src van de header.
+      const zuiver = String(pad).split(/[?#]/)[0]
+      if (ontvangenCsp !== null && !Object.prototype.hasOwnProperty.call(config.paden ?? {}, zuiver)) {
+        for (const [eigenPad, blok] of Object.entries(config.paden ?? {})) {
+          if (normaliseer(ontvangenCsp) === normaliseer(blok['Content-Security-Policy'])) {
+            afwijkingen.push(`Content-Security-Policy: kreeg de CSP van ${eigenPad}; de trigger van die Edge Rule is niet exact (bunny.md §2, regel 8)`)
+          }
+        }
+      }
     }
     // Alleen de naam: de waarde van een cookie of rapportage-eindpunt hoort niet in een CI-log.
     if (streng) for (const naam of verbodenLiveHeaders(res.headers, url.hostname)) afwijkingen.push(`${naam}: verboden header (ADR-0014), zet de Bunny-functie of Edge Rule uit`)

@@ -3,13 +3,14 @@ import headersRaw from '../../../hosting/security-headers.json?raw'
 import allowlistRaw from '../../../scripts/privacy-allowlist.json?raw'
 import bunnyMd from '../../../docs/hosting/bunny.md?raw'
 import indexHtml from '../index.html?raw'
-import { metaCsp, parseCsp, valideerSecurityHeaders } from '../../../scripts/security-headers.mjs'
+import { edgeRuleUrls, metaCsp, parseCsp, valideerSecurityHeaders } from '../../../scripts/security-headers.mjs'
 
 // Bewaakt #2, ADR-0001 en architectuur §8.1: de CSP is de garantie in de browser dat er geen
 // inhoud naar een niet-toegelaten adres vertrekt, ook niet bij een bug of een gecompromitteerde
 // dependency. Een versoepeling moet een bewuste, zichtbare keuze zijn: deze test faalt dan.
 
-const { headers, cache, paden } = valideerSecurityHeaders(JSON.parse(headersRaw))
+const config = valideerSecurityHeaders(JSON.parse(headersRaw))
+const { headers, cache, paden, hostnamen } = config
 const policy = headers['Content-Security-Policy']
 const csp = parseCsp(policy)
 const allowlist = JSON.parse(allowlistRaw) as { domeinen: { domein: string; soort: 'verbinding' | 'tekst' }[] }
@@ -137,10 +138,49 @@ describe('CSP per pad (#108, ADR-0017)', () => {
     expect(bronnen('connect-src')).not.toContain("'self'")
   })
 
-  it('bunny.md beschrijft regel 8 met letterlijk dezelfde waarde, en regel 1 met Match None op */sw.js', () => {
-    const paragraaf2 = bunnyMd.slice(bunnyMd.indexOf('## 2.'), bunnyMd.indexOf('## 3.'))
-    expect(paragraaf2).toContain(paden['/sw.js']['Content-Security-Policy'])
-    expect(paragraaf2).toMatch(/Match None/)
-    expect(paragraaf2).toContain('*/sw.js')
+  // #108, review: een patroon als */sw.js raakt ook /?x=/sw.js als Bunny de querystring meeneemt,
+  // en dan krijgt een pagina de smalle CSP van de worker (zonder frame-ancestors). Daarom exacte
+  // URL's, één per hostnaam uit "hostnamen", en die lijst moet één-op-één in bunny.md staan.
+  const paragraaf2 = bunnyMd.slice(bunnyMd.indexOf('## 2.'), bunnyMd.indexOf('## 3.'))
+  const regel8 = paragraaf2.slice(paragraaf2.indexOf('8. **CSP van de service worker**'), paragraaf2.indexOf('9. **'))
+  const regel1 = paragraaf2.slice(paragraaf2.indexOf('Triggers van regel 1'), paragraaf2.indexOf('1. **CSP**'))
+
+  it('bunny.md beschrijft regel 8 met letterlijk dezelfde waarde', () => {
+    expect(regel8).toContain(paden['/sw.js']['Content-Security-Policy'])
+  })
+
+  it('de hostnamen van de Pull Zone zijn exact app.binnenzak.be en binnenzak.b-cdn.net', () => {
+    expect(hostnamen).toEqual(['app.binnenzak.be', 'binnenzak.b-cdn.net'])
+  })
+
+  it.each(Object.keys(paden))('regel 1 (Match None) en regel 8 triggeren op elke exacte URL van %s', (pad) => {
+    const urls = edgeRuleUrls(config, pad)
+    expect(urls.length).toBeGreaterThan(0)
+    expect(regel1).toMatch(/Match All/)
+    expect(regel1).toMatch(/Match None/)
+    for (const url of urls) {
+      expect(regel1, url).toContain(`\`${url}\``)
+      expect(regel8, url).toContain(`\`${url}\``)
+    }
+  })
+
+  it('een patroon met * vóór een pad uit "paden" staat in bunny.md alleen als waarschuwing ("nooit"), nooit als trigger', () => {
+    for (const pad of Object.keys(paden)) {
+      const regels = bunnyMd.split('\n').filter((r) => r.includes(`*${pad}`))
+      for (const r of regels) expect(r).toMatch(/nooit/i)
+    }
+  })
+
+  it('elke https-URL naar een pad uit "paden" in bunny.md hoort bij een hostnaam uit "hostnamen" (geen vergeten of extra host)', () => {
+    for (const pad of Object.keys(paden)) {
+      const escaped = pad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      const hosts = new Set([...bunnyMd.matchAll(new RegExp(`https://([a-z0-9.-]+)${escaped}(?![A-Za-z0-9._~/-])`, 'g'))].map((m) => m[1]))
+      expect([...hosts].sort()).toEqual([...hostnamen].sort())
+    }
+  })
+
+  it('regel 9 (301 van /gezinsplan) noemt dezelfde hostnamen', () => {
+    const regel9 = paragraaf2.slice(paragraaf2.indexOf('9. **'), paragraaf2.indexOf('Geen Edge Rule voor de oude links'))
+    for (const h of hostnamen) expect(regel9).toContain(`\`https://${h}/gezinsplan\``)
   })
 })
