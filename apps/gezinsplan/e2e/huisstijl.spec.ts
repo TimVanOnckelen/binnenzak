@@ -15,7 +15,7 @@ test('de kop toont het logo en "binnenzak" en de app-naam; de titel van het docu
   await expect(kop.locator('.wordmark')).toHaveText('binnenzak Gezinsplan')
   await expect(page).toHaveTitle('Gezinsplan')
   expect(await page.locator('header [title]:not(button)').count()).toBe(0)
-  for (const href of ['/favicon.svg', '/apple-touch-icon.png', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/icon-maskable-512.png']) {
+  for (const href of ['favicon.svg', 'apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png']) {
     const res = await page.request.get(href)
     expect(res.ok(), href).toBe(true)
   }
@@ -55,7 +55,7 @@ test('de weergaveknoppen werken met Tab, Enter en Spatie en tonen de stand met a
 for (const width of [1366, 360]) {
   test(`de meldingenzone ligt onder de header op ${width} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 860 })
-    await page.goto('/')
+    await page.goto('./')
     await page.locator('main.start').getByRole('button', { name: 'Voorbeeld bekijken' }).click()
     const zone = page.locator('.notices')
     await expect(zone).toContainText('Dit is een voorbeeld')

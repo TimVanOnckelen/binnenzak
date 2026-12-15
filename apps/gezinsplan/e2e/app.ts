@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
  * Opent de app en gaat voorbij het startscherm (#104): zonder bewaard plan toont de app eerst het
  * startscherm, en de meeste tests willen meteen het plan. Met een bewaard plan opent dat vanzelf.
  */
-export async function openApp(page: Page, url = '/') {
+export async function openApp(page: Page, url = './') {
   await page.goto(url)
   await page.locator('main.start, .workspace').first().waitFor({ state: 'attached' })
   // Tijdens het laden staat de werkruimte er al, maar nog zonder plan en zonder startscherm.

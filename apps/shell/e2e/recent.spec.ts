@@ -38,9 +38,11 @@ test('een verwijzing openen zet binnenzak_open en navigeert naar /gezinsplan/ zo
   await openLauncher(page)
   await zetRecent(page, [{ key: uuid(7), at: '2026-12-15T13:05:00.000Z' }])
   await page.reload()
-  // Tot #108 staat Gezinsplan niet onder /gezinsplan/ in deze preview: een lokale stand-in, zonder
-  // netwerk (page.route beantwoordt het verzoek in de testbrowser).
-  await page.route('http://localhost:4176/gezinsplan/', (route) =>
+  // Een lokale stand-in voor Gezinsplan, zonder netwerk (page.route beantwoordt het verzoek in de
+  // testbrowser). Waarom niet de echte app (sinds #108 in deze preview): die leest binnenzak_open
+  // meteen en wist het; hier bewijzen we wat de launcher schrijft. Het echte openen staat in
+  // verhuizing.spec.ts (V4).
+  await page.route((url) => url.hostname === 'localhost' && url.pathname === '/gezinsplan/', (route) =>
     route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>stand-in</title><p>stand-in</p>' }),
   )
   await page.locator('.recent-list a').first().click()

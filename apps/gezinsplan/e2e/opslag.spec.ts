@@ -95,7 +95,7 @@ test('een plan blijft na herladen bewaard, in IndexedDB en niet in localStorage'
 
 test('een plan uit een oudere versie (gezinsplan_autosave) wordt gemigreerd en localStorage is daarna leeg', async ({ page }) => {
   // Geen "Nieuw plan": een bewaard leeg plan zou de migratie blokkeren.
-  await page.goto('/')
+  await page.goto('./')
   await page.evaluate((tekst) => localStorage.setItem('gezinsplan_autosave', tekst), readFileSync(fixture('import/autosave.json'), 'utf8'))
   await page.reload()
   await expect(naamVeld(page)).toHaveValue('Sam')

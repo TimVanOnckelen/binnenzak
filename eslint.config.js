@@ -91,7 +91,7 @@ export default defineConfig([
     // scripts in de worker-omgeving van de browser, zonder imports. Waarom een eigen blok: ze zijn
     // geen TypeScript, en ze mogen fetch en caches gebruiken (alleen op de eigen origin, zie het
     // commentaar in sw.js). no-console: de worker logt niets (ADR-0001).
-    files: ['apps/shell/sw/sw.js', 'hosting/sw-noodstop.js'],
+    files: ['apps/shell/sw/sw.js', 'hosting/sw-noodstop.js', 'apps/shell/e2e/fixtures/sw-test.js'],
     extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2020,

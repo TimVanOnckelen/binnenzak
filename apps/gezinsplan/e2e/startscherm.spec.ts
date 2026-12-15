@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('zonder plan toont de app het startscherm met keuzes en de drie regels', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('./')
   await expect(start(page)).toBeVisible()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Wat in je binnenzak zit, is van jou.')
   await expect(page.getByRole('heading', { level: 2, name: 'Waar wil je mee beginnen?' })).toBeVisible()
@@ -47,7 +47,7 @@ test('zonder plan toont de app het startscherm met keuzes en de drie regels', as
 })
 
 test('het linkerpaneel heeft de achtergrond van --merk en toont de h1', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('./')
   const paneel = start(page).locator('.start-panel')
   await expect(paneel.getByRole('heading', { level: 1, name: 'Wat in je binnenzak zit, is van jou.' })).toBeVisible()
   // Vergelijk met de berekende kleur van het token zelf, in beide thema's.
@@ -66,7 +66,7 @@ test('het linkerpaneel heeft de achtergrond van --merk en toont de h1', async ({
 })
 
 test('op het startscherm staan geen bewerkknoppen in de kop, wel het menu Bestand', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('./')
   await expect(start(page)).toBeVisible()
   const kop = page.getByRole('banner')
   await expect(kop.getByRole('button', { name: 'Bestand', exact: true })).toBeVisible()
@@ -81,7 +81,7 @@ test('op het startscherm staan geen bewerkknoppen in de kop, wel het menu Bestan
 })
 
 test('de titel van de keuzes toont geen kader bij :focus zonder toetsenbord', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('./')
   const titel = start(page).locator('h2.start-title')
   await titel.evaluate((el) => (el as HTMLElement).focus())
   await page.mouse.click(1, 1)
@@ -91,7 +91,7 @@ test('de titel van de keuzes toont geen kader bij :focus zonder toetsenbord', as
 })
 
 test('toetsenbord: Tab loopt door de keuzes in de volgorde van de spec, met zichtbare focus', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('./')
   // Naar de eerste keuze in het startscherm (de kop en de werkbalk komen eerst in de volgorde).
   await keuze(page, 'Nieuw plan').focus()
   await expect(keuze(page, 'Nieuw plan')).toBeFocused()
@@ -104,7 +104,7 @@ test('toetsenbord: Tab loopt door de keuzes in de volgorde van de spec, met zich
 })
 
 test('axe: geen overtredingen op het startscherm', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('./')
   await expect(start(page)).toBeVisible()
   expect(await axeOvertredingen(page)).toEqual([])
 })
@@ -112,13 +112,13 @@ test('axe: geen overtredingen op het startscherm', async ({ page }) => {
 test.describe('360 px', () => {
   test.use(telefoon)
   test('alles zichtbaar zonder horizontaal scrollen', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('./')
     await expect(start(page)).toBeVisible()
     await pastOpHetScherm(page)
     expect(await axeOvertredingen(page)).toEqual([])
   })
   test('het blauwe paneel staat bovenaan en is niet hoger dan 320 px', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('./')
     const paneel = await start(page).locator('.start-panel').boundingBox()
     const keuzes = await keuze(page, 'Nieuw plan').boundingBox()
     expect(paneel!.height).toBeLessThanOrEqual(320)
@@ -129,7 +129,7 @@ test.describe('360 px', () => {
 for (const thema of ['light', 'dark'] as const) {
   test(`axe: geen overtredingen op het startscherm in het ${thema === 'light' ? 'lichte' : 'donkere'} thema`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: thema })
-    await page.goto('/')
+    await page.goto('./')
     await expect(start(page)).toBeVisible()
     await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), thema)
     expect(await axeOvertredingen(page)).toEqual([])
@@ -139,7 +139,7 @@ for (const thema of ['light', 'dark'] as const) {
 test.describe('breed scherm (twee kolommen)', () => {
   test.use(breed)
   test('geen horizontaal scrollen en axe is schoon in beide thema\'s', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('./')
     await expect(start(page)).toBeVisible()
     await pastOpHetScherm(page)
     const paneel = await start(page).locator('.start-panel').boundingBox()
@@ -156,7 +156,7 @@ test.describe('breed scherm (twee kolommen)', () => {
 test.describe('tablet (768 px)', () => {
   test.use(tablet)
   test('alles zichtbaar zonder horizontaal scrollen', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('./')
     await expect(start(page)).toBeVisible()
     await pastOpHetScherm(page)
     expect(await axeOvertredingen(page)).toEqual([])
@@ -168,7 +168,7 @@ test('"Voorbeeld bekijken" toont het voorbeeld met een melding en bewaart niets'
   page.on('request', (r) => {
     if (!r.url().startsWith('http://localhost')) verzoeken.push(r.url())
   })
-  await page.goto('/')
+  await page.goto('./')
   await keuze(page, 'Voorbeeld bekijken').click()
   await expect(start(page)).toHaveCount(0)
   await expect(page.locator('.notices-live[role="status"]')).toContainText('Dit is een voorbeeld')
@@ -184,7 +184,7 @@ test('"Voorbeeld bekijken" toont het voorbeeld met een melding en bewaart niets'
 test.describe('voorbeeld op 360 px', () => {
   test.use(telefoon)
   test('is leesbaar zonder horizontaal scrollen', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('./')
     await keuze(page, 'Voorbeeld bekijken').click()
     await expect(page.locator('.pv-card').first()).toBeVisible()
     const maten = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, venster: window.innerWidth }))
@@ -193,7 +193,7 @@ test.describe('voorbeeld op 360 px', () => {
 })
 
 test('"Verder met je laatste plan" staat via Bestand > Start en brengt het plan terug', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('./')
   await keuze(page, 'Nieuw plan').click()
   await page.locator('#member-name').fill('Testkind')
   await expect(page.locator('.storage-badge')).toContainText('bewaard om')
@@ -223,7 +223,7 @@ test('K4: zonder keuze geen kiesscherm, gratis gedrag en geen verzoek naar buite
     buiten.push(url.host)
     return route.abort()
   })
-  await page.goto('/')
+  await page.goto('./')
   await expect(start(page)).toBeVisible()
   expect(await page.evaluate(() => localStorage.getItem('binnenzak_gebruik'))).toBeNull()
   await expect(page.getByRole('heading', { name: 'Hoe wil je binnenzak gebruiken?' })).toHaveCount(0)

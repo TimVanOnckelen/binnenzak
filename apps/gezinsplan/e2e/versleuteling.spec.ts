@@ -42,7 +42,7 @@ async function menu(page: Page, item: string) {
 
 test('versleuteld exporteren en openen op een ander toestel, met een verkeerde en de juiste zin', async ({ page, browser }) => {
   await voorbereiden(page)
-  await page.goto('/')
+  await page.goto('./')
   await menu(page, 'Voorbeeldplan laden')
   await expect(page.locator('.pv-card').first()).toBeVisible()
   const kaarten = await page.locator('.pv-card').count()
@@ -85,7 +85,7 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   const ander = await browser.newContext()
   const page2 = await ander.newPage()
   const bevestigingen2 = await voorbereiden(page2)
-  await page2.goto('/')
+  await page2.goto('./')
   await expect(page2.locator('.pv-card')).toHaveCount(0)
 
   const kiezer = page2.waitForEvent('filechooser')
@@ -164,7 +164,7 @@ async function planMetNaam(page: Page, naam: string) {
 
 test('passkey met PRF: aanzetten, herladen, ontgrendelscherm, ontgrendelen met het toetsenbord', async ({ page }) => {
   await voorbereiden(page)
-  await page.goto('/')
+  await page.goto('./')
   await virtueleAuthenticator(page, true)
   await planMetNaam(page, 'Passkeykind')
 
@@ -205,7 +205,7 @@ test('passkey met PRF: aanzetten, herladen, ontgrendelscherm, ontgrendelen met h
 
 test('passkey kwijt: opnieuw beginnen waarschuwt vooraf en meldt na het herladen dat de passkey uit staat', async ({ page }) => {
   await zonderFsa(page)
-  await page.goto('/')
+  await page.goto('./')
   await virtueleAuthenticator(page, true)
   await planMetNaam(page, 'Kwijtkind')
   await menu(page, 'Ontgrendelen met passkey…')
@@ -245,7 +245,7 @@ test('passkey kwijt: opnieuw beginnen waarschuwt vooraf en meldt na het herladen
 
 test('passkey zonder PRF: een nette melding, en de app werkt verder met de toestelsleutel', async ({ page }) => {
   await voorbereiden(page)
-  await page.goto('/')
+  await page.goto('./')
   await virtueleAuthenticator(page, false)
   await planMetNaam(page, 'ZonderPrf')
 

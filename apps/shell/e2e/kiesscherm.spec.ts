@@ -2,8 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { KIES_TITEL, LAUNCHER_TITEL, axeOvertredingen, geenHorizontaalScrollen } from './shell'
 
 // #107 deel 1 (shell.md §3, §9.3 K1 en K2, §9.4 T3). K3 staat in gedeeld.spec.ts (build in `shared`).
-// K4 (/gezinsplan/ zonder keuze) staat in de e2e van Gezinsplan: tot #108 serveert deze preview
-// Gezinsplan niet onder /gezinsplan/.
+// K4 (/gezinsplan/ zonder keuze) staat in de e2e van Gezinsplan.
 
 /**
  * Telt elk verzoek, ook dat naar de eigen origin, en breekt elk verzoek buiten de origin af.
