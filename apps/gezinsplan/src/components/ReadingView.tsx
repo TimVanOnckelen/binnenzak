@@ -88,3 +88,18 @@ export function ReadingList({ editing, onEdit, onDone }: { editing: string | nul
     </div>
   )
 }
+
+/**
+ * Het plan als tekst, zonder Bewerken (#19, licentie in alleen-lezen). Openen en lezen blijven
+ * altijd mogelijk (B-15); een knop die niets mag, zou misleiden.
+ */
+export function ReadOnlyList() {
+  const { plan } = usePlan()
+  return (
+    <div>
+      {plan.aspects.map((a) => (
+        <ReadSection key={a.id} aspect={a} />
+      ))}
+    </div>
+  )
+}

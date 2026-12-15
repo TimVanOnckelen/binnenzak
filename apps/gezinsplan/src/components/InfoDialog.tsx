@@ -251,6 +251,12 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
               <td>{t('infoDialog.t41')}</td>
               <td>{t('infoDialog.t42')}</td>
             </tr>
+            <tr>
+              <td><code>{LOCAL_STORAGE_KEYS[3]}</code></td>
+              <td>{t('techniek.localStorage')}</td>
+              <td>{t('licentie.cookieDoel')}</td>
+              <td>{t('licentie.cookieDuur')}</td>
+            </tr>
           </tbody>
         </table>
       </div>

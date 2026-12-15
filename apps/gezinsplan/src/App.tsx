@@ -35,6 +35,8 @@ import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
 import { useBackupReminder } from './backupReminder'
+import { isLicenseReadOnly, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
+import { ReadOnlyList } from './components/ReadingView'
 import {
   activeLink,
   canLinkOpenedFile,
@@ -121,10 +123,24 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const device = useDeviceSession()
   const shared = device.policy.mode === 'shared'
   const stores = useDeviceStores()
-  const store = usePlanStore(stores.store, stores.storage)
+  // Licentie (#19, B-15): in `readonly` geen bewerken, wel openen, afdrukken en exporteren
+  // (ook "Bewaren als bestand"). Zonder aanmelding altijd `gratis` (B-10).
+  const license = useAppLicense()
+  const licenseReadOnly = isLicenseReadOnly(license)
+  const store = usePlanStore(stores.store, stores.storage, { licenseReadOnly })
   const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable } = store
   const loading = store.status === 'loading'
   const { notify: showNotice, dismiss: hideNotice, close: closeNotice } = notice
+
+  // Eén licentiemelding (id `licentie`), alleen opnieuw als de tekst verandert: zo blijft een
+  // gesloten melding dicht. Geen focus: ze verschijnt bij de start, niet na een handeling.
+  const licenseMsg = licenseNotice(license)
+  const licenseText = licenseMsg?.text ?? null
+  const licenseTone = licenseMsg?.tone ?? null
+  useEffect(() => {
+    if (licenseText && licenseTone) showNotice({ id: 'licentie', tone: licenseTone, text: licenseText })
+    else hideNotice('licentie')
+  }, [licenseText, licenseTone, showNotice, hideNotice])
 
   // Stable getter on the latest plan: editors capture it once (see PlanContext.planBytes).
   const planRef = useRef(plan)
@@ -614,11 +630,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             label={t('app.bestand')}
             variant="default"
             items={[
-              { label: t('app.nieuwPlan'), onSelect: newPlan, disabled: loading },
+              { label: t('app.nieuwPlan'), onSelect: newPlan, disabled: loading || licenseReadOnly },
               { label: t('app.openen'), onSelect: openFile, disabled: loading },
               { label: t('app.bewarenAlsBestand'), onSelect: () => saveFile(), disabled: readOnly || loading },
               { label: t('opmerkingen.kopieZonder'), onSelect: saveCopyWithoutComments, disabled: readOnly || loading },
-              { label: t('app.voorbeeldplanLaden'), onSelect: loadExample, separatorBefore: true, disabled: loading },
+              { label: t('app.voorbeeldplanLaden'), onSelect: loadExample, separatorBefore: true, disabled: loading || licenseReadOnly },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
               { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: changeTheme, separatorBefore: true },
@@ -636,7 +652,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             {t('app.afdrukken')}</Button>
         </AppHeader>
 
-        {mode === 'steps' && !readOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
+        {mode === 'steps' && !readOnly && !licenseReadOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 
         <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
           <section className="editor-pane" aria-label={t('app.planBewerken')} ref={editorPaneRef} tabIndex={-1}>
@@ -645,6 +661,10 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               <p className="loading" role="status">{t('app.planLaden')}</p>
             ) : readOnly ? (
               <ReadOnlyPanel onClose={closeReadOnly} ownPlanKept={!autosaveBlocked} />
+            ) : license.kind === 'organisatie' && license.starting ? (
+              <p className="loading" role="status">{t('app.planLaden')}</p>
+            ) : licenseReadOnly ? (
+              <LicenseReadOnlyPanel text={licenseReadOnlyText(license)} />
             ) : mode === 'overview' ? (
               <OverviewView onLoadExample={loadExample} />
             ) : (
@@ -700,7 +720,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               comments={store.comments}
               history={store.fileHistory}
               author={store.author}
-              readOnly={readOnly}
+              readOnly={readOnly || licenseReadOnly}
               shared={shared}
               returnFocusRef={commentsButtonRef}
               onAuthor={store.setAuthor}
@@ -757,6 +777,25 @@ function ReadOnlyPanel({ onClose, ownPlanKept }: { onClose: () => void; ownPlanK
       <Button onClick={onClose}>
         {t('app.terugNaarMijnPlan')}</Button>
     </div>
+  )
+}
+
+/**
+ * Licentie in alleen-lezen (#19, B-15): het plan als tekst, zonder editors. Waarom geen
+ * uitgeschakelde editors: een veld dat bewerkbaar oogt maar niets doet, misleidt, ook met een
+ * schermlezer. Openen, afdrukken en exporteren staan in het menu en blijven werken.
+ */
+function LicenseReadOnlyPanel({ text }: { text: string | null }) {
+  return (
+    <>
+      <div className="read-only" role="region" aria-labelledby="license-read-only-title">
+        <h2 id="license-read-only-title">{t('app.alleenLezen')}</h2>
+        {text && <p>{text}</p>}
+      </div>
+      <div className="doc">
+        <ReadOnlyList />
+      </div>
+    </>
   )
 }
 

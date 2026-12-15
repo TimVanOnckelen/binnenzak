@@ -346,5 +346,11 @@
   "geschiedenis.bewerkt": "Plan bewerkt",
   "geschiedenis.opmerkingGeplaatst": "Opmerking geplaatst",
   "geschiedenis.opmerkingOpgelost": "Opmerking opgelost",
-  "geschiedenis.opmerkingHeropend": "Opmerking heropend"
+  "geschiedenis.opmerkingHeropend": "Opmerking heropend",
+  "licentie.gratie": "Je licentie kon niet vernieuwd worden. Je kan gewoon verder werken tot {datum}. Maak verbinding met het internet, of vraag je beheerder om hulp.",
+  "licentie.alleenLezen": "Alleen lezen: er is geen geldige licentie. Je kan plannen openen, afdrukken en exporteren. Vraag je beheerder om hulp.",
+  "licentie.nietInLicentie": "Alleen lezen: Gezinsplan zit niet in de licentie van je organisatie. Je kan plannen openen, afdrukken en exporteren.",
+  "licentie.herladen": "Er is een nieuwe versie. Herlaad de app om bij te werken.",
+  "licentie.cookieDoel": "Alleen als je aanmeldt via je organisatie: het ondertekende licentiebewijs, zodat Gezinsplan 7 dagen zonder internet werkt. Bevat een pseudonieme code voor jou en je organisatie, geen naam, geen e-mailadres en geen inhoud. Niet op een gedeeld toestel.",
+  "licentie.cookieDuur": "Tot een nieuw bewijs het vervangt, of tot je het wist"
 }
