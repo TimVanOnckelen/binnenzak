@@ -194,6 +194,34 @@ describe('usePlanStore in de modus shared', () => {
     expect(stores.pageStorage.getItem('gezinsplan_page_size')).toBeNull()
   })
 
+  it('de positie-acties (#130) schrijven niets naar localStorage, sessionStorage of IndexedDB (spec mindmap-bewerken.md §10)', async () => {
+    const idb = { open: vi.fn(), deleteDatabase: vi.fn(), databases: vi.fn() }
+    vi.stubGlobal('indexedDB', idb)
+    const spies = (['getItem', 'setItem', 'removeItem', 'clear', 'key'] as const).map((m) => vi.spyOn(Storage.prototype, m))
+
+    const stores = storesFor('shared')
+    const ref: { current?: Store } = {}
+    root = createRoot(document.createElement('div'))
+    await act(async () => root!.render(<Probe stores={stores} onStore={(s) => { ref.current = s }} />))
+    await act(async () => {})
+    const id = crypto.randomUUID()
+    act(() => ref.current!.update((d) => { d.aspects.push({ id, title: 'Testdomein', color: '#FF6B6B', details: [] }) }))
+    act(() => ref.current!.setPosition(id, 120, -40))
+    act(() => ref.current!.setPosition(id, 130, -40, { coalesce: true }))
+    act(() => ref.current!.clearPosition(id))
+    act(() => ref.current!.setPosition(id, 5, 5))
+    act(() => ref.current!.clearAllPositions())
+    act(() => ref.current!.undo())
+    act(() => ref.current!.redo())
+    act(() => ref.current!.undo())
+    expect(ref.current!.plan.aspects[0]).toMatchObject({ x: 5, y: 5 })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+
+    for (const s of spies) expect(s).not.toHaveBeenCalled()
+    expect(idb.open).not.toHaveBeenCalled()
+    expect(idb.deleteDatabase).not.toHaveBeenCalled()
+  })
+
   it('personal houdt de gewone opslag', () => {
     const s = storesFor('personal')
     expect(s.store).toBeUndefined()
