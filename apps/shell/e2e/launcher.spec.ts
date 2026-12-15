@@ -100,7 +100,7 @@ test('een onbekend pad geeft een 404, niet de launcher (geen SPA-fallback, shell
 
 test('de meta-CSP blokkeert een fetch naar buiten, ook zonder de header', async ({ page }) => {
   // De header weghalen: alleen de meta-tag uit de build blijft (shell.md §8, tweede laag).
-  await page.route('http://localhost:4176/', async (route) => {
+  await page.route((url) => url.hostname === 'localhost' && url.pathname === '/', async (route) => {
     const res = await route.fetch()
     const headers = { ...res.headers() }
     delete headers['content-security-policy']

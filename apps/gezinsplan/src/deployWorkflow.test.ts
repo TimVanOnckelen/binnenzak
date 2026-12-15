@@ -65,3 +65,67 @@ describe('deploy.yml: poort voor de livegang', () => {
     expect(paragraaf4).toContain('BUNNY_LIVEGANG_KLAAR')
   })
 })
+
+// #108 (shell.md §8, C3): de samengevoegde deploy. De volgorde van de upload bepaalt of een live
+// index.html ooit naar een bestand verwijst dat er nog niet staat, en controle-live moet elk pad
+// zien dat de Edge Rules raakt.
+describe('deploy.yml: samengevoegde build (#108)', () => {
+  const upload = () => {
+    const blok = jobBlok('build-and-deploy')
+    return blok.slice(blok.indexOf('- name: Upload naar de Storage Zone'))
+  }
+
+  it('upload eerst alles behalve sw.js en de HTML, dan sw.js, dan gezinsplan/index.html, en index.html als laatste', () => {
+    const stap = upload()
+    const rest = stap.indexOf('find dist -type f ! -path dist/index.html ! -path dist/gezinsplan/index.html ! -path dist/sw.js')
+    const sw = stap.indexOf('upload sw.js')
+    const app = stap.indexOf('upload gezinsplan/index.html')
+    const index = stap.indexOf('upload index.html')
+    expect(rest).toBeGreaterThan(-1)
+    expect(sw).toBeGreaterThan(rest)
+    expect(app).toBeGreaterThan(sw)
+    expect(index).toBeGreaterThan(app)
+    // index.html is echt de laatste upload.
+    expect(stap.slice(index + 'upload index.html'.length)).not.toMatch(/\bupload\s/)
+  })
+
+  it('weigert een onverwacht HTML-bestand in dist/ in plaats van het in de verkeerde volgorde te uploaden', () => {
+    expect(upload()).toMatch(/find dist -type f -name '\*\.html' ! -path dist\/index\.html ! -path dist\/gezinsplan\/index\.html/)
+  })
+
+  it('het manifest geeft de SHA-256 van beide index.html\'s en een asset van de launcher en van Gezinsplan', () => {
+    const blok = jobBlok('build-and-deploy')
+    for (const output of ['index-sha256', 'gezinsplan-sha256', 'asset', 'gezinsplan-asset']) expect(blok).toContain(`${output}: \${{ steps.manifest.outputs.${output} }}`)
+    expect(blok).toContain('sha256sum dist/gezinsplan/index.html')
+    expect(blok).toContain('find gezinsplan/assets -type f')
+  })
+
+  it('controle-live wacht op beide index.html\'s en controleert elk pad uit shell.md §8, ook /sw.js', () => {
+    const blok = jobBlok('controle-live')
+    expect(blok).toContain('$APP_URL/index.html')
+    expect(blok).toContain('$APP_URL/gezinsplan/index.html')
+    const regel = blok.split('\n').find((r) => r.includes('scripts/security-headers.mjs --controleer'))
+    expect(regel).toBeDefined()
+    for (const pad of ['/gezinsplan/', '/gezinsplan/index.html', '"$ASSET"', '"$GEZINSPLAN_ASSET"', '/gezinsplan/favicon.svg', '/sw.js']) expect(regel).toContain(`--pad ${pad}`)
+    // vite.svg zit niet meer in de build.
+    expect(blok).not.toContain('/vite.svg')
+  })
+
+  it('controle-live eist de gewone CSP op /?x=/sw.js en /gezinsplan/?x=/sw.js (regel 8 triggert exact, niet op een patroon)', () => {
+    const regel = jobBlok('controle-live')
+      .split('\n')
+      .find((r) => r.includes('scripts/security-headers.mjs --controleer'))
+    // Enkele aanhalingstekens: bash mag ? en / niet als glob of iets anders lezen.
+    for (const pad of ["'/?x=/sw.js'", "'/gezinsplan/?x=/sw.js'"]) expect(regel).toContain(`--pad ${pad}`)
+  })
+
+  it('controle-live eist een 404 op een onbekend pad onder /gezinsplan/ (B-50)', () => {
+    const blok = jobBlok('controle-live')
+    expect(blok).toMatch(/\$APP_URL\/gezinsplan\/bestaat-niet-/)
+    expect(blok).toMatch(/!= "404"/)
+  })
+
+  it('de deploy draait ook de e2e van de shell en de verhuizing vóór de upload', () => {
+    expect(jobBlok('build-and-deploy')).toContain('npm run e2e:shell')
+  })
+})

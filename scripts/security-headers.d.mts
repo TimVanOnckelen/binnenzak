@@ -11,10 +11,17 @@ export interface CacheRegel {
 export interface SecurityHeaders {
   headers: Record<string, string>
   cache: CacheRegel[]
+  /** #108, ADR-0017: per exact pad een eigen CSP (alleen 'self' en 'none'). */
+  paden: Record<string, { 'Content-Security-Policy': string }>
+  /** #108: de hostnamen van de Pull Zone; de Edge Rules voor "paden" triggeren op https://<hostnaam><pad>. */
+  hostnamen: string[]
 }
 
 export declare function valideerSecurityHeaders(json: unknown): SecurityHeaders
 export declare function laadSecurityHeaders(pad?: string): SecurityHeaders
+export declare function edgeRuleUrls(config: SecurityHeaders, pad: string): string[]
+export declare function headersVoorPad(config: SecurityHeaders, pad: string): Record<string, string>
+export declare function indexBestanden(map: string): string[]
 export declare function parseCsp(policy: string): Map<string, string[]>
 export declare function cacheControlVoor(pad: string, cache: CacheRegel[]): string | undefined
 export declare function vergelijkHeaders(verwacht: Record<string, string>, ontvangen: Headers, bron?: string): string[]

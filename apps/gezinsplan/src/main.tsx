@@ -6,6 +6,7 @@ import './index.css'
 import App from './App.tsx'
 import { DeviceSessionContext, browserWipeDeps, readBuildPolicy, sessionEndReason, type DeviceSession } from './deviceMode'
 import { consumeHandoff } from './startHandoff'
+import { startWorker } from './startWorker'
 
 const policy = readBuildPolicy()
 // Eén keer lezen en meteen verwijderen, vóór iets anders (shell.md §2.3). PlanApp leest dezelfde
@@ -45,7 +46,29 @@ function requestPersistentStorage() {
 
 requestPersistentStorage()
 
+/** Een browser-API die kan ontbreken (onveilige context) of gooien (geblokkeerde opslag). */
+function safe<T>(get: () => T | null | undefined): T | undefined {
+  try {
+    return get() ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
 void startWipe().then((wipe) => {
+  // Service worker (ADR-0017, shell.md §7): pas na het wissen bij de start, alleen in `personal` en
+  // alleen in een productiebuild. Dezelfde worker als de launcher (/sw.js, scope /). startWorker
+  // registreert pas als ook de gecachete licentietoken geen `shared` oplegt, zoals de launcher
+  // (review #108): een tabblad dat rechtstreeks hier opent, kent de markering in sessionStorage nog
+  // niet. In de losse e2e-build van Gezinsplan bestaat /sw.js niet; de registratie faalt dan stil.
+  if (import.meta.env.PROD) {
+    void startWorker({
+      policy,
+      serviceWorker: safe(() => navigator.serviceWorker),
+      localStorage: safe(() => window.localStorage),
+      sessionStorage: safe(() => window.sessionStorage),
+    }).catch(() => {})
+  }
   const endReason = policy.mode === 'shared' ? sessionEndReason(window.location.search) : null
   const session: DeviceSession = {
     policy,

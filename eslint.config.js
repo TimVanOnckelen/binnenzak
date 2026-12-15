@@ -87,6 +87,20 @@ export default defineConfig([
     },
   },
   {
+    // De service worker (#108, ADR-0017) en de noodstop voor een rollback (bunny.md §7): gewone
+    // scripts in de worker-omgeving van de browser, zonder imports. Waarom een eigen blok: ze zijn
+    // geen TypeScript, en ze mogen fetch en caches gebruiken (alleen op de eigen origin, zie het
+    // commentaar in sw.js). no-console: de worker logt niets (ADR-0001).
+    files: ['apps/shell/sw/sw.js', 'hosting/sw-noodstop.js', 'apps/shell/e2e/fixtures/sw-test.js'],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2020,
+      sourceType: 'script',
+      globals: { ...globals.serviceworker, __PRECACHE__: 'readonly', __BUILD_ID__: 'readonly' },
+    },
+    rules: { 'no-console': 'error' },
+  },
+  {
     // CI-scripts (privacy-guard) draaien in Node, niet in de browser.
     files: ['scripts/**/*.mjs'],
     extends: [js.configs.recommended],

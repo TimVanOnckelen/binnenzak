@@ -3,6 +3,9 @@ name: Build and Deploy to Bunny
 # Deploy van de app naar Bunny.net (BunnyWay d.o.o., SI), de EU-host uit B-23 en ADR-0010 (#2).
 # Setup, Edge Rules en rollback: docs/hosting/bunny.md.
 #
+# Sinds #108 is dist/ de samengevoegde build: de launcher op /, Gezinsplan op /gezinsplan/ en de
+# service worker /sw.js (ADR-0017, shell.md §1 en §7).
+#
 # Deze workflow wacht niet op ci.yml. Daarom draait hij zelf dezelfde blokkerende controles
 # (audit, lint, tests, privacy-guard op bron en build, en de CSP-test in Chrome) vóór elke
 # upload: een nieuw extern domein of een kwetsbare dependency mag nooit in productie belanden
@@ -58,13 +61,16 @@ jobs:
     # aangemaakte lege of andere waarde opent de poort niet.
     if: github.ref == 'refs/heads/main' && vars.BUNNY_LIVEGANG_KLAAR == 'ja'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    # 35: sinds #108 draait ook de e2e van de shell (met een volledige build) vóór de upload.
+    timeout-minutes: 35
     # Waarom een environment: zet het secret BUNNY_STORAGE_PASSWORD als environment-secret van
     # "production", dan bestaat het alleen in deze job en niet in andere workflows of jobs.
     environment: production
     outputs:
       index-sha256: ${{ steps.manifest.outputs.index-sha256 }}
+      gezinsplan-sha256: ${{ steps.manifest.outputs.gezinsplan-sha256 }}
       asset: ${{ steps.manifest.outputs.asset }}
+      gezinsplan-asset: ${{ steps.manifest.outputs.gezinsplan-asset }}
 
     steps:
       - name: Checkout code
@@ -104,6 +110,12 @@ jobs:
           google-chrome --version
           npm run e2e
 
+      - name: E2e van de launcher, de verhuizing en de service worker (Playwright)
+        # #108: de samengevoegde build met de headers per pad (/sw.js). Faalt de verhuizing (een
+        # plan van de oude build niet meer te vinden), de doorverwijzing van B-51 of de worker,
+        # dan gaat er niets online.
+        run: npm run e2e:shell
+
       - name: Build project
         run: |
           rm -rf dist
@@ -125,7 +137,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "index-sha256=$(sha256sum dist/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "gezinsplan-sha256=$(sha256sum dist/gezinsplan/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "asset=/$(cd dist && find assets -type f | LC_ALL=C sort | head -n1)" >> "$GITHUB_OUTPUT"
+          echo "gezinsplan-asset=/$(cd dist && find gezinsplan/assets -type f | LC_ALL=C sort | head -n1)" >> "$GITHUB_OUTPUT"
           {
             echo "## Gedeployde bestanden"
             echo
@@ -189,12 +203,23 @@ jobs:
             echo "geüpload: /$pad"
           }
 
-          # Eerst alles behalve index.html, dan index.html als laatste: zo verwijst de live
-          # index nooit naar assets die er nog niet staan. Oude gehashte assets blijven staan
-          # voor wie nog een oudere index in de cache heeft.
+          # Alleen de twee pagina's zijn HTML (shell.md §1.1). Een ander HTML-bestand zou in de
+          # eerste ronde mee gaan, vóór zijn assets en vóór sw.js: liever stoppen.
+          if [[ -n "$(find dist -type f -name '*.html' ! -path dist/index.html ! -path dist/gezinsplan/index.html -print -quit)" ]]; then
+            echo "::error::Onverwacht HTML-bestand in dist/: upload gestopt."
+            exit 1
+          fi
+
+          # Volgorde (#108, shell.md §8): eerst alles behalve sw.js en de HTML, dan sw.js, dan
+          # gezinsplan/index.html, en index.html als laatste. Waarom: een live pagina verwijst zo
+          # nooit naar assets die er nog niet staan, en de nieuwe worker vindt bij zijn installatie
+          # (cache.addAll) alle bestanden uit zijn lijst al. Oude gehashte assets blijven staan voor
+          # wie nog een oudere index of worker in de cache heeft.
           while IFS= read -r -d '' f; do
             upload "${f#dist/}"
-          done < <(find dist -type f ! -path dist/index.html -print0 | LC_ALL=C sort -z)
+          done < <(find dist -type f ! -path dist/index.html ! -path dist/gezinsplan/index.html ! -path dist/sw.js -print0 | LC_ALL=C sort -z)
+          upload sw.js
+          upload gezinsplan/index.html
           upload index.html
 
   poort-livegang:
@@ -233,24 +258,44 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: De live index.html is de nieuwe
+      - name: De live index.html's zijn de nieuwe
         env:
-          VERWACHT: ${{ needs.build-and-deploy.outputs.index-sha256 }}
+          VERWACHT_INDEX: ${{ needs.build-and-deploy.outputs.index-sha256 }}
+          VERWACHT_GEZINSPLAN: ${{ needs.build-and-deploy.outputs.gezinsplan-sha256 }}
         run: |
           set -euo pipefail
           for poging in $(seq 1 30); do  # tot 10 minuten: de cachetijd van de Pull Zone is 5 minuten (bunny.md §2)
             echo "poging $poging"
-            echt="$(curl --fail --silent --show-error --proto '=https' "$APP_URL/index.html" | sha256sum | cut -d' ' -f1 || true)"
-            if [[ "$echt" == "$VERWACHT" ]]; then
-              echo "De live index.html is gelijk aan de build."
+            index="$(curl --fail --silent --show-error --proto '=https' "$APP_URL/index.html" | sha256sum | cut -d' ' -f1 || true)"
+            app="$(curl --fail --silent --show-error --proto '=https' "$APP_URL/gezinsplan/index.html" | sha256sum | cut -d' ' -f1 || true)"
+            if [[ "$index" == "$VERWACHT_INDEX" && "$app" == "$VERWACHT_GEZINSPLAN" ]]; then
+              echo "De live index.html en gezinsplan/index.html zijn gelijk aan de build."
               exit 0
             fi
             sleep 20
           done
-          echo "::error::$APP_URL/index.html is niet gelijk aan de build. Staat het domein al op Bunny, en purget Bunny de cache na een upload? Zie docs/hosting/bunny.md."
+          echo "::error::$APP_URL/index.html of $APP_URL/gezinsplan/index.html is niet gelijk aan de build. Staat het domein al op Bunny, en purget Bunny de cache na een upload? Zie docs/hosting/bunny.md."
           exit 1
 
       - name: Live security-headers gelijk aan de repo
+        # #108: ook /gezinsplan/ (geeft Bunny daar gezinsplan/index.html?) en /sw.js, met de eigen
+        # CSP uit het blok "paden" en precies één CSP-header (bunny.md §2, regels 1 en 8).
+        # /?x=/sw.js en /gezinsplan/?x=/sw.js moeten de gewone CSP van de pagina's krijgen: krijgen ze
+        # de smalle CSP van de worker, dan triggert regel 8 op een patroon in plaats van op de exacte
+        # URL, en mist die pagina frame-ancestors en de gewone connect-src.
         env:
           ASSET: ${{ needs.build-and-deploy.outputs.asset }}
-        run: node scripts/security-headers.mjs --controleer "$APP_URL" --pad "$ASSET" --pad /vite.svg
+          GEZINSPLAN_ASSET: ${{ needs.build-and-deploy.outputs.gezinsplan-asset }}
+        run: node scripts/security-headers.mjs --controleer "$APP_URL" --pad /gezinsplan/ --pad /gezinsplan/index.html --pad "$ASSET" --pad "$GEZINSPLAN_ASSET" --pad /gezinsplan/favicon.svg --pad /sw.js --pad '/?x=/sw.js' --pad '/gezinsplan/?x=/sw.js'
+
+      - name: Geen SPA-fallback onder /gezinsplan/ (B-50)
+        # Een onbekend pad moet een 404 geven, nooit de launcher of de app (shell.md §1.1). Een
+        # willekeurig pad per run, zodat geen cache een oud antwoord kan geven.
+        run: |
+          set -euo pipefail
+          status="$(curl --silent --output /dev/null --write-out '%{http_code}' --proto '=https' --max-redirs 0 "$APP_URL/gezinsplan/bestaat-niet-${GITHUB_RUN_ID}-${RANDOM}")"
+          if [[ "$status" != "404" ]]; then
+            echo "::error::Een onbekend pad onder /gezinsplan/ gaf status $status, verwacht 404 (B-50). Zie docs/hosting/bunny.md §2."
+            exit 1
+          fi
+          echo "Een onbekend pad onder /gezinsplan/ geeft 404."

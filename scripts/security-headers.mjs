@@ -5,6 +5,7 @@
 // voor vite preview (vite.config.ts), de tests en de controle na de deploy:
 //
 //   node scripts/security-headers.mjs --controleer https://app.binnenzak.be [--pad /assets/x.js]...
+//   node scripts/security-headers.mjs --build dist            (elke index.html onder dist/, #108)
 //   node scripts/security-headers.mjs --build dist/index.html
 //   node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer https://binnenzak.be
 //
@@ -42,7 +43,7 @@
 //
 // Bewust zonder dependencies, net als de privacy-guard.
 
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -61,7 +62,91 @@ const CONTROLETEKEN = /[\u0000-\u001f\u007f]/
 // Bewust geen volledige glob: de Edge Rules van Bunny moeten er één-op-één mee overeenkomen.
 const PATROON = /^(?:\*|\/[A-Za-z0-9._~\-/]*\*?)$/
 
-const TOPSLEUTELS = new Set(['$comment', 'headers', 'cache'])
+const TOPSLEUTELS = new Set(['$comment', 'headers', 'cache', 'paden', 'hostnamen'])
+
+// Een hostnaam in kleine letters, minstens twee labels, geen poort, geen wildcard. Waarom zo streng:
+// elke hostnaam wordt letterlijk een trigger `https://<hostnaam><pad>` in Bunny (bunny.md §2,
+// regels 1 en 8). Een * of een hoofdletter zou een patroon worden dat meer of minder raakt dan
+// bedoeld, en dan krijgt een pagina de smalle CSP van de worker of de worker de CSP van een pagina.
+const HOSTNAAM = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/
+
+/**
+ * Valideert "hostnamen": de hostnamen die de Pull Zone bedient (#108, review). Verplicht zodra er
+ * "paden" zijn. Waarom: een Edge Rule met een wildcard voor sw.js (een ster vóór /sw.js) raakt ook `/?x=/sw.js` als
+ * Bunny de querystring meeneemt, en dan krijgt een pagina de smalle CSP van de worker, zonder
+ * frame-ancestors. Met exacte URL's per hostnaam bestaat dat risico niet, en dan moet de lijst
+ * hostnamen hier staan, zodat bunny.md er één-op-één mee te vergelijken is.
+ */
+function valideerHostnamen(hostnamen, paden) {
+  if (hostnamen === undefined) {
+    if (Object.keys(paden).length) throw new ConfigFout('"paden" vraagt "hostnamen": de Edge Rules triggeren op exacte URL\'s per hostnaam')
+    return []
+  }
+  if (!Array.isArray(hostnamen) || hostnamen.length === 0) throw new ConfigFout('"hostnamen" moet een niet-lege lijst zijn')
+  const gezien = new Set()
+  for (const h of hostnamen) {
+    if (typeof h !== 'string' || !HOSTNAAM.test(h)) throw new ConfigFout('hostnamen: ongeldige hostnaam (kleine letters, geen poort, geen wildcard)')
+    if (gezien.has(h)) throw new ConfigFout(`hostnamen: "${h}" staat er twee keer in`)
+    gezien.add(h)
+  }
+  return [...hostnamen]
+}
+
+/**
+ * De exacte URL's waarop de Edge Rules voor een pad uit "paden" moeten triggeren: één per hostnaam
+ * (bunny.md §2, regel 8, en de uitzondering op regel 1). Bewust geen patroon (zie valideerHostnamen).
+ */
+export function edgeRuleUrls(config, pad) {
+  if (!Object.prototype.hasOwnProperty.call(config.paden ?? {}, pad)) throw new ConfigFout(`geen eigen headers voor ${pad}`)
+  return (config.hostnamen ?? []).map((h) => `https://${h}${pad}`)
+}
+
+// Een exact pad, zonder *, querystring of `..`. Waarom exact: de Edge Rule van Bunny voor /sw.js
+// (bunny.md §2, regel 8) en de uitzondering op regel 1 moeten precies dit ene bestand raken; een
+// prefix zou ongemerkt ook andere bestanden een andere CSP geven.
+const EXACT_PAD = /^\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*(?:\/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*$/
+// Bronnen die een CSP per pad mag noemen. Waarom zo smal (ADR-0017): de enige reden voor een
+// eigen CSP is dat de service worker zijn eigen bestanden moet kunnen ophalen. Alles wat ruimer
+// is dan 'self' (een extern domein, een wildcard, unsafe-*) zou de worker een weg naar buiten of
+// een manier om code uit te voeren geven, en dat beslist alleen een nieuwe ADR.
+const PAD_CSP_BRONNEN = new Set(["'self'", "'none'"])
+
+function valideerPaden(paden) {
+  if (paden === undefined) return {}
+  if (paden === null || typeof paden !== 'object' || Array.isArray(paden)) throw new ConfigFout('"paden" moet een object zijn')
+  const uit = {}
+  for (const [pad, blok] of Object.entries(paden)) {
+    if (!EXACT_PAD.test(pad) || pad.split('/').includes('..')) throw new ConfigFout(`paden: "${pad}" is geen exact pad`)
+    if (blok === null || typeof blok !== 'object' || Array.isArray(blok)) throw new ConfigFout(`paden ${pad}: verwacht een object`)
+    const namen = Object.keys(blok)
+    // Alleen de CSP mag per pad verschillen: de andere zes headers gelden via de Edge Rules op `*`
+    // voor elk antwoord, en een tweede bron per pad zou een dubbele header geven.
+    if (namen.length !== 1 || namen[0] !== 'Content-Security-Policy') {
+      throw new ConfigFout(`paden ${pad}: alleen "Content-Security-Policy" mag per pad verschillen`)
+    }
+    const csp = geldigeWaarde(blok['Content-Security-Policy'], `paden ${pad}`)
+    const delen = parseCsp(csp)
+    for (const [directive, bronnen] of delen) {
+      if (bronnen.length === 0) throw new ConfigFout(`paden ${pad}: ${directive} zonder bron`)
+      for (const b of bronnen) if (!PAD_CSP_BRONNEN.has(b)) throw new ConfigFout(`paden ${pad}: ${directive} noemt een bron buiten 'self' en 'none'`)
+    }
+    // Zonder default-src en connect-src is de policy niet aantoonbaar smal: een ontbrekende
+    // default-src laat alles toe wat niet genoemd is.
+    if (!delen.has('default-src') || !delen.has('connect-src')) throw new ConfigFout(`paden ${pad}: default-src en connect-src zijn verplicht`)
+    uit[pad] = { 'Content-Security-Policy': csp }
+  }
+  return uit
+}
+
+/**
+ * De headers die een pad moet krijgen: de gewone uit "headers", met de CSP uit "paden" als dat
+ * pad er exact in staat. De querystring telt niet (Bunny en de browser negeren ze voor het bestand).
+ */
+export function headersVoorPad(config, pad) {
+  const zuiver = String(pad).split(/[?#]/)[0]
+  const eigen = Object.prototype.hasOwnProperty.call(config.paden ?? {}, zuiver) ? config.paden[zuiver] : undefined
+  return eigen ? { ...config.headers, ...eigen } : { ...config.headers }
+}
 
 function geldigeWaarde(waarde, waar) {
   if (typeof waarde !== 'string' || waarde.trim() === '') throw new ConfigFout(`${waar}: lege of ongeldige waarde`)
@@ -79,6 +164,8 @@ export function valideerSecurityHeaders(json) {
     if (!TOPSLEUTELS.has(sleutel)) throw new ConfigFout(`onbekende sleutel "${sleutel}"`)
   }
   const { headers, cache } = json
+  const paden = valideerPaden(json.paden)
+  const hostnamen = valideerHostnamen(json.hostnamen, paden)
   if (headers === null || typeof headers !== 'object' || Array.isArray(headers)) throw new ConfigFout('"headers" ontbreekt')
   const namen = Object.keys(headers)
   if (namen.length === 0) throw new ConfigFout('"headers" is leeg')
@@ -94,7 +181,7 @@ export function valideerSecurityHeaders(json) {
   }
 
   // "cache" is optioneel: zonder cacheregels stelt de Pull Zone zelf een korte cachetijd in (docs/hosting/bunny.md §5).
-  if (cache === undefined) return { headers: { ...headers }, cache: [] }
+  if (cache === undefined) return { headers: { ...headers }, cache: [], paden, hostnamen }
   if (!Array.isArray(cache) || cache.length === 0) throw new ConfigFout('"cache" is leeg: laat de sleutel weg als er geen cacheregels zijn')
   cache.forEach((regel, i) => {
     if (regel === null || typeof regel !== 'object') throw new ConfigFout(`cache[${i}]: verwacht een object`)
@@ -107,7 +194,7 @@ export function valideerSecurityHeaders(json) {
   // en die kennen we niet.
   if (cache.at(-1).patroon !== '*') throw new ConfigFout('de laatste cacheregel moet het patroon "*" hebben')
 
-  return { headers: { ...headers }, cache: cache.map((r) => ({ patroon: r.patroon, cacheControl: r.cacheControl })) }
+  return { headers: { ...headers }, cache: cache.map((r) => ({ patroon: r.patroon, cacheControl: r.cacheControl })), paden, hostnamen }
 }
 
 export function laadSecurityHeaders(pad = HEADERS_PAD) {
@@ -190,6 +277,25 @@ export function controleerMetaCsp(html, policy) {
   if (gevonden < 0) fouten.push('de volledige meta-CSP ontbreekt in index.html of wijkt af van hosting/security-headers.json')
   else if (eersteScript >= 0 && gevonden > eersteScript) fouten.push('de meta-CSP staat na het eerste <script>')
   return fouten
+}
+
+/**
+ * Alle index.html-bestanden onder een map, gesorteerd (#108, C2). Waarom elke index.html: shell en
+ * apps delen één origin en dus één opslag; een app zonder tweede laag beschermt de opslag van alle
+ * apps minder (shell.md §8, §10.2 punt 6).
+ */
+export function indexBestanden(map) {
+  const uit = []
+  const loop = (dir) => {
+    for (const naam of readdirSync(dir).sort()) {
+      const volledig = join(dir, naam)
+      const st = statSync(volledig)
+      if (st.isDirectory()) loop(volledig)
+      else if (st.isFile() && naam === 'index.html') uit.push(volledig)
+    }
+  }
+  loop(map)
+  return uit.sort()
 }
 
 /** De Cache-Control voor een pad: de eerste regel waarvan het patroon past. */
@@ -356,6 +462,9 @@ export async function controleerLive(
   if (foutHeaders && !foutPaden.length) throw new ConfigFout('foutHeaders zonder foutpaden doet niets')
   for (const pad of [...paden, ...foutPaden]) {
     if (!pad.startsWith('/')) throw new ConfigFout(`pad moet met / beginnen: ${pad}`)
+    // `//elders.example/` begint ook met / maar is voor new URL een andere host. Dan zou de controle
+    // de headers van die host vergelijken en groen kunnen zijn voor de verkeerde site.
+    if (new URL(pad, url).origin !== url.origin) throw new ConfigFout('pad wijst naar een andere host')
   }
   const fouten = []
   for (const pad of foutPaden) {
@@ -381,7 +490,29 @@ export async function controleerLive(
       fouten.push(`${pad} gaf status ${res.status}`)
       continue
     }
-    const afwijkingen = vergelijkHeaders(config.headers, res.headers, bron)
+    const verwacht = headersVoorPad(config, pad)
+    const afwijkingen = []
+    // fetch voegt een header die twee keer komt samen met ", ". Een CSP bevat zelf nooit een
+    // komma, dus een komma betekent twee Edge Rules op hetzelfde antwoord (#108: regel 1 en regel 8
+    // op /sw.js). De browser past dan beide policies toe, en de worker kan niets meer ophalen.
+    const ontvangenCsp = res.headers.get('content-security-policy')
+    if (ontvangenCsp !== null && ontvangenCsp.includes(',') && !String(verwacht['Content-Security-Policy'] ?? '').includes(',')) {
+      afwijkingen.push('Content-Security-Policy: staat er meer dan één keer (twee Edge Rules op dit pad?)')
+    } else {
+      afwijkingen.push(...vergelijkHeaders(verwacht, res.headers, bron))
+      // #108, review: een pad dat zelf geen eigen CSP heeft (bv. /?x=/sw.js) maar wel de smalle CSP
+      // van een pad uit "paden" krijgt, wijst op een Edge Rule met een patroon in plaats van een
+      // exacte URL. Een eigen melding, omdat de oorzaak dan in Bunny zit en niet in de build: die
+      // pagina mist frame-ancestors en de gewone connect-src van de header.
+      const zuiver = String(pad).split(/[?#]/)[0]
+      if (ontvangenCsp !== null && !Object.prototype.hasOwnProperty.call(config.paden ?? {}, zuiver)) {
+        for (const [eigenPad, blok] of Object.entries(config.paden ?? {})) {
+          if (normaliseer(ontvangenCsp) === normaliseer(blok['Content-Security-Policy'])) {
+            afwijkingen.push(`Content-Security-Policy: kreeg de CSP van ${eigenPad}; de trigger van die Edge Rule is niet exact (bunny.md §2, regel 8)`)
+          }
+        }
+      }
+    }
     // Alleen de naam: de waarde van een cookie of rapportage-eindpunt hoort niet in een CI-log.
     if (streng) for (const naam of verbodenLiveHeaders(res.headers, url.hostname)) afwijkingen.push(`${naam}: verboden header (ADR-0014), zet de Bunny-functie of Edge Rule uit`)
     for (const a of afwijkingen) fouten.push(`${pad} ${a}`)
@@ -440,7 +571,7 @@ export function leesArgumenten(args, cwd = process.cwd()) {
   const controleer = enkel['--controleer']
   const build = enkel['--build']
   if ((controleer === undefined) === (build === undefined)) {
-    throw new ConfigFout('gebruik: [--config bestand.json] [--streng] --controleer https://host [--pad /pad]... of --build dist/index.html')
+    throw new ConfigFout('gebruik: [--config bestand.json] [--streng] --controleer https://host [--pad /pad]... of --build dist (of één index.html)')
   }
   let configPad = HEADERS_PAD
   let bron = 'hosting/security-headers.json'
@@ -475,19 +606,31 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const config = laadSecurityHeaders(a.configPad)
     if (a.modus === 'build') {
       // Vóór de upload: de build moet de meta-CSP als tweede laag hebben (zie metaCsp).
-      let html
+      // Een map: elke index.html eronder (#108, C2). Een bestand: alleen dat bestand.
+      let bestanden
       try {
-        html = readFileSync(a.bestand, 'utf8')
+        bestanden = statSync(a.bestand).isDirectory() ? indexBestanden(a.bestand) : [a.bestand]
       } catch (e) {
         throw new ConfigFout(`kan ${a.bestand} niet lezen (${e?.name ?? 'Error'})`)
       }
-      const fouten = controleerMetaCsp(html, config.headers['Content-Security-Policy'] ?? '')
-      if (fouten.length) {
-        for (const f of fouten) console.error(`security-headers: ${f}`)
-        process.exitCode = 1
-      } else {
-        console.log('security-headers: de build heeft de volledige meta-CSP vóór het eerste script.')
+      // Een scan die niets vindt, lijkt groen maar bewijst niets (bv. een verkeerde map).
+      if (bestanden.length === 0) throw new ConfigFout(`geen index.html gevonden onder ${a.bestand}`)
+      let fout = false
+      for (const bestand of bestanden) {
+        let html
+        try {
+          html = readFileSync(bestand, 'utf8')
+        } catch (e) {
+          throw new ConfigFout(`kan ${bestand} niet lezen (${e?.name ?? 'Error'})`)
+        }
+        const naam = relative(process.cwd(), bestand).split(sep).join('/')
+        for (const f of controleerMetaCsp(html, config.headers['Content-Security-Policy'] ?? '')) {
+          console.error(`security-headers: ${naam}: ${f}`)
+          fout = true
+        }
       }
+      if (fout) process.exitCode = 1
+      else console.log(`security-headers: ${bestanden.length} index.html-bestand(en) met de volledige meta-CSP vóór het eerste script.`)
     } else {
       const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], foutPaden: a.foutPaden, foutSha256: a.foutSha256, foutHeaders: a.foutHeaders, bron: a.bron, streng: a.streng })
       if (fouten.length) {

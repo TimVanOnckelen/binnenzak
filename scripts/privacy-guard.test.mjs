@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   ConfigFout,
+  EIGEN_DISTS,
+  controleerPadCsp,
   formatteer,
   isBronPad,
   isToegestaan,
@@ -324,32 +326,61 @@ describe('run: exitcodes en uitvoer', () => {
     expect(draai({ ...fout, modus: 'dist' }).code).toBe(1)
   })
 
-  // #106: de shell bouwt tot #108 naar apps/shell/dist; de guard moet ook die build zien.
-  it('faalt op een extern domein in apps/shell/dist', () => {
+  // #108 (U7): de shell bouwt naar dist/ en Gezinsplan naar dist/gezinsplan/. Eén scan van dist/
+  // dekt dus alles wat online gaat; een eigen dist per workspace bestaat niet meer.
+  it('EIGEN_DISTS is leeg: alles wat online gaat, staat in dist/', () => {
+    expect(EIGEN_DISTS).toEqual([])
+  })
+
+  it('faalt op een extern domein in dist/gezinsplan/ en in dist/sw.js', () => {
+    const repo = tijdelijkeRepo(
+      { domeinen: [] },
+      { 'dist/index.html': '<p>x</p>', 'dist/gezinsplan/assets/i.js': "fetch('https://evil.org/c')", 'dist/sw.js': "fetch('https://evil.net/x')" },
+    )
+    const r = draai({ ...repo, modus: 'dist' })
+    expect(r.code).toBe(1)
+    expect(r.fout).toMatch(/^dist\/gezinsplan\/assets\/i\.js:1\s+evil\.org$/m)
+    expect(r.fout).toMatch(/^dist\/sw\.js:1\s+evil\.net$/m)
+  })
+
+  it('apps/shell/dist telt niet meer mee (een oude build daar gaat niet online)', () => {
     const repo = tijdelijkeRepo(
       { domeinen: [] },
       { 'dist/a.js': 'x', 'apps/shell/package.json': '{}', 'apps/shell/dist/assets/i.js': "fetch('https://evil.org/c')" },
     )
-    const r = draai({ ...repo, modus: 'dist' })
-    expect(r.code).toBe(1)
-    expect(r.fout).toMatch(/^apps\/shell\/dist\/assets\/i\.js:1\s+evil\.org$/m)
+    expect(draai({ ...repo, modus: 'dist' }).code).toBe(0)
   })
 
-  it('geeft 2 als apps/shell bestaat maar apps/shell/dist niet (vergeten build)', () => {
-    const repo = tijdelijkeRepo({ domeinen: [] }, { 'dist/a.js': 'x', 'apps/shell/package.json': '{}' })
-    const r = draai({ ...repo, modus: 'dist' })
-    expect(r.code).toBe(2)
-    expect(r.fout).toContain('apps/shell/dist/')
+  // ADR-0017: de CSP van /sw.js mag niet ruimer worden dan 'self' en 'none'. Los van
+  // security-headers.mjs gecontroleerd: de guard hangt niet af van code die hij bewaakt.
+  const HEADERS = (paden) => JSON.stringify({ headers: { 'Content-Security-Policy': "default-src 'self'" }, paden })
+
+  it('bron: groen met de smalle CSP voor /sw.js', () => {
+    const repo = tijdelijkeRepo({ domeinen: [] }, { 'hosting/security-headers.json': HEADERS({ '/sw.js': { 'Content-Security-Policy': "default-src 'none'; connect-src 'self'" } }) })
+    expect(controleerPadCsp(repo.root)).toEqual([])
   })
 
-  it('telt een schone apps/shell/dist mee in de gescande bestanden', () => {
-    const repo = tijdelijkeRepo(
-      { domeinen: [] },
-      { 'dist/a.js': 'x', 'apps/shell/package.json': '{}', 'apps/shell/dist/index.html': '<p>x</p>' },
-    )
-    const r = draai({ ...repo, modus: 'dist' })
-    expect(r.code).toBe(0)
-    expect(r.uit).toContain('2 bestanden')
+  it.each([
+    ["connect-src 'self' https://evil.org"],
+    ['connect-src *'],
+    ["connect-src 'self'; script-src 'unsafe-eval'"],
+    ['connect-src data:'],
+    ["connect-src 'self' blob:"],
+  ])('bron: rood als /sw.js "%s" krijgt', (extra) => {
+    const repo = tijdelijkeRepo({ domeinen: [] }, { 'hosting/security-headers.json': HEADERS({ '/sw.js': { 'Content-Security-Policy': `default-src 'none'; ${extra}` } }) })
+    const fouten = controleerPadCsp(repo.root)
+    expect(fouten.length).toBeGreaterThan(0)
+    expect(fouten.join('\n')).toContain('/sw.js')
+  })
+
+  it('bron: rood als de CSP per pad geen tekst is', () => {
+    const repo = tijdelijkeRepo({ domeinen: [] }, { 'hosting/security-headers.json': HEADERS({ '/sw.js': { 'Content-Security-Policy': 42 } }) })
+    expect(controleerPadCsp(repo.root)).not.toEqual([])
+  })
+
+  it('bron: zonder headersbestand niets te controleren (een checkout zonder hosting/)', () => {
+    const repo = tijdelijkeRepo({ domeinen: [] })
+    expect(controleerPadCsp(repo.root)).toEqual([])
   })
 
   it('scant ook tekstbestanden met een andere extensie in dist, maar slaat binaire over', () => {
@@ -401,5 +432,9 @@ describe('integratie: de echte repo', () => {
     expect(bestanden.some((p) => p.startsWith('apps/shell/e2e/'))).toBe(false)
     expect(bestanden.some((p) => /\.test\./.test(p))).toBe(false)
     expect(overtredingen).toEqual([])
+  })
+
+  it('de echte hosting/security-headers.json: de CSP per pad is niet ruimer dan ADR-0017', () => {
+    expect(controleerPadCsp()).toEqual([])
   })
 })

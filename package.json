@@ -9,9 +9,11 @@
   "scripts": {
     "dev": "npm run dev -w @binnenzak/gezinsplan",
     "dev:shell": "npm run dev -w @binnenzak/shell",
+    "prebuild": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "npm run build --workspaces --if-present",
+    "postbuild": "node scripts/maak-sw.mjs dist",
     "lint": "eslint .",
-    "preview": "npm run preview -w @binnenzak/gezinsplan",
+    "preview": "npm run preview -w @binnenzak/shell",
     "test": "vitest run",
     "e2e": "npm run e2e -w @binnenzak/gezinsplan",
     "e2e:shell": "npm run e2e -w @binnenzak/shell",
@@ -20,8 +22,7 @@
     "guard:dist": "node scripts/privacy-guard.mjs --dist",
     "guard:site": "node scripts/site-guard.mjs",
     "headers:controleer": "node scripts/security-headers.mjs --controleer",
-    "headers:build": "node scripts/security-headers.mjs --build dist/index.html",
-    "headers:build:shell": "node scripts/security-headers.mjs --build apps/shell/dist/index.html"
+    "headers:build": "node scripts/security-headers.mjs --build dist"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

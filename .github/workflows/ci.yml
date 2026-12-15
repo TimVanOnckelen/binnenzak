@@ -8,8 +8,9 @@ name: CI
 # - reproduceerbaar: twee builds uit dezelfde commit geven dezelfde bestanden, van de app en van de
 #   site (ADR-0009, ADR-0010).
 # - e2e: de app in Chrome met de echte security-headers; de CSP blokkeert niet-toegelaten
-#   domeinen en breekt export en afdrukken niet (#2). Daarna de shell (#106) en de website met
-#   haar eigen headers (#110).
+#   domeinen en breekt export en afdrukken niet (#2). Daarna de shell (#106), de verhuizing naar
+#   /gezinsplan/ en de service worker (#108) en de website met haar eigen headers (#110).
+# - e2e-webkit: dezelfde e2e van de verhuizing en de shell in WebKit (B-06, B-52, #108).
 #
 # Alle acties staan op een volledige commit-SHA: een tag kan verplaatst worden, een SHA niet.
 # Dependabot houdt de pins up-to-date (.github/dependabot.yml).
@@ -81,12 +82,9 @@ jobs:
         run: npm run guard:dist
 
       - name: Meta-CSP in de build (tweede laag naast de Edge Rules, #2)
+        # Elke index.html in dist/: de launcher en elke app (#108, shell.md §8, C2). Shell en apps
+        # delen één origin en dus één opslag: de tweede laag is overal verplicht.
         run: npm run headers:build
-
-      - name: Meta-CSP in de build van de shell (#106, shell.md §8)
-        # De shell bouwt tot #108 naar apps/shell/dist. Shell en apps delen één origin en dus één
-        # opslag: ook hier is de tweede laag verplicht.
-        run: npm run headers:build:shell
 
       - name: Site-guard (bron, build en headers van binnenzak.be, #110)
         # Geen JavaScript, formulieren, inline stijlen, opslag, analytics of externe bronnen in
@@ -154,16 +152,15 @@ jobs:
         # Bewijst alleen reproduceerbaarheid op dezelfde runner, niet tussen machines.
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          # De app (dist/), de shell (apps/shell/dist/, #106, tot #108) en de publieke website
-          # (apps/site/dist/, #110).
+          # De app (dist/: de launcher, dist/gezinsplan/ en sw.js, #108) en de publieke website
+          # (apps/site/dist/, #110). sw.js bevat een build-ID over de inhoud, geen tijdstip.
           manifest() {
             (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
-            (cd apps/shell/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  shell/#')
             (cd apps/site/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  site/#')
           }
           npm run build
           manifest > "$RUNNER_TEMP/build-1.sha256"
-          rm -rf dist apps/shell/dist apps/site/dist
+          rm -rf dist apps/site/dist
           npm run build
           manifest > "$RUNNER_TEMP/build-2.sha256"
           if ! diff -u "$RUNNER_TEMP/build-1.sha256" "$RUNNER_TEMP/build-2.sha256"; then
@@ -199,9 +196,11 @@ jobs:
         # Geen rapport of traces als artefact: die kunnen schermafdrukken van testplannen bevatten.
         run: npm run e2e
 
-      - name: Shell en launcher (Playwright, tegen vite preview met de echte headers, #106)
+      - name: Shell, verhuizing en service worker (Playwright, tegen vite preview met de echte headers, #106, #108)
         # Tegels, recente documenten, instellingen en Alles wissen; axe, 360 px en tablet; geen
-        # verzoek buiten de origin; een tweede build in de modus gedeeld toestel. WebKit alleen lokaal.
+        # verzoek buiten de origin; een tweede build in de modus gedeeld toestel. Sinds #108 tegen de
+        # samengevoegde dist/: routing (B-50, B-51), de verhuizing van een bestaand plan (V5) en de
+        # service worker (S0 tot S6). WebKit in de job e2e-webkit.
         run: npm run e2e:shell
 
       - name: Website binnenzak.be (Playwright, tegen vite preview met de site-headers, #110)
@@ -209,3 +208,41 @@ jobs:
         # naar de eigen origin, axe in licht en donker, kopstructuur en sprongkoppeling, 360 en
         # 320 px, niets opgeslagen, lettertype van de eigen origin. WebKit (E8) alleen lokaal.
         run: npm run e2e:site
+
+  e2e-webkit:
+    # B-06 en B-52 (#108): de e2e van de verhuizing, de routing, de service worker en de shell, en
+    # de startschermen van Gezinsplan, ook in WebKit (Safari, iPad). WebKit staat niet op de runner:
+    # `npx playwright install webkit` downloadt het van het CDN van Playwright (Microsoft). Dat is
+    # een gedocumenteerde uitzondering in docs/specs/leveranciers.md, alleen in deze job: geen
+    # klantgegevens, versie vast via de Playwright-versie in package-lock.json, nooit in de build.
+    # Bewust zonder --with-deps: dat installeert systeempakketten via apt, en die bron staat niet
+    # in het register. Ontbreken er pakketten op de runner, dan faalt deze job; meld dat aan de PO
+    # in plaats van een workaround te bouwen.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PLAYWRIGHT_WEBKIT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Dependencies installeren
+        # Zonder browserdownload: die gebeurt alleen in de volgende stap, en alleen voor WebKit.
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: WebKit installeren (uitzondering B-52)
+        run: npx playwright install webkit
+
+      - name: Shell, verhuizing en service worker in WebKit
+        run: npm run e2e:shell -- --project=webkit
+
+      - name: Gezinsplan in WebKit
+        run: npm run e2e -- --project=webkit

@@ -7,7 +7,8 @@
 // de CSP in de hosting-headers (#2, B-05).
 //
 //   node scripts/privacy-guard.mjs          bronbestanden (apps/, packages/, services/, docs/*.html)
-//   node scripts/privacy-guard.mjs --dist   build-output (dist/ en apps/shell/dist/), na `npm run build`
+//   node scripts/privacy-guard.mjs          ook: de CSP per pad in hosting/security-headers.json (ADR-0017)
+//   node scripts/privacy-guard.mjs --dist   build-output (dist/, met de shell, dist/gezinsplan/ en sw.js), na `npm run build`
 //
 // Exitcodes: 0 = geen overtredingen, 1 = overtreding(en), 2 = configuratiefout of niets gescand.
 //
@@ -378,11 +379,11 @@ function walk(dir, root, uit) {
 }
 
 /**
- * Workspaces die (nog) naar een eigen dist/ bouwen in plaats van naar dist/ in de root. De shell
- * (#106) bouwt naar apps/shell/dist tot #108 de deploy samenvoegt; dan verhuist ze naar dist/ en
- * valt deze regel weg.
+ * Workspaces die naar een eigen dist/ bouwen in plaats van naar dist/ in de root. Sinds #108 is dat
+ * er geen meer: de shell bouwt naar dist/, Gezinsplan naar dist/gezinsplan/ (U7, shell.md §9.7).
+ * Een app die ooit apart bouwt, komt hier terug, zodat de guard haar build niet mist.
  */
-export const EIGEN_DISTS = ['apps/shell']
+export const EIGEN_DISTS = []
 
 const isMap = (p) => existsSync(p) && statSync(p).isDirectory()
 
@@ -402,6 +403,47 @@ export function distPaden(root = REPO_ROOT) {
     walk(eigen, root, paden)
   }
   return paden.sort()
+}
+
+// Bronnen die een CSP per pad mag noemen (ADR-0017). Zie ook valideerPaden in security-headers.mjs;
+// bewust een tweede, eigen controle: de guard hangt niet af van code die hij bewaakt.
+const PAD_CSP_TOEGELATEN = new Set(["'self'", "'none'"])
+
+/**
+ * Controleert het blok "paden" in hosting/security-headers.json (#108, ADR-0017): de CSP van
+ * /sw.js (en elk ander pad) mag alleen 'self' en 'none' noemen. Waarom in de guard: die CSP geeft de
+ * service worker connect-src 'self'. Een extra bron (een domein, een wildcard, data:, unsafe-*) zou
+ * de worker een weg naar buiten geven, en dat mag alleen via een nieuwe ADR.
+ * Geeft een lijst met fouten; zonder headersbestand (een checkout zonder hosting/) een lege lijst.
+ */
+export function controleerPadCsp(root = REPO_ROOT) {
+  const pad = join(root, 'hosting', 'security-headers.json')
+  if (!existsSync(pad)) return []
+  let json
+  try {
+    json = JSON.parse(readFileSync(pad, 'utf8'))
+  } catch {
+    return ['hosting/security-headers.json is geen geldige JSON']
+  }
+  const fouten = []
+  const paden = json?.paden
+  if (paden === undefined) return []
+  if (paden === null || typeof paden !== 'object' || Array.isArray(paden)) return ['hosting/security-headers.json: "paden" is geen object']
+  for (const [p, blok] of Object.entries(paden)) {
+    const csp = blok?.['Content-Security-Policy']
+    if (typeof csp !== 'string') {
+      fouten.push(`hosting/security-headers.json ${p}: CSP ontbreekt of is geen tekst`)
+      continue
+    }
+    for (const deel of csp.split(';')) {
+      const [directive, ...bronnen] = deel.trim().split(/\s+/).filter(Boolean)
+      if (!directive) continue
+      for (const b of bronnen) {
+        if (!PAD_CSP_TOEGELATEN.has(b)) fouten.push(`hosting/security-headers.json ${p}: ${directive} is ruimer dan 'self' en 'none' (ADR-0017)`)
+      }
+    }
+  }
+  return fouten
 }
 
 function scan(paden, root, allowlist) {
@@ -428,6 +470,14 @@ export function run({
   try {
     const allowlist = laadAllowlist(allowlistPad)
     const { bestanden, overtredingen } = modus === 'dist' ? scanDist(root, allowlist) : scanBronnen(root, allowlist)
+    if (modus === 'bron') {
+      const cspFouten = controleerPadCsp(root)
+      if (cspFouten.length > 0) {
+        for (const regel of cspFouten) fout(regel)
+        fout('privacy-guard: de CSP per pad is ruimer dan ADR-0017 toelaat.')
+        return 1
+      }
+    }
     // Een scan die niets vindt, lijkt groen maar bewijst niets (bv. een verkeerde map).
     if (bestanden.length === 0) {
       fout(`privacy-guard: nul bestanden gescand (${modus}); dat is een configuratiefout`)

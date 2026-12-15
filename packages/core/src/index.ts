@@ -9,7 +9,11 @@ export * from './idleTimer'
 export * from './idleWatch'
 // Het sessiekanaal tussen tabbladen, gedeeld door Gezinsplan en de shell (#106).
 export * from './sessionChannel'
+// De parameter ?sessie= na het einde van een sessie, gedeeld met de launcher (#108, B-51).
+export * from './sessionEnd'
 export * from './wipe'
+// Service worker, alleen in `personal` (#108, ADR-0017, shell.md §7).
+export * from './serviceWorker'
 // Versleuteling (#12, ADR-0004, ADR-0012, spec docs/specs/versleuteling.md).
 export { CryptoError, isCryptoError, requireSubtle, CRYPTO_ERROR_CODES, type CryptoErrorCode } from './crypto/errors'
 export { fromBase64, toBase64, fromBase64Url, toBase64Url } from './crypto/base64'

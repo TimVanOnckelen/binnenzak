@@ -55,7 +55,7 @@ const violations = (page: Page) => page.evaluate(() => window.__violations)
  */
 async function laadTestplan(page: Page) {
   // Zonder plan: een gewone start, geen "Nieuw plan" (dat zou een leeg plan bewaren dat de migratie blokkeert).
-  await page.goto('/')
+  await page.goto('./')
   await page.evaluate(() => {
     const c = document.createElement('canvas')
     c.width = 1600
@@ -93,7 +93,7 @@ async function laadTestplan(page: Page) {
 }
 
 test('het antwoord op / bevat alle security-headers uit hosting/security-headers.json', async ({ page }) => {
-  const res = await page.goto('/')
+  const res = await page.goto('./')
   const ontvangen = res!.headers()
   for (const [naam, waarde] of Object.entries(headers)) {
     expect(ontvangen[naam.toLowerCase()], naam).toBe(waarde)
@@ -182,7 +182,8 @@ test('een inline stijl via <style> wordt geblokkeerd (style-src)', async ({ page
  */
 async function zonderCspHeader(page: Page) {
   await page.route(
-    (url) => url.pathname === '/' || url.pathname === '/index.html',
+    // #108: Gezinsplan staat op /gezinsplan/ (shell.md §1.1).
+    (url) => url.pathname === '/gezinsplan/' || url.pathname === '/gezinsplan/index.html',
     async (route) => {
       const response = await route.fetch()
       const kopteksten = { ...response.headers() }
@@ -201,7 +202,7 @@ test('de build bevat de volledige CSP als meta-tag, gelijk aan de header zonder 
 test('zonder CSP-header (vergeten Edge Rule) blokkeert de meta-CSP nog altijd fetch en sendBeacon naar een niet-toegelaten domein', async ({ page }) => {
   await zonderCspHeader(page)
   const teller = await telExterneRequests(page)
-  const res = await page.goto('/')
+  const res = await page.goto('./')
   expect(res!.headers()['content-security-policy']).toBeUndefined()
   const resultaat = await page.evaluate(async () => {
     navigator.sendBeacon('https://beacon.geblokkeerd.example/b', 'inhoud')

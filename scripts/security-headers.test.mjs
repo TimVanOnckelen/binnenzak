@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
@@ -12,6 +13,9 @@ import {
   cacheControlVoor,
   controleerLive,
   controleerMetaCsp,
+  edgeRuleUrls,
+  headersVoorPad,
+  indexBestanden,
   laadSecurityHeaders,
   leesArgumenten,
   metaCsp,
@@ -438,6 +442,11 @@ describe('leesArgumenten (--config, #110)', () => {
     expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false, foutPaden: [], foutHeaders: false })
   })
 
+  it('aanvaardt een pad met een querystring (controle-live: /?x=/sw.js, #108)', () => {
+    const a = leesArgumenten(['--controleer', 'https://x.example', '--pad', '/?x=/sw.js', '--pad', '/gezinsplan/?x=/sw.js'], ROOT)
+    expect(a.paden).toEqual(['/?x=/sw.js', '/gezinsplan/?x=/sw.js'])
+  })
+
   it('met --config: het opgegeven bestand, relatief tegenover de werkmap', () => {
     const a = leesArgumenten(['--config', 'hosting/site-security-headers.json', '--controleer', 'https://x.example'], ROOT)
     expect(a.configPad).toBe(join(ROOT, 'hosting', 'site-security-headers.json'))
@@ -520,5 +529,239 @@ describe('leesArgumenten (--config, #110)', () => {
     }
     expect(status).toBe(2)
     expect(stderr).toMatch(/configuratiefout/)
+  })
+})
+
+// #108, ADR-0017: alleen /sw.js krijgt een eigen, smalle CSP. Dat staat in hetzelfde bestand
+// (blok "paden"), zodat hosting/security-headers.json de enige bron blijft.
+describe('paden: headers per pad (#108, ADR-0017)', () => {
+  const SMAL = "default-src 'none'; connect-src 'self'"
+  const metPaden = (paden) => ({ ...GELDIG, paden, hostnamen: ['app.binnenzak.example'] })
+
+  it('aanvaardt een exact pad met alleen een eigen CSP', () => {
+    const config = valideerSecurityHeaders(metPaden({ '/sw.js': { 'Content-Security-Policy': SMAL } }))
+    expect(config.paden).toEqual({ '/sw.js': { 'Content-Security-Policy': SMAL } })
+  })
+
+  it('zonder "paden" is het een leeg object, zoals voorheen', () => {
+    expect(valideerSecurityHeaders(GELDIG).paden).toEqual({})
+  })
+
+  it.each([
+    ['een patroon met *', { '/sw*': { 'Content-Security-Policy': SMAL } }],
+    ['een pad zonder /', { 'sw.js': { 'Content-Security-Policy': SMAL } }],
+    ['een pad met ..', { '/../sw.js': { 'Content-Security-Policy': SMAL } }],
+    ['een pad met een querystring', { '/sw.js?x=1': { 'Content-Security-Policy': SMAL } }],
+    ['een andere header dan de CSP', { '/sw.js': { 'X-Frame-Options': 'SAMEORIGIN' } }],
+    ['een extra header naast de CSP', { '/sw.js': { 'Content-Security-Policy': SMAL, 'Referrer-Policy': 'origin' } }],
+    ['een leeg blok voor een pad', { '/sw.js': {} }],
+    ['een regeleinde in de waarde', { '/sw.js': { 'Content-Security-Policy': `${SMAL}\nSet-Cookie: a=b` } }],
+    ['een externe bron', { '/sw.js': { 'Content-Security-Policy': "default-src 'none'; connect-src 'self' https://elders.example" } }],
+    ["'unsafe-eval'", { '/sw.js': { 'Content-Security-Policy': "default-src 'none'; connect-src 'self'; script-src 'unsafe-eval'" } }],
+    ['een wildcard', { '/sw.js': { 'Content-Security-Policy': "default-src 'none'; connect-src *" } }],
+    ['geen connect-src', { '/sw.js': { 'Content-Security-Policy': "default-src 'none'" } }],
+    ['geen default-src', { '/sw.js': { 'Content-Security-Policy': "connect-src 'self'" } }],
+    ['een lijst in plaats van een object', []],
+  ])('weigert %s', (_naam, paden) => {
+    expect(() => valideerSecurityHeaders(metPaden(paden))).toThrow(ConfigFout)
+  })
+
+  it('headersVoorPad: de gewone headers, met de CSP van het pad als die er is', () => {
+    const config = valideerSecurityHeaders(metPaden({ '/sw.js': { 'Content-Security-Policy': SMAL } }))
+    expect(headersVoorPad(config, '/sw.js')).toEqual({ ...GELDIG.headers, 'Content-Security-Policy': SMAL })
+    expect(headersVoorPad(config, '/')).toEqual(GELDIG.headers)
+    // Exact pad: geen prefix, en de querystring telt niet.
+    expect(headersVoorPad(config, '/sw.js.map')).toEqual(GELDIG.headers)
+    expect(headersVoorPad(config, '/sw.js?v=2')['Content-Security-Policy']).toBe(SMAL)
+    expect(headersVoorPad(config, '/gezinsplan/sw.js')).toEqual(GELDIG.headers)
+  })
+
+  // #108, review: de Edge Rules triggeren op exacte URL's per hostnaam, dus de lijst hostnamen is
+  // onbetrouwbare invoer die letterlijk in Bunny belandt. Een wildcard of een poort zou van de
+  // exacte URL opnieuw een patroon maken.
+  describe('hostnamen', () => {
+    const SW = { '/sw.js': { 'Content-Security-Policy': SMAL } }
+
+    it('aanvaardt een lijst hostnamen en geeft per hostnaam de exacte URL van het pad', () => {
+      const config = valideerSecurityHeaders({ ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example', 'zone.b-cdn.example'] })
+      expect(config.hostnamen).toEqual(['app.binnenzak.example', 'zone.b-cdn.example'])
+      expect(edgeRuleUrls(config, '/sw.js')).toEqual(['https://app.binnenzak.example/sw.js', 'https://zone.b-cdn.example/sw.js'])
+    })
+
+    it('zonder paden mag hostnamen ontbreken (de site heeft geen headers per pad)', () => {
+      expect(valideerSecurityHeaders(GELDIG).hostnamen).toEqual([])
+    })
+
+    it('edgeRuleUrls weigert een pad zonder eigen headers', () => {
+      const config = valideerSecurityHeaders({ ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example'] })
+      expect(() => edgeRuleUrls(config, '/')).toThrow(ConfigFout)
+      expect(() => edgeRuleUrls(config, '/sw.js?x=1')).toThrow(ConfigFout)
+    })
+
+    it.each([
+      ['paden zonder hostnamen', { ...GELDIG, paden: SW }],
+      ['een lege lijst', { ...GELDIG, paden: SW, hostnamen: [] }],
+      ['een object in plaats van een lijst', { ...GELDIG, paden: SW, hostnamen: { a: 'app.binnenzak.example' } }],
+      ['een wildcard', { ...GELDIG, paden: SW, hostnamen: ['*.binnenzak.example'] }],
+      ['een ster alleen', { ...GELDIG, paden: SW, hostnamen: ['*'] }],
+      ['een poort', { ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example:443'] }],
+      ['een schema', { ...GELDIG, paden: SW, hostnamen: ['https://app.binnenzak.example'] }],
+      ['een pad', { ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example/sw.js'] }],
+      ['hoofdletters', { ...GELDIG, paden: SW, hostnamen: ['App.binnenzak.example'] }],
+      ['één label', { ...GELDIG, paden: SW, hostnamen: ['localhost'] }],
+      ['een lege string', { ...GELDIG, paden: SW, hostnamen: [''] }],
+      ['een getal', { ...GELDIG, paden: SW, hostnamen: [1] }],
+      ['een regeleinde', { ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example\nx.example'] }],
+      ['een dubbele hostnaam', { ...GELDIG, paden: SW, hostnamen: ['app.binnenzak.example', 'app.binnenzak.example'] }],
+    ])('weigert %s', (_naam, json) => {
+      expect(() => valideerSecurityHeaders(json)).toThrow(ConfigFout)
+    })
+
+    it('het echte bestand noemt precies de twee hostnamen van de Pull Zone', () => {
+      const config = laadSecurityHeaders()
+      expect(config.hostnamen).toEqual(['app.binnenzak.be', 'binnenzak.b-cdn.net'])
+      expect(edgeRuleUrls(config, '/sw.js')).toEqual(['https://app.binnenzak.be/sw.js', 'https://binnenzak.b-cdn.net/sw.js'])
+    })
+  })
+
+  it('het echte bestand geeft /sw.js de smalle CSP uit ADR-0017, en de pagina\'s de gewone', () => {
+    const config = laadSecurityHeaders()
+    expect(headersVoorPad(config, '/sw.js')['Content-Security-Policy']).toBe(SMAL)
+    expect(headersVoorPad(config, '/gezinsplan/')['Content-Security-Policy']).toBe(config.headers['Content-Security-Policy'])
+    expect(Object.keys(config.paden)).toEqual(['/sw.js'])
+  })
+
+  describe('controleerLive met paden', () => {
+    const config = valideerSecurityHeaders(metPaden({ '/sw.js': { 'Content-Security-Policy': SMAL } }))
+    const antwoord = (pad, extra = (h) => h) => {
+      const h = new Headers({ ...headersVoorPad(config, pad), 'Cache-Control': cacheControlVoor(pad, config.cache) })
+      return new Response('', { status: 200, headers: extra(h) })
+    }
+
+    it('groen: /sw.js met de smalle CSP, / met de gewone', async () => {
+      const fetchStub = async (url) => antwoord(new URL(url).pathname)
+      expect(await controleerLive('https://app.binnenzak.example', { config, paden: ['/', '/sw.js'], fetch: fetchStub })).toEqual([])
+    })
+
+    it('rood: /sw.js met de gewone CSP (de Edge Rule voor /sw.js ontbreekt)', async () => {
+      const fetchStub = async (url) => antwoord(new URL(url).pathname === '/sw.js' ? '/' : '/')
+      const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/sw.js'], fetch: fetchStub })
+      expect(fouten.join('\n')).toMatch(/\/sw\.js Content-Security-Policy: wijkt af/)
+    })
+
+    // Bootst de Edge Rules van Bunny na: regel 8 geeft de smalle CSP als de trigger de volledige URL
+    // (met querystring) raakt; regel 1 geeft anders de gewone. Zo toont de test het verschil tussen
+    // een patroon (*/sw.js) en de exacte URL's uit bunny.md §2.
+    const bunny = (regel8) => async (url) => {
+      const pad = new URL(url).pathname + new URL(url).search
+      const csp = regel8(url) ? SMAL : GELDIG.headers['Content-Security-Policy']
+      return new Response('', { status: 200, headers: { ...GELDIG.headers, 'Content-Security-Policy': csp, 'Cache-Control': cacheControlVoor(pad, config.cache) } })
+    }
+    const LOKPADEN = ['/?x=/sw.js', '/gezinsplan/?x=/sw.js']
+
+    it('groen: regel 8 met exacte URL\'s geeft /?x=/sw.js en /gezinsplan/?x=/sw.js de gewone CSP', async () => {
+      const exact = (url) => edgeRuleUrls(config, '/sw.js').includes(url)
+      expect(await controleerLive('https://app.binnenzak.example', { config, paden: ['/sw.js', ...LOKPADEN], fetch: bunny(exact) })).toEqual([])
+    })
+
+    it.each(LOKPADEN)('rood: regel 8 met het patroon */sw.js geeft %s de smalle CSP, met een eigen melding', async (lokpad) => {
+      const patroon = (url) => url.endsWith('/sw.js')
+      const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/sw.js', lokpad], fetch: bunny(patroon) })
+      const tekst = fouten.join('\n')
+      expect(tekst).toContain(`${lokpad} Content-Security-Policy: wijkt af`)
+      expect(tekst).toContain(`${lokpad} Content-Security-Policy: kreeg de CSP van /sw.js; de trigger van die Edge Rule is niet exact`)
+      // /sw.js zelf is wel juist: de fout zit alleen in het te brede patroon.
+      expect(fouten.some((f) => f.startsWith('/sw.js '))).toBe(false)
+    })
+
+    it('geen eigen melding als een pagina een andere, foute CSP krijgt (alleen "wijkt af")', async () => {
+      const fetchStub = async () => new Response('', { status: 200, headers: { ...GELDIG.headers, 'Content-Security-Policy': "default-src 'none'" } })
+      const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/?x=/sw.js'], fetch: fetchStub })
+      expect(fouten.join('\n')).toMatch(/wijkt af/)
+      expect(fouten.join('\n')).not.toMatch(/kreeg de CSP van/)
+    })
+
+    it.each(['//elders.example/', '/\\elders.example/'])('weigert een pad dat naar een andere host wijst (%s)', async (pad) => {
+      const fetchStub = async () => {
+        throw new Error('mag niet opgehaald worden')
+      }
+      await expect(controleerLive('https://app.binnenzak.example', { config, paden: [pad], fetch: fetchStub })).rejects.toThrow(ConfigFout)
+    })
+
+    it('rood: /sw.js met twee CSP-headers (regel 1 geldt er ook), met een eigen melding', async () => {
+      const fetchStub = async (url) =>
+        antwoord(new URL(url).pathname, (h) => {
+          h.append('Content-Security-Policy', GELDIG.headers['Content-Security-Policy'])
+          return h
+        })
+      const fouten = await controleerLive('https://app.binnenzak.example', { config, paden: ['/sw.js'], fetch: fetchStub })
+      expect(fouten.join('\n')).toMatch(/\/sw\.js Content-Security-Policy: staat er meer dan één keer/)
+    })
+  })
+})
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+// C2 (shell.md §9.5): elke index.html in dist/ moet de meta-CSP hebben, niet alleen de root.
+describe('--build op een map (#108, C2)', () => {
+  const policy = laadSecurityHeaders().headers['Content-Security-Policy']
+  const goed = `<!doctype html><html><head><meta charset="UTF-8" /><meta http-equiv="Content-Security-Policy" content="${metaCsp(policy).replaceAll("'", '&#39;')}" /><script type="module" src="/a.js"></script></head></html>`
+  const fout = '<!doctype html><html><head><meta charset="UTF-8" /><script type="module" src="/a.js"></script></head></html>'
+
+  function maakDist(bestanden) {
+    const dir = mkdtempSync(join(tmpdir(), 'binnenzak-build-'))
+    for (const [pad, inhoud] of Object.entries(bestanden)) {
+      mkdirSync(dirname(join(dir, pad)), { recursive: true })
+      writeFileSync(join(dir, pad), inhoud)
+    }
+    return dir
+  }
+  const draai = (dir) => {
+    try {
+      const stdout = execFileSync(process.execPath, [join(ROOT, 'scripts', 'security-headers.mjs'), '--build', dir], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+      return { status: 0, uit: stdout }
+    } catch (e) {
+      return { status: e.status, uit: String(e.stderr) }
+    }
+  }
+
+  it('indexBestanden vindt elke index.html, gesorteerd', () => {
+    const dir = maakDist({ 'index.html': goed, 'gezinsplan/index.html': goed, 'gezinsplan/assets/a.js': '' })
+    try {
+      expect(indexBestanden(dir).map((p) => p.slice(dir.length + 1).split(sep).join('/'))).toEqual(['gezinsplan/index.html', 'index.html'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('groen als elke index.html de meta-CSP heeft', () => {
+    const dir = maakDist({ 'index.html': goed, 'gezinsplan/index.html': goed })
+    try {
+      const r = draai(dir)
+      expect(r.status).toBe(0)
+      expect(r.uit).toMatch(/2 index\.html/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rood als één index.html (die van een app) de meta-CSP mist, met het pad in de melding', () => {
+    const dir = maakDist({ 'index.html': goed, 'gezinsplan/index.html': fout })
+    try {
+      const r = draai(dir)
+      expect(r.status).toBe(1)
+      expect(r.uit).toMatch(/gezinsplan\/index\.html/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('configuratiefout als de map geen enkele index.html bevat (een lege scan bewijst niets)', () => {
+    const dir = maakDist({ 'assets/a.js': '' })
+    try {
+      expect(draai(dir).status).toBe(2)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

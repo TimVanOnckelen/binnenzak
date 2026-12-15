@@ -8,6 +8,7 @@ import {
   LICENSE_SHARED_KEY,
   readBuildPolicy,
   readLicenseShared,
+  lopendeWorkerRegistratie,
   wipeOrigin,
   type DeviceMode,
   type DevicePolicy,
@@ -84,6 +85,11 @@ export function shellWipeDeps(withSession: boolean): WipeDeps {
     localStorage: () => window.localStorage,
     sessionStorage: withSession ? () => window.sessionStorage : undefined,
     caches: safe(() => window.caches),
+    // De service worker hoort bij "alles van deze origin" (#108, shell.md §2.5, §7.4).
+    serviceWorker: safe(() => navigator.serviceWorker),
+    // Eerst een registratie afwachten die in deze pagina nog loopt (review #108): die zou het
+    // wissen anders ontglippen.
+    wachtOpWorker: lopendeWorkerRegistratie,
   }
 }
 

@@ -17,14 +17,14 @@ Een upload naar de Storage Zone staat meteen publiek op `https://binnenzak.b-cdn
 **Poort 1: vóór de eerste upload.** De deploy uploadt niets zolang de repo-variabele `BUNNY_LIVEGANG_KLAAR` niet exact `ja` is (`deploy.yml`, job `build-and-deploy`; `src/deployWorkflow.test.ts` bewaakt dat). Een merge op `main` geeft dan alleen een waarschuwing in de job `poort-livegang`. Zet de variabele pas als **alles** hieronder afgevinkt is, met datum en initialen in de PR of het issue:
 
 - [ ] Environment `production` bestaat, is beperkt tot de branch `main` en bevat het secret `BUNNY_STORAGE_PASSWORD` als environment-secret (§4).
-- [ ] Edge Rules 1 tot en met 7 aangemaakt (§2), met de actie *Set Response Header*, en de cachetijd van de Pull Zone op 5 minuten (§2, Cache).
+- [ ] Edge Rules 1 tot en met 7 aangemaakt (§2), met de actie *Set Response Header*, en de cachetijd van de Pull Zone op 5 minuten (§2, Cache). Sinds #108 ook regel 8 en de uitzondering op regel 1 (zie [Livegang van #108](#livegang-van-108-vóór-de-merge)).
 - [ ] Routingfilter alleen EU/EER, met screenshot (§3).
 - [ ] Logging **uit** (niet *geanonimiseerd*) en permanente logopslag uit, met screenshot (§3, §6).
 - [ ] Daarna: repo-variabele `BUNNY_LIVEGANG_KLAAR` = `ja` (§4), en *Run workflow* op `main`.
 
 **Poort 2: vóór de CNAME van `app.binnenzak.be` naar Bunny.**
 
-- [ ] Na de eerste upload is `npm run headers:controleer -- https://binnenzak.b-cdn.net --pad /vite.svg` groen.
+- [ ] Na de eerste upload is `npm run headers:controleer -- https://binnenzak.b-cdn.net --pad /gezinsplan/ --pad /sw.js` groen.
 - [ ] Na de CNAME en SSL: zet de repo-variabele `APP_URL` op `https://app.binnenzak.be`. Tot dan controleert de job `controle-live` het Bunny-domein `https://binnenzak.b-cdn.net`.
 
 Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert de routingfilter, zet `BUNNY_LIVEGANG_KLAAR` dan meteen terug op `nee`. Dat stopt nieuwe uploads; wat al online staat, blijft staan tot de instelling hersteld is.
@@ -35,6 +35,61 @@ Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert
 - [ ] Vercel volledig uitgefaseerd volgens §8, uiterlijk op **2026-12-31**.
 
 **Geen voorwaarde voor #2** (besluit PO, 2026-12-14): het schriftelijke antwoord van Bunny op Q-03 vraag 4 (operationele logs, bewaartermijn, locatie). De app levert alleen code, en met de logging uit en een routingfilter op de EU blijft het risico klein. Het antwoord is wel een voorwaarde voor de DPIA ([#32](https://github.com/TimVanOnckelen/binnenzak/issues/32)) en voor de licentie-API. De ⏳ in §6 blijven daarom staan tot het antwoord er is.
+
+## Livegang van #108 (vóór de merge)
+
+Een merge van PR #142 gaat meteen live (`BUNNY_LIVEGANG_KLAAR` = `ja`). De PO zet alles hieronder in *Pull Zone `binnenzak`* klaar en vinkt het af in de PR, met datum en initialen. Pas daarna wordt er gemerged. Regels 1, 8 en 9 hebben vóór de merge geen effect op de huidige site: `/sw.js` en `/gezinsplan/` bestaan nog niet. Waarden letterlijk uit §2; actie *Set Response Header*, niet *Add Request Header*.
+
+**Edge Rules**
+
+- [ ] **Regel 1, CSP.** *Trigger matching type* **Match All**. Trigger 1: *Request URL*, *Match Any*, `*`. Trigger 2: *Request URL*, *Match None*, exact `https://app.binnenzak.be/sw.js` en `https://binnenzak.b-cdn.net/sw.js`. Header `Content-Security-Policy` = de gewone CSP uit §2, regel 1.
+- [ ] **Regels 2 tot en met 7** ongewijzigd, trigger `*` (HSTS, `nosniff`, `DENY`, `no-referrer`, Permissions-Policy, COOP).
+- [ ] **Regel 8, CSP van de service worker.** *Request URL*, *Match Any*, exact `https://app.binnenzak.be/sw.js` en `https://binnenzak.b-cdn.net/sw.js`. Header `Content-Security-Policy` = `default-src 'none'; connect-src 'self'`.
+- [ ] Nergens een patroon met een ster vóór `/sw.js` (regels 1 en 8): dat zou ook `/?x=/sw.js` raken.
+- [ ] Geen andere regel en geen Bunny-optie die `Content-Security-Policy` zet: op `/sw.js` mag er precies één CSP-header zijn.
+- [ ] **Regel 9 (optioneel), `/gezinsplan` zonder slash.** *Request URL*, *Match Any*, exact `https://app.binnenzak.be/gezinsplan` en `https://binnenzak.b-cdn.net/gezinsplan`. Actie **Redirect**, **301**, vast doel `https://app.binnenzak.be/gezinsplan/`. Of bewust weggelaten (dan 404).
+- [ ] **Geen** Edge Rule voor `?sessie=` (B-51) en geen regel die `/` of de querystring herschrijft of doorstuurt: de launcher stuurt `/?sessie=beeindigd`, `tabblad` en `gedeeld` zelf door naar `/gezinsplan/?sessie=…`.
+
+**Pull Zone**
+
+- [ ] `/gezinsplan/` levert het bestand `gezinsplan/index.html` (index-bestand voor een map). ⏳ Pas zeker na de deploy (stap 1 hieronder). Lukt het niet, revert dan de PR (§7).
+- [ ] Geen SPA-fallback (B-50): geen foutpagina- of 404-instelling die `index.html` teruggeeft. Een onbekend pad geeft 404.
+- [ ] HSTS-optie van Bunny **uit**, Bunny Optimizer **uit**, CORS-headers **uit**, cachetijd **5 minuten** (§2).
+
+**Vóór de merge al te controleren, op de huidige site**
+
+```
+B=https://binnenzak.b-cdn.net
+curl -s -o /dev/null -D - "$B/?x=/sw.js" | grep -i '^content-security-policy:'   # één regel, de gewone CSP (default-src 'self'; …)
+curl -s -o /dev/null -w '%{http_code}\n' --max-redirs 0 "$B/bestaat-niet-$RANDOM"  # 404
+```
+
+**Na de merge** (de job `controle-live` doet stappen 1 tot 4 en 6 zelf; met `B=https://app.binnenzak.be` zodra de CNAME er is)
+
+- [ ] De job `controle-live` van de deploy is groen.
+- [ ] Manueel nagekeken:
+
+```
+B=https://binnenzak.b-cdn.net
+# 1. /gezinsplan/ levert gezinsplan/index.html
+curl -s -o /dev/null -w '%{http_code}\n' "$B/gezinsplan/"                          # 200
+curl -s --proto '=https' "$B/gezinsplan/index.html" | sha256sum                    # = gezinsplan-sha256 van de deployjob
+# 2. /sw.js: precies één CSP-header, de smalle
+curl -s -o /dev/null -D - "$B/sw.js" | grep -i '^content-security-policy:'         # één regel: default-src 'none'; connect-src 'self'
+# 3. een pagina met /sw.js in de querystring krijgt de gewone CSP
+curl -s -o /dev/null -D - "$B/?x=/sw.js" | grep -i '^content-security-policy:'
+curl -s -o /dev/null -D - "$B/gezinsplan/?x=/sw.js" | grep -i '^content-security-policy:'
+# 4. geen SPA-fallback (B-50)
+curl -s -o /dev/null -w '%{http_code}\n' --max-redirs 0 "$B/gezinsplan/bestaat-niet-$RANDOM"   # 404
+# 5. ?sessie=: geen redirect op de server (B-51); de launcher stuurt door in de browser
+curl -s -o /dev/null -w '%{http_code}\n' --max-redirs 0 "$B/?sessie=beeindigd"       # 200
+# 6. alle headers in één keer, zoals controle-live
+npm run headers:controleer -- "$B" --pad /gezinsplan/ --pad /gezinsplan/index.html --pad /gezinsplan/favicon.svg --pad /sw.js --pad '/?x=/sw.js' --pad '/gezinsplan/?x=/sw.js'
+```
+
+- [ ] In de browser: `$B/?sessie=beeindigd` komt uit op `/gezinsplan/?sessie=beeindigd`; `$B/?sessie=https://evil.example` blijft op de launcher.
+
+Faalt stap 2 of 3, pas dan meteen regel 1 of 8 aan. De worker faalt veilig (geen cache), en de meta-CSP en `X-Frame-Options` blijven gelden, maar een pagina met de smalle CSP mist `frame-ancestors`. Faalt stap 1, dan is Gezinsplan niet bereikbaar via de tegel: revert de PR (§7); er gaan geen plannen verloren.
 
 ## 1. Opzet
 
@@ -54,13 +109,23 @@ Geen Bunny DNS: de DNS blijft bij Vimexx (register).
 
 De headers worden niet via de API gezet: dat vraagt een account-API-sleutel, en die mag niet in CI (register, "Toegang vanuit CI"). Maak de regels daarom manueel aan in *Pull Zone `binnenzak` → Edge Rules → Add Edge Rule*. Kopieer elke waarde **letterlijk** uit de codeblokken (geen regeleinden, geen extra spaties).
 
-Laat *Trigger matching type* op **Match Any** staan, behalve waar anders vermeld.
+Laat *Trigger matching type* op **Match Any** staan, behalve waar anders vermeld (regel 1, sinds #108).
 
 > ⚠️ **Kies als actie *Set Response Header*, niet *Add Request Header*.** De interface toont *Origin → Add Request Header* bovenaan. Die voegt de header toe aan het verzoek naar de Storage Zone, niet aan het antwoord voor de bezoeker. Dan ontbreken alle headers live (zo gebeurd op 2026-12-14). Je mag de 7 headers als 7 acties in één regel zetten.
 
 ### Security-headers (gelden voor elk antwoord)
 
-Trigger voor regels 1 tot en met 7: **Request URL** met patroon `*`.
+Trigger voor regels 2 tot en met 7: **Request URL** met patroon `*`.
+
+Regel 1 (de CSP) geldt sinds #108 voor elk antwoord **behalve `/sw.js`**: dat bestand krijgt zijn eigen CSP uit regel 8. Zo komt er nooit een tweede CSP-header op `/sw.js` (twee CSP-headers gelden allebei, en dan kan de service worker niets ophalen). Triggers van regel 1:
+
+- *Trigger matching type*: **Match All**;
+- trigger 1: **Request URL**, *Match Any*, patroon `*`;
+- trigger 2: **Request URL**, *Match None*, exact deze twee URL's (geen `*`):
+  - `https://app.binnenzak.be/sw.js`
+  - `https://binnenzak.b-cdn.net/sw.js`
+
+**Exacte URL's, nooit een patroon als `*/sw.js`.** Waarom: neemt *Request URL* de querystring mee, dan raakt `*/sw.js` ook `/?x=/sw.js` of `/gezinsplan/?x=/sw.js`. Die pagina krijgt dan de smalle CSP van de worker in plaats van de gewone, zonder `frame-ancestors` en zonder de `connect-src` van de header. Eén URL per hostnaam van de Pull Zone: die staan in `hostnamen` in [`hosting/security-headers.json`](../../hosting/security-headers.json), en `securityHeaders.test.ts` faalt als deze lijst ervan afwijkt. Krijgt de Pull Zone een extra hostnaam, voeg die dan eerst daar toe en daarna als trigger in regels 1, 8 en 9.
 
 1. **CSP**. Actie *Set Response Header*, naam `Content-Security-Policy`, waarde:
    ```
@@ -90,6 +155,21 @@ Trigger voor regels 1 tot en met 7: **Request URL** met patroon `*`.
    ```
    same-origin
    ```
+
+### Service worker en verhuizing naar `/gezinsplan/` (#108, ADR-0017)
+
+De CSP per pad staat in het blok `paden` van [`hosting/security-headers.json`](../../hosting/security-headers.json); dat bestand blijft de enige bron. `controle-live` controleert dat `/sw.js` precies één CSP-header heeft, met deze waarde, en dat `/?x=/sw.js` en `/gezinsplan/?x=/sw.js` de gewone CSP van regel 1 krijgen en niet die van regel 8.
+
+8. **CSP van de service worker**. Trigger **Request URL**, *Match Any*, exact dezelfde twee URL's als de uitzondering op regel 1: `https://app.binnenzak.be/sw.js` en `https://binnenzak.b-cdn.net/sw.js` (geen `*`). Actie *Set Response Header*, naam `Content-Security-Policy`, waarde:
+   ```
+   default-src 'none'; connect-src 'self'
+   ```
+   Waarom: een service worker krijgt de CSP van zijn eigen antwoord. Met de CSP van de pagina's (zonder `'self'` in `connect-src`) kan hij zijn eigen bestanden niet cachen (spike S0, `shell.md` §11). De pagina's houden hun CSP. Ontbreekt deze regel, dan faalt de worker veilig: geen cache, geen offline, geen verzoek naar buiten (`shell.md` §7.3).
+9. **Optioneel: `/gezinsplan` zonder slash**. Trigger **Request URL**, *Match Any*, exact `https://app.binnenzak.be/gezinsplan` en `https://binnenzak.b-cdn.net/gezinsplan`. Actie **Redirect**, status **301**, vast doel `https://app.binnenzak.be/gezinsplan/` (geen variabel deel, geen pad of querystring uit het verzoek: zo kan de regel nooit een open redirect worden). Lukt een 301 niet, laat de regel dan weg: een 404 is aanvaardbaar, geen enkele bestaande link gebruikt die vorm (`shell.md` §1.2).
+
+Geen Edge Rule voor de oude links `/?sessie=…`: de launcher stuurt die zelf door (B-51, `shell.md` §1.3).
+
+Wat vóór de merge van #108 in Bunny moet staan, en hoe je het nakijkt: zie [Livegang van #108](#livegang-van-108-vóór-de-merge).
 
 ### Cache (instelling van de Pull Zone, geen Edge Rules)
 
@@ -145,10 +225,12 @@ De secrets `VERCEL_*` verdwijnen met de uitfasering van Vercel (§8).
 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml), bij elke push op `main` en manueel (*workflow_dispatch*, alleen op `main`; een andere branch of tag wordt overgeslagen), en alleen als `BUNNY_LIVEGANG_KLAAR` = `ja` (§0, poort 1). Anders draait alleen de job `poort-livegang`, die een waarschuwing geeft en niets uploadt:
 
 1. Dezelfde controles als CI: audit, lint, tests, privacy-guard op de bron, de CSP-test in Chrome (Playwright), build, privacy-guard op de build, en de meta-CSP in de build (`npm run headers:build`).
-2. Upload met `curl` naar de Storage API (`PUT https://storage.bunnycdn.com/binnenzak/<pad>`), met de SHA-256 in de header `Checksum`. Eerst alle bestanden behalve `index.html`, daarna `index.html`. Zo verwijst de live index nooit naar assets die er nog niet staan.
+2. Upload met `curl` naar de Storage API (`PUT https://storage.bunnycdn.com/binnenzak/<pad>`), met de SHA-256 in de header `Checksum`. Volgorde (#108): eerst alles behalve `sw.js` en de HTML, dan `sw.js`, dan `gezinsplan/index.html`, en `index.html` als laatste. Zo verwijst een live pagina nooit naar assets die er nog niet staan, en vindt een nieuwe service worker bij zijn installatie al zijn bestanden. Een ander HTML-bestand in `dist/` stopt de upload.
 3. Oude gehashte bestanden in `/assets/` blijven staan, voor wie nog een oudere `index.html` in de cache heeft. De Storage Zone groeit dus langzaam; opruimen kan manueel.
 4. Geen purge van de CDN-cache: daarvoor is een account-API-sleutel nodig. De cachetijd van de Pull Zone is 5 minuten (§2, Cache), dus een nieuwe `index.html` is na hoogstens ±5 minuten live. De stap *De live index.html is de nieuwe* in `controle-live` wacht tot 10 minuten.
-5. Job `controle-live`: wacht tot `https://app.binnenzak.be/index.html` gelijk is aan de build, en vergelijkt dan de headers van `/`, `/index.html`, een bestand in `/assets/` en `/vite.svg` met `hosting/security-headers.json` (`npm run headers:controleer -- https://app.binnenzak.be`). Een verschil maakt de job rood. Zolang het domein nog niet naar Bunny wijst, is deze job rood; de upload zelf is dan wel gelukt.
+5. Job `controle-live`: wacht tot `index.html` én `gezinsplan/index.html` live gelijk zijn aan de build, en vergelijkt dan de headers van `/`, `/index.html`, `/gezinsplan/`, `/gezinsplan/index.html`, een bestand in `/assets/`, een in `/gezinsplan/assets/`, `/gezinsplan/favicon.svg` en `/sw.js` met `hosting/security-headers.json` (voor `/sw.js` de CSP uit `paden`; een dubbele CSP-header is een fout). Daarna moet een willekeurig onbekend pad onder `/gezinsplan/` een 404 geven (B-50). Een verschil maakt de job rood. Zolang het domein nog niet naar Bunny wijst, is deze job rood; de upload zelf is dan wel gelukt.
+
+Vóór de upload draaien ook de e2e van de launcher, de verhuizing en de service worker (`npm run e2e:shell`), tegen dezelfde samengevoegde build.
 
 ## 6. Webserverlogs (DPIA)
 
@@ -174,6 +256,11 @@ Werk deze tabel bij zodra Bunny vraag 4 beantwoordt, en neem ze over in de DPIA 
 ## 7. Rollback
 
 - **Gewone weg:** `git revert` van de foute commit op `main` (via een PR). De deploy uploadt dan de vorige versie. Oude assets staan er nog, dus de rollback is meteen compleet zodra `index.html` vervangen is.
+- **De verhuizing naar `/gezinsplan/` terugdraaien (#108):**
+  1. Revert van de PR van #108 op `main`. Gezinsplan staat dan weer op `/`. Er gaan geen plannen verloren: de opslag hoort bij de origin, niet bij het pad (`shell.md` §2.4).
+  2. `dist/gezinsplan/` en `sw.js` blijven op Bunny staan (de deploy verwijdert niets). Wie nog een tabblad op `/gezinsplan/` open heeft, werkt door tot hij herlaadt.
+  3. **Service worker uitschakelen:** zet in *Storage Zone → File Manager* de inhoud van [`hosting/sw-noodstop.js`](../../hosting/sw-noodstop.js) als `/sw.js` (overschrijven). Browsers die de worker hebben, halen `/sw.js` bij de volgende navigatie opnieuw op; de noodstop wist onze caches, heft zichzelf op en herlaadt de open tabbladen. Laat dat bestand staan tot een volgende versie met een worker live gaat. Regel 8 mag blijven staan.
+  4. Wacht 5 minuten (cache van de Pull Zone) en controleer met `curl -s https://app.binnenzak.be/sw.js` dat de noodstop live staat.
 - **Geen deploy van een oudere tag of branch:** *Run workflow* deployt alleen `main` (§4, §5). Een oudere versie gaat online via een revert op `main`, zodat ook een rollback gereviewd is.
 - **Bunny onbereikbaar of fout ingesteld:** **niet** terug naar Vercel: Vercel faalt op E1 en E2 en wordt uitgefaseerd (§8). De terugval is Scaleway (register), met dezelfde headers uit `hosting/security-headers.json` en de meta-CSP uit de build. Tot die er staat, is de app onbereikbaar; de gebruikersgegevens staan in de browser en gaan daardoor niet verloren.
 

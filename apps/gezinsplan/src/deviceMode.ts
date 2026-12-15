@@ -21,8 +21,11 @@ import {
   readBuildPolicy as readCoreBuildPolicy,
   readLicenseShared as readCoreLicenseShared,
   needsSharedEscalation,
+  sessionEndedUrl,
+  lopendeWorkerRegistratie,
   wipeOrigin,
   type DevicePolicy,
+  type SessionEndReason,
   type IdleWatch,
   type WipeDeps,
   type WipeResult,
@@ -74,26 +77,10 @@ export function readBuildPolicy(
 // De regel voor een token die `shared` oplegt staat sinds #107 in core, gedeeld met de shell.
 export { needsSharedEscalation, policyWithLicense } from '@binnenzak/core'
 
-/**
- * Na het wissen herlaadt de app met deze parameter en toont "Je sessie is beëindigd".
- * - `afgemeld` (`?sessie=beeindigd`): "Afmelden en wissen", in dit of een ander tabblad. Alle
- *   open tabbladen van Gezinsplan zijn gewist.
- * - `tabblad` (`?sessie=tabblad`): alleen dit tabblad (inactiviteit, terug uit de
- *   back/forward-cache). Andere tabbladen wissen zich na hun eigen inactiviteit.
- * - `gedeeld` (`?sessie=gedeeld`): de licentie legde de modus `shared` op terwijl dit tabblad
- *   `personal` was (#19). Wat op het toestel stond, is gewist, ook in de andere tabbladen.
- * Waarom twee waarden: het scherm mag niet meer beloven dan er gebeurd is.
- */
-export type SessionEndReason = 'afgemeld' | 'tabblad' | 'gedeeld'
-export const SESSION_ENDED_PARAM = 'sessie'
-const REASON_VALUES: Record<SessionEndReason, string> = { afgemeld: 'beeindigd', tabblad: 'tabblad', gedeeld: 'gedeeld' }
-export const sessionEndedUrl = (reason: SessionEndReason = 'afgemeld') => `./?${SESSION_ENDED_PARAM}=${REASON_VALUES[reason]}`
-export function sessionEndReason(search: string): SessionEndReason | null {
-  const value = new URLSearchParams(search).get(SESSION_ENDED_PARAM)
-  for (const reason of Object.keys(REASON_VALUES) as SessionEndReason[]) if (REASON_VALUES[reason] === value) return reason
-  return null
-}
-export const isSessionEndedUrl = (search: string) => sessionEndReason(search) !== null
+// De parameter ?sessie= (afgemeld, tabblad, gedeeld) staat sinds #108 in @binnenzak/core
+// (sessionEnd.ts), gedeeld met de launcher: die stuurt oude links van / door naar /gezinsplan/
+// met exact dezelfde allowlist (B-51). Hier opnieuw geëxporteerd voor de bestaande code en tests.
+export { SESSION_ENDED_PARAM, isSessionEndedUrl, sessionEndReason, sessionEndedUrl, type SessionEndReason } from '@binnenzak/core'
 
 /*
  * Het kanaal tussen de tabbladen van deze origin (#13, ADR-0007 §3) staat sinds #106 in
@@ -179,6 +166,11 @@ export function browserWipeDeps(withSession: boolean): WipeDeps {
     localStorage: () => window.localStorage,
     sessionStorage: withSession ? () => window.sessionStorage : undefined,
     caches: safe(() => window.caches),
+    // De service worker hoort bij "alles van deze origin" (#108, shell.md §2.5, §7.4).
+    serviceWorker: safe(() => navigator.serviceWorker),
+    // Eerst een registratie afwachten die in deze pagina nog loopt (review #108): die zou het
+    // wissen anders ontglippen.
+    wachtOpWorker: lopendeWorkerRegistratie,
   }
 }
 

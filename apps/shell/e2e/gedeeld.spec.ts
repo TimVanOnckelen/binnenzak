@@ -86,3 +86,37 @@ test('K3: "Gratis" schrijft niets naar localStorage; na herladen opnieuw het kie
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
   net.geenVerzoekenBuiten()
 })
+
+/*
+ * S4 (#108, ADR-0017, shell.md §7.4): in `shared` is er geen service worker. De build registreert
+ * er geen, en een worker die er nog staat (bv. van vóór de modus `shared`), heft de start op, samen
+ * met Cache Storage. e2e/fixtures/sw-test.js staat in deze build als /sw.js (playwright.config.ts).
+ */
+test.describe('S4: geen service worker in shared', () => {
+  test.use({ serviceWorkers: 'allow' })
+
+  const stand = (page: import('@playwright/test').Page) =>
+    page.evaluate(async () => ({
+      registraties: (await navigator.serviceWorker.getRegistrations()).length,
+      caches: await caches.keys(),
+    }))
+
+  test('de launcher registreert geen worker', async ({ page }) => {
+    await openLauncher(page)
+    // Even wachten: een registratie zou asynchroon na de weergave komen.
+    await page.waitForTimeout(500)
+    expect(await stand(page)).toEqual({ registraties: 0, caches: [] })
+  })
+
+  test('een bestaande worker en zijn cache zijn na de start weg', async ({ page }) => {
+    await openLauncher(page)
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' })
+      await navigator.serviceWorker.ready
+    })
+    await expect.poll(() => stand(page)).toEqual({ registraties: 1, caches: ['binnenzak-shell-test'] })
+    await page.reload()
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+    await expect.poll(() => stand(page)).toEqual({ registraties: 0, caches: [] })
+  })
+})

@@ -1,6 +1,6 @@
 /*
- * Alles van deze origin wissen (#13, ADR-0007): IndexedDB, localStorage, sessionStorage en
- * Cache Storage. Voor de modus `shared`: bij de start (restanten), bij afmelden en na inactiviteit.
+ * Alles van deze origin wissen (#13, ADR-0007): IndexedDB, localStorage, sessionStorage,
+ * Cache Storage en de registratie van de service worker (#108, ADR-0017, shell.md §2.5 en §7.4). Voor de modus `shared`: bij de start (restanten), bij afmelden en na inactiviteit.
  *
  * Puur in de zin van de regels van dit pakket: alle browser-API's worden geïnjecteerd, zodat dit
  * zonder DOM testbaar is. Een opslag die niet meegegeven is, wordt niet aangeraakt.
@@ -11,7 +11,7 @@
  *   databasenaam, een cachenaam of een foutboodschap: die kunnen inhoud citeren.
  */
 
-export type WipeStep = 'indexeddb-lijst' | 'indexeddb' | 'localstorage' | 'sessionstorage' | 'cache-storage'
+export type WipeStep = 'indexeddb-lijst' | 'indexeddb' | 'localstorage' | 'sessionstorage' | 'cache-storage' | 'service-worker'
 
 export interface WipeResult {
   /** true als elke stap lukte. */
@@ -33,6 +33,18 @@ export interface WipeDeps {
   localStorage?: () => StorageClear
   sessionStorage?: () => StorageClear
   caches?: Pick<CacheStorage, 'keys' | 'delete'>
+  /**
+   * `navigator.serviceWorker` (#108). Waarom opheffen: in `shared` mag er geen worker zijn
+   * (shell.md §7.4); een worker die blijft, vult zijn cache na het wissen opnieuw. Bij "Alles
+   * wissen" in `personal` registreert de volgende start hem opnieuw.
+   */
+  serviceWorker?: { getRegistrations(): Promise<readonly { unregister(): Promise<boolean> }[]> }
+  /**
+   * Wacht op een registratie van de worker die in deze pagina nog loopt (lopendeWorkerRegistratie).
+   * Waarom: getRegistrations() ziet een registratie die nog bezig is niet altijd, en dan zou ze na
+   * het wissen blijven staan (review #108). Begrensd door `timeoutMs`; een fout telt niet.
+   */
+  wachtOpWorker?: () => Promise<unknown>
   /** Krijgt alleen de stap en de foutnaam. Standaard console.warn. */
   log?: (step: WipeStep, errorName: string) => void
   /**
@@ -124,8 +136,42 @@ export async function wipeOrigin(deps: WipeDeps): Promise<WipeResult> {
   clearStorage('localstorage', deps.localStorage)
   clearStorage('sessionstorage', deps.sessionStorage)
 
+  const sw = deps.serviceWorker
+  const wacht = deps.wachtOpWorker
+  const swStep = (async () => {
+    if (!sw) return
+    if (wacht) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await Promise.race([
+          Promise.resolve().then(wacht),
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, deps.timeoutMs ?? 5_000)
+          }),
+        ])
+      } catch {
+        // Een mislukte registratie laat niets achter; het opheffen hieronder kijkt hoe dan ook.
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    try {
+      await Promise.all((await sw.getRegistrations()).map((r) => r.unregister()))
+      // Waarom nog eens kijken in plaats van op `false` van unregister() te steunen: `false` kan ook
+      // betekenen dat een ander tabblad hem net ophief (twee tabbladen wissen tegelijk in `shared`).
+      // Wat telt, is dat er daarna geen enkele registratie meer is.
+      if ((await sw.getRegistrations()).length > 0) fail('service-worker', new StepError('UnregisterFailed'))
+    } catch (error) {
+      fail('service-worker', error)
+    }
+  })()
+
+  // Cache Storage pas na het opheffen van de worker. Waarom: een worker die nog installeert, kan
+  // met cache.addAll de cache opnieuw vullen na een wisstap die te vroeg kwam (review #108,
+  // ADR-0007: Cache Storage leeg in `shared`). Een mislukte stap service-worker houdt dit niet tegen.
   const caches = deps.caches
   const cacheStep = (async () => {
+    await swStep
     if (!caches) return
     try {
       const keys = await caches.keys()
@@ -135,6 +181,6 @@ export async function wipeOrigin(deps: WipeDeps): Promise<WipeResult> {
     }
   })()
 
-  await Promise.all([idbStep, cacheStep])
+  await Promise.all([idbStep, cacheStep, swStep])
   return { ok: failed.length === 0, failed }
 }

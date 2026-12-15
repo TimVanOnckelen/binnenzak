@@ -156,3 +156,137 @@ describe('wipeOrigin (#13)', () => {
     expect(alles).toContain('onbekende fout')
   })
 })
+
+// #108, ADR-0017, shell.md §2.5 en §7.4: wissen heft ook elke registratie van de service worker op,
+// zodat in `shared` geen worker de cache na het wissen opnieuw vult.
+describe('wipeOrigin: stap service-worker (#108)', () => {
+  it('heft elke registratie op', async () => {
+    const c = container(2)
+    const regs = [...c.regs]
+    const result = await wipeOrigin({ knownDatabases: [], serviceWorker: c })
+    expect(result).toEqual({ ok: true, failed: [] })
+    for (const r of regs) expect(r.unregister).toHaveBeenCalledTimes(1)
+    expect(c.regs).toHaveLength(0)
+  })
+
+  it('zonder serviceWorker wordt de stap overgeslagen', async () => {
+    expect(await wipeOrigin({ knownDatabases: [] })).toEqual({ ok: true, failed: [] })
+  })
+
+  /** Een nep-container: unregister() haalt de registratie echt weg, tenzij `blijft`. */
+  function container(aantal: number, blijft = false) {
+    const regs: { unregister: () => Promise<boolean> }[] = []
+    for (let i = 0; i < aantal; i++) {
+      const r = {
+        unregister: vi.fn(async () => {
+          if (blijft) return false
+          regs.splice(regs.indexOf(r), 1)
+          return true
+        }),
+      }
+      regs.push(r)
+    }
+    return { regs, getRegistrations: async () => [...regs] }
+  }
+
+  it('telt als mislukt als er na het opheffen nog een registratie is', async () => {
+    const log = vi.fn()
+    const result = await wipeOrigin({ knownDatabases: [], log, serviceWorker: container(2, true) })
+    expect(result).toEqual({ ok: false, failed: ['service-worker'] })
+    expect(log).toHaveBeenCalledWith('service-worker', 'UnregisterFailed')
+  })
+
+  it('unregister() die false geeft omdat een ander tabblad hem al ophief, is geen fout', async () => {
+    const c = container(1)
+    const result = await wipeOrigin({
+      knownDatabases: [],
+      serviceWorker: {
+        getRegistrations: async () => {
+          const lijst = await c.getRegistrations()
+          // Het andere tabblad is ons voor: de registratie is weg voordat wij unregister aanroepen.
+          return lijst.map((r) => ({ unregister: async () => (await r.unregister(), false) }))
+        },
+      },
+    })
+    expect(result).toEqual({ ok: true, failed: [] })
+    expect(c.regs).toHaveLength(0)
+  })
+
+  it('een fout logt alleen de stapnaam en een veilige foutnaam', async () => {
+    const log = vi.fn()
+    const fout = Object.assign(new Error(INHOUD), { name: 'InvalidStateError' })
+    const result = await wipeOrigin({ knownDatabases: [], log, serviceWorker: { getRegistrations: async () => Promise.reject(fout) } })
+    expect(result.failed).toEqual(['service-worker'])
+    expect(log).toHaveBeenCalledWith('service-worker', 'InvalidStateError')
+    expect(JSON.stringify(log.mock.calls)).not.toContain(INHOUD)
+  })
+
+  // Review #108: een registratie die nog loopt (register() nog niet afgerond) ziet getRegistrations()
+  // soms niet. Het wissen wacht er dus eerst op, en wist Cache Storage pas na het opheffen, zodat een
+  // installatie die nog liep de cache niet opnieuw vult na de stap cache-storage.
+  it('wacht op een lopende registratie vóór het opheffen, en wist de cache pas daarna', async () => {
+    const volgorde: string[] = []
+    let klaar!: () => void
+    const lopend = new Promise<void>((r) => (klaar = r))
+    const c = container(0)
+    const caches = fakeCaches(['binnenzak-shell-1'])
+    caches.keys.mockImplementation(async () => (volgorde.push('cache'), [...caches.set]))
+    const wis = wipeOrigin({
+      knownDatabases: [],
+      caches,
+      wachtOpWorker: () => lopend,
+      serviceWorker: {
+        getRegistrations: async () => (volgorde.push('registraties'), c.getRegistrations()),
+      },
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(volgorde).toEqual([])
+    // De registratie komt nu pas tot stand; het wissen moet ze zien en opheffen.
+    c.regs.push({ unregister: vi.fn(async () => (c.regs.splice(0, 1), true)) })
+    klaar()
+    expect(await wis).toEqual({ ok: true, failed: [] })
+    expect(c.regs).toHaveLength(0)
+    expect(volgorde[0]).toBe('registraties')
+    expect(volgorde.indexOf('cache')).toBeGreaterThan(volgorde.lastIndexOf('registraties'))
+    expect(caches.set.size).toBe(0)
+  })
+
+  it('een lopende registratie die blijft hangen, houdt het wissen niet tegen (timeoutMs)', async () => {
+    const caches = fakeCaches(['binnenzak-shell-1'])
+    const result = await wipeOrigin({
+      knownDatabases: [],
+      caches,
+      timeoutMs: 20,
+      wachtOpWorker: () => new Promise(() => {}),
+      serviceWorker: container(1),
+    })
+    expect(result).toEqual({ ok: true, failed: [] })
+    expect(caches.set.size).toBe(0)
+  })
+
+  it('een wachtOpWorker die gooit, telt niet als fout en het wissen gaat door', async () => {
+    const c = container(1)
+    const result = await wipeOrigin({
+      knownDatabases: [],
+      wachtOpWorker: () => Promise.reject(new TypeError('x')),
+      serviceWorker: c,
+    })
+    expect(result).toEqual({ ok: true, failed: [] })
+    expect(c.regs).toHaveLength(0)
+  })
+
+  it('een mislukte stap service-worker houdt de andere stappen niet tegen', async () => {
+    const local = memoryStorage({ a: INHOUD })
+    const caches = fakeCaches(['binnenzak-shell-1'])
+    const result = await wipeOrigin({
+      knownDatabases: [],
+      localStorage: () => local,
+      caches,
+      log: () => {},
+      serviceWorker: { getRegistrations: async () => Promise.reject(new TypeError('x')) },
+    })
+    expect(result.failed).toEqual(['service-worker'])
+    expect(local.map.size).toBe(0)
+    expect(caches.set.size).toBe(0)
+  })
+})

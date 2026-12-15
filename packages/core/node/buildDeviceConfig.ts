@@ -65,8 +65,8 @@ export function loadDeviceConfig(opts: { repoRoot: string; env: Env; cwd?: strin
 /**
  * Waar de build landt. Standaard `dist/` in de root (deploy, privacy-guard, reproduceerbaarheid).
  * `BINNENZAK_OUTDIR` dient voor de tweede e2e-build (#13).
- * `fallback`: de map zonder BINNENZAK_OUTDIR. De shell bouwt naar apps/shell/dist (#106), tot #108
- * de samengevoegde deploy opzet.
+ * `fallback`: de map zonder BINNENZAK_OUTDIR. Sinds #108 bouwt Gezinsplan naar dist/gezinsplan/ en
+ * de shell naar dist/ (de samengevoegde deploy, shell.md §1.1).
  * Waarom de controle: de build zet `emptyOutDir` aan, dus een verkeerde waarde (`..`, `/`) zou
  * een hele map wissen. Alleen een submap van de repo is toegelaten.
  */

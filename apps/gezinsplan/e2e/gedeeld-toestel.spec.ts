@@ -55,7 +55,7 @@ async function menu(page: Page, item: string) {
 
 test('(a) de badge is zichtbaar en er is niets om de modus uit te zetten', async ({ page }) => {
   // Ook niet via een URL-parameter.
-  await openApp(page, '/?deviceMode=personal')
+  await openApp(page, './?deviceMode=personal')
   await expect(naamVeld(page)).toBeVisible()
   const badge = page.getByRole('button', { name: 'Gedeeld toestel' })
   await expect(badge).toBeVisible()
