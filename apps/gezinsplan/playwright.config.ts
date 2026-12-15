@@ -24,13 +24,24 @@ const PORT_GEDEELD = 4174
 const OUTDIR_GEDEELD = '../../node_modules/.tmp/dist-gedeeld'
 const GEDEELD_SPEC = /gedeeld-toestel\.spec\.ts$/
 /*
- * WebKit (#104, B-06): alleen met PLAYWRIGHT_WEBKIT=1. WebKit is geen Chrome die al op het toestel
- * staat; `npx playwright install webkit` downloadt de browser van een CDN van Microsoft, en dat is
- * een leverancier die niet in docs/specs/leveranciers.md staat (ADR-0010). Een mens beslist of CI
- * die download toestaat; tot dan draait dit project alleen lokaal, op een toestel waar WebKit staat.
+ * WebKit (#104, #31, B-06): alleen met PLAYWRIGHT_WEBKIT=1. WebKit is geen Chrome die al op het
+ * toestel staat; `npx playwright install webkit` downloadt de browser van het CDN van Playwright
+ * (Microsoft). Dat is sinds B-52 (2026-12-15) als uitzondering aanvaard voor CI en staat in
+ * docs/specs/leveranciers.md (ADR-0010). CI zet PLAYWRIGHT_WEBKIT=1 en installeert WebKit; lokaal
+ * draait het project alleen op een toestel waar WebKit staat.
+ *
+ * Projecten: Safari op desktop, en iPad en iPhone als emulatie (viewport, touch, user agent van
+ * WebKit; het is geen echt iOS, dus een manuele test op een echt toestel blijft nodig).
+ * Scenario's (#31): nieuw plan en bewerken (startscherm, verplaatsen), opslaan en openen (opslag,
+ * IndexedDB en bestand), exporteren naar PDF, en de gedeelde modus.
  */
-const WEBKIT_SPEC = /(startscherm|verplaatsen|afdruk-touch)\.spec\.ts$/
+const WEBKIT_SPEC = /(startscherm|verplaatsen|afdruk-touch|opslag|pdf-export)\.spec\.ts$/
 const metWebkit = process.env.PLAYWRIGHT_WEBKIT === '1'
+const webkitGebruik = (device: keyof typeof devices, baseURL: string) => ({
+  ...devices[device],
+  channel: undefined,
+  baseURL,
+})
 
 export default defineConfig({
   testDir: 'e2e',
@@ -52,7 +63,12 @@ export default defineConfig({
   projects: [
     { name: 'persoonlijk', testIgnore: GEDEELD_SPEC, use: { baseURL: `http://localhost:${PORT}` } },
     ...(metWebkit
-      ? [{ name: 'webkit', testMatch: WEBKIT_SPEC, use: { ...devices['Desktop Safari'], channel: undefined, baseURL: `http://localhost:${PORT}` } }]
+      ? [
+          { name: 'webkit', testMatch: WEBKIT_SPEC, use: webkitGebruik('Desktop Safari', `http://localhost:${PORT}`) },
+          { name: 'webkit-ipad', testMatch: WEBKIT_SPEC, use: webkitGebruik('iPad Pro 11', `http://localhost:${PORT}`) },
+          { name: 'webkit-iphone', testMatch: WEBKIT_SPEC, use: webkitGebruik('iPhone 15', `http://localhost:${PORT}`) },
+          { name: 'webkit-gedeeld-toestel', testMatch: GEDEELD_SPEC, use: webkitGebruik('Desktop Safari', `http://localhost:${PORT_GEDEELD}`) },
+        ]
       : []),
     { name: 'gedeeld-toestel', testMatch: GEDEELD_SPEC, use: { baseURL: `http://localhost:${PORT_GEDEELD}` } },
   ],

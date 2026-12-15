@@ -176,8 +176,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      # De Chrome van de runner, geen download van de browser-CDN van Microsoft: dat zou een
-      # extra leverancier in de dev-keten zijn die niet in het register staat (ADR-0010).
+      # Chrome komt van de runner. Alleen WebKit wordt gedownload, van het CDN van Playwright:
+      # aanvaarde uitzondering in docs/specs/leveranciers.md (B-52, ADR-0010), alleen in CI.
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -195,8 +195,17 @@ jobs:
       - name: Chrome-versie
         run: google-chrome --version
 
+      - name: WebKit installeren (alleen de browser, versie via de Playwright-versie in de lockfile)
+        # De env-variabele hierboven slaat downloads over; hier vragen we WebKit expliciet.
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 npx playwright install --with-deps webkit
+
       - name: CSP en security-headers (Playwright, tegen vite preview)
         # Geen rapport of traces als artefact: die kunnen schermafdrukken van testplannen bevatten.
+        # WebKit desktop, iPad en iPhone erbij (#31, B-06); trace blijft uit. De suite moet
+        # binnen 10 minuten klaar zijn, anders breekt de stap af.
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_WEBKIT: "1"
         run: npm run e2e
 
       - name: Shell en launcher (Playwright, tegen vite preview met de echte headers, #106)
