@@ -22,6 +22,7 @@ const tikMidden = async (page: Page) => {
   const b = (await kaart(page).boundingBox())!
   await page.touchscreen.tap(b.x + b.width / 2, b.y + b.height * 0.7)
 }
+const BEDIENING = '.pv-grip, .pv-chrome, .pv-menu, .pv-done, .pv-edge, .rt-toolbar'
 const kaart = (page: Page) => page.locator('.pv-card:not(.pv-sub)').first()
 /** Plaats van een kaart ten opzichte van de naamkaart, in breedtes van de naamkaart: onafhankelijk van schaal en scroll. */
 const rel = async (page: Page, k = kaart(page)) => {
@@ -77,30 +78,46 @@ test.describe('afdruk en export (Chrome)', () => {
     await k.focus()
     await page.keyboard.press('Enter') // bewerkmodus
     await expect(page.locator('.pv-editing')).toHaveCount(1)
+    // Een tekstblok in bewerking: dan staat ook de opmaakbalk er.
+    await page.locator('.pv-editing .rt-view').first().focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.pv-editing .rt-toolbar')).toHaveCount(1)
     await page.locator('.pv-editing .pv-chrome .pv-menubtn').click({ force: true }) // menu open: ook dat is bediening
+    expect(await page.locator(BEDIENING).count()).toBeGreaterThan(0) // de proef is zinvol: er is bediening om te verbergen
 
     // De stylesheet verbergt de bediening zodra de export de klasse zet.
-    const stijl = await page.evaluate(() => {
+    const stijl = await page.evaluate((sel) => {
       const sheet = document.querySelector('.pv-sheet')!
       sheet.classList.add('pv-exporting')
-      const r = ['.pv-grip', '.pv-chrome', '.pv-menu', '.pv-done', '.pv-edge'].map((s) => [s, [...document.querySelectorAll(s)].map((e) => getComputedStyle(e).display)] as const)
+      const r = sel.split(', ').map((s) => [s, [...document.querySelectorAll(s)].map((e) => getComputedStyle(e).display)] as const)
       sheet.classList.remove('pv-exporting')
       return r
-    })
+    }, BEDIENING)
     for (const [, displays] of stijl) expect(displays.every((d) => d === 'none')).toBe(true)
 
     for (const [naam, test_] of [
-      ['Exporteren als PNG', (b: Buffer) => expect([...b.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])],
+      ['Exporteren als PNG', (b: Buffer) => {
+        expect([...b.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])
+        // Afmetingen uit de IHDR-chunk: A4 liggend op 300 dpi is 3508 px breed, met de verhouding van het papier.
+        const [breedte, hoogte] = [b.readUInt32BE(16), b.readUInt32BE(20)]
+        expect(Math.abs(breedte - 3508)).toBeLessThanOrEqual(2)
+        expect(Math.abs(breedte / hoogte - 297 / 210)).toBeLessThan(0.01)
+      }],
       ['Exporteren als SVG', async (b: Buffer) => {
         const svg = b.toString('utf8')
         expect(svg).not.toMatch(/https?:\/\/(?!www\.w3\.org)/)
-        // De export zelf (de gekloonde DOM met ingebakken stijlen) bevat de bediening niet, of verborgen.
-        return page.evaluate((x) => {
+        // De export zelf (de gekloonde DOM met ingebakken stijlen): de bediening ontbreekt of is display:none.
+        const r = await page.evaluate(([x, sel]) => {
           const doc = new DOMParser().parseFromString(x, 'image/svg+xml')
-          return [...doc.querySelectorAll('.pv-grip, .pv-chrome, .pv-menu, .pv-done, .pv-edge')].map((el) => (el.getAttribute('style') ?? '').replace(/\s/g, ''))
-        }, svg).then((stijlen) => {
-          for (const st of stijlen) expect(st).toMatch(/display:none/)
-        })
+          const els = [...doc.querySelectorAll(sel)]
+          return {
+            kaarten: doc.querySelectorAll('.pv-card').length,
+            aantal: els.length,
+            zichtbaar: els.filter((el) => !/display:\s*none/.test(el.getAttribute('style') ?? '')).map((el) => el.getAttribute('class')),
+          }
+        }, [svg, BEDIENING] as const)
+        expect(r.kaarten).toBeGreaterThan(0) // de SVG bevat het plan, het is geen lege schil
+        expect(r.zichtbaar).toEqual([])
       }],
     ] as const) {
       await page.getByRole('button', { name: 'Bestand' }).click()
@@ -115,6 +132,7 @@ test.describe('afdruk en export (Chrome)', () => {
 
 const telefoon = { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }
 const ipad = { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
+const ipadLiggend = { viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
 
 test.describe('smartphone, 360 px', () => {
   test.use(telefoon)
@@ -170,7 +188,7 @@ test.describe('smartphone, 360 px', () => {
   })
 })
 
-for (const [naam, gebruik] of [['iPad', ipad]] as const) {
+for (const [naam, gebruik] of [['iPad', ipad], ['iPad liggend', ipadLiggend]] as const) {
   test.describe(`${naam}: bewerken in de bubble met het schermtoetsenbord`, () => {
     test.use(gebruik)
 
@@ -186,7 +204,7 @@ for (const [naam, gebruik] of [['iPad', ipad]] as const) {
       await expect(titel).toHaveValue(/ extra$/)
 
       // Het schermtoetsenbord neemt de onderste helft van het scherm: het zichtbare deel krimpt.
-      await page.setViewportSize({ width: 820, height: 520 })
+      await page.setViewportSize({ width: gebruik.viewport.width, height: 520 })
       const editor = page.locator('.pv-editing .rt-view, .pv-editing .ProseMirror').first()
       // Het tekstblok is bij deze schaal enkele pixels hoog; openen via focus en Enter (de rt-view is een knop), zoals het schermtoetsenbord dat ook kan.
       await editor.focus()
@@ -217,3 +235,79 @@ for (const [naam, gebruik] of [['iPad', ipad]] as const) {
     })
   })
 }
+
+// Spec §7.2: op een niet-actieve kaart zijn de knoppen kleiner dan 24 px; de kaart zelf is het grote tikdoel (uitzondering "equivalent").
+test.describe('iPad liggend: doelgrootte van de kaartknoppen (2.5.8)', () => {
+  test.use(ipadLiggend)
+
+  test('vóór de focus kleiner dan 24 px, na een tik op de kaart minstens 44 px', async ({ page }) => {
+    await laadVoorbeeld(page)
+    const k = kaart(page)
+    const knoppen = () => k.evaluate((el) => ['.pv-menubtn', '.pv-grip'].map((s) => { const r = el.querySelector(s)?.getBoundingClientRect(); return r ? { w: r.width, h: r.height } : null }))
+    const kaartBox = (await k.boundingBox())!
+    // De kaart zelf is een groot tikdoel.
+    expect(kaartBox.width).toBeGreaterThanOrEqual(24)
+    expect(kaartBox.height).toBeGreaterThanOrEqual(24)
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    const voor = (await knoppen()).filter((b) => b !== null)
+    expect(voor.length).toBeGreaterThan(0)
+    for (const b of voor) expect(Math.min(b!.w, b!.h)).toBeLessThan(24) // de premisse van de uitzondering: klein zonder focus
+    await tikMidden(page)
+    await expect(page.locator('.pv-editing')).toHaveCount(1) // de tik opent de bewerkmodus en focust de kaart
+    const na = (await knoppen()).filter((b) => b !== null)
+    for (const b of na) {
+      expect(b!.w).toBeGreaterThanOrEqual(43.5)
+      expect(b!.h).toBeGreaterThanOrEqual(43.5)
+    }
+  })
+})
+
+/** Alle kaarten in het coördinatenstelsel van het blad: overlappen kan dan niet door schaal of scroll. */
+const kaartRechthoeken = (page: Page) =>
+  page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.pv-sheet .pv-card, .pv-sheet .pv-center')].map((e) => ({ id: e.dataset.card ?? 'naam', x: e.offsetLeft, y: e.offsetTop, w: e.offsetWidth, h: e.offsetHeight })))
+const botsingen = (r: { id: string; x: number; y: number; w: number; h: number }[]) => {
+  const uit: string[] = []
+  for (let i = 0; i < r.length; i++)
+    for (let j = i + 1; j < r.length; j++) {
+      const [a, b] = [r[i], r[j]]
+      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) uit.push(`${a.id}/${b.id}`)
+    }
+  return uit
+}
+
+test.describe('automatische schikking: geen overlap (#133)', () => {
+  test.use({ viewport: { width: 1366, height: 860 } })
+
+  test('voorbeeldplan, ook als het lettertype laat laadt en de kaarten daarna groeien', async ({ page }) => {
+    await page.route(/\.woff2?$/, async (route) => {
+      await new Promise((klaar) => setTimeout(klaar, 1500))
+      await route.continue()
+    })
+    await laadVoorbeeld(page)
+    await page.evaluate(() => document.fonts.ready)
+    await page.waitForTimeout(500)
+    const r = await kaartRechthoeken(page)
+    expect(r.length).toBeGreaterThan(5)
+    expect(botsingen(r)).toEqual([])
+    // En de ruimte tussen onderdelen is niet uitgegroeid tot gaten: een onderdeel en zijn subonderdeel liggen onder elkaar met de vaste tussenruimte.
+    const sub = page.locator('.pv-card.pv-sub').first()
+    const [subY, ouderEinde] = await sub.evaluate((el) => {
+      const ouder = el.previousElementSibling as HTMLElement
+      return [(el as HTMLElement).offsetTop, ouder.offsetTop + ouder.offsetHeight]
+    })
+    expect(subY - ouderEinde).toBeLessThanOrEqual(14)
+  })
+
+  test('een kaart die na het laden hoger wordt, schuift de volgende kaart mee', async ({ page }) => {
+    await laadVoorbeeld(page)
+    // Zoals bij een laat lettertype of later gerenderde tekst: de inhoud groeit zonder dat React opnieuw rendert.
+    await page.evaluate(() => {
+      const k = document.querySelector<HTMLElement>('.pv-sheet .pv-card:not(.pv-sub)')!
+      const blok = document.createElement('div')
+      blok.style.height = '120px'
+      blok.setAttribute('data-test-groei', '')
+      k.append(blok)
+    })
+    await expect.poll(async () => botsingen(await kaartRechthoeken(page))).toEqual([])
+  })
+})

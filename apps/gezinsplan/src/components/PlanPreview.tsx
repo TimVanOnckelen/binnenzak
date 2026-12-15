@@ -164,21 +164,42 @@ export const PlanPreview = forwardRef<
   const page = pageSizeMm(pageSize, orientation)
   const layout = computeLayout(plan, sizes, page.w / page.h, drag?.frame)
 
-  // Measure every card after each render; re-layout only when a size really changed.
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally runs after every render
-  useLayoutEffect(() => {
+  // Meet elke kaart na elke render, en opnieuw zodra een kaart zelf van grootte verandert (lettertype dat
+  // laat laadt, tekst die later rendert, een venster dat versmalt). Alleen meten na een render laat de
+  // schikking verouderd achter: de kaarten overlappen dan, of staan te ver uit elkaar (#133).
+  const measure = useCallback(() => {
     const el = sheetRef.current
     if (!el) return
     const next: Record<string, { w: number; h: number }> = {}
     el.querySelectorAll<HTMLElement>('[data-measure]').forEach((node) => {
-      next[node.dataset.measure!] = { w: node.offsetWidth, h: node.offsetHeight }
+      // scrollHeight vangt inhoud op die buiten de gemeten rand valt.
+      next[node.dataset.measure!] = { w: node.offsetWidth, h: Math.max(node.offsetHeight, Math.ceil(node.scrollHeight)) }
     })
-    const changed =
-      Object.keys(next).length !== Object.keys(sizes).length ||
-      Object.entries(next).some(([k, v]) => !sizes[k] || Math.abs(sizes[k].w - v.w) > 0.5 || Math.abs(sizes[k].h - v.h) > 0.5)
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- meten na het renderen kan niet anders; alleen bij echte verandering
-    if (changed) setSizes(next)
+    setSizes((sizes) => {
+      const changed =
+        Object.keys(next).length !== Object.keys(sizes).length ||
+        Object.entries(next).some(([k, v]) => !sizes[k] || Math.abs(sizes[k].w - v.w) > 0.5 || Math.abs(sizes[k].h - v.h) > 0.5)
+      return changed ? next : sizes
+    })
+  }, [])
+  const measureObserver = useRef<ResizeObserver | null>(null)
+  // Bewust zonder afhankelijkheden: draait na elke render.
+  useLayoutEffect(() => {
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = (measureObserver.current ??= new ResizeObserver(() => measure()))
+    // observe() is idempotent: kaarten die erbij komen worden vanzelf opgenomen.
+    sheetRef.current?.querySelectorAll<HTMLElement>('[data-measure]').forEach((node) => ro.observe(node))
   })
+  useEffect(() => {
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined
+    fonts?.addEventListener?.('loadingdone', measure)
+    return () => {
+      fonts?.removeEventListener?.('loadingdone', measure)
+      measureObserver.current?.disconnect()
+      measureObserver.current = null
+    }
+  }, [measure])
 
   // Scale the sheet to fit the available space.
   useLayoutEffect(() => {

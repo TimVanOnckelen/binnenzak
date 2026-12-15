@@ -111,3 +111,36 @@ describe('het blad past op het papier (#133)', () => {
     expect(auto.width).toBeLessThan(eigen.width)
   })
 })
+
+// #133: de automatische schikking laat nooit twee kaarten overlappen, wat de gemeten hoogtes ook zijn.
+describe('automatische schikking zonder overlap (#133)', () => {
+  const overlap = (a: { x: number; y: number; w: number; h: number }, b: typeof a) =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  const geenOverlap = (l: NonNullable<ReturnType<typeof computeLayout>>) => {
+    const alle = Object.entries({ __center: l.center, ...l.boxes })
+    const botsen: string[] = []
+    for (let i = 0; i < alle.length; i++) for (let j = i + 1; j < alle.length; j++) if (overlap(alle[i][1], alle[j][1])) botsen.push(`${alle[i][0]}/${alle[j][0]}`)
+    expect(botsen).toEqual([])
+  }
+
+  it('het voorbeeldplan, met de hoogtes zoals gemeten in de browser', () => {
+    const p = plan([
+      aspect('thuis', { subAspects: [aspect('week')] }),
+      aspect('school', { subAspects: [aspect('huiswerk')] }),
+      aspect('vrij'),
+      aspect('gezond', { subAspects: [aspect('slaap')] }),
+    ])
+    const m = { __center: { w: 200, h: 60 }, thuis: { w: 300, h: 218 }, week: { w: 266, h: 200 }, school: { w: 300, h: 218 }, huiswerk: { w: 266, h: 184 }, vrij: { w: 300, h: 199 }, gezond: { w: 300, h: 181 }, slaap: { w: 266, h: 167 } }
+    geenOverlap(computeLayout(p, m, 297 / 210)!)
+  })
+
+  it('een plan met veel subonderdelen van wisselende hoogte', () => {
+    const aspecten = Array.from({ length: 9 }, (_, i) => aspect(`d${i}`, { subAspects: Array.from({ length: (i % 4) + 1 }, (_, j) => aspect(`d${i}s${j}`)) }))
+    const m: Record<string, { w: number; h: number }> = { __center: { w: 220, h: 70 } }
+    aspecten.forEach((a, i) => {
+      m[a.id] = { w: 300, h: 90 + ((i * 37) % 120) }
+      a.subAspects!.forEach((s, j) => (m[s.id] = { w: 266, h: 60 + ((i * 53 + j * 29) % 160) }))
+    })
+    for (const ratio of [210 / 297, 297 / 210]) geenOverlap(computeLayout(plan(aspecten), m, ratio)!)
+  })
+})

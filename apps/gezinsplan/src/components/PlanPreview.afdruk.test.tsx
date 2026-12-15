@@ -37,23 +37,59 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** De selectorlijsten van alle regels met `display: none` binnen de gegeven context (`.pv-exporting` of `@media print`). */
-const verborgen = (context: 'export' | 'print') => {
-  const bron = context === 'print' ? css.slice(css.indexOf('@media print {'), css.indexOf('}\n', css.indexOf('@media print {') + 400)) : css
-  const regels = [...bron.matchAll(/([^{}]+)\{([^{}]*display:\s*none[^{}]*)\}/g)].map((m) => m[1])
-  const bedieningen = ['pv-grip', 'pv-chrome', 'pv-menu', 'pv-done', 'pv-edge']
-  return bedieningen.filter((k) => regels.some((r) => (context === 'export' ? r.includes('.pv-exporting') : true) && r.includes(`.${k}`)))
+const zonderCommentaar = css.replace(/\/\*[\s\S]*?\*\//g, '')
+
+/** Splitst CSS-tekst op het hoogste niveau in `{ kop, inhoud }`, met een tellertje voor de accolades (ook voor geneste blokken als `@media`). */
+const blokken = (tekst: string) => {
+  const uit: { kop: string; inhoud: string }[] = []
+  let diepte = 0
+  let kopStart = 0
+  let inhoudStart = 0
+  for (let i = 0; i < tekst.length; i++) {
+    if (tekst[i] === '{') {
+      if (diepte === 0) {
+        inhoudStart = i + 1
+      }
+      diepte++
+    } else if (tekst[i] === '}') {
+      diepte--
+      if (diepte === 0) {
+        uit.push({ kop: tekst.slice(kopStart, inhoudStart - 1).trim(), inhoud: tekst.slice(inhoudStart, i) })
+        kopStart = i + 1
+      }
+    }
+  }
+  expect(diepte).toBe(0) // evenveel openende als sluitende accolades
+  return uit
+}
+
+const bedieningen = ['pv-grip', 'pv-chrome', 'pv-menu', 'pv-done', 'pv-edge', 'rt-toolbar']
+
+/** Welke bediening verbergt de gegeven regelset met `display: none`? */
+const verbergt = (regels: { kop: string; inhoud: string }[], eis: (selector: string) => boolean) => {
+  const sel = regels.filter((r) => /display:\s*none/.test(r.inhoud) && eis(r.kop)).map((r) => r.kop)
+  return bedieningen.filter((k) => sel.some((x) => x.includes(`.${k}`)))
+}
+
+const printBlok = () => {
+  const alle = blokken(zonderCommentaar).filter((b) => b.kop === '@media print')
+  expect(alle.length).toBeGreaterThan(0) // de stylesheet heeft meer dan één @media print-blok
+  return alle.flatMap((b) => blokken(b.inhoud))
 }
 
 describe('afdruk en export tonen geen bediening (#133)', () => {
   it('de stylesheet verbergt bij export en bij @media print dezelfde bediening', () => {
-    const verwacht = ['pv-grip', 'pv-chrome', 'pv-menu', 'pv-done', 'pv-edge']
-    expect(verborgen('export')).toEqual(verwacht)
-    expect(verborgen('print')).toEqual(verwacht)
-    // "Automatisch schikken", de zoomknoppen en de statusregel staan niet in het blad: ze zitten in `.app`, dat bij het afdrukken verdwijnt.
-    const print = css.slice(css.indexOf('@media print {'), css.indexOf('@media print {') + 800)
-    expect(print).toContain('.notice-main > .app')
-    expect(print).toContain('.rt-toolbar')
+    const buiten = blokken(zonderCommentaar).filter((b) => !b.kop.startsWith('@'))
+    expect(verbergt(buiten, (k) => k.includes('.pv-exporting'))).toEqual(bedieningen)
+    expect(verbergt(printBlok(), () => true)).toEqual(bedieningen)
+  })
+
+  it('@media print verbergt de app-schil en de bediening, en toont alleen het afdrukgebied', () => {
+    const regels = printBlok()
+    const schil = regels.find((r) => r.kop.includes('.notice-main > .app'))
+    expect(schil?.inhoud).toMatch(/display:\s*none\s*!important/)
+    const toolbar = regels.find((r) => r.kop.includes('.rt-toolbar'))
+    expect(toolbar?.inhoud).toMatch(/display:\s*none\s*!important/)
   })
 
   it('PNG en SVG worden gemaakt met .pv-exporting, ook terwijl een bubble in bewerkmodus staat', async () => {

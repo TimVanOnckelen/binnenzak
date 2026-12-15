@@ -57,6 +57,42 @@ describe('keepActiveLineInView', () => {
     expect(window.scrollBy).not.toHaveBeenCalled()
   })
 
+  it('scrolt een paneel dat kleiner is dan het scherm als de regel onder zijn rand valt, ook al is ze in beeld op het scherm', () => {
+    vi.stubGlobal('visualViewport', { offsetTop: 0, height: 800 }) // geen schermtoetsenbord: de regel is voor het scherm zichtbaar
+    const paneel = document.createElement('div')
+    paneel.style.overflowY = 'auto'
+    Object.defineProperty(paneel, 'scrollHeight', { value: 1000 })
+    Object.defineProperty(paneel, 'clientHeight', { value: 300 })
+    paneel.getBoundingClientRect = () => ({ top: 100, bottom: 400, left: 0, right: 500, width: 500, height: 300, x: 0, y: 100, toJSON() {} })
+    document.body.append(paneel)
+    const input = document.createElement('input')
+    paneel.append(input)
+    input.focus()
+    input.getBoundingClientRect = () => ({ top: 450, bottom: 474, left: 0, right: 100, width: 100, height: 24, x: 0, y: 450, toJSON() {} })
+    window.scrollBy = vi.fn() as unknown as typeof window.scrollBy
+    expect(keepActiveLineInView()).toBe(true)
+    // 474 - (400 - 12) = 86 omlaag in het paneel; het venster blijft staan.
+    expect(paneel.scrollTop).toBe(86)
+    expect(window.scrollBy).not.toHaveBeenCalled()
+  })
+
+  it('laat een paneel staan als de regel binnen zijn rand valt', () => {
+    vi.stubGlobal('visualViewport', { offsetTop: 0, height: 800 })
+    const paneel = document.createElement('div')
+    paneel.style.overflowY = 'auto'
+    Object.defineProperty(paneel, 'scrollHeight', { value: 1000 })
+    Object.defineProperty(paneel, 'clientHeight', { value: 300 })
+    paneel.getBoundingClientRect = () => ({ top: 100, bottom: 400, left: 0, right: 500, width: 500, height: 300, x: 0, y: 100, toJSON() {} })
+    document.body.append(paneel)
+    const input = document.createElement('input')
+    paneel.append(input)
+    input.focus()
+    input.getBoundingClientRect = () => ({ top: 200, bottom: 224, left: 0, right: 100, width: 100, height: 24, x: 0, y: 200, toJSON() {} })
+    window.scrollBy = vi.fn() as unknown as typeof window.scrollBy
+    expect(keepActiveLineInView()).toBe(false)
+    expect(paneel.scrollTop).toBe(0)
+  })
+
   it('doet niets voor een veld dat al zichtbaar is', () => {
     vi.stubGlobal('visualViewport', { offsetTop: 0, height: 380 })
     veld(100)
