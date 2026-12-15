@@ -35,12 +35,17 @@ describe('geen netwerkcode in apps/shell/src', () => {
     ['sendBeacon', /sendBeacon/],
     ['WebSocket', /WebSocket/],
     ['EventSource', /EventSource/],
-    ['een absolute URL', /\b(?:https?|wss?):\/\//i],
-    ['een protocol-relatieve URL in een string', /['"`]\/\/[a-z0-9]/i],
+    ['een absolute URL', /\b(?:https?|wss?):\/\//i, 'buiten tests'],
+    ['een protocol-relatieve URL in een string', /['"`]\/\/[a-z0-9]/i, 'buiten tests'],
     ['import() met een URL', /import\(\s*['"`](?:https?:|\/\/)/i],
-  ])('bevat geen %s', (_naam, patroon) => {
+  ])('bevat geen %s', (_naam, patroon, bereik?: string) => {
     const treffers = Object.entries(bronnen)
       .filter(([pad]) => !pad.endsWith('geenNetwerk.test.ts'))
+      // #108 (B-51): doorverwijzing.test.ts moet vijandige URL's als invoer gebruiken
+      // (`?sessie=https://…`, `//evil…`) om te bewijzen dat er geen open redirect is. Een URL als
+      // tekst in een test is geen netwerkcode en komt niet in de build (zoals isBronPad in de
+      // privacy-guard). Netwerkaanroepen (fetch, XMLHttpRequest, …) blijven ook in tests verboden.
+      .filter(([pad]) => bereik !== 'buiten tests' || !/\.test\.tsx?$/.test(pad))
       .filter(([, bron]) => patroon.test(bron))
       .map(([pad]) => pad)
     expect(treffers).toEqual([])
