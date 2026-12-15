@@ -28,22 +28,23 @@ describe('keepActiveLineInView', () => {
     document.body.append(input)
     input.focus()
     input.getBoundingClientRect = () => ({ top, bottom: top + height, left: 0, right: 100, width: 100, height, x: 0, y: top, toJSON() {} })
-    input.scrollIntoView = vi.fn()
+    window.scrollBy = vi.fn() as unknown as typeof window.scrollBy
     return input
   }
 
   it('scrolt het veld in beeld als het onder het schermtoetsenbord valt', () => {
     vi.stubGlobal('visualViewport', { offsetTop: 0, height: 380 })
-    const input = veld(500)
+    veld(500)
     expect(keepActiveLineInView()).toBe(true)
-    expect(input.scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' })
+    expect(window.scrollBy).toHaveBeenCalledWith(0, expect.any(Number))
+    expect((window.scrollBy as unknown as ReturnType<typeof vi.fn>).mock.calls[0][1]).toBeGreaterThan(0)
   })
 
   it('doet niets voor een veld dat al zichtbaar is', () => {
     vi.stubGlobal('visualViewport', { offsetTop: 0, height: 380 })
-    const input = veld(100)
+    veld(100)
     expect(keepActiveLineInView()).toBe(false)
-    expect(input.scrollIntoView).not.toHaveBeenCalled()
+    expect(window.scrollBy).not.toHaveBeenCalled()
   })
 
   it('valt terug op de hoogte van het venster zonder visualViewport', () => {

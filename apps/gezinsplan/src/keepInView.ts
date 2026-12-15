@@ -47,7 +47,9 @@ function activeLine(doc: Document): { rect: DOMRect; el: HTMLElement } | null {
 export function keepActiveLineInView(win: Window = window): boolean {
   const line = activeLine(win.document)
   if (!line) return false
-  if (scrollDeltaFor(line.rect, visibleBand(win)) === 0) return false
-  line.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  const delta = scrollDeltaFor(line.rect, visibleBand(win))
+  if (delta === 0) return false
+  // scrollIntoView rekent met het layoutviewport en ziet een regel achter het toetsenbord als zichtbaar; daarom met de berekende delta.
+  win.scrollBy(0, delta)
   return true
 }

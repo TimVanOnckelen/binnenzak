@@ -324,7 +324,7 @@ export const PlanPreview = forwardRef<
   }, [editId])
 
   // Tablet en smartphone (#133): het schermtoetsenbord krimpt het zichtbare deel. De actieve tekstregel blijft in beeld,
-  // bij typen, bij een andere cursorplek en als het toetsenbord opent of sluit (visualViewport).
+  // bij typen, bij focus en als het toetsenbord opent of sluit (visualViewport resize). Niet bij scroll of pan: de gebruiker moet weg kunnen scrollen.
   useEffect(() => {
     if (!editId) return
     let raf = 0
@@ -338,17 +338,13 @@ export const PlanPreview = forwardRef<
     const vv = window.visualViewport
     document.addEventListener('focusin', run)
     document.addEventListener('input', run, true)
-    document.addEventListener('selectionchange', run)
     vv?.addEventListener('resize', run)
-    vv?.addEventListener('scroll', run)
     run()
     return () => {
       cancelAnimationFrame(raf)
       document.removeEventListener('focusin', run)
       document.removeEventListener('input', run, true)
-      document.removeEventListener('selectionchange', run)
       vv?.removeEventListener('resize', run)
-      vv?.removeEventListener('scroll', run)
     }
   }, [editId])
 

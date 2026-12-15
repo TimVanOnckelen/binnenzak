@@ -91,15 +91,22 @@ test.describe('afdruk en export (Chrome)', () => {
 
     for (const [naam, test_] of [
       ['Exporteren als PNG', (b: Buffer) => expect([...b.subarray(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47])],
-      ['Exporteren als SVG', (b: Buffer) => {
+      ['Exporteren als SVG', async (b: Buffer) => {
         const svg = b.toString('utf8')
         expect(svg).not.toMatch(/https?:\/\/(?!www\.w3\.org)/)
+        // De export zelf (de gekloonde DOM met ingebakken stijlen) bevat de bediening niet, of verborgen.
+        return page.evaluate((x) => {
+          const doc = new DOMParser().parseFromString(x, 'image/svg+xml')
+          return [...doc.querySelectorAll('.pv-grip, .pv-chrome, .pv-menu, .pv-done, .pv-edge')].map((el) => (el.getAttribute('style') ?? '').replace(/\s/g, ''))
+        }, svg).then((stijlen) => {
+          for (const st of stijlen) expect(st).toMatch(/display:none/)
+        })
       }],
     ] as const) {
       await page.getByRole('button', { name: 'Bestand' }).click()
       const download = page.waitForEvent('download')
       await page.getByRole('menuitem', { name: naam }).click()
-      test_(readFileSync(await (await download).path()))
+      await test_(readFileSync(await (await download).path()))
     }
     const extern = verzoeken.filter((u) => !u.startsWith(oorsprong) && !u.startsWith('data:') && !u.startsWith('blob:'))
     expect(extern).toEqual([])
