@@ -42,10 +42,20 @@ interface RichTextProps {
 export function RichText({ value, onChange, placeholder, autoFocus, onDone, onEnterAtEnd, className }: RichTextProps) {
   const [editing, setEditing] = useState(!!autoFocus)
   const empty = isEmptyHtml(value)
+  const viewRef = useRef<HTMLDivElement>(null)
+  const refocus = useRef(false)
+
+  // Na sluiten met Escape, Ctrl+Enter of Klaar: de focus terug op het veld (WCAG 2.4.3).
+  useEffect(() => {
+    if (editing || !refocus.current) return
+    refocus.current = false
+    viewRef.current?.focus()
+  }, [editing])
 
   if (!editing) {
     return (
       <div
+        ref={viewRef}
         className={`rt rt-view ${empty ? 'rt-empty' : ''} ${className ?? ''}`}
         role="button"
         tabIndex={0}
@@ -74,7 +84,8 @@ export function RichText({ value, onChange, placeholder, autoFocus, onDone, onEn
       placeholder={placeholder}
       className={className}
       onEnterAtEnd={onEnterAtEnd}
-      onClose={() => {
+      onClose={(terugNaarVeld) => {
+        if (terugNaarVeld) refocus.current = true
         setEditing(false)
         onDone?.()
       }}
@@ -92,7 +103,7 @@ function ActiveEditor({
 }: {
   value: string
   onChange: (html: string) => void
-  onClose: () => void
+  onClose: (terugNaarVeld?: boolean) => void
   onEnterAtEnd?: () => void
   placeholder?: string
   className?: string
@@ -127,11 +138,11 @@ function ActiveEditor({
       attributes: { 'aria-label': placeholder ?? t('richText.tekst'), class: 'rt' },
       handleKeyDown: (view, event) => {
         if (event.key === 'Escape') {
-          onClose()
+          onClose(true)
           return true
         }
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-          onClose()
+          onClose(true)
           return true
         }
         // Enter at the very end of a single-paragraph point → new point.
@@ -177,7 +188,7 @@ function ActiveEditor({
 
   return (
     <div ref={wrapRef} className={`rt-editing ${className ?? ''}`}>
-      {editor && <Toolbar editor={editor} busyRef={busyRef} onDone={onClose} />}
+      {editor && <Toolbar editor={editor} busyRef={busyRef} onDone={() => onClose(true)} />}
       <EditorContent editor={editor} />
     </div>
   )

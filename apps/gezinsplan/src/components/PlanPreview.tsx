@@ -7,10 +7,11 @@ import { fontEmbedCSS } from '@binnenzak/ui'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
 import { localizeQrAlts } from '../types/planDSL'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
-import { pageSizeMm } from '../model'
+import { findAspect, pageSizeMm } from '../model'
 import { useIsPhone } from '../useIsPhone'
 import { hasPositions, type Position } from '../positions'
 import { STEP, arrowDelta, dragPosition, passedThreshold, stepPosition, type Point } from '../mindmapDrag'
+import { RichText } from './RichText'
 import { CARD_W, SUB_W, computeLayout, type Frame, currentPosition, linkPath } from './mindmapLayout'
 import { ZOOM_MAX, ZOOM_STEP, clampZoom, focusFraction, pinchZoom, scrollForFocus, touchDistance } from '../zoom'
 
@@ -128,8 +129,10 @@ export const PlanPreview = forwardRef<
     onMove?: (id: string, x: number, y: number, opts?: { coalesce?: boolean }) => void
     /** "Automatisch schikken": wist alle posities als één undo-stap (store.clearAllPositions). */
     onArrange?: () => void
+    /** Bewerken in de bubble zelf (#132): de store-`update`. Zonder deze prop opent een klik `onSelect`. */
+    onEdit?: (recipe: (draft: FamilyPlan) => void, key?: string) => void
   }
->(({ plan: storedPlan, pageSize, orientation, onSelect, activeId, fit = 'contain', readOnly = false, onMove, onArrange }, ref) => {
+>(({ plan: storedPlan, pageSize, orientation, onSelect, activeId, fit = 'contain', readOnly = false, onMove, onArrange, onEdit }, ref) => {
   const isPhone = useIsPhone()
   // Tijdens het slepen staat de positie alleen hier; pas bij loslaten gaat ze één keer naar de store (#131).
   const [drag, setDrag] = useState<{ id: string; pos: Position; frame: Frame } | null>(null)
@@ -137,6 +140,10 @@ export const PlanPreview = forwardRef<
   const suppressClick = useRef(false)
   const [status, setStatus] = useState('')
   const [menuId, setMenuId] = useState<string | null>(null)
+  // De kaart die in bewerkmodus staat (#132). UI-toestand, alleen in het geheugen.
+  const [editId, setEditIdState] = useState<string | null>(null)
+  const focusAfterClose = useRef<string | null>(null)
+  const canEditAny = !!onEdit && !readOnly
   const plan = useMemo(() => (drag ? withPosition(storedPlan, drag.id, drag.pos) : storedPlan), [storedPlan, drag])
   const canMoveAny = !!onMove && !readOnly
   const canDrag = canMoveAny && !isPhone
@@ -276,6 +283,54 @@ export const PlanPreview = forwardRef<
     if (d.moved) setStatus(t('planPreview.sleepAfgebroken', { titel: d.title }))
   }, [])
 
+  const openEdit = (id: string) => {
+    if (!canEditAny) return
+    setEditIdState(id)
+    // Na het renderen: de focus op het titelveld, cursor aan het einde (spec §6.5).
+    requestAnimationFrame(() => {
+      const input = host_().querySelector<HTMLInputElement>(`[data-card="${id}"] .pv-title-input`)
+      if (!input) return
+      input.focus()
+      input.setSelectionRange(input.value.length, input.value.length)
+    })
+  }
+  const host_ = () => sheetRef.current ?? document.body
+  /** Sluit de bewerkmodus; wijzigingen staan al in de store. `refocus`: focus terug op de kaart (Escape, Klaar). */
+  const closeEdit = (refocus: boolean) => {
+    const id = editId
+    if (!id) return
+    if (refocus) focusAfterClose.current = id
+    setEditIdState(null)
+    if (refocus) setStatus(t('planPreview.klaarMelding', { titel: titleOf(id) }))
+  }
+
+  // Na sluiten met Escape of Klaar: de focus terug op de kaart.
+  useEffect(() => {
+    if (editId !== null || !focusAfterClose.current) return
+    const id = focusAfterClose.current
+    focusAfterClose.current = null
+    sheetRef.current?.querySelector<HTMLElement>(`[data-card="${id}"]`)?.focus()
+  }, [editId])
+
+  // Een klik buiten de kaart sluit de bewerkmodus (de focus gaat daar naartoe waar de gebruiker klikte).
+  useEffect(() => {
+    if (!editId) return
+    const onDown = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement | null)?.closest?.(`[data-card="${editId}"]`)) setEditIdState(null)
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    return () => document.removeEventListener('pointerdown', onDown, true)
+  }, [editId])
+
+  // Wordt het plan alleen-lezen of verdwijnt de kaart, dan sluit de bewerkmodus.
+  const editValid = editId !== null && canEditAny && !!findAspect(storedPlan, editId)
+  useEffect(() => {
+    if (editId !== null && !editValid) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- afgeleide toestand van props (plan of readOnly)
+      setEditIdState(null)
+    }
+  }, [editId, editValid])
+
   // Escape tijdens het slepen: de binnenste laag eerst (spec §6.4), en niets eronder reageert erop.
   const dragging = drag !== null
   useEffect(() => {
@@ -293,6 +348,8 @@ export const PlanPreview = forwardRef<
   const onCardPointerDown = (e: React.PointerEvent<HTMLElement>, id: string) => {
     if (!canDrag || !layout || e.button !== 0 || !e.isPrimary) return
     const target = e.target as HTMLElement
+    // In bewerkmodus verplaatst tekst selecteren de kaart niet: alleen de greep sleept nog (#132).
+    if (editId === id && !target.closest('.pv-grip')) return
     if (target.closest('.pv-menu, .pv-menubtn')) return
     // Op touch en pen alleen via de greep (alleen die heeft touch-action: none): een vinger of pen elders op de kaart scrolt, zoals nu (spec §8.2).
     if (e.pointerType !== 'mouse' && !target.closest('.pv-grip')) return
@@ -373,6 +430,9 @@ export const PlanPreview = forwardRef<
   }
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    // Sneltoetsen met één teken niet afvangen tijdens typen (WCAG 2.1.4): alleen als de viewport zelf of een kaart focus heeft.
+    const el = e.target as HTMLElement
+    if (el.closest('input, textarea, select, [contenteditable]')) return
     if (e.key === '+' || e.key === '=') zoomTo(zoom * ZOOM_STEP)
     else if (e.key === '-') zoomTo(zoom / ZOOM_STEP)
     else if (e.key === '0') refit()
@@ -431,17 +491,44 @@ export const PlanPreview = forwardRef<
     // Op een smartphone zijn de onderdeelkaarten van de verkleinde mindmap te klein voor een eigen doel
     // (2.5.8): net als bij onSelect krijgen ze daar geen bediening; de leesweergave is het alternatief.
     const canMove = canMoveAny && !(sub && isPhone)
-    const interactive = !!onSelect || canMove
+    const canEdit = canEditAny && !(sub && isPhone)
+    const editing = canEdit && editId === a.id
+    const interactive = !!onSelect || canMove || canEdit
     const title = a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback'))
     return (
     <div
       key={a.id}
       data-measure={a.id}
       data-card={a.id}
-      className={`pv-card ${sub ? 'pv-sub' : ''} ${activeId === a.id ? 'pv-active' : ''} ${drag?.id === a.id ? 'pv-dragging' : ''} ${canDrag ? 'pv-draggable' : ''}`}
+      className={`pv-card ${sub ? 'pv-sub' : ''} ${activeId === a.id ? 'pv-active' : ''} ${drag?.id === a.id ? 'pv-dragging' : ''} ${canDrag && !editing ? 'pv-draggable' : ''} ${editing ? 'pv-editing' : ''}`}
       style={{ ...pos(a.id), width: sub ? SUB_W : CARD_W, '--pv-soft': mixWithWhite(a.color, 0.62), '--pv-accent': a.color } as React.CSSProperties}
-      onClick={onSelect ? (e) => !suppressClick.current && !(e.target as HTMLElement).closest('.pv-chrome') && onSelect(a.id) : undefined}
-      onDragStart={canDrag ? (e) => e.preventDefault() : undefined}
+      onClick={
+        canEdit
+          ? (e) => {
+              if (editing || suppressClick.current) return
+              const target = e.target as HTMLElement
+              if (target.closest('.pv-chrome, a')) return
+              // Een klik op de sleepgreep (zonder slepen) opent geen bewerkmodus (spec §6.5): ze focust alleen de kaart.
+              if (target.closest('.pv-grip')) {
+                e.currentTarget.focus()
+                return
+              }
+              openEdit(a.id)
+            }
+          : onSelect
+            ? (e) => !suppressClick.current && !(e.target as HTMLElement).closest('.pv-chrome') && onSelect(a.id)
+            : undefined
+      }
+      onBlur={
+        editing
+          ? (e) => {
+              // Tab uit de kaart sluit de bewerkmodus (spec §6.5). Geen relatedTarget: het venster verliest de focus, niet sluiten.
+              const next = e.relatedTarget as Node | null
+              if (next && !e.currentTarget.contains(next)) setEditIdState(null)
+            }
+          : undefined
+      }
+      onDragStart={canDrag && !editing ? (e) => e.preventDefault() : undefined}
       onPointerDown={canDrag ? (e) => onCardPointerDown(e, a.id) : undefined}
       onPointerMove={canDrag ? onCardPointerMove : undefined}
       onPointerUp={canDrag ? onCardPointerUp : undefined}
@@ -454,7 +541,7 @@ export const PlanPreview = forwardRef<
         ? {
             // Met verplaatsknoppen in de kaart kan ze geen role=button zijn (geneste interactieve elementen).
             // Zonder: de zichtbare inhoud is de naam (WCAG 2.5.3, axe label-content-name-mismatch).
-            ...(canMove
+            ...(canMove || canEdit
               ? {
                   role: 'group',
                   'aria-roledescription': t('planPreview.kaart'),
@@ -464,7 +551,20 @@ export const PlanPreview = forwardRef<
               : { role: 'button' }),
             tabIndex: 0,
             onKeyDown: (e: React.KeyboardEvent) => {
+              // Escape in de rich-text-editor sluit alleen die editor (RichText doet dat zelf); de kaart blijft open.
+              if (editing && e.key === 'Escape' && !(e.target as HTMLElement).closest('[contenteditable="true"]')) {
+                e.preventDefault()
+                e.stopPropagation()
+                closeEdit(true)
+                return
+              }
               if (e.target !== e.currentTarget) return
+              if (canEdit && e.key === 'Enter') {
+                e.preventDefault()
+                if (editing) host_().querySelector<HTMLElement>(`[data-card="${a.id}"] .pv-title-input`)?.focus()
+                else openEdit(a.id)
+                return
+              }
               if (canMove && !e.ctrlKey && !e.altKey && !e.metaKey) {
                 const delta = arrowDelta(e.key, e.shiftKey)
                 if (delta) {
@@ -474,7 +574,7 @@ export const PlanPreview = forwardRef<
                   return
                 }
               }
-              if (onSelect && (e.key === 'Enter' || e.key === ' ')) {
+              if (onSelect && !canEdit && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault()
                 onSelect(a.id)
               }
@@ -488,7 +588,26 @@ export const PlanPreview = forwardRef<
             <GripIcon />
           </span>
         )}
-        <div className="pv-title" id={titleId}>{title}</div>
+        {editing ? (
+          <input
+            className="pv-title-input"
+            id={titleId}
+            type="text"
+            autoComplete="off"
+            aria-label={t('planPreview.titelVeld')}
+            placeholder={sub ? t('domainEditor.naamVanOnderdeel') : t('domainEditor.naamVanDomein')}
+            value={a.title}
+            onChange={(e) => {
+              const v = e.target.value
+              onEdit?.((d) => {
+                const f = findAspect(d, a.id)
+                if (f) f.aspect.title = v
+              }, `title-${a.id}`)
+            }}
+          />
+        ) : (
+          <div className="pv-title" id={titleId}>{title}</div>
+        )}
         {canMove && (
           <div
             className="pv-chrome"
@@ -535,13 +654,56 @@ export const PlanPreview = forwardRef<
         <div className="pv-row" key={row[0].id}>
           {row.map((d) => (
             <div className="pv-point" key={d.id}>
-              <SafeHtml html={d.content} />
+              {editing ? (
+                <RichText
+                  value={d.content}
+                  placeholder={t('domainEditor.typHierEnterVoorEen')}
+                  onChange={(html) =>
+                    onEdit?.((dr) => {
+                      const x = findAspect(dr, a.id)?.aspect.details.find((y) => y.id === d.id)
+                      if (x) x.content = html
+                    }, `point-${d.id}`)
+                  }
+                />
+              ) : (
+                <SafeHtml html={d.content} />
+              )}
               {d.sections && d.sections.length > 0 && (
                 <div className="pv-cols">
                   {d.sections.map((s) => (
                     <div key={s.id}>
-                      <div className="pv-col-title">{s.title}</div>
-                      <SafeHtml html={s.content} />
+                      {editing ? (
+                        <input
+                          className="pv-col-input"
+                          type="text"
+                          autoComplete="off"
+                          aria-label={t('planPreview.kolomTitelVeld')}
+                          value={s.title}
+                          onChange={(e) => {
+                            const v = e.target.value
+                            onEdit?.((dr) => {
+                              const x = findAspect(dr, a.id)?.aspect.details.find((y) => y.id === d.id)?.sections?.find((y) => y.id === s.id)
+                              if (x) x.title = v
+                            }, `col-${s.id}`)
+                          }}
+                        />
+                      ) : (
+                        <div className="pv-col-title">{s.title}</div>
+                      )}
+                      {editing ? (
+                        <RichText
+                          value={s.content}
+                          placeholder={t('domainEditor.inhoud')}
+                          onChange={(html) =>
+                            onEdit?.((dr) => {
+                              const x = findAspect(dr, a.id)?.aspect.details.find((y) => y.id === d.id)?.sections?.find((y) => y.id === s.id)
+                              if (x) x.content = html
+                            }, `colc-${s.id}`)
+                          }
+                        />
+                      ) : (
+                        <SafeHtml html={s.content} />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -550,6 +712,11 @@ export const PlanPreview = forwardRef<
           ))}
         </div>
       ))}
+      {editing && (
+        <div className="pv-done">
+          <Button onClick={() => closeEdit(true)}>{t('planPreview.klaar')}</Button>
+        </div>
+      )}
     </div>
   )
   }
