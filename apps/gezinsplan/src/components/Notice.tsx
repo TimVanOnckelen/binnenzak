@@ -71,12 +71,21 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (!element.parentElement) homeRef.current?.appendChild(element)
   }, [element, mounted])
+  // Meerdere plekken kunnen tegelijk bestaan (de pagina en een open modaal venster): de laatst
+  // aangemelde wint, en valt die weg, dan gaat de zone naar de vorige of naar huis.
+  const slots = useRef<HTMLElement[]>([])
   const host = useMemo<NoticeHost>(
     () => ({
       attach: (slot) => {
+        slots.current.push(slot)
         slot.appendChild(element)
         return () => {
-          if (homeRef.current?.isConnected) homeRef.current.appendChild(element)
+          const wasActive = slots.current[slots.current.length - 1] === slot
+          slots.current = slots.current.filter((s) => s !== slot)
+          if (!wasActive) return
+          const prev = slots.current[slots.current.length - 1]
+          if (prev) prev.appendChild(element)
+          else if (homeRef.current?.isConnected) homeRef.current.appendChild(element)
         }
       },
     }),

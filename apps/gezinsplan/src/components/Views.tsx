@@ -1,4 +1,4 @@
-import { Button, Checkbox, TextField } from '@binnenzak/ui'
+import { Button, Checkbox, TextField, noticeTextId } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { FiCheck } from 'react-icons/fi'
 import type { FamilyPlan } from '../types'
@@ -18,9 +18,13 @@ import { useIsPhone } from '../useIsPhone'
 
 /* ---------- Person (name + photo) ---------- */
 
+const FOTO_MELDING_ID = 'foto-geweigerd'
+
 export function PersonFields() {
   const { plan, update, planBytes } = usePlan()
   const { notify } = useNotice()
+  // De foutmelding hoort bij de fotoknop (WCAG 3.3.1); de live region kondigt ze aan (4.1.3).
+  const [fotoFout, setFotoFout] = useState(false)
   const pickPhoto = () => {
     const input = document.createElement('input')
     input.type = 'file'
@@ -30,10 +34,17 @@ export function PersonFields() {
       if (!file) return
       // Same format/size rules as normalizePlan, so the photo is not dropped on reload.
       void pickedImageToDataUrl(file).then((r) => {
-        if (!r.ok) return notify({ tone: 'error', text: r.message, focus: true })
+        if (!r.ok) {
+          setFotoFout(true)
+          return notify({ tone: 'error', id: FOTO_MELDING_ID, text: r.message, focus: true })
+        }
         // Hard limit of 10 MB per plan (ADR-0003 punt 6); the old photo is replaced, so it no longer counts.
         const old = isSafeImageDataUrl(plan.familyMember.photo) ? jsonBytes(plan.familyMember.photo) : 0
-        if (!fitsInPlan(planBytes() - old, jsonBytes(r.src))) return notify({ tone: 'error', text: textImageTooLarge(), focus: true })
+        if (!fitsInPlan(planBytes() - old, jsonBytes(r.src))) {
+          setFotoFout(true)
+          return notify({ tone: 'error', id: FOTO_MELDING_ID, text: textImageTooLarge(), focus: true })
+        }
+        setFotoFout(false)
         update((d) => { d.familyMember.photo = r.src })
       })
     }
@@ -44,7 +55,7 @@ export function PersonFields() {
   const photo = isSafeImageDataUrl(plan.familyMember.photo) ? plan.familyMember.photo : undefined
   return (
     <div className="person">
-      <Button variant="bare" className="photo" onClick={pickPhoto} aria-label={photo ? t('views.fotoWijzigen') : t('views.fotoToevoegen')}>
+      <Button variant="bare" className="photo" onClick={pickPhoto} aria-describedby={fotoFout ? noticeTextId(FOTO_MELDING_ID) : undefined} aria-label={photo ? t('views.fotoWijzigen') : t('views.fotoToevoegen')}>
         {photo ? <img src={photo} alt="" /> : <span>{t('views.foto')}</span>}
       </Button>
       <div className="person-name">
