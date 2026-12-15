@@ -3,6 +3,7 @@
 export { Button, type ButtonProps, type ButtonVariant } from './Button'
 export { Checkbox, type CheckboxProps } from './Checkbox'
 export { AppIcon } from './AppIcon'
+export { JasIllustration } from './JasIllustration'
 export { AppHeader, AppHeaderFill, BinnenzakLogo } from './AppHeader'
 export { NoticeBar, type NoticeBarAction, type NoticeTone } from './NoticeBar'
 export { StorageBadge, type StorageBadgeState } from './StorageBadgeView'

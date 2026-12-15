@@ -33,21 +33,46 @@ function render(props: Partial<StartScreenProps> & { storage: StorageKind }) {
 const rules = (el: HTMLElement) => [...el.querySelectorAll('.start-rules li')].map((li) => li.textContent)
 const labels = (el: HTMLElement) => [...el.querySelectorAll('button')].map((b) => b.textContent)
 
-describe('StartScreen: de drie regels', () => {
-  it('gratis lokaal', () => {
-    expect(rules(render({ storage: 'lokaal' }))).toEqual([
-      'Je plan staat alleen op dit toestel, in deze browser.',
-      'Niets gaat naar binnenzak: wij kunnen je plan niet zien.',
-      'Wis je de gegevens van deze browser, dan is je plan weg. Bewaar het daarom ook als bestand.',
-    ])
+describe('StartScreen: illustratie (#135)', () => {
+  it('is decoratief: verborgen voor schermlezers en niet in de tabvolgorde', () => {
+    const el = render({ storage: 'lokaal' })
+    const svg = el.querySelector('svg.start-art')!
+    expect(svg.getAttribute('aria-hidden')).toBe('true')
+    expect(svg.getAttribute('focusable')).toBe('false')
+    expect(svg.hasAttribute('tabindex')).toBe(false)
+    expect(svg.hasAttribute('role')).toBe(false)
+    expect(svg.querySelector('title, desc, a, button')).toBeNull()
+    expect(svg.querySelector('image, [href], [src]')).toBeNull()
+  })
+})
+
+describe('StartScreen: linkerpaneel (#135)', () => {
+  it('toont label, h1 en uitleg in het paneel', () => {
+    const el = render({ storage: 'lokaal' })
+    const paneel = el.querySelector('.start-panel')!
+    expect(paneel.querySelector('.start-label')!.textContent).toBe('Gezinsplan')
+    expect(el.querySelectorAll('h1')).toHaveLength(1)
+    expect(paneel.querySelector('h1')!.textContent).toBe('Wat in je binnenzak zit, is van jou.')
+    expect(paneel.textContent).toContain('Nooit bij ons.')
   })
 
-  it('organisatie met cloud', () => {
-    expect(rules(render({ storage: 'cloud' }))).toEqual([
-      'Je plan staat in de cloud van je organisatie, of op dit toestel als je dat zo kiest.',
-      'Niets gaat naar binnenzak: wij kunnen je plan niet zien.',
-      'Wie erbij kan, regelt je organisatie, net als bij je andere documenten.',
-    ])
+  it('gebruikt het briefje-token in de illustratie', () => {
+    const el = render({ storage: 'lokaal' })
+    expect(el.querySelector('svg.start-art [fill="var(--briefje)"]')).not.toBeNull()
+    expect(el.querySelector('svg.start-art [fill="#ffffff"]')).toBeNull()
+  })
+})
+
+describe('StartScreen: waar het plan staat', () => {
+  it('lokaal en cloud: de badge en een korte zin, geen lijst met regels', () => {
+    for (const storage of ['lokaal', 'cloud'] as const) {
+      const el = render({ storage })
+      expect(el.querySelector('.start-rules')).toBeNull()
+      expect(el.querySelector('.storage-badge')!.textContent).toContain('Op dit toestel')
+      expect(el.querySelector('.start-opslag-zin')!.textContent).toBe('Niets gaat naar binnenzak. Bewaar je plan ook als bestand.')
+      act(() => root?.unmount())
+      host.remove()
+    }
   })
 
   it('gedeeld toestel, met de duur uit de modus', () => {
@@ -60,18 +85,32 @@ describe('StartScreen: de drie regels', () => {
 })
 
 describe('StartScreen: keuzes', () => {
-  it('heeft een main met een h1 die de focus krijgt, en de keuzes in de volgorde van de spec', () => {
+  it('heeft een main met de titel van de keuzes, zonder focus bij het laden, en de keuzes in de volgorde van de spec', () => {
     const el = render({ storage: 'lokaal', lastPlan: last })
     expect(el.querySelectorAll('main')).toHaveLength(1)
-    const h1 = el.querySelector('h1')!
-    expect(h1.textContent).toBe('Waar wil je mee beginnen?')
-    expect(document.activeElement).toBe(h1)
+    const titel = el.querySelector('h2.start-title')!
+    expect(titel.textContent).toBe('Waar wil je mee beginnen?')
+    expect(document.activeElement).not.toBe(titel)
     expect(labels(el).slice(0, 4).map((l) => l?.replace(/,.*$/, ''))).toEqual([
       expect.stringContaining('Verder met je laatste plan'),
       'Nieuw plan',
       'Plan openen (bestand)',
       'Voorbeeld bekijken',
     ])
+  })
+
+  it('zet de focus op de titel als het scherm via het menu opent', () => {
+    const el = render({ storage: 'lokaal', onBack: noop })
+    expect(document.activeElement).toBe(el.querySelector('h2.start-title'))
+  })
+
+  it('maakt "Nieuw plan" de primaire knop zonder laatste plan', () => {
+    const el = render({ storage: 'lokaal' })
+    expect(el.querySelector('.start-primary button')!.textContent).toBe('Nieuw plan')
+    act(() => root?.unmount())
+    host.remove()
+    const met = render({ storage: 'lokaal', lastPlan: last })
+    expect(met.querySelector('.start-primary button')!.textContent).toContain('Verder met')
   })
 
   it('toont "Verder" alleen met een verwijzing, met de titel en het tijdstip als zichtbare tekst', () => {
@@ -130,18 +169,18 @@ describe('StartScreen: keuzes', () => {
     ))
   const button = (el: HTMLElement, text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!
 
-  it('zet de focus op de h1 als "Lijst wissen" verdwijnt terwijl ze de focus heeft', () => {
+  it('zet de focus op de titel als "Lijst wissen" verdwijnt terwijl ze de focus heeft', () => {
     const el = render({ storage: 'lokaal', lastPlan: last })
     button(el, 'Lijst met recente').focus()
     rerender({ lastPlan: null })
-    expect(document.activeElement).toBe(el.querySelector('h1'))
+    expect(document.activeElement).toBe(el.querySelector('h2.start-title'))
   })
 
-  it('zet de focus op de h1 als "Verder" mislukt en verdwijnt', () => {
+  it('zet de focus op de titel als "Verder" mislukt en verdwijnt', () => {
     const el = render({ storage: 'lokaal', lastPlan: last })
     button(el, 'Verder met').focus()
     rerender({ lastPlan: null, lastPlanGone: true })
-    expect(document.activeElement).toBe(el.querySelector('h1'))
+    expect(document.activeElement).toBe(el.querySelector('h2.start-title'))
   })
 
   it('laat de focus staan als een andere knop ze heeft', () => {

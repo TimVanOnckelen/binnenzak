@@ -128,10 +128,17 @@ describe('startscherm in de app', () => {
   it('toont zonder plan het startscherm met h1, keuzes en de regels voor gratis lokaal', async () => {
     await renderApp()
     expect(host.querySelectorAll('main')).toHaveLength(1)
-    expect(host.querySelector('h1')!.textContent).toBe(t('start.titel'))
+    expect(host.querySelector('h1')!.textContent).toBe(t('start.kop'))
+    expect(host.querySelector('h2.start-title')!.textContent).toBe(t('start.titel'))
     expect(host.querySelector('.editor-pane')).toBeNull()
     expect(byText(t('start.verder'))).toBeUndefined()
-    expect(host.querySelector('.start-rules li')!.textContent).toBe(t('start.regels.lokaal.1'))
+    expect(host.querySelector('.start-opslag-zin')!.textContent).toBe(t('start.opslagZin'))
+    // Geen bewerkknoppen in de kop zonder open plan (#135).
+    const kop = host.querySelector('header')!
+    expect(kop.querySelector('.tabs')).toBeNull()
+    expect(kop.querySelector('button[aria-label*="ongedaan" i], button[aria-label*="opnieuw" i]')).toBeNull()
+    expect(kop.textContent).not.toContain(t('app.afdrukken'))
+    expect(kop.textContent).toContain(t('app.bestand'))
     noNetwork()
   })
 
@@ -385,7 +392,7 @@ describe('overdracht van de launcher (#106)', () => {
     sessionStorage.setItem(HANDOFF, raw('3f2c9a1e-7b4d-4c8e-9f10-2a6b5c4d3e21'))
     await renderApp()
     expect(sessionStorage.getItem(HANDOFF)).toBeNull()
-    expect(host.querySelector('h1')!.textContent).toBe(t('start.titel'))
+    expect(host.querySelector('h2.start-title')!.textContent).toBe(t('start.titel'))
     expect(host.querySelector('.start-gone')!.textContent).toBe('')
     expect(host.textContent).not.toContain('Sam Peeters')
   })

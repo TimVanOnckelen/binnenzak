@@ -1026,29 +1026,39 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     <PlanContext.Provider value={ctx}>
       <div className="app">
         <AppHeader name="Gezinsplan">
-          <nav className="tabs" aria-label={t('app.weergave')}>
-            <Button variant="bare" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>{t('app.overzicht')}</Button>
-            <Button variant="bare" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>{t('app.stapVoorStap')}</Button>
-          </nav>
+          {/* Op het startscherm geen bewerkknoppen: er is geen open plan (#135). */}
+          {!showStart && (
+            <nav className="tabs" aria-label={t('app.weergave')}>
+              <Button variant="bare" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>{t('app.overzicht')}</Button>
+              <Button variant="bare" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>{t('app.stapVoorStap')}</Button>
+            </nav>
+          )}
           <AppHeaderFill />
-          <Button variant="icon" aria-label={t('app.ongedaanMakenCtrlZ')} title={t('app.ongedaanMakenCtrlZ')} disabled={!store.canUndo} onClick={undo}>
-            <AppIcon icon={FiCornerUpLeft} size={16} />
-          </Button>
-          <Button variant="icon" aria-label={t('app.opnieuwCtrlShiftZ')} title={t('app.opnieuwCtrlShiftZ')} disabled={!store.canRedo} onClick={redo}>
-            <AppIcon icon={FiCornerUpRight} size={16} />
-          </Button>
-          <Button ref={commentsButtonRef} variant="icon" aria-label={t('opmerkingen.open')} title={t('opmerkingen.open')} aria-expanded={commentsOpen} disabled={loading} onClick={() => setCommentsOpen((o) => !o)}>
-            <AppIcon icon={FiMessageSquare} size={16} />
-          </Button>
+          {!showStart && (
+            <>
+              <Button variant="icon" aria-label={t('app.ongedaanMakenCtrlZ')} title={t('app.ongedaanMakenCtrlZ')} disabled={!store.canUndo} onClick={undo}>
+                <AppIcon icon={FiCornerUpLeft} size={16} />
+              </Button>
+              <Button variant="icon" aria-label={t('app.opnieuwCtrlShiftZ')} title={t('app.opnieuwCtrlShiftZ')} disabled={!store.canRedo} onClick={redo}>
+                <AppIcon icon={FiCornerUpRight} size={16} />
+              </Button>
+              <Button ref={commentsButtonRef} variant="icon" aria-label={t('opmerkingen.open')} title={t('opmerkingen.open')} aria-expanded={commentsOpen} disabled={loading} onClick={() => setCommentsOpen((o) => !o)}>
+                <AppIcon icon={FiMessageSquare} size={16} />
+              </Button>
+            </>
+          )}
           {shared && <SharedDeviceBadge idleMinutes={Math.round(device.policy.idleTimeoutMs / 60_000)} />}
-          <StorageBadge
-            shared={shared}
-            savedAt={store.savedAt}
-            saveError={saveError}
-            autosaveOff={!!(autosaveBlocked || autosaveConflict || storageUnavailable)}
-            fileName={linkedFile?.name ?? null}
-            onClick={() => setInfo('privacy')}
-          />
+          {!showStart && (
+            <StorageBadge
+              shared={shared}
+              savedAt={store.savedAt}
+              saveError={saveError}
+              autosaveOff={!!(autosaveBlocked || autosaveConflict || storageUnavailable)}
+              fileName={linkedFile?.name ?? null}
+              onClick={() => setInfo('privacy')}
+            />
+
+          )}
           <Menu
             label={t('app.bestand')}
             variant="default"
@@ -1076,8 +1086,10 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                 : { label: t('app.toestelWissen'), onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
-          <Button variant="primary" onClick={print} disabled={busy || showStart}>
-            {t('app.afdrukken')}</Button>
+          {!showStart && (
+            <Button variant="primary" onClick={print} disabled={busy}>
+              {t('app.afdrukken')}</Button>
+          )}
         </AppHeader>
 
         <NoticeSlot />
@@ -1099,6 +1111,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             onExample={startExample}
             onContinue={() => void continueLast()}
             onClearList={clearRecent}
+            onPrivacy={() => setInfo('privacy')}
           />
         ) : (
         <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>

@@ -435,20 +435,49 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 .unlock-screen h1 { font-size: 22px; font-weight: 700; }
 .unlock-screen h2 { font-size: 15px; margin-top: 28px; }
 
-/* Startscherm (#104): één kolom, ook op 360 px zonder horizontaal scrollen. */
-.start { flex: 1; overflow-y: auto; padding: 32px 24px; max-width: 720px; width: 100%; box-sizing: border-box; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; background: var(--paper); }
-.start h1 { margin: 0; font-size: 24px; }
-.start h1:focus { outline: none; }
-.start h1:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-.start-choices { display: flex; flex-direction: column; gap: 12px; }
-.start-choice { min-height: 48px; min-width: 24px; justify-content: flex-start; text-align: left; flex-direction: column; align-items: flex-start; white-space: normal; overflow-wrap: anywhere; }
-.start-detail { font-size: 13px; font-weight: 400; color: var(--on-jas); }
-.start-rules h2 { margin: 0 0 8px; font-size: 16px; }
-.start-rules ul { margin: 0; padding-left: 20px; color: var(--ink-2); }
+/* Startscherm (#104, #135): links een vlak in --merk met de jas en de belofte, rechts de keuzes.
+   Vanaf 961 px twee kolommen (links ongeveer 45%); smaller staat het vlak bovenaan en lager, met de
+   keuzes eronder. Geen horizontale scroll, ook op 360 px. */
+.start { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: var(--paper); overflow-y: auto; }
+.start-panel { position: relative; overflow: hidden; background: var(--merk); color: #ffffff; min-height: 260px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; padding: 40px 24px 32px; flex: none; }
+.start-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* Het tekstblok heeft zelf het vlak van het paneel: wit op --merk, ook boven de illustratie. */
+.start-pitch { position: relative; display: flex; flex-direction: column; gap: 10px; max-width: 420px; background: var(--merk); padding: 20px; margin: -20px; border-radius: var(--radius-xl); }
+.start-pitch p, .start-pitch h1 { margin: 0; }
+.start-label { font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.start-pitch h1 { font-size: 28px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
+.start-body { font-size: 16px; line-height: 1.45; }
+.start-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; padding: 28px 20px 40px; box-sizing: border-box; }
+.start-title { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700; }
+/* Een titel met tabindex -1 is een focusdoel, geen bedienbaar element: alleen bij toetsenbordfocus een kader. */
+.start-title:focus { outline: none; }
+.start-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.start-choices { display: flex; flex-direction: column; gap: 10px; }
+.start-primary { display: flex; }
+.start-more { display: flex; flex-wrap: wrap; gap: 10px; }
+.start-choice { min-height: 36px; min-width: 24px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.start-primary .start-choice { display: inline-flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
+.start-detail { font-size: 12px; line-height: 1.3; font-weight: 400; color: var(--on-jas); }
+.start-recent { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.start-recent h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; }
+.start-opslag { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+/* De kop verbergt .saved op smalle schermen; op het startscherm hoort de badge er wel te staan. */
+.start-opslag .storage-badge { display: inline-flex; padding-left: 0; }
+.start-opslag-zin { margin: 0; font-size: 13px; color: var(--ink-3); }
+.start-rules h3 { margin: 0 0 6px; font-size: 14px; }
+.start-rules ul { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: 14px; }
 .start-rules li + li { margin-top: 4px; }
 .start-gone { margin: 0; color: var(--ink-2); }
 /* Een lege live region blijft in de DOM maar telt niet mee in de tussenruimte. */
-.start-gone:empty { margin-top: -20px; }
-@media (max-width: 960px) {
-  .start { padding: 20px 16px; overflow: visible; }
+.start-gone:empty { margin: -12px 0; }
+@media (min-width: 961px) {
+  .start { flex-direction: row; overflow: hidden; }
+  .start-panel { flex: 0 0 45%; min-height: 0; padding: 48px; }
+  .start-pitch { padding: 24px; margin: -24px; }
+  .start-pitch h1 { font-size: 40px; line-height: 46px; }
+  .start-main { flex: 1; overflow-y: auto; padding: 56px 48px; max-width: 760px; }
+}
+@media (min-width: 641px) and (max-width: 960px) {
+  .start-panel { min-height: 280px; padding: 40px 40px 32px; }
+  .start-main { padding: 32px 40px 48px; }
 }
