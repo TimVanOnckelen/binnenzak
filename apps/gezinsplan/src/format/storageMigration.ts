@@ -82,16 +82,17 @@ export interface StartOptions extends ReadOptions {
 
 /** Naam van een fout, zonder boodschap: DOMException is niet overal een Error-subklasse. */
 export const errorName = (error: unknown): string => {
-  const code = errorNameOnly(error)
-  // Elke fout die zo gelogd wordt, komt ook (als code) in het diagnoserapport (#30).
-  recordErrorCode(code)
-  return code
-}
-const errorNameOnly = (error: unknown): string => {
   if (isFormatError(error) || isCryptoError(error)) return error.code
   const name = (error as { name?: unknown } | null)?.name
   // Zelfde allowlist als toConnectorError: een eigen `name` kan in theorie inhoud bevatten (ADR-0001).
   return typeof name === 'string' && /^[A-Za-z]{1,64}$/.test(name) ? name : 'onbekende fout'
+}
+
+/** Naam van een fout én onthouden voor het diagnoserapport (#30). Eén keer per fout, op de logplek. */
+export const reportError = (error: unknown): string => {
+  const code = errorName(error)
+  recordErrorCode(code)
+  return code
 }
 
 /**
@@ -123,7 +124,7 @@ function classify(text: string, opts: ReadOptions): Classified {
     return { kind: 'valid', opened }
   } catch (error) {
     const code = isFormatError(error) ? error.code : 'ongeldig'
-    console.error('Kon het bewaarde plan niet laden:', errorName(error))
+    console.error('Kon het bewaarde plan niet laden:', reportError(error))
     return PROTECTED.has(code) ? { kind: 'protected', code } : { kind: 'broken', code }
   }
 }
@@ -166,7 +167,7 @@ function planMigration(doc: string | null, legacy: string | null, opts: StartOpt
         // Spec §5.1 stap 5: misschien kan een mens het nog redden. Vroeger bleef het in
         // localStorage staan; nu als back-up in IndexedDB, zodat er geen inhoud meer in
         // localStorage achterblijft.
-        console.error('Kon het oude plan niet omzetten:', errorName(error))
+        console.error('Kon het oude plan niet omzetten:', reportError(error))
         backups.push({ text: legacy, reason: isFormatError(error) ? error.code : 'ongeldig' })
       }
     }
@@ -203,6 +204,7 @@ async function idbKnownEmpty(store: LocalStore): Promise<boolean> {
 /** Wat we zonder IndexedDB nog kunnen tonen: het plan uit localStorage, alleen in het geheugen. */
 async function unavailable(error: unknown, storage: StorageLike, store: LocalStore, opts: StartOptions): Promise<StartState> {
   const name = errorName(error)
+  recordErrorCode(name)
   console.error('Lokale opslag niet beschikbaar:', name)
   let opened: OpenedPlan | undefined
   // Wat er echt in localStorage staat, ook als het onleesbaar of nieuwer is: alleen de aanwezigheid.
@@ -217,7 +219,7 @@ async function unavailable(error: unknown, storage: StorageLike, store: LocalSto
     const c = planMigration(storage.getItem(DOCUMENT_KEY), storage.getItem(LEGACY_KEY), opts).primary?.classified
     if (c?.kind === 'valid') opened = c.opened
   } catch (e) {
-    console.error('Kon het bewaarde plan niet lezen:', errorName(e))
+    console.error('Kon het bewaarde plan niet lezen:', reportError(e))
   }
   const deviceContent = localContent || !(await idbKnownEmpty(store))
   return { kind: 'unavailable', name, opened, recovered: [], deviceContent }
@@ -256,7 +258,7 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
     return { kind: 'empty', recovered: [...recovered, { text: opened.text, reason: c.code }] }
   } catch (error) {
     // Het enige exemplaar staat er nog: dan mag de autosave het zeker niet overschrijven.
-    console.error('Back-up van het bewaarde plan mislukt:', errorName(error))
+    console.error('Back-up van het bewaarde plan mislukt:', reportError(error))
     return { kind: 'blocked', code: 'ongeldig', ref: opened.ref, recovered }
   }
 }
@@ -334,7 +336,7 @@ export async function startFromStores(storage: StorageLike, store: LocalStore, o
     return { ...state, recovered: all.map((b) => ({ id: b.id, text: b.text, reason: b.reason })) }
   } catch (error) {
     // Dan tonen we wat deze start zelf opleverde (zonder id: niet te verwijderen via de melding).
-    console.error('Kon de back-ups niet lezen:', errorName(error))
+    console.error('Kon de back-ups niet lezen:', reportError(error))
     return state
   }
 }

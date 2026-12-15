@@ -93,7 +93,7 @@ export function buildDiagnose(i: DiagnoseInput): string {
   const lines = [
     'Gezinsplan diagnose (zonder inhoud)',
     `Gemaakt: ${(i.now ?? new Date()).toISOString().slice(0, 19)}Z`,
-    `App: ${i.version.replace(/[^0-9A-Za-z.+-]/g, '?').slice(0, 32)}, build ${i.build.replace(/[^0-9a-f]/gi, '').slice(0, 40) || 'onbekend'}`,
+    `App: ${i.version.replace(/[^0-9A-Za-z.+-]/g, '?').slice(0, 32)}, build ${/^[0-9a-f]{7,40}$/i.test(i.build) ? i.build : 'onbekend'}`,
     `Browser: ${browser}`,
     `Besturingssysteem: ${os}`,
     `Connector: ${i.connector}`,

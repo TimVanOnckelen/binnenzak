@@ -38,7 +38,7 @@ import {
   turnOnPasskey,
   unlock,
 } from './keyring'
-import { OLD_KEY_REASON, errorName } from './format/storageMigration'
+import { OLD_KEY_REASON, reportError } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { OverviewView, StepView, Stepper } from './components/Views'
@@ -68,7 +68,7 @@ import { useNotice } from './components/useNotice'
 import { jsonBytes, planSizeLevel, type PlanSizeLevel } from './planSize'
 import { applyPageRule } from './pageRule'
 import { useBackupReminder } from './backupReminder'
-import { appBuild, appVersion, buildDiagnose, recentErrors } from './diagnose'
+import { appBuild, appVersion, buildDiagnose, recentErrors, recordErrorCode } from './diagnose'
 import { isLicenseReadOnly, licenseDeviceMode, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
 import { ReadOnlyList } from './components/ReadingView'
 import {
@@ -250,7 +250,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     wipeStore().then(
       () => window.location.reload(),
       (error: unknown) => {
-        console.error('Wissen mislukt:', errorName(error))
+        console.error('Wissen mislukt:', reportError(error))
         showNotice({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })
       },
     )
@@ -420,6 +420,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       await navigator.clipboard.writeText(report)
       notify(t('app.diagnoseGekopieerd'))
     } catch {
+      recordErrorCode('klembord-mislukt')
       notice.notify({ id: 'diagnose', tone: 'error', text: t('app.diagnoseMislukt'), focus: true })
     }
   }
@@ -474,7 +475,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             setSavedCopy(recoveredCopy)
           }, (error: unknown) => {
             if (!saveFileErrorNotice(error)) return
-            console.error('Kopie bewaren mislukt:', errorName(error))
+            console.error('Kopie bewaren mislukt:', reportError(error))
             showNotice({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
           })
         },
@@ -496,7 +497,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             notify(t('app.deKopieIsVanDit'))
           }, (error: unknown) => {
             shownRecovered.current = id
-            console.error('Kopie verwijderen mislukt:', errorName(error))
+            console.error('Kopie verwijderen mislukt:', reportError(error))
             showNotice({ id: 'recovered-delete', tone: 'error', text: textRecoveredDeleteFailed(), focus: true })
           })
         },
@@ -571,7 +572,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     // de foutnaam gaat naar de log (ADR-0001).
     void recent
       .clear()
-      .catch((error: unknown) => console.error('Recente plannen wissen mislukt:', errorName(error)))
+      .catch((error: unknown) => console.error('Recente plannen wissen mislukt:', reportError(error)))
       .then(() => setLastPlan(null))
   }
 
@@ -582,7 +583,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     const shown = saveFileErrorNotice(error)
     // Annuleren is geen fout; anders alleen de naam loggen, nooit een bestandsnaam (ADR-0001).
     if (!shown) return
-    console.error('Bewaren als bestand mislukt:', errorName(error))
+    console.error('Bewaren als bestand mislukt:', reportError(error))
     notice.notify({
       id: 'save-file',
       tone: 'error',
@@ -607,7 +608,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       // Saniteert opnieuw: het bestand verlaat de app (#4, #51).
       text = store.fileText()
     } catch (error) {
-      console.error('Bewaren als bestand mislukt:', errorCode(error))
+      { const c = errorCode(error); recordErrorCode(c); console.error('Bewaren als bestand mislukt:', c) }
       notice.notify({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
       return
     }
@@ -650,7 +651,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const showEncryptedSaveError = (error: unknown) => {
     const shown = saveFileErrorNotice(error)
     if (!shown) return
-    console.error('Versleuteld bewaren mislukt:', errorName(error))
+    console.error('Versleuteld bewaren mislukt:', reportError(error))
     notice.notify({ id: 'save-file', tone: 'error', text: shown.text, focus: true })
   }
 
@@ -700,7 +701,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const passphraseFailed = (error: unknown) => {
     const opening = passphrase?.request.mode === 'open'
     setPassphrase(null)
-    console.error(opening ? 'Openen mislukt:' : 'Versleutelen mislukt:', errorName(error))
+    console.error(opening ? 'Openen mislukt:' : 'Versleutelen mislukt:', reportError(error))
     const text = isCryptoError(error) ? cryptoErrorText(error.code) : opening ? openFileErrorText(error) : textSaveFileFailed()
     if (text) notice.notify({ id: opening ? 'open' : 'save-file', tone: 'error', text, focus: true })
   }
@@ -716,7 +717,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     try {
       text = store.fileText({ withoutComments: true })
     } catch (error) {
-      console.error('Bewaren als bestand mislukt:', errorCode(error))
+      { const c = errorCode(error); recordErrorCode(c); console.error('Bewaren als bestand mislukt:', c) }
       notice.notify({ id: 'save-file', tone: 'error', text: textSaveFileFailed(), focus: true })
       return
     }
@@ -749,7 +750,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     const text = openFileErrorText(error)
     if (!text) return
     // Alleen de code of naam loggen: nooit iets uit het bestand (ADR-0001, spec §7).
-    console.error('Openen mislukt:', errorName(error))
+    console.error('Openen mislukt:', reportError(error))
     notice.notify({ id: 'open', tone: 'error', text, focus: true })
   }
 
@@ -869,7 +870,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         replace(await shrinkPlanImages(opened.plan), opened.meta, { fromEncryptedFile })
       } catch (error) {
         // Verkleinen mislukt (bv. DOMParser of structuredClone): laad het al gesanitiseerde plan ongewijzigd.
-        console.error('Verkleinen mislukt:', error instanceof Error ? error.name : 'onbekende fout')
+        console.error('Verkleinen mislukt:', reportError(error))
         replace(opened.plan, opened.meta, { fromEncryptedFile })
       } finally {
         setBusy(false)
@@ -909,7 +910,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     try {
       await fn()
     } catch (error) {
-      console.error('Exporteren mislukt:', error instanceof Error ? error.name : 'onbekende fout')
+      console.error('Exporteren mislukt:', reportError(error))
       notice.notify({ id: 'export', tone: 'error', text: textExportFailed(), focus: true })
     } finally {
       setBusy(false)
@@ -998,7 +999,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         await recent.clear()
       } catch (error) {
         recentFailed = true
-        console.error('Recente plannen wissen mislukt:', errorName(error))
+        console.error('Recente plannen wissen mislukt:', reportError(error))
       }
       // Het startscherm kan open staan: de titel (vaak een kindnaam) mag er niet blijven staan.
       setLastPlan(null)
@@ -1022,7 +1023,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         notice.notify({ id: 'wipe-recent', tone: 'error', text: t('app.wipeRecentFailed'), focus: !withPasskey })
       }
     } catch (error) {
-      console.error('Wissen mislukt:', errorName(error))
+      console.error('Wissen mislukt:', reportError(error))
       notice.notify({ id: 'wipe', tone: 'error', text: textWipeFailed(), focus: true })
     }
   }

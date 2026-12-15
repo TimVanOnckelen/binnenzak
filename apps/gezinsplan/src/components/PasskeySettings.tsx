@@ -14,6 +14,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { isCryptoError, type CryptoErrorCode, type Registration } from '@binnenzak/core'
 import { cryptoErrorText } from '../format/gezinsplan'
+import { recordErrorCode } from '../diagnose'
 import {
   textPasskeyBackup,
   textPasskeyBusy,
@@ -97,6 +98,7 @@ export function PasskeySettings({ actions, onBackup, onChanged, onClose }: Passk
 
   const fail = (e: unknown, back: View) => {
     const code = isCryptoError(e) ? e.code : 'passkey-geannuleerd'
+    recordErrorCode(code)
     console.error('Passkey mislukt:', code)
     setError(code)
     if (code === 'prf-niet-beschikbaar') {

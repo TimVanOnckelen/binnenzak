@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { errorName } from './format/storageMigration'
+import { errorName, reportError } from './format/storageMigration'
 import {
   MAX_ERROR_CODES,
   MAX_REPORT_BYTES,
@@ -46,8 +46,8 @@ describe('diagnoserapport (#30, B-16)', () => {
   it('bevat geen inhoud, namen of e-mailadressen, ook niet als die in een fout zaten', () => {
     // Een fout met inhoud in naam en boodschap: alleen een code mag door.
     const gemeen = Object.assign(new Error('Jan Peeters, jan@voorbeeld.be, Sofie'), { name: 'Sofie Janssens' })
-    errorName(gemeen)
-    errorName(Object.assign(new Error('x'), { name: 'QuotaExceededError' }))
+    reportError(gemeen)
+    reportError(Object.assign(new Error('x'), { name: 'QuotaExceededError' }))
     recordErrorCode('plan: Mira heeft angst')
     recordErrorCode('mira@voorbeeld.be')
     const r = buildDiagnose(base({ errors: recentErrors() }))
@@ -56,6 +56,22 @@ describe('diagnoserapport (#30, B-16)', () => {
     }
     expect(r).toContain('QuotaExceededError')
     expect(r).toContain('onbekend')
+  })
+
+  it('errorName is puur en reportError legt een fout precies één keer vast', () => {
+    clearRecordedErrors()
+    const fout = Object.assign(new Error('x'), { name: 'QuotaExceededError' })
+    errorName(fout)
+    errorName(fout)
+    expect(recentErrors()).toHaveLength(0)
+    reportError(fout)
+    expect(recentErrors()).toHaveLength(1)
+  })
+
+  it('toont onbekend als de build-hash geen hash is, en nooit een verzonnen hash', () => {
+    expect(buildDiagnose(base({ build: 'onbekend' }))).toContain('build onbekend')
+    expect(buildDiagnose(base({ build: 'onbekend' }))).not.toContain('beed')
+    expect(buildDiagnose(base({ build: 'abcdef12' }))).toContain('build abcdef12')
   })
 
   it('bevat geen veldnamen uit het plan', () => {
