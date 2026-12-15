@@ -1,0 +1,3 @@
+/* fixture */
+:root { color: black; }
+@font-face { font-family: X; src: url('https://x.example.org/a.woff2') format('woff2'); }

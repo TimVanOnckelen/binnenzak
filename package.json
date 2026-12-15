@@ -15,6 +15,7 @@
     "e2e": "npm run e2e -w @binnenzak/gezinsplan",
     "guard": "node scripts/privacy-guard.mjs",
     "guard:dist": "node scripts/privacy-guard.mjs --dist",
+    "guard:site": "node scripts/site-guard.mjs",
     "headers:controleer": "node scripts/security-headers.mjs --controleer",
     "headers:build": "node scripts/security-headers.mjs --build dist/index.html"
   },
