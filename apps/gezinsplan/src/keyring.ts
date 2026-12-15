@@ -8,6 +8,7 @@
 import {
   CryptoError,
   browserWebAuthn,
+  createRecentStore,
   createKeySource,
   createKeyStore,
   disablePasskey,
@@ -19,6 +20,7 @@ import {
   passkeyEnabled,
   prfSupport,
   registerPasskey,
+  safeErrorName,
   unlockWithPasskey,
   type KeySource,
   type Registration,
@@ -113,9 +115,28 @@ export async function passkeysBeforeWipe(k: Keyring): Promise<string[] | null> {
 export const forgetPasskeysAfterWipe = (k: Keyring, ids: readonly string[]) => forgetPasskeyCredentials(k.webauthn, ids)
 
 /**
+ * Wist de recente lijst van deze app (`binnenzak-recent`, startscherm §4). Waarom: de
+ * verwijzingen wijzen na het wissen naar plannen die niet meer bestaan. Best effort: ze bevatten
+ * alleen UUID's en tijdstippen, geen inhoud (B-30). Een fout mag het wissen van het plan en de
+ * sleutel niet ongedaan laten lijken; het startscherm ruimt een dode verwijzing later zelf op.
+ * Alleen in de persoonlijke modus: de sleutelring bestaat niet in `shared` (KeyGate).
+ */
+async function clearRecent(): Promise<void> {
+  const recent = createRecentStore({ app: APP_ID, mode: () => 'personal' })
+  try {
+    await recent.clear()
+  } catch (e) {
+    // Alleen een vaste tekst en een foutnaam uit de allowlist, nooit een id (ADR-0001).
+    console.warn('Recente lijst wissen mislukt:', safeErrorName(e))
+  } finally {
+    recent.close()
+  }
+}
+
+/**
  * "Opnieuw beginnen" zonder passkey: de records zijn zonder de passkey niet te openen. Wist de
- * records en de sleutel; de volgende start maakt een nieuwe sleutel, zonder passkey (dat zegt de
- * bevestiging `versleuteling.startOverConfirm`). De oude passkey opent daarna niets meer.
+ * records, de sleutel en de recente lijst van deze app; de volgende start maakt een nieuwe
+ * sleutel, zonder passkey. De oude passkey opent daarna niets meer.
  */
 export async function forgetEverything(k: Keyring): Promise<void> {
   const ids = (await passkeysBeforeWipe(k)) ?? []
@@ -123,4 +144,5 @@ export async function forgetEverything(k: Keyring): Promise<void> {
   // "Gegevens van dit toestel wissen".
   await k.store.clear()
   await forgetPasskeysAfterWipe(k, ids)
+  await clearRecent()
 }

@@ -2,7 +2,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { RECENT_DATABASE, createKeySource, createKeyStore, enablePasskey, registerPasskey, type DevicePolicy } from '@binnenzak/core'
+import { RECENT_DATABASE, createKeySource, createKeyStore, createRecentStore, enablePasskey, registerPasskey, type DevicePolicy } from '@binnenzak/core'
 import { createEncryptedStore, createIndexedDbConnector } from '@binnenzak/connectors'
 import { fakeAuthenticator } from '../../../packages/core/src/crypto/passkey.testkit'
 import { t } from './i18n'
@@ -153,5 +153,46 @@ describe('wissen met de passkey aan (spec §11 punt 13, review van #12)', () => 
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledWith(t('app.allesWatGezinsplanOpDit')))
     await vi.waitFor(() => expect(host!.textContent).toContain(t('app.alleGegevensOpDitToestel')))
     expect(host!.textContent).not.toContain(t('app.gewistPasskeyUit'))
+  })
+})
+
+describe('"Opnieuw beginnen" op het ontgrendelscherm (spec §11 punt 13 en 18, review van #12)', () => {
+  const PLAN_ID = '4b7a0c1e-2f3d-4a5b-8c6d-7e8f9a0b1c2d'
+  const OTHER_ID = '9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f'
+
+  async function deviceWithPasskey() {
+    const keys = createKeyStore({ app: APP, indexedDB: factory })
+    const source = createKeySource(keys)
+    const store = createEncryptedStore(createIndexedDbConnector({ app: APP, indexedDB: factory }), { app: APP, keys: source })
+    await store.save('{"plan":"fictief"}', { id: PLAN_ID, name: APP })
+    const a = fakeAuthenticator({ prfOnCreate: true })
+    const reg = await registerPasskey(a.env, 'Gezinsplan op dit toestel')
+    await enablePasskey({ source, store, app: APP, registration: { ...reg, prf: reg.prf! } })
+    keys.close()
+    store.close()
+    vi.stubGlobal('PublicKeyCredential', { signalUnknownCredential: a.env.signalUnknownCredential })
+    vi.stubGlobal('navigator', { ...navigator, credentials: a.env.credentials })
+    return a
+  }
+  const recent = (app: string) => createRecentStore({ app, mode: () => 'personal', indexedDB: factory, log: () => {} })
+
+  it('forgetEverything wist ook de recente lijst van deze app, niet die van een andere app', async () => {
+    await deviceWithPasskey()
+    const mine = recent(APP)
+    await mine.add({ kind: 'indexeddb', key: PLAN_ID })
+    mine.close()
+    const other = recent('andere-app')
+    await other.add({ kind: 'indexeddb', key: OTHER_ID })
+    other.close()
+
+    const { forgetEverything, getKeyring } = await import('./keyring')
+    await forgetEverything(getKeyring())
+
+    const after = recent(APP)
+    expect(await after.list()).toEqual([])
+    after.close()
+    const otherAfter = recent('andere-app')
+    expect((await otherAfter.list()).map((r) => r.key)).toEqual([OTHER_ID])
+    otherAfter.close()
   })
 })
