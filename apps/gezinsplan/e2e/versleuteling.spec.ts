@@ -23,7 +23,13 @@ async function voorbereiden(page: Page) {
       ;(window as unknown as { __violations: unknown[] }).__violations.push(e.effectiveDirective)
     })
   })
-  page.on('dialog', (d) => d.accept())
+  // De teksten van de bevestigingen, om te controleren welke de app vroeg.
+  const bevestigingen: string[] = []
+  page.on('dialog', (d) => {
+    bevestigingen.push(d.message())
+    void d.accept()
+  })
+  return bevestigingen
 }
 
 const violations = (page: Page) => page.evaluate(() => (window as unknown as { __violations: unknown[] }).__violations)
@@ -77,7 +83,7 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   // Een ander "toestel": een nieuwe context deelt geen opslag of sleutels met de eerste.
   const ander = await browser.newContext()
   const page2 = await ander.newPage()
-  await voorbereiden(page2)
+  const bevestigingen2 = await voorbereiden(page2)
   await page2.goto('/')
   await expect(page2.locator('.pv-card')).toHaveCount(0)
 
@@ -113,6 +119,13 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   await menu(page2, 'Bewaren als bestand')
   await expect(page2.getByRole('dialog', { name: 'Versleuteld bestand maken' })).toContainText('Je opende een versleuteld bestand.')
   await page2.keyboard.press('Escape')
+
+  // Ook een PNG is een klare kopie: eerst de bevestiging, pas daarna de download (§4.1).
+  expect(bevestigingen2).toEqual([])
+  const png = page2.waitForEvent('download')
+  await menu(page2, 'Exporteren als PNG')
+  await png
+  expect(bevestigingen2).toEqual(['Onversleuteld bewaren? Wie het bestand heeft, kan het dan lezen zonder wachtwoordzin.'])
   expect(await violations(page2)).toEqual([])
   await ander.close()
 })
@@ -185,6 +198,44 @@ test('passkey met PRF: aanzetten, herladen, ontgrendelscherm, ontgrendelen met h
   await page.keyboard.press('Enter')
   await expect(naamVeld(page)).toHaveValue('Passkeykind', { timeout: 15_000 })
   expect(await violations(page)).toEqual([])
+})
+
+test('passkey kwijt: opnieuw beginnen waarschuwt vooraf en meldt na het herladen dat de passkey uit staat', async ({ page }) => {
+  await zonderFsa(page)
+  await page.goto('/')
+  await virtueleAuthenticator(page, true)
+  await planMetNaam(page, 'Kwijtkind')
+  await menu(page, 'Ontgrendelen met passkey…')
+  const dialoog = page.getByRole('dialog', { name: 'Ontgrendelen met een passkey' })
+  await dialoog.getByRole('button', { name: 'Passkey aanzetten' }).click()
+  const nogEens = dialoog.getByRole('button', { name: 'Nog eens bevestigen' })
+  const aan = dialoog.getByText('Ontgrendelen met een passkey staat aan op dit toestel.')
+  await expect(nogEens.or(aan)).toBeVisible({ timeout: 15_000 })
+  if (await nogEens.isVisible()) await nogEens.click()
+  await expect(aan).toBeVisible({ timeout: 15_000 })
+  await dialoog.getByRole('button', { name: 'Sluiten' }).click()
+
+  await page.reload()
+  const scherm = page.getByRole('main', { name: 'Gezinsplan is vergrendeld' })
+  await expect(scherm).toBeVisible()
+  await scherm.getByRole('button', { name: 'Passkey kwijt?' }).click()
+  const bevestigingen: string[] = []
+  page.on('dialog', (d) => {
+    bevestigingen.push(d.message())
+    void d.accept()
+  })
+  await scherm.getByRole('button', { name: 'Opnieuw beginnen' }).click()
+  // Na het herladen: het lege plan, en de melding dat de passkey uit staat.
+  await expect(page.getByText('Ontgrendelen met een passkey staat nu uit', { exact: false })).toBeVisible({ timeout: 15_000 })
+  await expect(scherm).toHaveCount(0)
+  await expect(naamVeld(page)).not.toHaveValue('Kwijtkind')
+  expect(bevestigingen).toHaveLength(1)
+  expect(bevestigingen[0]).toContain('passkey')
+  // De vlag is weg en bevatte geen inhoud: na nog een herlaadbeurt geen melding meer.
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+  await page.reload()
+  await expect(naamVeld(page)).toBeVisible()
+  await expect(page.getByText('Ontgrendelen met een passkey staat nu uit', { exact: false })).toHaveCount(0)
 })
 
 test('passkey zonder PRF: een nette melding, en de app werkt verder met de toestelsleutel', async ({ page }) => {
