@@ -35,9 +35,14 @@ export const FILE_ALG = 'AES-GCM-256'
 export const FILE_KDF = 'PBKDF2-SHA256'
 /** OWASP-aanbeveling voor PBKDF2-HMAC-SHA256 (spec §2). */
 export const PBKDF2_ITERATIONS = 600_000
-/** Leesgrenzen (§4.3). Lager: te zwak, waarschijnlijk niet van ons. Hoger: de tab loopt vast. */
+/**
+ * Grenzen voor lezen en schrijven (§4.3). Lager: te zwak, waarschijnlijk niet van ons. Hoger:
+ * een vervalst bestand kan de tab laten hangen, want PBKDF2 is niet te annuleren. B-36 legt de
+ * bovengrens op 2.000.000: op een trager toestel hoogstens enkele seconden, dus geen
+ * annuleerknop nodig, en nog ruim boven de 600.000 die we zelf schrijven.
+ */
 export const MIN_ITERATIONS = 100_000
-export const MAX_ITERATIONS = 10_000_000
+export const MAX_ITERATIONS = 2_000_000
 export const SALT_BYTES = 16
 /**
  * Bovengrens voor de salt bij het lezen. Niet in de spec (die zegt "≥ 16 bytes"); een salt van

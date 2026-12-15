@@ -201,7 +201,7 @@ describe('§8.1 test 15: vorm eerst, zonder deriveKey (DoS, §7 punt 10)', () =>
 
   it.each([
     ['iteraties 99.999', params({ iterations: 99_999 }), 'ongeldige-versleuteling'],
-    ['iteraties 10.000.001', params({ iterations: 10_000_001 }), 'ongeldige-versleuteling'],
+    ['iteraties 2.000.001 (B-36)', params({ iterations: 2_000_001 }), 'ongeldige-versleuteling'],
     ['iteraties ontbreken', (e: Record<string, unknown>) => ({ ...e, params: { salt: (e.params as { salt: string }).salt } }), 'ongeldige-versleuteling'],
     ['een IV van 11 bytes', (e: Record<string, unknown>) => ({ ...e, iv: toBase64(new Uint8Array(11)) }), 'ongeldige-versleuteling'],
     ['een IV van 13 bytes', (e: Record<string, unknown>) => ({ ...e, iv: toBase64(new Uint8Array(13)) }), 'ongeldige-versleuteling'],
@@ -218,6 +218,17 @@ describe('§8.1 test 15: vorm eerst, zonder deriveKey (DoS, §7 punt 10)', () =>
     expect(await codeOf(decryptEnvelope(env, ZIN, APP))).toBe(code)
     expect(spy).not.toHaveBeenCalled()
   })
+
+  it('B-36: de bovengrens is 2.000.000, en precies 2.000.000 wordt nog aanvaard', async () => {
+    expect(MAX_ITERATIONS).toBe(2_000_000)
+    const enc = await encryptEnvelope(plainEnvelope(), ZIN, { iterations: 2_000_000 })
+    expect(enc.encryption?.params).toMatchObject({ iterations: 2_000_000 })
+    const spy = vi.spyOn(crypto.subtle, 'deriveKey')
+    const back = await decryptEnvelope(enc, ZIN, APP)
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(back.encryption).toBeNull()
+    expect(back.payload).toEqual(plainEnvelope().payload)
+  }, 30_000)
 
   it.each([
     ['ongeldige base64 in de payload', 'AAAA*AAA'],
