@@ -20,7 +20,7 @@ import {
   type SessionChannel,
   readBuildPolicy as readCoreBuildPolicy,
   readLicenseShared as readCoreLicenseShared,
-  resolveDevicePolicy,
+  needsSharedEscalation,
   wipeOrigin,
   type DevicePolicy,
   type IdleWatch,
@@ -71,20 +71,8 @@ export function readBuildPolicy(
   return readCoreBuildPolicy(raw, licenseShared)
 }
 
-/**
- * De policy met de modus uit de licentietoken erbij (#19, spec licentietoken §9). Via
- * resolveDevicePolicy, zodat een token de modus alleen strenger kan maken, nooit losser.
- */
-export function policyWithLicense(policy: DevicePolicy, tokenMode: 'personal' | 'shared' | null): DevicePolicy {
-  return resolveDevicePolicy({ build: policy, token: tokenMode === null ? undefined : { deviceMode: tokenMode } })
-}
-
-/**
- * Moet dit tabblad nu naar `shared` en dus meteen wissen? Alleen als de huidige sessie nog
- * `personal` is en de token `shared` oplegt (ADR-0007).
- */
-export const needsSharedEscalation = (policy: DevicePolicy, tokenMode: 'personal' | 'shared' | null) =>
-  policy.mode !== 'shared' && policyWithLicense(policy, tokenMode).mode === 'shared'
+// De regel voor een token die `shared` oplegt staat sinds #107 in core, gedeeld met de shell.
+export { needsSharedEscalation, policyWithLicense } from '@binnenzak/core'
 
 /**
  * Na het wissen herlaadt de app met deze parameter en toont "Je sessie is beëindigd".
