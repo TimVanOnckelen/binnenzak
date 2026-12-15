@@ -74,7 +74,12 @@ const toKeyStoreError = (e: unknown): Error => {
 const DEK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const newDekId = (): string => crypto.randomUUID()
 
-const isBuffer = (v: unknown, length: number) => v instanceof ArrayBuffer && v.byteLength === length
+// Waarom geen `instanceof ArrayBuffer`: een structured clone kan een ArrayBuffer uit een andere
+// realm teruggeven (gezien met fake-indexeddb onder jsdom), en dan faalt instanceof terwijl het
+// toch een echte ArrayBuffer is. De tag sluit SharedArrayBuffer en views nog altijd uit, en de
+// lengte blijft exact gecontroleerd.
+const isBuffer = (v: unknown, length: number) =>
+  Object.prototype.toString.call(v) === '[object ArrayBuffer]' && (v as ArrayBuffer).byteLength === length
 
 /**
  * Een gelezen record controleren. Lokale opslag is minder vijandig dan een bestand, maar een

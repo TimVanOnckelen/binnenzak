@@ -2,7 +2,9 @@ import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
 import {
   CryptoError,
+  RECENT_DATABASE,
   createKeySource,
+  createRecentStore,
   createKeyStore,
   decryptRecord,
   disablePasskey,
@@ -215,5 +217,36 @@ describe('test 11: onderbreking na elke stap van het aanzetten (§3.3)', () => {
     expect((await t1.raw.open(planRef)).text).toBe(before)
     expect(await passkeyEnabled(t1.source)).toBe(false)
     expect((await opensAfterRestart(d, a.env, PLAN)).locked).toBe(false)
+  })
+})
+
+describe('recente documenten en de toestand vergrendeld (spec §3.5, B-30, startscherm #103)', () => {
+  it('de recente lijst is leesbaar zonder ontgrendelde sleutel, en staat in een eigen database', async () => {
+    const d = device()
+    const a = fakeAuthenticator({ prfOnCreate: true })
+    const t1 = d.tab()
+    const docId = '4b7a0c1e-2f3d-4a5b-8c6d-7e8f9a0b1c2d'
+    await t1.store.save(PLAN, { id: docId, name: 'g' })
+    const recent = () => createRecentStore({ app: APP, mode: () => 'personal', indexedDB: d.factory, log: () => {} })
+    const r1 = recent()
+    await r1.add({ kind: 'indexeddb', key: docId })
+    r1.close()
+    await enable(t1, a.env)
+
+    // Een nieuwe start: de records zijn vergrendeld...
+    const t2 = d.tab()
+    expect(await code(t2.store.list())).toBe('vergrendeld')
+    // ...maar de launcher en het startscherm lezen de lijst zonder passkey of ontsleutelen.
+    const calls = a.calls.get
+    const r2 = recent()
+    expect((await r2.list()).map((r) => r.key)).toEqual([docId])
+    r2.close()
+    expect(a.calls.get).toBe(calls)
+
+    // Waarom een eigen database: de versleutelde store en de sleutelopslag kennen ze niet,
+    // en "Opnieuw beginnen" op het ontgrendelscherm (records en sleutel wissen) raakt ze niet.
+    const names = (await d.factory.databases()).map((x) => x.name)
+    expect(names).toContain(RECENT_DATABASE)
+    expect(names).not.toContain(`${RECENT_DATABASE}-sleutels`)
   })
 })
