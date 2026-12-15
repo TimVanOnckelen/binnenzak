@@ -129,6 +129,24 @@ export function resolveDevicePolicy(sources: {
 }
 
 /**
+ * De policy met de modus uit een geverifieerde licentietoken erbij (#19, licentietoken §9). Via
+ * resolveDevicePolicy, zodat een token de modus alleen strenger kan maken, nooit losser.
+ * Hier in core (#107) en niet in een app: de shell en Gezinsplan moeten exact dezelfde regel
+ * volgen, anders kan het ene pad `personal` blijven waar het andere al wist (ADR-0007).
+ */
+export function policyWithLicense(policy: DevicePolicy, tokenMode: DeviceMode | null): DevicePolicy {
+  return resolveDevicePolicy({ build: policy, token: tokenMode === null ? undefined : { deviceMode: tokenMode } })
+}
+
+/**
+ * Moet deze pagina nu naar `shared` en dus meteen wissen? Alleen als ze nog `personal` is en de
+ * token `shared` oplegt (ADR-0007). Is ze al `shared`, dan wiste de start al; opnieuw wissen zou
+ * ook de lopende sessie (in het geheugen) treffen.
+ */
+export const needsSharedEscalation = (policy: DevicePolicy, tokenMode: DeviceMode | null) =>
+  policy.mode !== 'shared' && policyWithLicense(policy, tokenMode).mode === 'shared'
+
+/**
  * sessionStorage-sleutel: een licentietoken legde in dit tabblad de modus `shared` op (#19).
  * Gedeeld door de shell en elke app op de origin (#106): wat de licentie in het ene pad oplegde,
  * geldt ook na een navigatie naar een ander pad in hetzelfde tabblad.

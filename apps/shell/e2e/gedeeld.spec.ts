@@ -70,3 +70,19 @@ test('na 15 minuten inactiviteit: eerst een waarschuwing, dan wissen en herladen
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
 })
+
+// #107 deel 1, shell.md §3.3 en §9.3 K3.
+test('K3: "Gratis" schrijft niets naar localStorage; na herladen opnieuw het kiesscherm', async ({ page }) => {
+  const net = await bewaakNetwerk(page)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Hoe wil je binnenzak gebruiken?' })).toBeVisible()
+  await expect(page.getByText(/je keuze geldt alleen tot je deze pagina sluit/)).toBeVisible()
+  expect(await axeOvertredingen(page)).toEqual([])
+  await page.getByRole('button', { name: 'Gratis, zonder account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Je apps' })).toBeVisible()
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0])
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: 'Hoe wil je binnenzak gebruiken?' })).toBeVisible()
+  expect(await page.evaluate(() => localStorage.length)).toBe(0)
+  net.geenVerzoekenBuiten()
+})

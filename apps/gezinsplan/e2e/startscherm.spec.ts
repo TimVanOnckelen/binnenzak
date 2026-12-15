@@ -133,3 +133,25 @@ test('"Verder met je laatste plan" staat via Bestand > Start en brengt het plan 
   await expect(start(page)).toHaveCount(0)
   await expect(page.locator('#member-name')).toHaveValue('Testkind')
 })
+
+// #107, shell.md §3.1 en §9.3 K4: een app toont nooit het kiesscherm van de shell. Zonder keuze
+// (geen binnenzak_gebruik) gedraagt Gezinsplan zich als gratis (B-10): startscherm, geen licentie-
+// melding, geen enkel verzoek naar buiten. Tot #108 staat Gezinsplan op `/` in deze preview.
+test('K4: zonder keuze geen kiesscherm, gratis gedrag en geen verzoek naar buiten', async ({ page }) => {
+  const buiten: string[] = []
+  await page.route('**', (route) => {
+    const url = new URL(route.request().url())
+    if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return route.continue()
+    buiten.push(url.host)
+    return route.abort()
+  })
+  await page.goto('/')
+  await expect(start(page)).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('binnenzak_gebruik'))).toBeNull()
+  await expect(page.getByRole('heading', { name: 'Hoe wil je binnenzak gebruiken?' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /Aanmelden met je organisatie/ })).toHaveCount(0)
+  await expect(page.getByText(/Alleen lezen/)).toHaveCount(0)
+  await keuze(page, 'Nieuw plan').click()
+  await expect(page.getByText(/Alleen lezen/)).toHaveCount(0)
+  expect(buiten).toEqual([])
+})

@@ -99,7 +99,24 @@ describe('Settings: thema en standaardopslag', () => {
     const btn = a.button(t('shell.inst.organisatie'))!
     expect(btn.disabled).toBe(true)
     expect(btn.parentElement!.textContent).toContain(t('shell.inst.binnenkort'))
-    expect(a.container.textContent).toContain(t('shell.inst.gratis'))
+  })
+
+  // #107: de tekst bij "Gebruik" toont de keuze van het kiesscherm.
+  it.each([
+    [null, 'shell.inst.gebruikGeen'],
+    ['gratis', 'shell.inst.gebruikGratis'],
+    ['organisatie', 'shell.inst.gebruikOrganisatie'],
+  ] as const)('gebruik %s: toont %s', (gebruik, key) => {
+    if (gebruik) localStorage.setItem(SETTING_KEYS.gebruik, gebruik)
+    const a = mount('personal')
+    expect(a.container.textContent).toContain(t(key))
+  })
+
+  it('een ongeldige keuze telt als niet gekozen en wordt niet getoond', () => {
+    localStorage.setItem(SETTING_KEYS.gebruik, NAAM)
+    const a = mount('personal')
+    expect(a.container.textContent).toContain(t('shell.inst.gebruikGeen'))
+    expect(a.container.textContent).not.toContain(NAAM)
   })
 })
 

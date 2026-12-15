@@ -3,6 +3,8 @@ import {
   DEFAULT_DEVICE_POLICY,
   DeviceConfigError,
   LICENSE_SHARED_KEY,
+  needsSharedEscalation,
+  policyWithLicense,
   readBuildPolicy,
   readLicenseShared,
   parseDeviceConfig,
@@ -157,5 +159,26 @@ describe('readBuildPolicy en readLicenseShared (#106, gedeeld door shell en apps
     expect(readLicenseShared({ getItem: () => null })).toBe(false)
     expect(readLicenseShared({ getItem: () => { throw new Error('geblokkeerd') } })).toBe(false)
     expect(readLicenseShared(undefined)).toBe(false)
+  })
+})
+
+// Gedeeld door Gezinsplan en de shell (#107): een geldige token met `shared` escaleert overal op
+// dezelfde manier (ADR-0007, shell.md §4.5: shared wint altijd).
+describe('policyWithLicense en needsSharedEscalation', () => {
+  const PERSONAL: DevicePolicy = { mode: 'personal', idleTimeoutMs: 15 * 60_000, source: 'default' }
+  const SHARED: DevicePolicy = { mode: 'shared', idleTimeoutMs: 15 * 60_000, source: 'organisatie-config' }
+
+  it('shared van de token wint; personal van de token maakt niets losser', () => {
+    expect(policyWithLicense(PERSONAL, 'shared')).toMatchObject({ mode: 'shared', source: 'licentie' })
+    expect(policyWithLicense(PERSONAL, 'personal').mode).toBe('personal')
+    expect(policyWithLicense(PERSONAL, null).mode).toBe('personal')
+    expect(policyWithLicense(SHARED, 'personal')).toEqual(SHARED)
+  })
+
+  it('escaleert alleen van personal naar shared', () => {
+    expect(needsSharedEscalation(PERSONAL, 'shared')).toBe(true)
+    expect(needsSharedEscalation(PERSONAL, 'personal')).toBe(false)
+    expect(needsSharedEscalation(PERSONAL, null)).toBe(false)
+    expect(needsSharedEscalation(SHARED, 'shared')).toBe(false)
   })
 })

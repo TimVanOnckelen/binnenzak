@@ -4,7 +4,8 @@
   "version": "0.0.0",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./session": "./src/session/index.ts"
   },
   "scripts": {
     "dev": "vite",
@@ -15,6 +16,7 @@
   },
   "dependencies": {
     "@binnenzak/core": "*",
+    "@binnenzak/license": "*",
     "@binnenzak/ui": "*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

@@ -124,3 +124,38 @@ test('de meta-CSP blokkeert een fetch naar buiten, ook zonder de header', async 
   // De CSP zelf hield het tegen, niet een DNS-fout: er is een schending van connect-src.
   expect(res).toEqual({ mislukt: true, directive: 'connect-src' })
 })
+
+// #107 deel 3 (shell.md §5.2). Waarom geen e2e met een geldige token zonder gezinsplan: de build
+// vertrouwt alleen de sleutels in packages/license/jwks.json, en een testsleutel hoort nooit in
+// een build (ADR-0005). Dat geval testen session/appStatus.test.ts en App.test.tsx met een token
+// uit de testkit. Hier: een vervalste token kan de tegel niet uitzetten, de shell raakt de token
+// niet aan, en er is geen enkel verzoek naar buiten (ook niet naar de licentie-API).
+test('een vervalste token zonder gezinsplan in apps: de tegel blijft een link, de token blijft onaangeroerd', async ({ page }) => {
+  const net = await bewaakNetwerk(page)
+  const b64 = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url')
+  const vals = [
+    b64({ alg: 'ES256', typ: 'JWT', kid: 'vervalst-1' }),
+    b64({ iss: 'https://api.binnenzak.be', sub: 'x', tid: 'y', apps: [], tier: 'tot-25', deviceMode: 'personal', features: [], iat: 1, exp: 2, graceUntil: 3 }),
+    Buffer.alloc(64, 1).toString('base64url'),
+  ].join('.')
+  await page.addInitScript((token) => {
+    if (!sessionStorage.getItem('e2e-gezet')) {
+      localStorage.setItem('binnenzak_gebruik', 'organisatie')
+      localStorage.setItem('binnenzak_license_token', token)
+      sessionStorage.setItem('e2e-gezet', '1')
+    }
+  }, vals)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1, name: 'Je apps' })).toBeVisible()
+  // Alleen lezen (B-39): de tegel blijft een link en zegt dat je de app kan openen om te lezen.
+  const tegel = page.getByRole('link', { name: /^Gezinsplan/ })
+  await expect(tegel).toHaveAttribute('href', '/gezinsplan/')
+  await expect(tegel).toContainText('Alleen lezen: openen om te lezen en te exporteren')
+  await expect(page.getByText('Niet in het abonnement van je organisatie')).toHaveCount(0)
+  // Organisatie zonder geldige token (B-39): één melding in de kop, zonder ID of tier.
+  await expect(page.locator('.shell-licentie')).toHaveCount(1)
+  await expect(page.locator('main')).not.toContainText('tot-25')
+  expect(await page.evaluate(() => localStorage.getItem('binnenzak_license_token'))).toBe(vals)
+  expect(await axeOvertredingen(page)).toEqual([])
+  net.geenVerzoekenBuiten()
+})

@@ -514,6 +514,7 @@
   "infoDialog.recentDuur": "Tot je de lijst wist op het startscherm, het plan vervangt of alles wist.",
   "infoDialog.themaDoel": "Het thema dat je koos (licht, donker of zoals het toestel). Gedeeld door alle binnenzak-apps op dit toestel. Niet op een gedeeld toestel.",
   "infoDialog.opslagDoel": "Waar nieuwe documenten standaard bewaard worden (nu altijd: op dit toestel). Gedeeld door alle binnenzak-apps. Niet op een gedeeld toestel.",
+  "infoDialog.gebruikDoel": "Of je binnenzak gratis gebruikt of via je organisatie (de keuze op het startscherm van binnenzak). Alleen het woord \"gratis\" of \"organisatie\", geen naam en geen inhoud. Gedeeld door alle binnenzak-apps. Niet op een gedeeld toestel.",
   "infoDialog.instellingDuur": "Tot je ze wijzigt of de gegevens van dit toestel wist.",
   "infoDialog.overdrachtDoel": "Welk plan Gezinsplan moet openen als je het kiest in de lijst van binnenzak: alleen een willekeurig ID, nooit een titel. Niet op een gedeeld toestel.",
   "infoDialog.overdrachtDuur": "Wordt meteen gewist zodra Gezinsplan opent, en anders als je het tabblad sluit."

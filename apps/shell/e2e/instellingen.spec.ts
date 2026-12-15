@@ -24,6 +24,10 @@ test('thema en standaardopslag blijven na herladen', async ({ page }) => {
 
 test('de instellingen zijn met het toetsenbord bedienbaar', async ({ page }) => {
   await openLauncher(page)
+  // Na de keuze op het kiesscherm staat de focus op de h1 (#107); herladen geeft een start zoals
+  // die van een terugkerende gebruiker, met de focus bovenaan de pagina.
+  await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: 'Je apps' })).toBeVisible()
   await page.keyboard.press('Tab')
   await expect(page.getByRole('button', { name: 'Instellingen' })).toBeFocused()
   await page.keyboard.press('Enter')
@@ -74,7 +78,11 @@ test('Alles wissen vraagt bevestiging en laat IndexedDB, beide storages en Cache
     void d.accept()
   })
   await dialoog.getByRole('button', { name: 'Alles wissen op dit toestel' }).click()
-  await expect(dialoog.getByRole('status')).toHaveText('Alles van binnenzak op dit toestel is gewist.')
+  // Na een gelukt wissen sluit de dialoog en volgt meteen het kiesscherm met de melding (#107):
+  // ook de keuze gratis is weg.
+  await expect(dialoog).toBeHidden()
+  await expect(page.getByRole('heading', { level: 1, name: 'Hoe wil je binnenzak gebruiken?' })).toBeVisible()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Alles van binnenzak op dit toestel is gewist.')
   expect(vraag).toContain('OneDrive')
   expect(await databases(page)).toEqual([])
   expect(
@@ -85,8 +93,12 @@ test('Alles wissen vraagt bevestiging en laat IndexedDB, beide storages en Cache
     })),
   ).toEqual({ local: 0, session: 0, caches: 0 })
   await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/)
-  // Ook na herladen: de lijst is leeg; enkel binnenzak-recent komt terug (leeg) zodra ze gelezen wordt.
+  // Ook na herladen: ook de keuze gratis is gewist, dus eerst het kiesscherm (#107). Daarna is de
+  // lijst leeg; enkel binnenzak-recent komt terug (leeg) zodra ze gelezen wordt.
   await page.reload()
+  await expect(page.getByRole('heading', { level: 1, name: 'Hoe wil je binnenzak gebruiken?' })).toBeVisible()
+  await page.getByRole('button', { name: 'Gratis, zonder account' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Je apps' })).toBeVisible()
   await expect(page.locator('.recent-list > li')).toHaveCount(0)
   net.geenVerzoekenBuiten()
 })

@@ -53,10 +53,10 @@ export default defineConfig([
     // De shell heeft geen netwerkcode (#106, ADR-0001, shell.md §10.2). Shell en apps delen één
     // origin en dus één opslag: een verzoek vanuit de shell kan de opslag van elke app lekken. De
     // CSP blijft de echte grens; dit is een vangnet bij het schrijven, naast de privacy-guard en
-    // apps/shell/src/geenNetwerk.test.ts. Alleen src/session/ (#107: aanmelden en licentie) krijgt
-    // later een uitzondering, met een eigen review.
+    // apps/shell/src/geenNetwerk.test.ts. Ook src/session/ valt eronder zolang aanmelden er niet is
+    // (#107 deel 3 leest alleen de gecachete token). Deel 2 (na #21) geeft één bestand in
+    // src/session/ een uitzondering, met een eigen review.
     files: ['apps/shell/src/**/*.{ts,tsx}'],
-    ignores: ['apps/shell/src/session/**'],
     rules: {
       'no-restricted-globals': [
         'error',

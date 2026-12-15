@@ -4,7 +4,8 @@
  * - Thema: licht, donker of zoals het toestel, via data-theme op <html> en de tokens.
  * - Standaardopslag: tot #22 alleen "Op dit toestel". In `shared` een uitgeschakeld veld met uitleg
  *   (B-01): de organisatie bepaalt dat er niets lokaal blijft.
- * - Gebruik: gratis; aanmelden komt met #107/#21 en is tot dan uitgeschakeld met "binnenkort".
+ * - Gebruik: toont de keuze van het kiesscherm (#107). Overschakelen naar de organisatie komt met
+ *   #21 en is tot dan uitgeschakeld met "binnenkort".
  * - Alles wissen op dit toestel: bevestiging, dan wipeOrigin (shell.md §2.5).
  *
  * Een native <dialog> met showModal: focusval, Escape en de inerte achtergrond komen van de browser.
@@ -21,12 +22,17 @@ export interface SettingsProps {
   onClose: () => void
   mode: DeviceMode
   settings: SettingsStore
-  /** Na een geslaagd of deels geslaagd wissen: de launcher leest alles opnieuw. */
-  onWiped: () => void
+  /** Na het wissen, met het resultaat: de shell beslist zelf wat ze daarna toont (App.tsx). */
+  onWiped: (result: WipeResult) => void
   wipe: () => Promise<WipeResult>
   /** Injecteerbaar voor tests; standaard window.confirm, zoals in Gezinsplan. */
   confirm?: (message: string) => boolean
 }
+
+const GEBRUIK_TEKST = {
+  gratis: 'shell.inst.gebruikGratis',
+  organisatie: 'shell.inst.gebruikOrganisatie',
+} as const
 
 const THEMAS: readonly { value: Thema; key: string }[] = [
   { value: 'licht', key: 'shell.inst.themaLicht' },
@@ -45,6 +51,9 @@ export function Settings({ open, onClose, mode, settings, onWiped, wipe, confirm
   // Een ref naast de state: een tweede klik in dezelfde render-tik ziet de state nog niet.
   const busyRef = useRef(false)
   const wipeButton = useRef<HTMLButtonElement>(null)
+  // Bij elke weergave gelezen, niet bij de mount: de keuze kan later gemaakt zijn (kiesscherm), en
+  // na "Alles wissen" is ze weer niet gezet.
+  const gebruik = settings.get('gebruik')
 
   useEffect(() => {
     const d = ref.current
@@ -95,7 +104,7 @@ export function Settings({ open, onClose, mode, settings, onWiped, wipe, confirm
     setStatus(result.ok ? t('shell.inst.wissenGelukt') : t('shell.inst.wissenMislukt'))
     busyRef.current = false
     setBusy(false)
-    onWiped()
+    onWiped(result)
     // Vangnet: is de focus toch uit de dialoog gevallen (bv. door de native confirm), zet ze terug
     // op de knop, zodat een toetsenbord- of schermlezergebruiker niet opnieuw moet tabben (WCAG 2.4.3).
     const d = ref.current
@@ -144,7 +153,7 @@ export function Settings({ open, onClose, mode, settings, onWiped, wipe, confirm
 
       <section className="settings-group" aria-labelledby={`${id}-gebruik`}>
         <h3 id={`${id}-gebruik`}>{t('shell.inst.gebruik')}</h3>
-        <p>{t('shell.inst.gratis')}</p>
+        <p>{t(gebruik ? GEBRUIK_TEKST[gebruik] : 'shell.inst.gebruikGeen')}</p>
         <p className="settings-soon">
           <Button disabled>{t('shell.inst.organisatie')}</Button> <span>{t('shell.inst.binnenkort')}</span>
         </p>
