@@ -90,6 +90,12 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 | B-28 | **Een seat komt vrij na 31 dagen zonder aanmelding** (`laatst actief < vandaag − 30`), zoals de code en spec §5.4. | De simulator (`docs/seats.html`) en de uitleg aan klanten worden aangepast aan de code (31 dagen). |
 | B-29 | **Staffels `tot-25`, `tot-100` en `tot-500`** (grens 25, 100, 500 actieve gebruikers). **Zwaar overschreden vanaf +25%** (`actief × 4 ≥ grens × 5`, bv. 32 bij 25). Een onbekende staffel geeft de status `onbekend`, zonder mail. | Een vaste tabel in de licentie-API. De bedragen per staffel blijven open (Q-01). |
 
+## Voorstellen (nog niet beslist)
+
+| ID | Voorstel | Gevolg voor de bouw |
+|---|---|---|
+| B-30 | **Voorstel (#103), nog te beslissen door de PO:** recente documenten zijn lokale verwijzingen **zonder titel, bestandsnaam of inhoud** (alleen app, soort, een UUID en een tijdstip), hoogstens 10 per app, in een eigen IndexedDB-database `binnenzak-recent`. De titel leest de app bij het tonen uit het document zelf. In de modus `shared` wordt niets bewaard (B-01). Bestandshandles worden niet bewaard (ADR-0015, Voorgesteld). | Spec [`startscherm.md`](startscherm.md). Een module `recent.ts` in `@binnenzak/core`, zonder netwerk en zonder dependency. Omdat de lijst geen persoonsgegevens bevat, hoeft ze niet apart versleuteld te worden met de toestelsleutel (ADR-0004); een nieuw veld met persoonsgegevens vraagt wel versleuteling. |
+
 ## Scope van de pilot (eerste betaalde versie)
 
 Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
