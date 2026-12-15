@@ -1,7 +1,7 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRecentStore, createSettingsStore, type DevicePolicy } from '@binnenzak/core'
+import { createRecentStore, createSettingsStore, type DevicePolicy, type WipeResult } from '@binnenzak/core'
 import type { LicenseClaims } from '@binnenzak/license'
 import App from './App'
 import { formatDate, t } from './i18n'
@@ -35,7 +35,7 @@ function mount(policy: DevicePolicy, opts: MountOpts | IDBFactory = {}) {
   const modeSource = createModeSource(policy.mode)
   const settings = createSettingsStore({ mode: modeSource.get, storage: () => storage })
   if (gebruik) settings.set('gebruik', gebruik)
-  const wipe = vi.fn(async () => ({ ok: true, failed: [] }))
+  const wipe = vi.fn(async (): Promise<WipeResult> => ({ ok: true, failed: [] }))
   // Een kanaal dat niets doet: deze tests gaan niet over berichten van andere tabbladen (session.test.tsx).
   const session = { openChannel: () => undefined, reload: vi.fn() }
   const r = render(
