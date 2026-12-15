@@ -111,7 +111,7 @@ describe('deploy-license-api.yml', () => {
     const steps = doc.jobs.deploy.steps as Step[]
     const idx = (pred: (s: Step) => boolean) => steps.findIndex(pred)
 
-    it('het deployment-record draagt de echt gedeployde commit (steps.doel.outputs.sha), niet github.sha', () => {
+    it('het deployment-record draagt de echt gedeployde commit (steps.doel.outputs.sha) in de payload, met ref main', () => {
       const i = idx((s) => s.id === 'record')
       expect(i).toBeGreaterThan(idx((s) => s.id === 'doel'))
       const stap = steps[i]
@@ -122,7 +122,14 @@ describe('deploy-license-api.yml', () => {
       expect(stap.run).toContain('environment: "license-api-production"')
       expect(stap.run).toContain('auto_merge: false')
       expect(stap.run).toContain('required_contexts: []')
-      expect(stap.run).toContain('--arg ref "$DOEL_SHA"')
+      // Review van #96: ref = een SHA valt niet onder de branchregel `main` van de environment
+      // (kans op een 422 die elke deploy blokkeert). Daarom ref main, en de commit in de payload.
+      expect(stap.run).toContain('ref: "main"')
+      expect(stap.run).not.toContain('--arg ref')
+      expect(stap.run).toContain('--arg commit "$DOEL_SHA"')
+      expect(stap.run).toContain('payload: {commit: $commit}')
+      // Een mislukt record stopt de deploy met een uitleg (README, "Deployment-records").
+      expect(stap.run).toContain('::error::')
       // Vóór de upload: een deploy zonder record kan later geen rollbackdoel worden.
       expect(i).toBeLessThan(idx((s) => s.id === 'upload'))
     })
@@ -152,10 +159,47 @@ describe('deploy-license-api.yml', () => {
       expect(stap.env?.DOEL_SHA).toBe('${{ steps.doel.outputs.sha }}')
       expect(stap.run).toMatch(/set -euo pipefail/)
       expect(stap.run).toContain('task=license-api-upload')
-      expect(stap.run).toContain('sha=$DOEL_SHA')
+      // Geen filter op sha (dat is de HEAD van main bij het aanmaken), wel alle pagina's: het
+      // script zoekt de commit in payload.commit.
+      expect(stap.run).not.toContain('sha=$DOEL_SHA')
+      expect(stap.run).toContain('--paginate')
       // Het script komt uit de workflow-commit (main), niet uit de oudere gekozen commit.
       expect(stap.run).toContain('$RUNNER_TEMP/deploy/controleer-rollback-doel.mjs" controleer')
       expect(steps.find((s) => s.id === 'doel')!.run).toContain('cp services/license-api/scripts/controleer-rollback-doel.mjs "$RUNNER_TEMP/deploy/"')
+    })
+  })
+
+  describe('record-test: de deployment-API zonder deploy nagaan (review van #96)', () => {
+    type Step = { id?: string; name: string; if?: string; run?: string; env?: Record<string, string> }
+    const job = doc.jobs['record-test']
+
+    it('alleen manueel op main, en nooit samen met een deploy of de poortmelding', () => {
+      expect(doc.on.workflow_dispatch.inputs.recordtest.type).toBe('boolean')
+      expect(doc.on.workflow_dispatch.inputs.recordtest.default).toBe(false)
+      expect(job.if).toBe("github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.recordtest == true")
+      expect(doc.jobs.deploy.if).toContain('inputs.recordtest != true')
+      expect(doc.jobs['poort-livegang'].if).toContain('inputs.recordtest != true')
+    })
+
+    it('geen environment, geen secrets, alleen de rechten voor deployment-records', () => {
+      expect(job.environment).toBeUndefined()
+      expect(JSON.stringify(job)).not.toContain('secrets.')
+      expect(job.permissions).toEqual({ contents: 'read', deployments: 'write' })
+    })
+
+    it('maakt het record exact zoals de deploy, met een eigen task, en ruimt het op', () => {
+      const steps = job.steps as Step[]
+      const run = steps.map((s) => s.run ?? '').join('\n')
+      expect(run).toContain('ref: "main"')
+      expect(run).toContain('environment: "license-api-production"')
+      expect(run).toContain('payload: {commit: $commit}')
+      expect(run).toContain('task: "license-api-recordtest"')
+      expect(run).not.toContain('task: "license-api-upload"')
+      // Leest het terug langs dezelfde weg als de rollbackcontrole.
+      expect(run).toContain('controleer-rollback-doel.mjs controleer')
+      expect(run).toContain('license-api-recordtest')
+      expect(run).toContain('state=inactive')
+      expect(run).toContain('--method DELETE')
     })
   })
 

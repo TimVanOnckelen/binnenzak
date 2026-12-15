@@ -262,11 +262,22 @@ describe('controleer-environment.mjs', () => {
 })
 
 // #96: een rollback mag alleen naar een commit die ooit geslaagd gedeployd werd, volgens de
-// deployment-records die de workflow zelf maakt (task license-api-upload, ref = de echte commit).
+// deployment-records die de workflow zelf maakt (task license-api-upload, ref main, de echt
+// gedeployde commit in payload.commit). Ref main en niet de SHA: de environment is beperkt tot de
+// branch main, en een SHA als ref valt daar niet onder (review van #96).
 describe('controleer-rollback-doel.mjs', () => {
   const SHA = 'a'.repeat(40)
   const ANDER = 'b'.repeat(40)
-  const record = (id: number, over: Record<string, unknown> = {}) => ({ id, sha: SHA, ref: SHA, task: 'license-api-upload', environment: 'license-api-production', ...over })
+  // `sha` is de HEAD van main bij het aanmaken; bij een rollback is dat bewust NIET de commit.
+  const record = (id: number, over: Record<string, unknown> = {}) => ({
+    id,
+    sha: ANDER,
+    ref: 'main',
+    task: 'license-api-upload',
+    environment: 'license-api-production',
+    payload: { commit: SHA },
+    ...over,
+  })
   const status = (state: string, id = 1) => ({ id, state, environment: 'license-api-production' })
 
   it('geen records: geen rollback', () => {
@@ -291,18 +302,32 @@ describe('controleer-rollback-doel.mjs', () => {
     expect(kandidaatIds([record(1, { task: 'deploy' })], SHA)).toEqual([])
     expect(controleerRollbackDoel(SHA, [record(1, { task: 'deploy' })], { 1: [status('success')] })).not.toEqual([])
     expect(controleerRollbackDoel(SHA, [record(1, { environment: 'github-pages' })], { 1: [status('success')] })).not.toEqual([])
+    // Een testrecord (record-test-job) telt nooit als rollbackdoel.
+    expect(kandidaatIds([record(1, { task: 'license-api-recordtest' })], SHA)).toEqual([])
   })
 
-  it('een record met een andere sha in de respons wordt genegeerd', () => {
-    expect(kandidaatIds([record(1, { sha: ANDER }), record(2)], SHA)).toEqual([2])
-    expect(controleerRollbackDoel(SHA, [record(1, { sha: ANDER })], { 1: [status('success')] })).not.toEqual([])
-    expect(controleerRollbackDoel(SHA, [record(1, { sha: ANDER }), record(2)], { 1: [status('success')], 2: [status('failure')] })).not.toEqual([])
+  it('de commit komt uit payload.commit, niet uit sha of ref', () => {
+    // sha = de gekozen commit maar payload wijst elders heen: telt niet.
+    expect(kandidaatIds([record(1, { sha: SHA, payload: { commit: ANDER } }), record(2)], SHA)).toEqual([2])
+    expect(controleerRollbackDoel(SHA, [record(1, { sha: SHA, payload: { commit: ANDER } })], { 1: [status('success')] })).not.toEqual([])
+    // Het oude formaat (ref = de SHA, geen payload) telt niet: zo'n record werd nooit aangemaakt.
+    expect(kandidaatIds([record(1, { sha: SHA, ref: SHA, payload: {} })], SHA)).toEqual([])
+    // Alleen ref main.
+    expect(kandidaatIds([record(1, { ref: 'feature' })], SHA)).toEqual([])
+    // GitHub geeft de payload soms als JSON-string terug; die wordt veilig gelezen.
+    expect(kandidaatIds([record(1, { payload: JSON.stringify({ commit: SHA }) })], SHA)).toEqual([1])
+    expect(kandidaatIds([record(1, { payload: '{kapot' }), record(2, { payload: null }), record(3, { payload: { commit: [SHA] } })], SHA)).toEqual([])
+    // Een geërfde eigenschap telt niet.
+    expect(kandidaatIds([record(1, { payload: Object.create({ commit: SHA }) })], SHA)).toEqual([])
   })
 
   it('onbetrouwbare invoer faalt, gooit niet bij de controle, en geeft alleen geldige ID\'s door aan de shell', () => {
     expect(() => kandidaatIds(null, SHA)).toThrow()
     expect(() => kandidaatIds({ deployments: [] }, SHA)).toThrow()
     expect(() => kandidaatIds([], 'main')).toThrow()
+    // Alleen de twee gekende tasks.
+    expect(() => kandidaatIds([], SHA, 'deploy')).toThrow()
+    expect(kandidaatIds([record(1, { task: 'license-api-recordtest' })], SHA, 'license-api-recordtest')).toEqual([1])
     // Een ID die geen positief geheel getal is, wordt nooit doorgegeven (komt in een gh api-pad).
     expect(kandidaatIds([record(1, { id: '1; rm -rf /' }), record(2, { id: -3 }), record(3, { id: 1.5 }), null, record(4)], SHA)).toEqual([4])
     expect(controleerRollbackDoel(SHA, null, {})).not.toEqual([])
