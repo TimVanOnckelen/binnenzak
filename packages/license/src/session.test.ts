@@ -1,7 +1,9 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { LICENSE_TOKEN_KEY, createLicenseCache } from './cache'
+import { base64urlDecode, base64urlEncode } from './encoding'
 import { parseJwks, type TrustedJwks } from './jwks'
 import { createLicenseSession } from './session'
+import { verifyLicenseToken } from './verify'
 import { LicenseError } from './types'
 import { DAY, T0, encodeSegment, generateTestKey, jwksOf, memoryStorage, segments, signTestToken, validClaims, type TestKey } from './testkit'
 
@@ -21,6 +23,17 @@ function clock(s: number) {
 }
 
 const failingFetch = () => vi.fn(async (): Promise<string> => { throw new LicenseError('netwerk') })
+
+/**
+ * Vervalst de handtekening deterministisch: keert de eerste bit van de 64 bytes om en codeert
+ * opnieuw. De handtekening verandert dus altijd, en de tekst blijft canoniek base64url.
+ */
+function forgeSignature(token: string): string {
+  const [h, p, s] = segments(token)
+  const bytes = base64urlDecode(s)
+  bytes[0] ^= 0x80
+  return `${h}.${p}.${base64urlEncode(bytes)}`
+}
 
 describe('createLicenseCache', () => {
   it('C1: bewaart in localStorage onder binnenzak_license_token', () => {
@@ -215,7 +228,7 @@ describe('createLicenseSession', () => {
     storage.map.set(LICENSE_TOKEN_KEY, token)
     const session = createLicenseSession({
       app: 'gezinsplan', jwks, cache: createLicenseCache(storage), now: clock(T0 + DAY).now,
-      fetchToken: async () => `${token.slice(0, -2)}AA`,
+      fetchToken: async () => forgeSignature(token),
     })
     await session.start()
     const snap = await session.refresh()
@@ -324,5 +337,17 @@ describe('createLicenseSession', () => {
     expect(seen[0]).toBe('readonly')
     expect(seen).toContain('active')
     expect(seen.length).toBe(3)
+  })
+})
+
+describe('forgeSignature (testhulp)', () => {
+  it('2000 tokens: de vervalsing wijzigt altijd de handtekening en faalt altijd op de handtekening', async () => {
+    for (let i = 0; i < 2000; i++) {
+      const token = await signTestToken(validClaims({ iat: T0 + i }), A0)
+      const forged = forgeSignature(token)
+      expect(forged).not.toBe(token)
+      expect(segments(forged)[2]).not.toBe(segments(token)[2])
+      await expect(verifyLicenseToken(forged, { jwks, now: clock(T0).now })).rejects.toMatchObject({ code: 'ongeldige-handtekening' })
+    }
   })
 })
