@@ -221,6 +221,17 @@ p {
   color: var(--on-ink);
 }
 
+/*
+ * Eigen focuskleur in het donkere blok (WCAG 2.4.7, 1.4.11). Waarom: het vlak is hier --ink, en
+ * in het donkere thema zijn --ink en --focus allebei licht (ongeveer 1,9:1). --on-ink is het
+ * tokenpaar met bewezen contrast tegen --ink in beide thema's (packages/ui tokens.test.ts);
+ * src/focus.test.ts bewijst de 3:1 voor de ring.
+ */
+.blok-donker a:focus-visible,
+.blok-donker .knop:focus-visible {
+  outline-color: var(--on-ink);
+}
+
 .plaatshouder {
   color: var(--ink-2);
   font-style: italic;
