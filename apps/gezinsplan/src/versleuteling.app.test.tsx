@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { RECENT_DATABASE, createKeySource, createKeyStore, createRecentStore, enablePasskey, registerPasskey, type DevicePolicy } from '@binnenzak/core'
 import { createEncryptedStore, createIndexedDbConnector } from '@binnenzak/connectors'
 import { fakeAuthenticator } from '../../../packages/core/src/crypto/passkey.testkit'
+import { fixture } from '../../../packages/core/src/testkit'
 import { t } from './i18n'
 
 // #12 na de samenvoeging met main: de versleuteling naast de gedeelde modus (#13) en de
@@ -329,5 +330,86 @@ describe('geen stille klare kopie bij PNG, SVG en afdrukken (spec §4.1, review 
     await click(byText('button', t('app.afdrukken')))
     await flush()
     expect(confirm).not.toHaveBeenCalled()
+  })
+})
+
+describe('alleen-lezen plan uit een versleuteld bestand: geen stille klare kopie (§4.1, review van PR #77)', () => {
+  // Een plan met een nieuwer schema (alleen-lezen) dat ooit uit een versleuteld bestand kwam. De
+  // herkomst moet ook gelden na herladen en via "Verder met je laatste plan", niet alleen na
+  // het openen van het bestand zelf.
+  const TEXT_99 = fixture('toekomst/schema-99.binnenzak').text
+
+  async function newerFromEncryptedFile({ inRecent }: { inRecent: boolean }) {
+    const { openText } = await import('./format/gezinsplan')
+    const { CURRENT_KEY, MIGRATED_KEY } = await import('./format/storageMigration')
+    const { ENCRYPTED_ORIGIN_KEY } = await import('./usePlanStore')
+    const id = openText(TEXT_99).plan.id
+    const keys = createKeyStore({ app: APP, indexedDB: factory })
+    const store = createEncryptedStore(createIndexedDbConnector({ app: APP, indexedDB: factory }), { app: APP, keys: createKeySource(keys) })
+    await store.saveAtomic(TEXT_99, { id, name: APP }, {
+      meta: { [MIGRATED_KEY]: true, [CURRENT_KEY]: id, [ENCRYPTED_ORIGIN_KEY]: id },
+    })
+    keys.close()
+    store.close()
+    if (inRecent) {
+      const recent = createRecentStore({ app: APP, mode: () => 'personal', indexedDB: factory, log: () => {} })
+      await recent.add({ kind: 'indexeddb', key: id })
+      recent.close()
+    }
+  }
+
+  const byText = (selector: string, text: string) => [...host!.querySelectorAll(selector)].find((b) => b.textContent?.trim() === text)
+  const click = async (el: Element | undefined) => {
+    expect(el).toBeTruthy()
+    await act(async () => (el as HTMLElement).click())
+  }
+  const menuItem = async (label: string) => {
+    await click(byText('button', t('app.bestand')))
+    await click(byText('[role="menuitem"]', label))
+  }
+  const flush = () => act(async () => new Promise((r) => setTimeout(r, 30)))
+  const readOnlyShown = () => vi.waitFor(() => expect(byText('h2', t('app.alleenLezen'))).toBeTruthy())
+
+  const exports = [
+    ['Exporteren als PNG', () => menuItem(t('app.exporterenAlsPng')), 'toPng'],
+    ['Exporteren als SVG', () => menuItem(t('app.exporterenAlsSvg')), 'toSvg'],
+    ['Afdrukken', () => click(byText('button', t('app.afdrukken'))), 'toPng'],
+  ] as const
+
+  async function expectConfirmBeforeCopy(kies: () => Promise<void>, fn: 'toPng' | 'toSvg') {
+    const image = await import('html-to-image')
+    vi.mocked(image[fn]).mockClear()
+    const confirm = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirm)
+    const print = vi.fn()
+    vi.stubGlobal('print', print)
+    await kies()
+    await flush()
+    expect(confirm).toHaveBeenCalledWith(t('versleuteling.passphraseSavePlainConfirm'))
+    expect(image[fn]).not.toHaveBeenCalled()
+    expect(print).not.toHaveBeenCalled()
+  }
+
+  it.each(exports)('na herladen (start in de toestand blocked), %s: eerst de bevestiging', async (_naam, kies, fn) => {
+    await newerFromEncryptedFile({ inRecent: false })
+    await render('personal')
+    await toEditor()
+    await readOnlyShown()
+    await expectConfirmBeforeCopy(kies, fn)
+  })
+
+  it.each(exports)('via "Verder met je laatste plan", %s: eerst de bevestiging', async (_naam, kies, fn) => {
+    await newerFromEncryptedFile({ inRecent: true })
+    await render('personal')
+    await toEditor()
+    await readOnlyShown()
+    // Terug naar het eigen (lege) plan, en dan via het startscherm het alleen-lezen plan weer openen.
+    await click(byText('button', t('app.terugNaarMijnPlan')))
+    expect(byText('h2', t('app.alleenLezen'))).toBeUndefined()
+    await menuItem(t('start.menu'))
+    await vi.waitFor(() => expect(host!.querySelector('.start-choice')?.textContent).toContain(t('start.verder')))
+    await click(host!.querySelector('.start-choice')!)
+    await readOnlyShown()
+    await expectConfirmBeforeCopy(kies, fn)
   })
 })

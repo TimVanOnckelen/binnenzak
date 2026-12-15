@@ -77,6 +77,14 @@ interface Doc {
 /** Read-only view of a file from a newer version (spec §4). Never in the undo history, never saved. */
 interface ReadOnlyDoc {
   plan: FamilyPlan
+  /**
+   * Het alleen-lezen plan kwam uit een versleuteld bestand (#12, versleuteling.md §4.1). Waarom
+   * op het ReadOnlyDoc en niet in de app: PNG, SVG en afdrukken tonen dit plan, en elke weg
+   * waarlangs het opent (bestand, herladen, "Verder met je laatste plan") moet de herkomst
+   * meegeven. Met de herkomst aan het plan gekoppeld kan ze ook nooit blijven hangen op een
+   * ander plan: sluiten, wissen of een ander plan openen vervangt het hele ReadOnlyDoc.
+   */
+  fromEncryptedFile: boolean
 }
 
 const freshDoc = (plan: FamilyPlan = emptyPlan()): Doc => ({ plan, meta: newDocumentMeta() })
@@ -242,6 +250,23 @@ export function usePlanStore(
     [],
   )
 
+  /**
+   * Leest de herkomstvlag (#12 §4.1) voor het plan met id `planId`.
+   * Waarom fail-closed (bij een leesfout geldt het plan als versleuteld): niet weten of het plan
+   * uit een versleuteld bestand kwam, mag nooit een stille klare kopie geven. In het slechtste
+   * geval vraagt de app eens te veel om bevestiging; de gebruiker kan dan nog bewust een klare
+   * kopie maken. Alleen de foutnaam gaat naar de log, nooit de melding (ADR-0001).
+   */
+  const readOriginFor = useCallback(async (planId: string): Promise<string | undefined> => {
+    try {
+      const v = await store.getMeta(ENCRYPTED_ORIGIN_KEY)
+      return typeof v === 'string' ? v : undefined
+    } catch (error) {
+      console.error('Herkomst lezen mislukt:', errorName(error))
+      return planId
+    }
+  }, [store])
+
   // Asynchronous start: migrate from localStorage once, then open the current document.
   useEffect(() => {
     let cancelled = false
@@ -261,7 +286,9 @@ export function usePlanStore(
         case 'blocked':
           currentRef.current = state.ref ?? null
           setBlocked(state.code)
-          if (state.opened) setReadOnlyBoth({ plan: state.opened.plan })
+          // Ook een alleen-lezen plan (nieuwer schema) kan uit een versleuteld bestand komen: na
+          // herladen mogen PNG, SVG en afdrukken het dan niet stil als klare tekst wegschrijven.
+          if (state.opened) setReadOnlyBoth({ plan: state.opened.plan, fromEncryptedFile: origin === state.opened.plan.id })
           break
         case 'unavailable':
           if (state.opened) {
@@ -283,18 +310,10 @@ export function usePlanStore(
       setStatus('ready')
     }
     // De herkomstvlag wordt gelezen vóór 'ready', zodat "Bewaren als bestand" ze nooit mist.
+    // Ook bij 'blocked' met een getoond (alleen-lezen) plan: zie #12 §4.1 en de review van PR #77.
     const readOrigin = async (state: StartState): Promise<string | undefined> => {
-      if (state.kind !== 'loaded') return undefined
-      try {
-        const v = await store.getMeta(ENCRYPTED_ORIGIN_KEY)
-        return typeof v === 'string' ? v : undefined
-      } catch (error) {
-        // Waarom fail-closed: niet weten of het plan uit een versleuteld bestand kwam, mag nooit
-        // een stille klare kopie geven. In het slechtste geval vraagt de app eens te veel om
-        // een zin; de gebruiker kan dan nog bewust onversleuteld bewaren.
-        console.error('Herkomst lezen mislukt:', errorName(error))
-        return state.opened.plan.id
-      }
+      if (state.kind !== 'loaded' && !(state.kind === 'blocked' && state.opened)) return undefined
+      return readOriginFor(state.opened!.plan.id)
     }
     startFromStores(storage, store, {
       serialize: (o: OpenedPlan) => serializeForStorage({ plan: o.plan, meta: o.meta }),
@@ -306,7 +325,7 @@ export function usePlanStore(
     return () => {
       cancelled = true
     }
-  }, [store, storage, setReadOnlyBoth])
+  }, [store, storage, setReadOnlyBoth, readOriginFor])
 
   /** Applies `recipe` to a deep copy of the plan. Never mutates the current state. No-op while read-only or loading. */
   const update = useCallback((recipe: (draft: FamilyPlan) => void, key?: string) => {
@@ -432,10 +451,14 @@ export function usePlanStore(
     })
   }, [setReadOnlyBoth])
 
-  /** Shows a plan from a newer version without making it editable, and without saving it. */
-  const openReadOnly = useCallback((plan: FamilyPlan) => {
+  /**
+   * Shows a plan from a newer version without making it editable, and without saving it.
+   * `fromEncryptedFile`: het plan kwam uit een versleuteld bestand (#12 §4.1). Zonder die optie
+   * geldt het als klaar: een vorig alleen-lezen plan geeft zijn herkomst niet door.
+   */
+  const openReadOnly = useCallback((plan: FamilyPlan, opts?: { fromEncryptedFile?: boolean }) => {
     lastKey.current = null
-    setReadOnlyBoth({ plan })
+    setReadOnlyBoth({ plan, fromEncryptedFile: opts?.fromEncryptedFile === true })
   }, [setReadOnlyBoth])
 
   /** Back to the own plan (which was never touched while read-only). */
@@ -481,21 +504,14 @@ export function usePlanStore(
     try {
       const { ref, text } = await store.open({ connector: 'indexeddb', id, name: RECORD_NAME, etag: '' })
       const opened = openText(text)
-      if (opened.readOnly) {
-        openReadOnly(opened.plan)
-        return 'ok'
-      }
       // De herkomstvlag (#12 §4.1) opnieuw lezen, zoals bij de start: een plan uit een versleuteld
       // bestand dat via "Verder met je laatste plan" (#104) terugkomt, mag "Bewaren als bestand"
-      // en de exports niet zonder bevestiging als klare tekst laten wegschrijven.
-      let origin: string | undefined
-      try {
-        const v = await store.getMeta(ENCRYPTED_ORIGIN_KEY)
-        origin = typeof v === 'string' ? v : undefined
-      } catch (error) {
-        // Waarom fail-closed: liever eens te veel om bevestiging vragen dan een stille klare kopie.
-        console.error('Herkomst lezen mislukt:', errorName(error))
-        origin = opened.plan.id
+      // en de exports niet zonder bevestiging als klare tekst laten wegschrijven. Waarom ook
+      // vóór de alleen-lezen-tak: PNG, SVG en afdrukken tonen ook een alleen-lezen plan.
+      const origin = await readOriginFor(opened.plan.id)
+      if (opened.readOnly) {
+        openReadOnly(opened.plan, { fromEncryptedFile: origin === opened.plan.id })
+        return 'ok'
       }
       const doc: Doc = { plan: opened.plan, meta: opened.meta, fromEncryptedFile: origin === opened.plan.id }
       persistedOrigin.current = origin
@@ -511,7 +527,7 @@ export function usePlanStore(
       console.error('Opnieuw openen mislukt:', errorName(error))
       return error instanceof NotFoundError ? 'niet-gevonden' : 'mislukt'
     }
-  }, [store, openReadOnly, setReadOnlyBoth])
+  }, [store, openReadOnly, setReadOnlyBoth, readOriginFor])
 
   /** One autosave. Runs inside the queue, so never two at the same time. */
   const saveOne = useCallback(async (doc: Doc) => {
@@ -718,6 +734,11 @@ export function usePlanStore(
      */
     fromEncryptedFile: history.present.fromEncryptedFile === true,
     readOnly: readOnly !== null,
+    /**
+     * Het getoonde alleen-lezen plan kwam uit een versleuteld bestand (#12 §4.1), ook na herladen
+     * en via "Verder". False zonder alleen-lezen plan. Los van `fromEncryptedFile` (het eigen plan).
+     */
+    readOnlyFromEncryptedFile: readOnly?.fromEncryptedFile === true,
     /** Licentie in alleen-lezen (#19): bewerken uit, openen en exporteren aan. */
     licenseReadOnly,
     /** Set when autosave is off for this session, with the reason (a FormatError code). */

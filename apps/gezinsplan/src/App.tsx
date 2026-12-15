@@ -768,14 +768,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     requestAnimationFrame(() => editorPaneRef.current?.focus())
   }
 
-  // Een alleen-lezen plan uit een versleuteld bestand (bv. een nieuwer schema): de store kent
-  // daarvoor geen herkomst (fromEncryptedFile gaat over het eigen plan), maar PNG, SVG en
-  // afdrukken tonen wel dit plan. Daarom hier apart bijgehouden (§4.1).
-  const [readOnlyFromEncrypted, setReadOnlyFromEncrypted] = useState(false)
   const openOpened = async (opened: OpenedPlan, fromEncryptedFile = false) => {
     if (opened.readOnly) {
-      setReadOnlyFromEncrypted(fromEncryptedFile)
-      store.openReadOnly(opened.plan)
+      // De herkomst hoort bij het alleen-lezen plan zelf (§4.1): de store houdt ze bij, ook na
+      // herladen en via "Verder", en zet ze terug bij sluiten, wissen of een ander plan.
+      store.openReadOnly(opened.plan, { fromEncryptedFile })
       notice.notify({ id: 'read-only', tone: 'warning', text: textReadOnly(), focus: true })
     } else {
       setBusy(true)
@@ -837,7 +834,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // Waarom bij twijfel vragen: het eigen plan uit een versleuteld bestand telt ook mee als er een
   // alleen-lezen plan getoond wordt; een vraag te veel kost minder dan een stille klare kopie.
   const plainCopyAllowed = () =>
-    !(store.fromEncryptedFile || (readOnly && readOnlyFromEncrypted)) || window.confirm(textPassphraseSavePlainConfirm())
+    !(store.fromEncryptedFile || store.readOnlyFromEncryptedFile) || window.confirm(textPassphraseSavePlainConfirm())
   const exportPng = () => {
     if (plainCopyAllowed()) void run(async () => previewRef.current?.exportPng())
   }
