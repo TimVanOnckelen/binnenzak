@@ -14,6 +14,6 @@
     "@fontsource/atkinson-hyperlegible-next": "^5.3.1"
   },
   "peerDependencies": {
-    "react": "^19.2.0"
+    "react": "^19.3.1"
   }
 }
