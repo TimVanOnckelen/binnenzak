@@ -33,8 +33,8 @@ afterEach(() => {
 
 const newData = (): MemoryData => ({ documents: new Map(), backups: [], meta: new Map() })
 
-function Probe({ onStore, conn }: { onStore: (s: Store) => void; conn: LocalStore }) {
-  const store = usePlanStore(conn, localStorage)
+function Probe({ onStore, conn, licenseReadOnly }: { onStore: (s: Store) => void; conn: LocalStore; licenseReadOnly?: boolean }) {
+  const store = usePlanStore(conn, localStorage, { licenseReadOnly })
   useEffect(() => {
     onStore(store)
   })
@@ -221,7 +221,7 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     localStorage.setItem('gezinsplan_document', '{}')
     await act(() => store.current.wipe())
     expect(localStorage.length).toBe(0)
-    expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since'])
+    expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since', 'binnenzak_license_token'])
     expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan'])
   })
 })
@@ -613,5 +613,69 @@ describe('usePlanStore: opmerkingen en geschiedenis (#24)', () => {
     act(() => store.current.addComment(store.current.documentPlan.familyMember.id, SECRET))
     expect(store.current.fileText()).toContain(SECRET)
     expect(store.current.fileText({ withoutComments: true })).not.toContain(SECRET)
+  })
+})
+
+describe('usePlanStore: licentie in alleen-lezen (#19, spec licentietoken §5.2)', () => {
+  /** Mount met een schakelbare licentievlag. */
+  async function mountLicense(initial: boolean) {
+    const ref: { current?: Store } = {}
+    const conn = createMemoryConnector()
+    root = createRoot(document.createElement('div'))
+    const render = (licenseReadOnly: boolean) =>
+      act(async () => root!.render(<Probe conn={conn} licenseReadOnly={licenseReadOnly} onStore={(s) => { ref.current = s }} />))
+    await render(initial)
+    await act(async () => {})
+    return { store: ref as { current: Store }, conn, render }
+  }
+
+  it('A2: update, ongedaan maken, opnieuw en opmerkingen worden geweigerd', async () => {
+    const { store, render } = await mountLicense(false)
+    act(() => store.current.update((d) => { d.familyMember.name = 'Eerst' }))
+    act(() => store.current.undo())
+    expect(store.current.canRedo).toBe(true)
+    act(() => store.current.redo())
+    expect(store.current.plan.familyMember.name).toBe('Eerst')
+    act(() => store.current.undo())
+
+    await render(true)
+    expect(store.current.licenseReadOnly).toBe(true)
+    expect(store.current.canUndo).toBe(false)
+    expect(store.current.canRedo).toBe(false)
+    act(() => store.current.redo())
+    expect(store.current.plan.familyMember.name).toBe('')
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    expect(store.current.plan.familyMember.name).toBe('')
+    act(() => store.current.addComment(store.current.plan.familyMember.id, 'een opmerking'))
+    expect(store.current.comments).toHaveLength(0)
+    // Een nieuw (leeg) plan maken is bewerken.
+    const before = store.current.documentId
+    act(() => store.current.replace(emptyPlan()))
+    expect(store.current.documentId).toBe(before)
+  })
+
+  it('A1: een bestand openen werkt, en het geopende plan kan als bestand bewaard worden', async () => {
+    const { store, conn } = await mountLicense(true)
+    const opened = openText(fixture('geldig/plan-v2.binnenzak').text)
+    act(() => store.current.replace(opened.plan, opened.meta))
+    expect(store.current.documentId).toBe(opened.plan.id)
+    // Bewaren als bestand (export) blijft mogelijk.
+    expect(openText(store.current.fileText()).plan.id).toBe(opened.plan.id)
+    // Lokaal blijft het geopende plan bewaard (openen is geen bewerken).
+    await flush()
+    expect(openText((await storedText(conn))!).plan.id).toBe(opened.plan.id)
+  })
+
+  it('A1: de licentievlag is los van de alleen-lezenweergave voor een nieuwer bestand', async () => {
+    const { store } = await mountLicense(true)
+    expect(store.current.readOnly).toBe(false)
+    expect(store.current.licenseReadOnly).toBe(true)
+  })
+
+  it('terug naar bewerken als de licentie beter wordt (vernieuwing tijdens de sessie)', async () => {
+    const { store, render } = await mountLicense(true)
+    await render(false)
+    act(() => store.current.update((d) => { d.familyMember.name = 'Nu wel' }))
+    expect(store.current.plan.familyMember.name).toBe('Nu wel')
   })
 })

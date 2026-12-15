@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { appendHistory, isFormatError, newComment, randomId, setCommentResolved, type FormatErrorCode } from '@binnenzak/core'
 import { t } from './i18n'
+import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
 import { ConflictError, createIndexedDbConnector, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
@@ -85,10 +86,11 @@ interface History {
 }
 
 /**
- * Every key this app still writes to localStorage: only settings and one timestamp for the backup reminder (#17), never content (#11). Listed in
- * the cookie statement.
+ * Every key this app still writes to localStorage: only settings, one timestamp for the backup
+ * reminder (#17) and the license token (#19, only with an organisation sign-in, never in the
+ * mode `shared`), never content (#11). Listed in the cookie statement. Wiping removes them all.
  */
-export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation', BACKUP_SINCE_KEY]
+export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation', BACKUP_SINCE_KEY, LICENSE_TOKEN_KEY]
 /** IndexedDB databases of this app (the plan itself). Listed in the cookie statement. */
 export const IDB_DATABASES = [databaseName(APP_ID)]
 
@@ -121,7 +123,20 @@ function measure(doc: Doc): number {
 
 export type StoreStatus = 'loading' | 'ready'
 
-export function usePlanStore(store: LocalStore = getDefaultStore(), storage: StorageLike = getLocalStorage()) {
+export interface PlanStoreOptions {
+  /**
+   * Licentie in `readonly` (#19, B-15): bewerken, ongedaan maken en opmerkingen uit; openen,
+   * bewaren als bestand en exporteren blijven. Los van `readOnly` (een bestand uit een nieuwere
+   * versie), want die twee mogen verschillende dingen: zie spec licentietoken §5.2.
+   */
+  licenseReadOnly?: boolean
+}
+
+export function usePlanStore(
+  store: LocalStore = getDefaultStore(),
+  storage: StorageLike = getLocalStorage(),
+  { licenseReadOnly = false }: PlanStoreOptions = {},
+) {
   // Waarom eerst 'loading': de start is asynchroon. Een bewerkbare editor vóór het laden zou een
   // leeg plan laten bewaren dat het bewaarde plan overschrijft. Tot 'ready' weigert de store elke
   // wijziging en staat de autosave uit.
@@ -169,6 +184,18 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     readOnlyRef.current = next
     setReadOnly(next)
   }, [])
+
+  // Synchroon gespiegeld, zodat een wijziging die een editor nog stuurt, meteen geweigerd wordt.
+  // Waarom useLayoutEffect: vóór de browser tekent en vóór elke gebruikersinvoer.
+  const licenseReadOnlyRef = useRef(licenseReadOnly)
+  useLayoutEffect(() => {
+    licenseReadOnlyRef.current = licenseReadOnly
+  }, [licenseReadOnly])
+  /** Bewerken mag niet: tijdens laden, bij een nieuwer bestand, of bij een licentie in alleen-lezen. */
+  const editBlocked = useCallback(
+    () => readOnlyRef.current !== null || licenseReadOnlyRef.current || statusRef.current !== 'ready',
+    [],
+  )
 
   // Asynchronous start: migrate from localStorage once, then open the current document.
   useEffect(() => {
@@ -221,8 +248,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
 
   /** Applies `recipe` to a deep copy of the plan. Never mutates the current state. No-op while read-only or loading. */
   const update = useCallback((recipe: (draft: FamilyPlan) => void, key?: string) => {
-    // Read-only means read-only: also when an editor would still send a change (spec §4).
-    if (readOnlyRef.current || statusRef.current !== 'ready') return
+    // Read-only means read-only: also when an editor would still send a change (spec §4, #19).
+    if (editBlocked()) return
     setHistory((h) => {
       const draft = structuredClone(h.present.plan)
       recipe(draft)
@@ -236,11 +263,11 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
         future: [],
       }
     })
-  }, [])
+  }, [editBlocked])
 
   /** Past opmerkingen en geschiedenis aan, als één (ongedaan te maken) stap. Niet tijdens laden of alleen-lezen. */
   const changeCollaboration = useCallback((recipe: (meta: DocumentMeta, now: Date) => DocumentMeta) => {
-    if (readOnlyRef.current || statusRef.current !== 'ready') return
+    if (editBlocked()) return
     lastKey.current = null
     setHistory((h) => {
       const now = new Date()
@@ -250,7 +277,7 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
         future: [],
       }
     })
-  }, [])
+  }, [editBlocked])
 
   /** Een opmerking bij één onderdeel van het plan. Lege tekst wordt genegeerd. */
   const addComment = useCallback((nodeId: string, text: string) => {
@@ -295,6 +322,9 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
    */
   const replace = useCallback((plan: FamilyPlan, meta?: DocumentMeta) => {
     if (statusRef.current !== 'ready') return
+    // Licentie in alleen-lezen (#19): een bestand openen (met `meta`) mag altijd, een nieuw of
+    // voorbeeldplan maken (zonder `meta`) is bewerken.
+    if (meta === undefined && licenseReadOnlyRef.current) return
     lastKey.current = null
     setReadOnlyBoth(null)
     setHistory((h) => {
@@ -394,6 +424,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
 
   /** Forgets everything: IndexedDB, localStorage leftovers, undo history and the current plan. */
   const wipe = useCallback(async (): Promise<void> => {
+    // De licentiecache in het geheugen moet ook stoppen met bewaren (license.ts).
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('binnenzak:gewist'))
     for (const k of [DOCUMENT_KEY, LEGACY_KEY, ...LOCAL_STORAGE_KEYS]) {
       try {
         storage.removeItem(k)
@@ -433,20 +465,20 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
   }, [store, storage, setReadOnlyBoth])
 
   const undo = useCallback(() => {
-    if (readOnlyRef.current || statusRef.current !== 'ready') return
+    if (editBlocked()) return
     lastKey.current = null
     setHistory((h) =>
       h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h,
     )
-  }, [])
+  }, [editBlocked])
 
   const redo = useCallback(() => {
-    if (readOnlyRef.current || statusRef.current !== 'ready') return
+    if (editBlocked()) return
     lastKey.current = null
     setHistory((h) =>
       h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h,
     )
-  }, [])
+  }, [editBlocked])
 
   /** The current plan as a `.binnenzak` file (sanitized). Throws a FormatError when it cannot. */
   const fileText = useCallback(
@@ -486,6 +518,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     /** Id of the own document (the envelope id). */
     documentId: history.present.plan.id,
     readOnly: readOnly !== null,
+    /** Licentie in alleen-lezen (#19): bewerken uit, openen en exporteren aan. */
+    licenseReadOnly,
     /** Set when autosave is off for this session, with the reason (a FormatError code). */
     autosaveBlocked: blocked,
     /** Another tab changed this plan: autosave is off until the user reloads. */
@@ -509,8 +543,8 @@ export function usePlanStore(store: LocalStore = getDefaultStore(), storage: Sto
     undo,
     redo,
     fileText,
-    canUndo: !readOnly && history.past.length > 0,
-    canRedo: !readOnly && history.future.length > 0,
+    canUndo: !readOnly && !licenseReadOnly && history.past.length > 0,
+    canRedo: !readOnly && !licenseReadOnly && history.future.length > 0,
     savedAt,
     /** Images removed from the stored plan while loading it (external URLs), for a one-time notice. */
     loadRemovedImages: removedImages,
