@@ -102,3 +102,27 @@ describe('weergaveknoppen', () => {
     expect(nav).not.toMatch(/onKeyDown|tabIndex|role=/)
   })
 })
+
+// #131 onderdeel 4: het blad ligt op een verzonken vlak, met tokens; de afdrukstijl blijft zoals ze was.
+describe('het blad op een verzonken vlak', () => {
+  const regel = (selector: string) => css.match(new RegExp(`(?:^|\\n)${selector.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`))?.[1] ?? ''
+
+  it('het vlak gebruikt het token --sunken en het blad blijft --sheet-bg', () => {
+    expect(regel('.pv-viewport')).toContain('background: var(--sunken)')
+    expect(css).toMatch(/\.pv-sheet\s*\{[^}]*background: var\(--sheet-bg\)/)
+  })
+
+  it('de nieuwe regels voor het blad en de bediening hebben geen hardgecodeerde kleuren', () => {
+    const pv = [...css.matchAll(/(?:^|\n)(\.pv-[^{]*)\{([^}]*)\}/g)].filter((m) => !/\.pv-(sheet|photo|name)\b/.test(m[1]))
+    for (const [, sel, body] of pv) expect(body, sel).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/i)
+  })
+
+  it('de zoomknoppen hebben een rand die 3:1 haalt tegen het vlak (--ink-3 en niet --line-2)', () => {
+    expect(regel('.pv-zoom')).toContain('border: 1px solid var(--ink-3)')
+  })
+
+  it('de afdrukstijl raakt het voorbeeld niet', () => {
+    const print = css.slice(css.indexOf('@media print'))
+    expect(print.slice(0, 600)).not.toMatch(/pv-(viewport|stage|tools|status|bar)/)
+  })
+})

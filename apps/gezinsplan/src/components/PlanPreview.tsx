@@ -1,7 +1,7 @@
 import { Button } from '@binnenzak/ui'
 import { t, useLocale } from '../i18n'
-import { forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { FiMinimize, FiZoomIn, FiZoomOut } from 'react-icons/fi'
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { FiArrowDown, FiArrowLeft, FiArrowRight, FiArrowUp, FiMinimize, FiMove, FiZoomIn, FiZoomOut } from 'react-icons/fi'
 import { toPng, toSvg } from 'html-to-image'
 import { fontEmbedCSS } from '@binnenzak/ui'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
@@ -9,6 +9,9 @@ import { localizeQrAlts } from '../types/planDSL'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
 import { pageSizeMm } from '../model'
 import { useIsPhone } from '../useIsPhone'
+import { hasPositions, type Position } from '../positions'
+import { STEP, arrowDelta, dragPosition, passedThreshold, stepPosition, type Point } from '../mindmapDrag'
+import { CARD_W, SUB_W, computeLayout, type Frame, currentPosition, linkPath } from './mindmapLayout'
 import { ZOOM_MAX, ZOOM_STEP, clampZoom, focusFraction, pinchZoom, scrollForFocus, touchDistance } from '../zoom'
 
 /*
@@ -17,13 +20,6 @@ import { ZOOM_MAX, ZOOM_STEP, clampZoom, focusFraction, pinchZoom, scrollForFocu
  * domains alternate right/left of the name (clockwise), sub-parts sit further out.
  */
 
-const CARD_W = 300
-const SUB_INDENT = 34 // sub-parts hang under their domain, indented outward
-const SUB_W = CARD_W - SUB_INDENT
-const GAP_Y = 30
-const SUB_GAP_Y = 12
-const CENTER_GAP_X = 110
-const MARGIN = 40
 const INK = '#33334d'
 const NAME_COLOR = '#7a1f3d'
 
@@ -62,116 +58,43 @@ const groupRows = (details: Detail[]) => {
   return rows
 }
 
-type Box = { x: number; y: number; w: number; h: number }
-interface Link {
-  from: string
-  to: string
-  sub: boolean
-  /** Which side of the name the domain is on. */
-  dir: 1 | -1
-}
-interface Layout {
-  boxes: Record<string, Box>
-  center: Box
-  width: number
-  height: number
-  links: Link[]
-}
+/** Het plan met een tijdelijke positie voor één kaart: de toestand tijdens het slepen (spec §6.2: nog niet in de store). */
+const withPosition = (plan: FamilyPlan, id: string, pos: Position): FamilyPlan => ({
+  ...plan,
+  aspects: plan.aspects.map((a) => ({
+    ...(a.id === id ? { ...a, ...pos } : a),
+    ...(a.subAspects ? { subAspects: a.subAspects.map((s) => (s.id === id ? { ...s, ...pos } : s)) } : {}),
+  })),
+})
 
-function computeLayout(plan: FamilyPlan, size: Record<string, { w: number; h: number }>, ratio: number): Layout | null {
-  const centerSize = size.__center
-  if (!centerSize) return null
+/** Zes stippen: alleen een aanwijzerdoel, geen tabstop (spec §7.1). */
+const GripIcon = () => (
+  <svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false" fill="currentColor">
+    {[3, 9].flatMap((x) => [2, 6, 10].map((y) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.1" />))}
+  </svg>
+)
 
-  // A block = a domain card with its sub-parts stacked underneath.
-  const blocks = plan.aspects.map((a) => {
-    const own = size[a.id] ?? { w: CARD_W, h: 80 }
-    const subs = (a.subAspects ?? []).map((s) => ({ s, ...(size[s.id] ?? { w: SUB_W, h: 60 }) }))
-    const h = own.h + subs.reduce((t, s) => t + SUB_GAP_Y + s.h, 0)
-    return { a, own, subs, h }
-  })
-
-  // Split the list in reading order (right side top→bottom, then left side bottom→top)
-  // at the point where both sides are closest in height.
-  const stackH = (list: typeof blocks) => list.reduce((t, b) => t + b.h, 0) + Math.max(0, list.length - 1) * GAP_Y
-  let split = Math.ceil(blocks.length / 2)
-  let best = Infinity
-  for (let k = 1; k <= blocks.length; k++) {
-    const worst = Math.max(stackH(blocks.slice(0, k)), stackH(blocks.slice(k)))
-    if (worst < best - 0.5) {
-      best = worst
-      split = k
-    }
+/** Laat de aanwijzer los die de kaart vasthield. */
+const endSession = (d: DragSession) => {
+  try {
+    d.element.releasePointerCapture(d.pointerId)
+  } catch {
+    // al losgelaten (bv. bij pointercancel)
   }
-  const right = blocks.slice(0, split)
-  const left = blocks.slice(split).reverse()
-
-  const boxes: Record<string, Box> = {}
-  const links: Link[] = []
-
-  const placeSide = (list: typeof blocks, dir: 1 | -1) => {
-    let y = -stackH(list) / 2
-    const cardX = dir === 1 ? centerSize.w / 2 + CENTER_GAP_X : -(centerSize.w / 2 + CENTER_GAP_X) - CARD_W
-    list.forEach((b) => {
-      boxes[b.a.id] = { x: cardX, y, w: b.own.w, h: b.own.h }
-      links.push({ from: '__center', to: b.a.id, sub: false, dir })
-      let sy = y + b.own.h
-      b.subs.forEach((s) => {
-        sy += SUB_GAP_Y
-        const sx = dir === 1 ? cardX + SUB_INDENT : cardX
-        boxes[s.s.id] = { x: sx, y: sy, w: s.w, h: s.h }
-        links.push({ from: b.a.id, to: s.s.id, sub: true, dir })
-        sy += s.h
-      })
-      y += b.h + GAP_Y
-    })
-  }
-  placeSide(right, 1)
-  placeSide(left, -1)
-
-  const center: Box = { x: -centerSize.w / 2, y: -centerSize.h / 2, w: centerSize.w, h: centerSize.h }
-  const all = [center, ...Object.values(boxes)]
-  let minX = Math.min(...all.map((b) => b.x)) - MARGIN
-  let maxX = Math.max(...all.map((b) => b.x + b.w)) + MARGIN
-  let minY = Math.min(...all.map((b) => b.y)) - MARGIN
-  let maxY = Math.max(...all.map((b) => b.y + b.h)) + MARGIN
-  // A small plan should not be blown up: keep a minimum sheet width.
-  const MIN_W = 1000
-  if (maxX - minX < MIN_W) {
-    const extra = MIN_W - (maxX - minX)
-    minX -= extra / 2
-    maxX += extra / 2
-  }
-  // Grow the sheet to the paper's proportions so what you see is what prints.
-  const w = maxX - minX
-  const h = maxY - minY
-  if (w / h < ratio) {
-    const extra = h * ratio - w
-    minX -= extra / 2
-    maxX += extra / 2
-  } else {
-    const extra = w / ratio - h
-    minY -= extra / 2
-    maxY += extra / 2
-  }
-  const shift = (b: Box): Box => ({ ...b, x: b.x - minX, y: b.y - minY })
-  Object.keys(boxes).forEach((k) => (boxes[k] = shift(boxes[k])))
-  return { boxes, center: shift(center), width: maxX - minX, height: maxY - minY, links }
 }
 
-/** SVG path for a connector: a curve from the name to a domain, an elbow from a domain to its sub-part. */
-const linkPath = (l: Link, from: Box, to: Box) => {
-  if (l.sub) {
-    const x = l.dir === 1 ? to.x - SUB_INDENT / 2 : to.x + to.w + SUB_INDENT / 2
-    const y = to.y + Math.min(22, to.h / 2)
-    const x2 = l.dir === 1 ? to.x : to.x + to.w
-    return `M${x} ${from.y + from.h} V${y} H${x2}`
-  }
-  const x1 = l.dir === 1 ? from.x + from.w : from.x
-  const x2 = l.dir === 1 ? to.x : to.x + to.w
-  const y1 = from.y + from.h / 2
-  const y2 = to.y + Math.min(to.h / 2, 40)
-  const mx = (x1 + x2) / 2
-  return `M${x1} ${y1} C${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`
+interface DragSession {
+  id: string
+  title: string
+  pointerId: number
+  startPointer: Point
+  start: Position
+  pos: Position
+  frame: Frame
+  /** Totale schaal van het blad op het scherm, bevroren bij het begin van de sleepbeweging. */
+  scale: number
+  moved: boolean
+  element: HTMLElement
 }
 
 export interface PlanPreviewHandle {
@@ -192,20 +115,46 @@ const download = (href: string, name: string) => {
 
 export const PlanPreview = forwardRef<
   PlanPreviewHandle,
-  { plan: FamilyPlan; pageSize: PageSize; orientation: PageOrientation; onSelect?: (aspectId: string) => void; activeId?: string | null; fit?: 'width' | 'contain' }
->(({ plan, pageSize, orientation, onSelect, activeId, fit = 'contain' }, ref) => {
+  {
+    plan: FamilyPlan
+    pageSize: PageSize
+    orientation: PageOrientation
+    onSelect?: (aspectId: string) => void
+    activeId?: string | null
+    fit?: 'width' | 'contain'
+    /** Alleen-lezen (licentie of nieuwere payload): geen slepen, geen pijltjes, geen verplaatsknoppen. */
+    readOnly?: boolean
+    /** Zet de positie van een kaart (store.setPosition). `coalesce`: toetsenbord en knoppen, één undo-stap per venster. */
+    onMove?: (id: string, x: number, y: number, opts?: { coalesce?: boolean }) => void
+    /** "Automatisch schikken": wist alle posities als één undo-stap (store.clearAllPositions). */
+    onArrange?: () => void
+  }
+>(({ plan: storedPlan, pageSize, orientation, onSelect, activeId, fit = 'contain', readOnly = false, onMove, onArrange }, ref) => {
   const isPhone = useIsPhone()
+  // Tijdens het slepen staat de positie alleen hier; pas bij loslaten gaat ze één keer naar de store (#131).
+  const [drag, setDrag] = useState<{ id: string; pos: Position; frame: Frame } | null>(null)
+  const dragRef = useRef<DragSession | null>(null)
+  const suppressClick = useRef(false)
+  const [status, setStatus] = useState('')
+  const [menuId, setMenuId] = useState<string | null>(null)
+  const plan = useMemo(() => (drag ? withPosition(storedPlan, drag.id, drag.pos) : storedPlan), [storedPlan, drag])
+  const canMoveAny = !!onMove && !readOnly
+  const canDrag = canMoveAny && !isPhone
   const sheetRef = useRef<HTMLDivElement>(null)
   const viewportRef = useRef<HTMLDivElement>(null)
   const scalerRef = useRef<HTMLDivElement>(null)
   const [sizes, setSizes] = useState<Record<string, { w: number; h: number }>>({})
   const [scale, setScale] = useState(1)
+  // Na een verplaatsing blijft de schaal staan tot de gebruiker opnieuw inpast ("Hele mindmap tonen" of
+  // "Automatisch schikken"). Anders herberekent het inpassen de schaal zodra het blad groeit of krimpt, en
+  // verspringt alles net na het loslaten.
+  const [pinned, setPinned] = useState(false)
   // Extra zoom bovenop "past in het venster" (1). Boven 1 scrolt het venster, en slepen met een
   // vinger is dan gewoon scrollen (B-06, #16).
   const [zoom, setZoom] = useState(1)
   const focus = useRef<{ fx: number; fy: number; ox: number; oy: number } | null>(null)
   const page = pageSizeMm(pageSize, orientation)
-  const layout = computeLayout(plan, sizes, page.w / page.h)
+  const layout = computeLayout(plan, sizes, page.w / page.h, drag?.frame)
 
   // Measure every card after each render; re-layout only when a size really changed.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- intentionally runs after every render
@@ -228,6 +177,9 @@ export const PlanPreview = forwardRef<
     const vp = viewportRef.current
     if (!vp || !layout) return
     const fitNow = () => {
+      // Tijdens het slepen blijft de schaal staan: het blad groeit mee, maar de omrekening van
+      // schermpixels naar werkvlak-eenheden moet gelijk blijven.
+      if (dragRef.current?.moved || pinned) return
       const sx = (vp.clientWidth - 32) / layout.width
       const sy = (vp.clientHeight - 32) / layout.height
       setScale(Math.max(0.1, fit === 'width' ? sx : Math.min(sx, sy)))
@@ -237,7 +189,7 @@ export const PlanPreview = forwardRef<
     ro.observe(vp)
     return () => ro.disconnect()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the sheet size matters
-  }, [layout?.width, layout?.height, fit])
+  }, [layout?.width, layout?.height, fit, drag === null, pinned])
 
   /** Zoom naar `next`, met het punt (clientX, clientY) of anders het midden van het venster op zijn plaats. */
   const zoomTo = (next: number, at?: { x: number; y: number }) => {
@@ -305,10 +257,125 @@ export const PlanPreview = forwardRef<
     }
   }, [])
 
+  const titleOf = (id: string): string => {
+    for (const a of plan.aspects) {
+      if (a.id === id) return a.title || t('domainEditor.domeinFallback')
+      const s = a.subAspects?.find((x) => x.id === id)
+      if (s) return s.title || t('preview.onderdeel')
+    }
+    return ''
+  }
+
+  /** Breekt een lopende sleepbeweging af: de kaart gaat terug, geen update, dus geen undo-stap (spec §6.2). */
+  const cancelDragFn = useCallback(() => {
+    const d = dragRef.current
+    if (!d) return
+    endSession(d)
+    dragRef.current = null
+    setDrag(null)
+    if (d.moved) setStatus(t('planPreview.sleepAfgebroken', { titel: d.title }))
+  }, [])
+
+  // Escape tijdens het slepen: de binnenste laag eerst (spec §6.4), en niets eronder reageert erop.
+  const dragging = drag !== null
+  useEffect(() => {
+    if (!dragging) return
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      cancelDragFn()
+    }
+    window.addEventListener('keydown', onEsc, true)
+    return () => window.removeEventListener('keydown', onEsc, true)
+  }, [dragging, cancelDragFn])
+
+  const onCardPointerDown = (e: React.PointerEvent<HTMLElement>, id: string) => {
+    if (!canDrag || !layout || e.button !== 0 || !e.isPrimary) return
+    const target = e.target as HTMLElement
+    if (target.closest('.pv-menu, .pv-menubtn')) return
+    // Op touch en pen alleen via de greep (alleen die heeft touch-action: none): een vinger of pen elders op de kaart scrolt, zoals nu (spec §8.2).
+    if (e.pointerType !== 'mouse' && !target.closest('.pv-grip')) return
+    const start = currentPosition(plan, layout, id)
+    if (!start) return
+    dragRef.current = {
+      id,
+      title: titleOf(id),
+      pointerId: e.pointerId,
+      startPointer: { x: e.clientX, y: e.clientY },
+      start,
+      pos: start,
+      frame: layout.frame,
+      scale: scale * zoom,
+      moved: false,
+      element: e.currentTarget,
+    }
+    // Nog geen setPointerCapture: een klik op een link of knop in de kaartinhoud moet aankomen. De capture
+    // volgt pas als de sleepdrempel gehaald is (onCardPointerMove).
+  }
+  const onCardPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const d = dragRef.current
+    if (!d || e.pointerId !== d.pointerId) return
+    const now = { x: e.clientX, y: e.clientY }
+    if (!d.moved) {
+      if (!passedThreshold(d.startPointer, now)) return
+      d.moved = true
+      try {
+        d.element.setPointerCapture(d.pointerId)
+      } catch {
+        // geen capture beschikbaar: de sleepbeweging werkt dan alleen zolang de aanwijzer op de kaart blijft
+      }
+    }
+    d.pos = dragPosition(d.start, d.startPointer, now, d.scale)
+    setDrag({ id: d.id, pos: d.pos, frame: d.frame })
+  }
+  const onCardPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    const d = dragRef.current
+    if (!d || e.pointerId !== d.pointerId) return
+    endSession(d)
+    dragRef.current = null
+    if (!d.moved) return
+    // Een sleepbeweging is geen klik: zonder dit opent het loslaten het onderdeel.
+    suppressClick.current = true
+    setTimeout(() => (suppressClick.current = false), 0)
+    setDrag(null)
+    setPinned(true)
+    if (d.pos.x === d.start.x && d.pos.y === d.start.y) return
+    onMove?.(d.id, d.pos.x, d.pos.y)
+    setStatus(t('planPreview.verplaatst', { titel: d.title }))
+  }
+
+  /** Verplaatsing met een pijltjestoets of verplaatsknop: samengevoegd tot één undo-stap per kaart en venster. */
+  const moveBy = (id: string, delta: Point) => {
+    if (!canMoveAny || !layout) return
+    const from = currentPosition(plan, layout, id)
+    if (!from) return
+    const to = stepPosition(from, delta)
+    if (to.x === from.x && to.y === from.y) return
+    onMove?.(id, to.x, to.y, { coalesce: true })
+    setPinned(true)
+    setStatus(t('planPreview.verplaatst', { titel: titleOf(id) }))
+  }
+
+  const arrange = () => {
+    if (readOnly || !onArrange || !hasPositions(plan)) return
+    onArrange()
+    setPinned(false)
+    setStatus(t('planPreview.geschikt'))
+    // Het knop wordt disabled zodra er geen posities meer zijn en verliest dan de focus.
+    viewportRef.current?.focus({ preventScroll: true })
+  }
+
+  /** Terug naar "past in het venster": zoom 1 en een nieuwe schaal. */
+  const refit = () => {
+    setPinned(false)
+    zoomTo(1)
+  }
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === '+' || e.key === '=') zoomTo(zoom * ZOOM_STEP)
     else if (e.key === '-') zoomTo(zoom / ZOOM_STEP)
-    else if (e.key === '0') zoomTo(1)
+    else if (e.key === '0') refit()
   }
 
   const fileBase = `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan`
@@ -359,22 +426,55 @@ export const PlanPreview = forwardRef<
   const card = (a: LifeAspect, sub: boolean) => {
     const onSelect = selectFor(sub)
     const titleId = `${uid}-titel-${a.id}`
+    const menuOpen = menuId === a.id
+    const panelId = `${uid}-menu-${a.id}`
+    // Op een smartphone zijn de onderdeelkaarten van de verkleinde mindmap te klein voor een eigen doel
+    // (2.5.8): net als bij onSelect krijgen ze daar geen bediening; de leesweergave is het alternatief.
+    const canMove = canMoveAny && !(sub && isPhone)
+    const interactive = !!onSelect || canMove
+    const title = a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback'))
     return (
     <div
       key={a.id}
       data-measure={a.id}
-      className={`pv-card ${sub ? 'pv-sub' : ''} ${activeId === a.id ? 'pv-active' : ''}`}
-      style={{ ...pos(a.id), width: sub ? SUB_W : CARD_W, background: mixWithWhite(a.color, 0.62) }}
-      onClick={onSelect ? () => onSelect(a.id) : undefined}
-      {...(onSelect
+      data-card={a.id}
+      className={`pv-card ${sub ? 'pv-sub' : ''} ${activeId === a.id ? 'pv-active' : ''} ${drag?.id === a.id ? 'pv-dragging' : ''} ${canDrag ? 'pv-draggable' : ''}`}
+      style={{ ...pos(a.id), width: sub ? SUB_W : CARD_W, '--pv-soft': mixWithWhite(a.color, 0.62), '--pv-accent': a.color } as React.CSSProperties}
+      onClick={onSelect ? (e) => !suppressClick.current && !(e.target as HTMLElement).closest('.pv-chrome') && onSelect(a.id) : undefined}
+      onDragStart={canDrag ? (e) => e.preventDefault() : undefined}
+      onPointerDown={canDrag ? (e) => onCardPointerDown(e, a.id) : undefined}
+      onPointerMove={canDrag ? onCardPointerMove : undefined}
+      onPointerUp={canDrag ? onCardPointerUp : undefined}
+      onPointerCancel={canDrag ? () => cancelDragFn() : undefined}
+      onFocus={(e) => {
+        // Een gefocuste kaart mag niet buiten beeld of onder de rand vallen (WCAG 2.4.11).
+        if (e.target === e.currentTarget) e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      }}
+      {...(interactive
         ? {
-            role: 'button',
-            // Geen aria-label(ledby): de naam is de zichtbare inhoud van de kaart (WCAG 2.5.3,
-            // axe label-content-name-mismatch), zodat schermlezers ook de details horen.
+            // Met verplaatsknoppen in de kaart kan ze geen role=button zijn (geneste interactieve elementen).
+            // Zonder: de zichtbare inhoud is de naam (WCAG 2.5.3, axe label-content-name-mismatch).
+            ...(canMove
+              ? {
+                  role: 'group',
+                  'aria-roledescription': t('planPreview.kaart'),
+                  'aria-label': title,
+                  'aria-describedby': `${uid}-hulp`,
+                }
+              : { role: 'button' }),
             tabIndex: 0,
             onKeyDown: (e: React.KeyboardEvent) => {
               if (e.target !== e.currentTarget) return
-              if (e.key === 'Enter' || e.key === ' ') {
+              if (canMove && !e.ctrlKey && !e.altKey && !e.metaKey) {
+                const delta = arrowDelta(e.key, e.shiftKey)
+                if (delta) {
+                  // Altijd preventDefault, ook tegen de grens: de pagina scrolt nooit mee (spec §7.1).
+                  e.preventDefault()
+                  moveBy(a.id, delta)
+                  return
+                }
+              }
+              if (onSelect && (e.key === 'Enter' || e.key === ' ')) {
                 e.preventDefault()
                 onSelect(a.id)
               }
@@ -382,7 +482,55 @@ export const PlanPreview = forwardRef<
           }
         : {})}
     >
-      <div className="pv-title" id={titleId}>{a.title || (sub ? t('preview.onderdeel') : t('domainEditor.domeinFallback'))}</div>
+      <div className={`pv-head ${canMove ? 'pv-head-tools' : ''}`}>
+        {canMove && canDrag && (
+          <span className="pv-grip" aria-hidden="true">
+            <GripIcon />
+          </span>
+        )}
+        <div className="pv-title" id={titleId}>{title}</div>
+        {canMove && (
+          <div
+            className="pv-chrome"
+            onBlur={(e) => {
+              if (menuOpen && !e.currentTarget.contains(e.relatedTarget as Node | null)) setMenuId(null)
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && menuOpen) {
+                e.preventDefault()
+                e.stopPropagation()
+                setMenuId(null)
+                e.currentTarget.querySelector<HTMLElement>('.pv-menubtn')?.focus()
+              }
+            }}
+          >
+            <Button
+              variant="bare"
+              className="pv-btn pv-menubtn"
+              aria-expanded={menuOpen}
+              aria-controls={panelId}
+              aria-label={t('planPreview.menuKnop', { titel: title })}
+              onClick={() => setMenuId(menuOpen ? null : a.id)}
+            >
+              <FiMove aria-hidden />
+            </Button>
+            <div id={panelId} className="pv-menu" hidden={!menuOpen}>
+              {(
+                [
+                  ['planPreview.verplaatsLinks', FiArrowLeft, -1, 0],
+                  ['planPreview.verplaatsRechts', FiArrowRight, 1, 0],
+                  ['planPreview.verplaatsOmhoog', FiArrowUp, 0, -1],
+                  ['planPreview.verplaatsOmlaag', FiArrowDown, 0, 1],
+                ] as const
+              ).map(([key, Icon, dx, dy]) => (
+                <Button key={key} variant="bare" className="pv-btn" aria-label={t(key)} onClick={() => moveBy(a.id, { x: dx * STEP, y: dy * STEP })}>
+                  <Icon aria-hidden />
+                </Button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
       {groupRows(a.details).map((row) => (
         <div className="pv-row" key={row[0].id}>
           {row.map((d) => (
@@ -410,21 +558,39 @@ export const PlanPreview = forwardRef<
 
   return (
     <div className="pv-frame">
+    {canMoveAny && onArrange && (
+      <div className="pv-bar">
+        <Button onClick={arrange} disabled={!hasPositions(plan)}>
+          {t('planPreview.schik')}
+        </Button>
+      </div>
+    )}
+    {canMoveAny && <p id={`${uid}-hulp`} className="sr-only">{t('planPreview.toetsenHulp')}</p>}
+    <div className="pv-stage">
     <div
-      className="pv-viewport"
+      className={`pv-viewport ${canMoveAny ? 'pv-werkvlak' : ''}`}
       ref={viewportRef}
       role="group"
       aria-label={t('planPreview.mindmap')}
       aria-keyshortcuts="+ - 0"
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onPointerDownCapture={(e) => {
+        // Een tweede vinger tijdens het slepen: het slepen breekt af en de pinch-zoom neemt over (spec §8.2).
+        if (dragRef.current && e.pointerId !== dragRef.current.pointerId) cancelDragFn()
+      }}
     >
       <div className="pv-scaler" ref={scalerRef} style={{ width: (layout?.width ?? 0) * scale * zoom, height: (layout?.height ?? 0) * scale * zoom }}>
         <div
           ref={sheetRef}
           className="pv-sheet"
-          style={{ width: layout?.width, height: layout?.height, transform: `scale(${scale * zoom})` }}
+          style={{ width: layout?.width, height: layout?.height, transform: `scale(${scale * zoom})`, '--pv-inv': 1 / (scale * zoom) } as React.CSSProperties}
         >
+          {canMoveAny && (
+            <span className="pv-edge" data-pv-edge>
+              <span className="pv-edge-label">{t('planPreview.bladRand', { formaat: pageSize })}</span>
+            </span>
+          )}
           {layout && (
             <svg className="pv-links" width={layout.width} height={layout.height} aria-hidden="true">
               <defs>
@@ -464,13 +630,15 @@ export const PlanPreview = forwardRef<
       <Button variant="icon" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} aria-disabled={zoom <= 1} onClick={() => zoom > 1 && zoomTo(zoom / ZOOM_STEP)}>
         <FiZoomOut aria-hidden />
       </Button>
-      <Button variant="icon" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1} onClick={() => zoom !== 1 && zoomTo(1)}>
+      <Button variant="icon" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1 && !pinned} onClick={() => (zoom !== 1 || pinned) && refit()}>
         <FiMinimize aria-hidden />
       </Button>
       <Button variant="icon" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} aria-disabled={zoom >= ZOOM_MAX} onClick={() => zoom < ZOOM_MAX && zoomTo(zoom * ZOOM_STEP)}>
         <FiZoomIn aria-hidden />
       </Button>
     </div>
+    </div>
+    <p className="pv-status" role="status" aria-live="polite">{status}</p>
     </div>
   )
 })

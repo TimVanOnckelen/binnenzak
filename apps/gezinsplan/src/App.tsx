@@ -1170,6 +1170,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               orientation={orientation}
               onSelect={selectFromPreview}
               activeId={mode === 'steps' && activeStep?.kind === 'domain' ? activeStep.id : null}
+              readOnly={readOnly || licenseReadOnly || loading}
+              onMove={store.setPosition}
+              onArrange={store.clearAllPositions}
             />
             <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
           </section>
