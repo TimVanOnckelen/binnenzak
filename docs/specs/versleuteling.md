@@ -1,7 +1,7 @@
 # Spec: versleuteling (toestelsleutel, passkey en wachtwoordzin)
 
-- **Status:** Ontwerp, bij [#12](https://github.com/TimVanOnckelen/binnenzak/issues/12). **Nog na te lezen door iemand met security-ervaring** (acceptatiecriterium van #12, ADR-0004).
-- **Bron van de beslissingen:** [ADR-0004](../adr/0004-versleuteling-toestelsleutel-en-passkey.md), B-04, [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md). Voor de velden `history`, `comments` en `lock` in een versleuteld bestand: [ADR-0012](../adr/0012-versleuteld-bestand-verbergt-history-comments-lock.md) (aanvaard, B-24). Verder B-25 (alleen PBKDF2) en B-26 (minstens 12 tekens). Bij twijfel wint een aanvaarde ADR.
+- **Status:** Ontwerp, bij [#12](https://github.com/TimVanOnckelen/binnenzak/issues/12). **Nog na te lezen door iemand met security-ervaring** (ADR-0004). Volgens B-37 gebeurt dat na de pilot en vóór een bredere uitrol, in [#117](https://github.com/TimVanOnckelen/binnenzak/issues/117). #12 mag gemerged worden zonder die review.
+- **Bron van de beslissingen:** [ADR-0004](../adr/0004-versleuteling-toestelsleutel-en-passkey.md), B-04, [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md). Voor de velden `history`, `comments` en `lock` in een versleuteld bestand: [ADR-0012](../adr/0012-versleuteld-bestand-verbergt-history-comments-lock.md) (aanvaard, B-24). Verder B-25 (alleen PBKDF2), B-26 (minstens 12 tekens), B-36 (hoogstens 2.000.000 iteraties) en B-37 (review en manuele tests na de pilot, #117). Bij twijfel wint een aanvaarde ADR.
 - **Licentie:** §5 (het formaat van een versleuteld bestand) hoort bij de open bestandsspec en valt onder CC BY 4.0, zoals `bestandsformaat.md` (B-21).
 
 ## 0. Samenvatting
@@ -34,6 +34,7 @@
 5. **Een zwakke wachtwoordzin** (laag 3). Een bestand kan offline onbeperkt aangevallen worden. Alleen de lengte van de zin helpt.
 6. **Inhoud in het geheugen.** JavaScript kan geheugen niet betrouwbaar wissen. We houden sleutels en klare tekst niet langer vast dan nodig, maar beloven niets.
 7. **Metadata.** Bestandsnaam, grootte, `id`, `createdAt` en `updatedAt` blijven zichtbaar (ADR-0012 punt 2).
+8. **Recente documenten** (B-30, [`startscherm.md`](startscherm.md) §4–§5). De IndexedDB-database `binnenzak-recent` is **niet** versleuteld. Wie een kopie van het browserprofiel heeft, leest er per app tot 10 document-UUID's uit, elk met het tijdstip (op de milliseconde) waarop het laatst geopend of aangemaakt werd. Dat verraadt geen inhoud of namen, maar wel **wanneer op dit toestel met welk plan gewerkt werd** (een gebruiksgegeven). In de modus `shared` (B-01) wordt die database niet aangemaakt.
 
 Deze lijst komt (in begrijpelijke taal) in de gebruikersdocumentatie en de DPIA (#32), zoals ADR-0004 vraagt.
 
@@ -180,6 +181,7 @@ De connector bewaart tekst (`StoredDoc.text`, `BackupRecord.text`). Een versleut
 
 - **AAD** = UTF-8 van `binnenzak/v1/record/<app>/doc/<id>` voor een document en `binnenzak/v1/record/<app>/backup` voor een back-up. Zo kan een document niet onder een ander id gezet worden zonder dat ontsleutelen faalt. (Een back-up krijgt zijn id pas bij het toevoegen, dus zonder id.)
 - **Meta** (`current`, `migratedFromLocalStorage`) blijft onversleuteld: dat zijn alleen ID's en vlaggen, geen inhoud. `StoredDoc.name` is bij de app altijd `gezinsplan` (`RECORD_NAME`). Een nieuwe meta-sleutel of naam met inhoud vraagt een aanpassing van deze spec.
+- **Recente documenten** (`binnenzak-recent`, B-30): ook onversleuteld, als uitzondering op "de toestelsleutel versleutelt alle lokale opslag" (ADR-0004). Velden per record: `id` (`<app>:<kind>:<key>`), `v` (vast getal), `app` (allowlist-patroon), `kind` (vaste waarde `indexeddb`), `key` (een UUID, door de module gevalideerd) en `at` (ISO-tijdstip). Hoogstens 10 records per app. **Waarom onversleuteld:** de launcher (#106) en het startscherm moeten de lijst kunnen lezen zonder ontgrendelde sleutel (laag 2, toestand `vergrendeld`), en geen enkel veld bevat inhoud of namen. **Wat wel lekt:** `at` is een gebruiksgegeven (§1.2 punt 8). Het is het eerste onversleutelde gebruikstijdstip in de lokale browseropslag: wie een kopie van het browserprofiel heeft, ziet per app tot 10 tijdstippen waarop met een document gewerkt werd. Het `updatedAt` van §1.2 punt 7 is geen precedent: dat staat in de envelop van een exportbestand, niet in IndexedDB. Dit restrisico moet de DPO aanvaarden in de DPIA (#32). Een nieuw veld met inhoud of namen (bv. een titel of bestandsnaam) vraagt een aanpassing van deze spec **en** versleuteling met de toestelsleutel (`encryptRecord`, AAD `binnenzak/v1/record/<app>/recent/<id>`, startscherm §4.3).
 - **Waar:** een wrapper `createEncryptedStore(inner: LocalStore, keys)` in `@binnenzak/core`, die `LocalStore` implementeert. De IndexedDB-connector blijft ongewijzigd, behalve één nieuwe atomaire methode (hieronder).
 - **Asynchroon en transacties:** WebCrypto is asynchroon en een IndexedDB-transactie sluit zodra er geen verzoek meer loopt. Daarom versleutelt de wrapper **eerst** en geeft ze daarna de klare ciphertext-tekst aan de connector. De `ifMatch`/etag-logica van #11 blijft zo werken.
 - **Alles opnieuw versleutelen** (eerste start na de update, en bij het aanzetten van de passkey): lees alle documenten (met etag) en back-ups, ontsleutel of neem de oude klare tekst, versleutel met de nieuwe DEK, en schrijf alles in **één** transactie met een nieuwe connector-methode `replaceTexts({ docs: [{ id, etag, text }], backups: [{ id, text }], meta })`. Een gewijzigde etag geeft `ConflictError` en niets gebeurt: dan opnieuw lezen en proberen (maximaal 3 keer, daarna melding). In dezelfde transactie zet de wrapper meta `encryptedV1: true`.
@@ -207,7 +209,8 @@ De connector bewaart tekst (`StoredDoc.text`, `BackupRecord.text`). Een versleut
 key = PBKDF2(hash=SHA-256, password=UTF-8(NFC(zin)), salt=16 willekeurige bytes, iterations=600000) → AES-GCM 256, niet-exporteerbaar, ['encrypt'] of ['decrypt']
 ```
 
-- Een lezer accepteert `iterations` van **100.000 tot en met 10.000.000**. Lager: te zwak, waarschijnlijk niet van ons. Hoger: een bestand dat de tab laat vastlopen. Buiten die grenzen: `ongeldige-versleuteling`, zonder te proberen.
+- Een lezer accepteert `iterations` van **100.000 tot en met 2.000.000** (B-36, constanten `MIN_ITERATIONS` en `MAX_ITERATIONS` in `packages/core/src/crypto/fileCrypto.ts`). Lager: te zwak, waarschijnlijk niet van ons. Hoger: een vervalst bestand dat de tab te lang laat hangen. Met 2.000.000 is dat hoogstens enkele seconden, dus er is geen annuleerknop nodig. Buiten die grenzen: `ongeldige-versleuteling`, zonder af te leiden.
+- Ook de schrijver blijft binnen die grenzen: `encryptEnvelope` weigert een `iterations` buiten [100.000, 2.000.000] met `ongeldige-versleuteling`. Zo maakt de app nooit een bestand dat ze zelf niet kan openen.
 - `deriveKey` is asynchroon en blokkeert de UI niet. Op een oudere iPad kan het ±1 s duren: de UI toont een bezig-toestand met `aria-live`.
 
 ### 4.4 Waarom PBKDF2 en (nog) geen Argon2id
@@ -346,7 +349,7 @@ De code `versleuteld` uit `bestandsformaat.md` §7 blijft bestaan als interne co
 12. Passkey uitzetten: de sleutelopslag bevat weer een niet-exporteerbare `CryptoKey`, alle records openen.
 13. Bestand: versleutelen en ontsleutelen met dezelfde zin geeft dezelfde envelop terug (inclusief onbekende velden en, volgens ADR-0012, `history`, `comments` en `lock`). Het resultaat valideert tegen het schema van §5.6 (Ajv, alleen in tests).
 14. Verkeerde zin: `verkeerde-zin`. Een gewijzigd `app`, `schemaVersion`, `id`, `updatedAt` of `iterations`: ook een fout (AAD).
-15. Iteraties 99.999 en 10.000.001, een IV van 11 bytes, ongeldige base64, `alg` onbekend: de juiste code, **zonder** dat `deriveKey` aangeroepen wordt (spy).
+15. Iteraties 99.999 en 2.000.001 (B-36), en 2.000.000 wel aanvaard, een IV van 11 bytes, ongeldige base64, `alg` onbekend: de juiste code, **zonder** dat `deriveKey` aangeroepen wordt (spy).
 16. Een zin met `é` als één teken en als `e` + combinerend accent opent hetzelfde bestand (NFC).
 17. Volgens ADR-0012: een markeertekst in `history`, `comments` en `lock` komt niet leesbaar voor in het versleutelde bestand.
 18. Geen enkele fout, log of diagnoserapport bevat de zin, een markeertekst, een salt, IV of `credentialId` (test op `console` en op de foutobjecten).
@@ -361,9 +364,9 @@ De code `versleuteld` uit `bestandsformaat.md` §7 blijft bestaan als interne co
 - **Chromium en WebKit:** een plan exporteren met een zin, in een **nieuwe browsercontext** (ander "toestel") openen met de juiste zin (het plan verschijnt) en met een verkeerde zin (de melding van `verkeerde-zin`) (acceptatiecriterium).
 - Toetsenbord: de dialogen voor de zin en het ontgrendelscherm zijn volledig bedienbaar; axe-check zonder fouten.
 
-### 8.3 Manuele testmatrix (verplicht vóór merge)
+### 8.3 Manuele testmatrix (verplicht vóór een bredere uitrol, in #117)
 
-Playwright kan geen echte Windows Hello, Touch ID of Face ID aansturen. Een mens test en vinkt af in de PR:
+Playwright kan geen echte Windows Hello, Touch ID of Face ID aansturen. Een mens test en vinkt af in [#117](https://github.com/TimVanOnckelen/binnenzak/issues/117) (B-37). Deze matrix blokkeert de merge van #12 niet meer, maar zonder ze gaat de versleuteling niet breder dan de pilot:
 
 | Platform | Browser | Verwacht |
 |---|---|---|
@@ -387,12 +390,13 @@ Bij elk: bestand exporteren met een zin en openen op een ander toestel uit de ma
 ## 10. Open vragen voor een mens
 
 Beslist op 2026-12-14 (PO): ADR-0012 aanvaard (B-24), alleen PBKDF2 in v1 (B-25), minstens 12 tekens (B-26).
+Beslist op 2026-12-15 (PO): hoogstens 2.000.000 iteraties (B-36); de onafhankelijke security-review en de manuele testmatrix volgen na de pilot, vóór een bredere uitrol, in #117 (B-37).
 
 Nog open:
 
-1. **Wie leest de spec na** met security-ervaring (acceptatiecriterium). Tot dan blijft de status "Ontwerp" en gaat de PR niet uit draft. De bouw mag starten; wat de reviewer wijzigt aan §2 of §5 moet vóór de eerste release, omdat het bestandsformaat daarna vastligt.
+1. **Wie leest de spec na** met security-ervaring (#117, B-37). De status blijft "Ontwerp" tot die review. **Restrisico dat de PO aanvaardt:** wat de reviewer na de pilot aan §2 of §5 wijzigt, raakt bestanden die de pilot al maakte. Een wijziging aan het formaat vraagt dan een nieuwe `alg`- of `kdf`-waarde, of een migratie. De oude bestanden moeten altijd blijven opengaan.
 2. §1.2 punt 3: hoe goed beschermt een niet-exporteerbare `CryptoKey` in IndexedDB echt tegen een kopie van het volledige profiel, per browser? Dat is een vraag voor de reviewer, niet iets dat ik met zekerheid weet.
-3. Wie voert de manuele testmatrix (§8.3) uit, en op welke toestellen? Zonder Windows 11 met Hello en een Mac of iPhone met Touch ID of Face ID is het tweede acceptatiecriterium niet af te vinken.
+3. Wie voert de manuele testmatrix (§8.3) uit, en op welke toestellen? Dat hoort nu bij #117. Zonder Windows 11 met Hello en een Mac of iPhone met Touch ID of Face ID is het tweede acceptatiecriterium van #12 niet echt aangetoond. In #12 dekt alleen de virtuele authenticator in Chromium (§8.2) het af.
 
 ## 11. Bouwnotities (#12): afwijkingen en aanvullingen
 
@@ -420,7 +424,8 @@ Wat de bouw anders of preciezer deed dan hierboven, met de reden. **Na te lezen 
 
 ## 12. Voor de DPIA (#32)
 
-- **Waar staat wat:** het plan en de kopieën in IndexedDB `binnenzak-gezinsplan`, versleuteld met AES-GCM. De sleutel in `binnenzak-gezinsplan-sleutels`: als niet-exporteerbare `CryptoKey` (laag 1), of omhuld met een sleutel uit de passkey (laag 2). Onversleuteld blijven alleen ID's en vlaggen (`current`, `migratedFromLocalStorage`, `encryptedV1`, `dekId`, `encryptedOrigin`) en de recordnaam `gezinsplan`.
+- **Waar staat wat:** het plan en de kopieën in IndexedDB `binnenzak-gezinsplan`, versleuteld met AES-GCM. De sleutel in `binnenzak-gezinsplan-sleutels`: als niet-exporteerbare `CryptoKey` (laag 1), of omhuld met een sleutel uit de passkey (laag 2). Onversleuteld blijven alleen ID's en vlaggen (`current`, `migratedFromLocalStorage`, `encryptedV1`, `dekId`, `encryptedOrigin`), de recordnaam `gezinsplan`, en de recente documenten (hieronder).
+- **Recente documenten** (B-30, [`startscherm.md`](startscherm.md) §8): IndexedDB `binnenzak-recent`, **onversleuteld** (§3.5). Per app hoogstens 10 records met `id`, `v`, `app`, `kind`, `key` (een document-UUID) en `at` (tijdstip van laatst openen of aanmaken, op de milliseconde). Geen titel, bestandsnaam, namen of inhoud. Wel een gebruiksgegeven: wie het profiel kopieert, ziet wanneer op dit toestel met welk plan gewerkt werd (§1.2 punt 8). Alleen lokaal, nooit naar onze servers (ADR-0001); niet aangemaakt in de modus `shared` (B-01). Bewaartermijn en wissen: [`startscherm.md`](startscherm.md) §8. De DPO beoordeelt of dat aanvaardbaar is in de DPIA.
 - **Geen verwerking door binnenzak:** geen netwerkverkeer voor de versleuteling. WebAuthn praat met de authenticator van het toestel. Geen nieuwe dependency, geen nieuw domein, geen wijziging aan de CSP.
 - **Passkey:** bevat geen naam of e-mail (vaste naam "Gezinsplan op dit toestel"). Een gesynchroniseerde passkey (iCloud, Google) staat bij die leverancier, onder het account van de gebruiker; de omhulde sleutel staat alleen op dit toestel.
 - **Grenzen:** §1.2, in begrijpelijke taal ook in de privacyverklaring van de app ("Wat de versleuteling wel en niet doet").
