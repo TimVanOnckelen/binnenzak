@@ -8,6 +8,7 @@ import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { useIsPhone } from './useIsPhone'
 import { NEXT_THEME, useTheme, type Theme } from './useTheme'
 import { usePlanStore, LOCAL_STORAGE_KEYS } from './usePlanStore'
+import { editAuthors } from './pdf/dossierPdf'
 import { CRYPTO_ERROR_CODES, FILE_EXTENSION, browserWebAuthn, isCryptoError, prfSupport, type CryptoErrorCode } from '@binnenzak/core'
 import { emptyPlan, findAspect, pageSizeMm, shrinkPlanImages, stepsFor, stripHtml } from './model'
 import {
@@ -132,6 +133,10 @@ const textSize = (): Record<Exclude<PlanSizeLevel, 'ok'>, string> => ({
   over: t('app.sizeOver'),
 })
 const textImagesRemoved = (n: number) => t('app.imagesRemoved', { n })
+const textPdfReady = () => t('pdf.klaar')
+const textPdfFailed = () => t('pdf.mislukt')
+const textPdfTooSmall = () => t('pdf.tekstTeKlein')
+const textPdfReplaced = (chars: string[]) => t('pdf.tekensVervangen', { tekens: chars.join(' ') })
 const textStorageBlockedEncrypted = () => t('versleuteling.storageBlockedEncrypted')
 const textStartOver = () => t('versleuteling.startOver')
 const textStartOverConfirm = () => t('versleuteling.startOverConfirm')
@@ -904,13 +909,13 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     )
   }
 
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (fn: () => Promise<void>, failed = textExportFailed) => {
     setBusy(true)
     try {
       await fn()
     } catch (error) {
       logError('Exporteren mislukt', error)
-      notice.notify({ id: 'export', tone: 'error', text: textExportFailed(), focus: true })
+      notice.notify({ id: 'export', tone: 'error', text: failed(), focus: true })
     } finally {
       setBusy(false)
     }
@@ -927,6 +932,33 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }
   const exportSvg = () => {
     if (plainCopyAllowed()) void run(async () => previewRef.current?.exportSvg())
+  }
+
+  // PDF voor het dossier (#28, B-02). Auteur: wie het plan bewerkte; opmerkingen tellen niet (voorstel,
+  // de PO beslist; docs/specs/pdf-export.md). Een e-mailadres als naam wordt in dossierPdf geweigerd.
+  const exportPdf = () => {
+    if (!plainCopyAllowed()) return
+    const authors = editAuthors(store.fileHistory, t('geschiedenis.bewerkt'))
+    for (const id of ['pdf', 'pdf-klein', 'pdf-tekens']) notice.dismiss(id)
+    void run(async () => {
+      const result = await previewRef.current?.exportPdf({
+        authors,
+        // Vóór de download: de export blijft mogelijk, maar de gebruiker weet dat de tekst klein wordt.
+        onTooSmall: () => notice.notify({ id: 'pdf-klein', tone: 'warning', text: textPdfTooSmall() }),
+      })
+      // Waarom ook een stille return een fout is: zonder indeling of blad is er niets gedownload (WCAG 4.1.3).
+      if (!result) {
+        notice.notify({ id: 'export', tone: 'error', text: textPdfFailed(), focus: true })
+        return
+      }
+      // Waarom een waarschuwing: een naam als Şeyma staat op het blad als Seyma. In een dossierstuk mag
+      // dat niet ongemerkt gebeuren (review #28). Het bericht blijft lokaal en noemt alleen de tekens.
+      if (result.replaced.length) {
+        notice.notify({ id: 'pdf-tekens', tone: 'warning', text: textPdfReplaced(result.replaced), focus: true })
+      }
+      // Statusmelding (WCAG 4.1.3): in de beleefde live-regio van de meldingen, zonder de focus te verplaatsen.
+      notice.notify({ id: 'pdf', tone: 'info', text: textPdfReady() })
+    }, textPdfFailed)
   }
 
   // Printing uses a print-resolution image of the sheet so paper matches the preview exactly.
@@ -1097,6 +1129,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               { label: t('app.voorbeeldplanLaden'), onSelect: startExample, separatorBefore: true, disabled: loading || licenseReadOnly },
               { label: t('app.exporterenAlsPng'), onSelect: exportPng, separatorBefore: true },
               { label: t('app.exporterenAlsSvg'), onSelect: exportSvg },
+              { label: t('app.exporterenAlsPdf'), onSelect: exportPdf },
               { label: theme === 'light' ? t('app.themaLicht') : theme === 'dark' ? t('app.themaDonker') : t('app.themaSysteem'), onSelect: changeTheme, separatorBefore: true },
               ...(shared
                 ? []
