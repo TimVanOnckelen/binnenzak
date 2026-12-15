@@ -15,53 +15,58 @@
   <main id="inhoud" tabindex="-1">
     <h1>Voor IT en DPO</h1>
     <section class="blok">
+      <p>Deze pagina is voor de IT-dienst en voor de functionaris voor gegevensbescherming (DPO) van een organisatie.</p>
+    </section>
+    <section class="blok">
       <h2>Nagaan in plaats van geloven</h2>
       <p>Je kan zelf controleren wat we beloven. Open de app en de website met de netwerktab van je browser: je ziet geen verzoek naar een extern domein, behalve naar de cloud van je eigen organisatie (Microsoft) en, voor de licentie, naar onze licentie-API. Naar die API gaat nooit inhoud.</p>
       <ol>
         <li>Open de ontwikkelaarstools van je browser (F12) en kies de netwerktab.</li>
         <li>Laad de pagina opnieuw en kijk naar de lijst met verzoeken.</li>
-        <li>Bekijk bij het eerste verzoek de antwoordheaders, met onder meer de Content-Security-Policy.</li>
+        <li>Bekijk bij het eerste verzoek de antwoordheaders, met onder meer de Content-Security-Policy (de regel van de server die zegt welke bronnen een pagina mag laden).</li>
       </ol>
-      <p>Op deze website komt geen JavaScript en geen formulier voor, en ze zet geen cookies. De broncode wordt openbaar onder de Functional Source License zodra de juridische controle daarvan klaar is.</p>
+      <p>Op deze website komt geen JavaScript en geen formulier voor, en ze zet geen cookies. We willen de broncode openbaar maken onder de Functional Source License (je mag de code bekijken en intern gebruiken, en na twee jaar wordt ze vrij). Dat gebeurt pas zodra de juridische controle van de licentie klaar is.</p>
+      <!-- Voorwaardelijk: B-12 (FSL) en Q-05 (wettelijke status van een vzw onder de FSL) zijn nog niet afgerond. P12. -->
     </section>
     <section class="blok">
       <h2>Domeinen en headers</h2>
       <ul>
         <li><strong>binnenzak.be:</strong> deze publieke website, een statische site.</li>
-        <li><strong>app.binnenzak.be:</strong> de app. Een aparte origin, zodat de website nooit in dezelfde omgeving draait als je plan.</li>
+        <li><strong>app.binnenzak.be:</strong> de app. Een apart adres (origin), zodat de website nooit bij je plan kan.</li>
         <li><strong>Microsoft:</strong> de aanmelding en de opslag in OneDrive of SharePoint, rechtstreeks vanuit de browser.</li>
         <li><strong>Onze licentie-API:</strong> alleen licentiegegevens, nooit inhoud.</li>
       </ul>
-      <p>De pagina's sturen strikte headers mee, waaronder een Content-Security-Policy die externe bronnen blokkeert. Je ziet ze in de netwerktab.</p>
+      <p>De pagina's sturen strikte headers mee, waaronder een Content-Security-Policy (de regel die zegt welke bronnen een pagina mag laden) die externe bronnen blokkeert. Je ziet ze in de netwerktab.</p>
     </section>
     <section class="blok">
       <h2>Microsoft 365</h2>
-      <p>De app praat rechtstreeks met Microsoft, namens de aangemelde begeleider. Voor de goedkeuring in Microsoft 365 is er een handleiding voor IT: admin consent geven, de toegang beperken tot een groep en, voor SharePoint, per site toegang geven. Er is niets te installeren.</p>
+      <p>De app praat rechtstreeks met Microsoft, namens de aangemelde begeleider. Voor de goedkeuring in Microsoft 365 is er een handleiding voor IT: admin consent geven (een beheerder van je Microsoft 365 keurt de koppeling goed), de toegang beperken tot een groep en, voor SharePoint, per site toegang geven. Er is niets te installeren.</p>
       <p>Op gedeelde toestellen blijft er niets achter; je organisatie zet die modus aan.</p>
-      <p>De handleiding staat nog niet publiek online. Ze is beschikbaar op aanvraag via <a href="mailto:hallo@binnenzak.be">hallo@binnenzak.be</a>. Een PDF-versie volgt bij de pilot. Ze beschrijft het ontwerp waarmee we bouwen en kan nog wijzigen.</p>
+      <p>De handleiding staat nog niet publiek online. Ze is beschikbaar op aanvraag via <a href="mailto:hallo@binnenzak.be">hallo@binnenzak.be</a>. Een PDF-versie streven we na bij de pilot (de eerste versie die organisaties betalen). Ze beschrijft het ontwerp waarmee we bouwen en kan nog wijzigen.</p>
     </section>
     <section class="blok">
       <h2>Leveranciers</h2>
-      <!-- Waarom geen algemene zin "we werken met Europese leveranciers": voor de mailbox,
-           de staffelmails en de boekhouding is nog geen leverancier gekozen en getoetst
-           (leveranciersregister). Een DPO zou zo'n zin overnemen in de DPIA. We noemen dus
-           alleen de regel (ADR-0010) en per leverancier de stand van de toets. -->
-      <p>Elke leverancier die gegevens verwerkt, moet echt Europees zijn. Dat toetsen we aan vijf criteria: entiteit in de EU, geen toegang van buiten de EU, verwerking in de EU, Europese subverwerkers en een contract onder EU-recht. Wat niet aantoonbaar is, tellen we als niet voldaan. Een nieuwe leverancier komt pas in gebruik na die toets, vastgelegd in ons leveranciersregister.</p>
-      <p>Gekozen, de toets loopt nog:</p>
+      <!-- Waarom geen algemene zin "we werken met Europese leveranciers": Bunny.net en Vimexx zijn
+           al gekozen terwijl hun toets (E1 tot E5) nog loopt, en voor de mailbox, de mails over de
+           prijsklasse en de boekhouding is nog niemand gekozen (leveranciersregister). Een DPO zou
+           zo'n zin overnemen in de DPIA. We noemen dus de regel (ADR-0010), de stand per leverancier
+           en verwijzen naar /leveranciers.html (B-45). -->
+      <p>Onze regel (ADR-0010) is dat elke leverancier die gegevens verwerkt, echt Europees moet zijn. We toetsen dat aan vijf punten: een bedrijf in de EU, geen toegang van buiten de EU, verwerking in de EU, Europese onderaannemers en een contract onder het recht van een EU-land. Wat niet aantoonbaar is, tellen we als niet voldaan. Dat is een regel die we onszelf opleggen, geen bewering dat het voor elke leverancier al bewezen is.</p>
+      <p>Hoe ver de toets per leverancier staat, lees je op <a href="/leveranciers.html">de pagina met onze leveranciers</a>. In het kort:</p>
       <ul>
-        <li><strong>Bunny.net</strong> (Slovenië): hosting van app en website. Nog te bevestigen bij de leverancier: welke entiteiten toegang hebben, waar de logs staan en wie de subverwerkers zijn.</li>
-        <li><strong>Vimexx</strong> (Nederland): domeinnamen en DNS. Nog te bevestigen: de eigendomsstructuur, de ligging van de nameservers en het contract.</li>
-        <li><strong>Uitzonderingen</strong> zonder toegang tot klantgegevens: GitHub, Anthropic, npm en Let's Encrypt. Het register zegt waarom.</li>
+        <li><strong>Bunny.net</strong> (Slovenië): hosting van app en website. We hebben ze gekozen voordat de toets af was; de toets loopt nog. Nog te bevestigen bij de leverancier: welke bedrijven toegang hebben, waar de logbestanden staan en wie de onderaannemers zijn.</li>
+        <li><strong>Vimexx</strong> (Nederland): domeinnamen en DNS. Ook hier loopt de toets nog. Nog te bevestigen: de eigendomsstructuur, de ligging van de nameservers en het contract met verwerkersovereenkomst.</li>
+        <li><strong>Uitzonderingen</strong> zonder toegang tot klantgegevens: GitHub, Anthropic, npm en Let's Encrypt. De leverancierspagina zegt waarom.</li>
       </ul>
+      <p>Valt de toets van Bunny.net of Vimexx negatief uit, dan beslissen we opnieuw, met Scaleway (Frankrijk) als terugval voor de hosting.</p>
       <p>Nog niet gekozen en nog niet getoetst:</p>
       <ul>
         <li>de mailprovider voor de mailbox hallo@binnenzak.be;</li>
-        <li>de dienst voor de mails over de staffel;</li>
+        <li>de dienst voor de mails over de prijsklasse;</li>
         <li>de boekhouding.</li>
       </ul>
-      <p>Die leveranciers krijgen pas gegevens nadat ze de toets in het register doorstaan hebben. Tot dan kunnen we niet beloven dat ze Europees zijn, en zeggen we dat ook niet. Stuur geen gegevens van cliënten mee als je ons mailt.</p>
-      <p>Het register is nog niet publiek, dus we kunnen er hier nog niet naar linken. Het wordt openbaar samen met de broncode, zodra de juridische controle van de licentie klaar is. Tot dan vraag je het op via <a href="mailto:hallo@binnenzak.be">hallo@binnenzak.be</a>.</p>
-      <p>In de licentiedatabase staan alleen pseudonieme gegevens: een tenant-ID en een gebruikers-ID, met een verwerkersovereenkomst. Namen en e-mailadressen staan er niet in. Voor de facturatie en de meldingen over de staffel verwerken we wel, buiten de licentiedatabase, de naam van de organisatie en de naam en het e-mailadres van haar facturatiecontact. Over begeleiders bewaren we daar niets.</p>
+      <p>Voor de facturatie en de mails over de prijsklasse is er dus nog geen verwerker. Die verwerking start pas nadat de leverancier getoetst is. Dat geldt ook voor de mailbox: de website gaat pas online als de mailprovider getoetst is. Tot dan kunnen we niet beloven dat die leveranciers Europees zijn, en zeggen we dat ook niet. Stuur geen gegevens van cliënten mee als je ons mailt.</p>
+      <p>Voor de licentie bewaren we alleen een code van je organisatie en een code per gebruiker, geen namen of e-mailadressen. Daarvoor is een verwerkersovereenkomst nodig (een contract dat vastlegt wat een leverancier met gegevens mag doen); die sluiten we af voor de licentie live gaat. Voor de facturatie en de mails over de prijsklasse zullen we, apart van de licentie, de naam van de organisatie en de naam en het e-mailadres van haar facturatiecontact verwerken. Over begeleiders bewaren we daar niets.</p>
     </section>
   </main>
   <!-- deel:voet -->
