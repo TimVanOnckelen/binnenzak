@@ -98,6 +98,7 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
   // na het sluiten van de laatste melding (WCAG 2.4.3), in plaats van op <body> te belanden.
   const lastOutside = useRef<HTMLElement | null>(null)
   const pendingFocus = useRef<string | null>(null)
+  const restoreFocus = useRef(false)
 
   useEffect(() => {
     const onFocusIn = (e: FocusEvent) => {
@@ -131,18 +132,29 @@ export function NoticeProvider({ children }: { children: ReactNode }) {
     const region = regionRef.current
     const hadFocus = !!region && region.contains(document.activeElement)
     dismiss(id)
-    if (!hadFocus || !region) return
-    requestAnimationFrame(() => {
-      const next = region.querySelector<HTMLButtonElement>('.notice button')
-      if (next) return next.focus()
-      const origin = lastOutside.current
-      if (origin && origin.isConnected && !origin.closest('[inert], [hidden]') && !(origin as HTMLButtonElement).disabled) {
-        origin.focus()
-        if (document.activeElement === origin) return
-      }
-      mainRef.current?.focus()
-    })
+    // Pas na de commit herstellen (zie de effect hieronder): een `requestAnimationFrame` kan vóór
+    // de render lopen, en dan krijgt een melding die net verdwijnt nog de focus.
+    if (hadFocus) restoreFocus.current = true
   }, [dismiss])
+
+  useEffect(() => {
+    if (!restoreFocus.current) return
+    restoreFocus.current = false
+    // Een nieuwe melding die zelf de focus vraagt (notify met focus: true) in dezelfde batch, wint.
+    if (pendingFocus.current) return
+    const region = regionRef.current
+    if (!region) return
+    // Rechtstreeks in de effect, zonder requestAnimationFrame: de DOM is hier al bijgewerkt, en een
+    // extra frame laat andere code intussen de focus verplaatsen.
+    const next = region.querySelector<HTMLButtonElement>('.notice button')
+    if (next) return next.focus()
+    const origin = lastOutside.current
+    if (origin && origin.isConnected && !origin.closest('[inert], [hidden]') && !(origin as HTMLButtonElement).disabled) {
+      origin.focus()
+      if (document.activeElement === origin) return
+    }
+    mainRef.current?.focus()
+  }, [notices])
 
   const api: NoticeApi = useMemo(() => ({ notify, dismiss, close }), [notify, dismiss, close])
 
