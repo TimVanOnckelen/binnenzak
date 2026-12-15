@@ -309,8 +309,12 @@ export function usePlanStore(
 
   /**
    * Verwijdert een opmerking, ook uit het bestand (dataminimalisatie, ADR-0001). Ongedaan maken kan.
-   * Er blijft een grafsteen zonder tekst of naam, zodat de tekst niet terugkomt als later een
-   * oudere kopie van hetzelfde document opent en samengevoegd wordt (#93).
+   * Er blijft een grafsteen zonder tekst of naam, zodat de tekst niet terugkomt als een oudere
+   * kopie van hetzelfde document opent terwijl deze versie nog open staat en dus samengevoegd
+   * wordt (#93). Waarom de UI niet meer belooft: opent een oudere kopie zonder dat deze versie
+   * open staat (ander plan ertussen, of modus `shared` zonder autosave), dan wordt er niets
+   * samengevoegd en staat de tekst er weer. De oudere kopie zelf bevat de tekst ook nog. De
+   * bevestigingstekst zegt dat daarom eerlijk (ADR-0001, ADR-0007).
    */
   const deleteComment = useCallback((id: string) => {
     changeCollaboration((meta, now) =>

@@ -100,6 +100,8 @@ describe('#24 opmerkingen nooit leesbaar naast een versleutelde payload (spec §
   })
 })
 
+// Dekt enkel het samenvoegpad (beide versies in het geheugen). Een oudere kopie die opent zonder
+// lopende versie wordt niet samengevoegd en bevat de tekst nog; de UI belooft daarom niets meer.
 describe('#93 verwijderde opmerking komt niet terug bij samenvoegen', () => {
   it('een ouder bestand van hetzelfde document brengt de verwijderde tekst niet terug', () => {
     const opened = openText(fixture('geldig/plan-v2.binnenzak').text)

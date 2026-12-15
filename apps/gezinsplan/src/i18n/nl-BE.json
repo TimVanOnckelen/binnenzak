@@ -342,7 +342,7 @@
   "opmerkingen.statusOpgelost": "Opmerking gemarkeerd als opgelost.",
   "opmerkingen.statusHeropend": "Opmerking opnieuw geopend.",
   "opmerkingen.verwijderen": "Verwijderen",
-  "opmerkingen.verwijderBevestig": "Deze opmerking verwijderen? Ze verdwijnt ook uit dit bestand en komt niet terug als je later een oudere kopie van dit plan opent. Een kopie die iemand anders al heeft, houdt ze tot die met dit plan wordt samengevoegd.",
+  "opmerkingen.verwijderBevestig": "Deze opmerking verwijderen? Ze verdwijnt uit dit plan en uit het bestand dat je hierna bewaart. Oudere kopieën van dit bestand (bijvoorbeeld in Downloads, een mail, OneDrive of Google Drive) bevatten ze nog: verwijder die ook. Wie zo'n oudere kopie later opnieuw opent, ziet de opmerking terug.",
   "opmerkingen.verwijderJa": "Ja, verwijderen",
   "opmerkingen.verwijderNee": "Annuleren",
   "opmerkingen.statusVerwijderd": "Opmerking verwijderd.",
