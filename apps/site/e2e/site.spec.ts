@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
 import { PAGINAS } from '../delen'
+import { volgVreemdeVerzoeken } from './vreemd'
 
 /*
  * E1 tot E8 uit spec website §12.2 (#110). Tegen `vite preview` met de echte headers van de site.
@@ -123,4 +124,27 @@ test('de CSP van vite preview is die van de site (script-src none)', async ({ re
   const r = await request.get('/')
   expect(r.headers()['content-security-policy']).toMatch(/script-src 'none'/)
   expect(r.headers()['set-cookie']).toBeUndefined()
+})
+
+// Negatieve test voor L3 op het foutpad (#110, derde review): een foutpagina die iets van een
+// andere host laadt, moet de bewaking van L3 (volgVreemdeVerzoeken) zien. Het externe verzoek
+// wordt afgebroken: er vertrekt niets naar het netwerk. Geen eis op status 200, net als in L3.
+test('L3-bewaking: een verzoek naar een andere host op een 404-pagina wordt gezien', async ({ page, baseURL }) => {
+  const basis = new URL(baseURL as string)
+  await page.route('https://elders.invalid/**', (r) => r.abort())
+  await page.route('**/bestaat-niet-negatief.html', (r) =>
+    r.fulfill({ status: 404, contentType: 'text/html', body: '<!doctype html><title>404</title><img src="https://elders.invalid/logo.png" alt="">' }),
+  )
+  const vreemd = volgVreemdeVerzoeken(page, basis.host, basis.protocol as 'http:')
+  const antwoord = await page.goto('/bestaat-niet-negatief.html', { waitUntil: 'load' })
+  expect(antwoord?.status()).toBe(404)
+  expect(vreemd).toEqual(['https://elders.invalid'])
+})
+
+test('L3-bewaking: onze eigen 404.html doet geen verzoek naar een andere host', async ({ page, baseURL }) => {
+  const basis = new URL(baseURL as string)
+  const vreemd = volgVreemdeVerzoeken(page, basis.host, basis.protocol as 'http:')
+  await page.goto('/404.html', { waitUntil: 'load' })
+  await page.evaluate(() => document.fonts.ready)
+  expect(vreemd).toEqual([])
 })
