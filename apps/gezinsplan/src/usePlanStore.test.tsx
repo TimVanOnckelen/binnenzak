@@ -222,7 +222,7 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     await act(() => store.current.wipe())
     expect(localStorage.length).toBe(0)
     expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since', 'binnenzak_license_token'])
-    expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan'])
+    expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan', 'binnenzak-recent'])
   })
 })
 
@@ -677,5 +677,72 @@ describe('usePlanStore: licentie in alleen-lezen (#19, spec licentietoken §5.2)
     await render(false)
     act(() => store.current.update((d) => { d.familyMember.name = 'Nu wel' }))
     expect(store.current.plan.familyMember.name).toBe('Nu wel')
+  })
+})
+
+describe('usePlanStore: voorbeeld en startscherm (#104)', () => {
+  it('opent het voorbeeld zonder iets te bewaren, ook niet na een wijziging', async () => {
+    const { store, conn } = await mount()
+    expect(store.current.startedEmpty).toBe(true)
+    act(() => store.current.openExample(emptyPlan()))
+    expect(store.current.isExample).toBe(true)
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    await flush(2000)
+    expect(await storedText(conn)).toBeUndefined()
+    expect(store.current.storedId).toBeNull()
+    expect(store.current.savedAt).toBeNull()
+  })
+
+  it('bewaart wel zodra een ander plan geopend wordt, en dat is dan geen voorbeeld meer', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.openExample(emptyPlan()))
+    act(() => store.current.replace(emptyPlan()))
+    expect(store.current.isExample).toBe(false)
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    await flush()
+    expect(await storedText(conn)).toContain(SECRET)
+    expect(store.current.storedId).toBe(store.current.documentId)
+  })
+
+  it('het bestand van het voorbeeld heeft geen markering en opent als gewoon plan', async () => {
+    const { store } = await mount()
+    const example = emptyPlan()
+    act(() => store.current.openExample(example))
+    const text = store.current.fileText()
+    expect(text.toLowerCase()).not.toContain('voorbeeld')
+    const opened = openText(text)
+    act(() => store.current.replace(opened.plan, opened.meta))
+    expect(store.current.isExample).toBe(false)
+  })
+
+  it('peekStored leest alleen de titel, en meldt een ontbrekend document', async () => {
+    const { store } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = ' Mika ' }))
+    await flush()
+    expect(await store.current.peekStored(store.current.documentId)).toEqual({ title: 'Mika' })
+    expect(await store.current.peekStored('00000000-0000-4000-8000-000000000999')).toBe('niet-gevonden')
+  })
+
+  it('openStored opent het bewaarde document, en meldt een ontbrekend document', async () => {
+    const { store } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = 'Mika' }))
+    await flush()
+    const id = store.current.documentId
+    act(() => store.current.openExample(emptyPlan()))
+    await act(async () => { expect(await store.current.openStored(id)).toBe('ok') })
+    expect(store.current.isExample).toBe(false)
+    expect(store.current.plan.familyMember.name).toBe('Mika')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await act(async () => { expect(await store.current.openStored('00000000-0000-4000-8000-000000000999')).toBe('niet-gevonden') })
+  })
+
+  it('startedEmpty is false met een bewaard plan', async () => {
+    const conn = createMemoryConnector()
+    const first = await mount(conn)
+    act(() => first.store.current.update((d) => { d.familyMember.name = 'Mika' }))
+    await flush()
+    const second = await mount(conn)
+    expect(second.store.current.startedEmpty).toBe(false)
+    expect(second.store.current.storedId).toBe(first.store.current.documentId)
   })
 })

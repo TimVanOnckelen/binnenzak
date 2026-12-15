@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
+import { openApp } from './app'
 import { zonderFsa } from './fsa'
 
 /*
@@ -29,7 +30,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('bewaren als .binnenzak en opnieuw openen geeft hetzelfde plan', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
   await expect(page.locator('.pv-card').first()).toBeVisible()
@@ -59,7 +60,7 @@ test('bewaren als .binnenzak en opnieuw openen geeft hetzelfde plan', async ({ p
 })
 
 test('een oud .gpl-bestand opent nog', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   const kiezer = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: 'Openen…' }).click()
@@ -70,7 +71,7 @@ test('een oud .gpl-bestand opent nog', async ({ page }) => {
 })
 
 test('een plan van een nieuwere versie opent alleen-lezen, zonder editors en zonder bewaren', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   const kiezer = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: 'Openen…' }).click()
@@ -88,7 +89,7 @@ test('een plan van een nieuwere versie opent alleen-lezen, zonder editors en zon
 })
 
 test('een bestand van een andere app wordt geweigerd met een vaste melding', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   const kiezer = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: 'Openen…' }).click()

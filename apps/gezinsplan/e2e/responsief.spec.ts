@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { openApp } from './app'
 
 /*
  * #16, B-06: responsief en touch. Draait in Chrome met device-emulatie (CI draait alleen Chrome,
@@ -11,7 +12,7 @@ const telefoon = { viewport: { width: 360, height: 740 }, hasTouch: true, isMobi
 const ipad = { viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
 
 async function laadVoorbeeld(page: Page) {
-  await page.goto('/')
+  await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).tap()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).tap()
   await expect(page.locator('.pv-card').first()).toBeVisible()

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { appendHistory, isFormatError, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
+import { RECENT_DATABASE, appendHistory, isFormatError, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
 import { t } from './i18n'
 import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
-import { ConflictError, createIndexedDbConnector, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
+import { ConflictError, NotFoundError, createIndexedDbConnector, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
 import { planBytes } from './planSize'
@@ -13,6 +13,7 @@ import {
   historyOf,
   mergeDocumentMeta,
   newDocumentMeta,
+  openText,
   serializePlan,
   withCollaboration,
   type DocumentMeta,
@@ -91,8 +92,12 @@ interface History {
  * mode `shared`), never content (#11). Listed in the cookie statement. Wiping removes them all.
  */
 export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orientation', BACKUP_SINCE_KEY, LICENSE_TOKEN_KEY]
-/** IndexedDB databases of this app (the plan itself). Listed in the cookie statement. */
-export const IDB_DATABASES = [databaseName(APP_ID)]
+/**
+ * IndexedDB databases of this app: the plan itself and the list of recent plans (#104, spec
+ * startscherm §5.3). Waarom beide hier: browsers zonder `indexedDB.databases()` wissen enkel wat
+ * we kennen. Listed in the cookie statement.
+ */
+export const IDB_DATABASES = [databaseName(APP_ID), RECENT_DATABASE]
 
 let defaultStore: LocalStore | null = null
 /** One connection per tab, created on first use (not at import: tests inject their own). */
@@ -156,6 +161,20 @@ export function usePlanStore(
   const [removedImages, setRemovedImages] = useState(0)
   const [recovered, setRecovered] = useState<Recovered[]>([])
   const lastKey = useRef<{ key: string; at: number } | null>(null)
+  // Was er bij de start een bewaard plan? Null tot de start klaar is. Het startscherm (#104) toont
+  // zich alleen als er geen is.
+  const [startedEmpty, setStartedEmpty] = useState<boolean | null>(null)
+  // Id van het document dat nu in IndexedDB staat (na laden of een geslaagde autosave), voor de
+  // recente verwijzingen (#104). Null zolang er niets bewaard is.
+  const [storedId, setStoredId] = useState<string | null>(null)
+  // Id van het niet-opgeslagen voorbeeldplan (#104). Het plan zelf draagt geen markering, zodat
+  // een bewaard bestand er nooit een heeft; de markering leeft alleen in dit geheugen.
+  const [exampleId, setExampleId] = useState<string | null>(null)
+  const exampleIdRef = useRef<string | null>(null)
+  const setExampleBoth = useCallback((id: string | null) => {
+    exampleIdRef.current = id
+    setExampleId(id)
+  }, [])
   // Naam van wie nu bewerkt. Het veld zelf onthouden we niet tussen sessies (op een gedeeld
   // toestel zou de volgende gebruiker anders met de naam van de vorige werken, ADR-0007). Let op:
   // de naam komt wel als `by` in history[] en comments[] van het document, en dat document
@@ -208,6 +227,7 @@ export function usePlanStore(
         case 'loaded':
           doc = { plan: state.opened.plan, meta: state.opened.meta }
           currentRef.current = state.ref
+          setStoredId(state.ref.id)
           setRemovedImages(state.opened.removedImages)
           setSavedAt(state.ref.updatedAt ? new Date(state.ref.updatedAt) : null)
           break
@@ -230,6 +250,7 @@ export function usePlanStore(
       setRecovered(state.recovered)
       setBytes(state.kind === 'empty' ? 0 : measure(doc))
       persisted.current = doc
+      setStartedEmpty(state.kind === 'empty')
       setHistory({ past: [], present: doc, future: [] })
       statusRef.current = 'ready'
       setStatus('ready')
@@ -346,6 +367,8 @@ export function usePlanStore(
     if (meta === undefined && licenseReadOnlyRef.current) return
     lastKey.current = null
     setReadOnlyBoth(null)
+    // Een bestand met het id van het voorbeeld is een bewaarde kopie, geen voorbeeld meer.
+    if (meta !== undefined || plan.id !== exampleIdRef.current) setExampleBoth(null)
     setHistory((h) => {
       const sameDocument = meta !== undefined && plan.id === h.present.plan.id
       return {
@@ -357,7 +380,7 @@ export function usePlanStore(
         future: [],
       }
     })
-  }, [setReadOnlyBoth])
+  }, [setReadOnlyBoth, setExampleBoth])
 
   /** Shows a plan from a newer version without making it editable, and without saving it. */
   const openReadOnly = useCallback((plan: FamilyPlan) => {
@@ -367,6 +390,67 @@ export function usePlanStore(
 
   /** Back to the own plan (which was never touched while read-only). */
   const closeReadOnly = useCallback(() => setReadOnlyBoth(null), [setReadOnlyBoth])
+
+  /**
+   * Opent het voorbeeldplan als niet-opgeslagen plan (#104): niets naar IndexedDB (ook niet via de
+   * autosave), niets naar de recente lijst. Het gaat in de ongedaan-maken-geschiedenis, dus
+   * "Ongedaan maken" brengt een eerder plan terug. Ignored while loading.
+   */
+  const openExample = useCallback((plan: FamilyPlan) => {
+    if (statusRef.current !== 'ready') return
+    lastKey.current = null
+    setReadOnlyBoth(null)
+    setExampleBoth(plan.id)
+    setHistory((h) => ({
+      past: [...h.past, h.present].slice(-HISTORY_LIMIT),
+      present: { plan: normalizePlan(plan), meta: newDocumentMeta() },
+      future: [],
+    }))
+  }, [setReadOnlyBoth, setExampleBoth])
+
+  /**
+   * Leest alleen de titel van een bewaard document, zonder het te openen (#104, spec startscherm
+   * §2 en §5.4): de titel staat niet in de recente lijst maar in het document zelf. De titel
+   * gaat nergens heen behalve naar de zichtbare tekst van het startscherm.
+   */
+  const peekStored = useCallback(async (id: string): Promise<{ title: string } | 'niet-gevonden' | 'mislukt'> => {
+    try {
+      const { text } = await store.open({ connector: 'indexeddb', id, name: RECORD_NAME, etag: '' })
+      return { title: openText(text).plan.familyMember.name.trim() }
+    } catch (error) {
+      return error instanceof NotFoundError ? 'niet-gevonden' : 'mislukt'
+    }
+  }, [store])
+
+  /**
+   * Opent een document dat in IndexedDB staat (voor "Verder met je laatste plan", #104).
+   * Geeft 'niet-gevonden' als het er niet (meer) staat, en 'mislukt' bij elke andere fout.
+   * Alleen een vaste code gaat terug naar de aanroeper, nooit inhoud.
+   */
+  const openStored = useCallback(async (id: string): Promise<'ok' | 'niet-gevonden' | 'mislukt'> => {
+    if (statusRef.current !== 'ready') return 'mislukt'
+    try {
+      const { ref, text } = await store.open({ connector: 'indexeddb', id, name: RECORD_NAME, etag: '' })
+      const opened = openText(text)
+      if (opened.readOnly) {
+        openReadOnly(opened.plan)
+        return 'ok'
+      }
+      const doc: Doc = { plan: opened.plan, meta: opened.meta }
+      lastKey.current = null
+      setReadOnlyBoth(null)
+      setExampleBoth(null)
+      currentRef.current = ref
+      persisted.current = doc
+      setStoredId(ref.id)
+      setSavedAt(ref.updatedAt ? new Date(ref.updatedAt) : null)
+      setHistory((h) => ({ past: [...h.past, h.present].slice(-HISTORY_LIMIT), present: doc, future: [] }))
+      return 'ok'
+    } catch (error) {
+      console.error('Opnieuw openen mislukt:', errorName(error))
+      return error instanceof NotFoundError ? 'niet-gevonden' : 'mislukt'
+    }
+  }, [store, openReadOnly, setReadOnlyBoth, setExampleBoth])
 
   /** One autosave. Runs inside the queue, so never two at the same time. */
   const saveOne = useCallback(async (doc: Doc) => {
@@ -409,6 +493,7 @@ export function usePlanStore(
       }
       currentRef.current = ref
       persisted.current = doc
+      setStoredId(ref.id)
       setSavedAt(new Date())
       setSaveError(null)
     } catch (error) {
@@ -462,6 +547,8 @@ export function usePlanStore(
     stopped.current = false
     setHistory({ past: [], present: fresh, future: [] })
     setReadOnlyBoth(null)
+    setExampleBoth(null)
+    setStoredId(null)
     // The protected document is gone, so autosave may write again; also after a conflict.
     setBlocked(null)
     setConflict(false)
@@ -483,7 +570,7 @@ export function usePlanStore(
     await run.catch((error: unknown) => {
       if (errorName(error) !== 'NotSupportedError') throw error
     })
-  }, [store, storage, setReadOnlyBoth])
+  }, [store, storage, setReadOnlyBoth, setExampleBoth])
 
   const undo = useCallback(() => {
     if (editBlocked()) return
@@ -522,12 +609,14 @@ export function usePlanStore(
   // Autosave shortly after the last change. Only to IndexedDB, never to a file.
   useEffect(() => {
     if (status !== 'ready' || blocked || conflict || unavailable) return
+    // Het voorbeeld wordt nooit bewaard, ook niet als iemand het aanpast (#104).
+    if (exampleId !== null && history.present.plan.id === exampleId) return
     // Nothing changed since loading or the last save: do not rewrite what is stored.
     if (history.present === persisted.current) return
     const doc = history.present
     const timer = setTimeout(() => scheduleSave(doc), AUTOSAVE_MS)
     return () => clearTimeout(timer)
-  }, [history.present, status, blocked, conflict, unavailable, scheduleSave])
+  }, [history.present, status, blocked, conflict, unavailable, exampleId, scheduleSave])
 
   return {
     /** 'loading' until the stored plan is known; nothing is editable or saved before that. */
@@ -560,6 +649,15 @@ export function usePlanStore(
     resolveComment,
     deleteComment,
     replace,
+    openExample,
+    openStored,
+    peekStored,
+    /** Is het getoonde eigen plan het niet-opgeslagen voorbeeld? (#104) */
+    isExample: exampleId !== null && history.present.plan.id === exampleId,
+    /** Was er bij de start geen bewaard plan? Null tot de start klaar is. */
+    startedEmpty,
+    /** Id van het document dat in IndexedDB staat, of null (#104). */
+    storedId,
     openReadOnly,
     closeReadOnly,
     wipe,

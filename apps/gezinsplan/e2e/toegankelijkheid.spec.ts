@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { openApp } from './app'
 
 /*
  * #88: toegankelijkheid van de mindmap en de leesweergave (opvolging van #16 en #81).
@@ -10,7 +11,7 @@ import { expect, test, type Page } from '@playwright/test'
 const telefoon = { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 }
 
 async function laadVoorbeeld(page: Page) {
-  await page.goto('/')
+  await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
   await expect(page.locator('.pv-card').first()).toBeVisible()
@@ -30,7 +31,7 @@ test.describe('desktop', () => {
   })
 
   test('axe: geen overtredingen in de verklaringen', async ({ page }) => {
-    await page.goto('/')
+    await openApp(page)
     await page.getByRole('button', { name: 'Bestand' }).click()
     await page.getByRole('menuitem', { name: 'Privacyverklaring' }).click()
     await expect(page.getByText(/Laatst bijgewerkt: \d{2}\/\d{2}\/\d{4}/)).toBeVisible()
@@ -52,7 +53,7 @@ test.describe('desktop', () => {
   })
 
   test('de themaschakelaar meldt de nieuwe stand aan schermlezers', async ({ page }) => {
-    await page.goto('/')
+    await openApp(page)
     await page.getByRole('button', { name: 'Bestand' }).click()
     await page.getByRole('menuitem', { name: /^Thema/ }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Thema: licht' })).toHaveCount(1)
