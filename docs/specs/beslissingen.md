@@ -124,6 +124,9 @@ Beslist door de PO in een quiz op 15 december 2026.
 | B-44 | **Wie alle gegevens van het toestel wist of op het ontgrendelscherm 'Opnieuw beginnen' kiest, verliest de passkey-modus.** Vooraf komt er een waarschuwing, achteraf een melding met een knop om de passkey opnieuw aan te zetten. Tot dan beschermt alleen de toestelsleutel een nieuw plan. | #12, spec `versleuteling.md` §11 punt 13. Geen PRF-bevestiging vóór het eerste schrijven. |
 | B-45 | **Het leveranciersregister staat als statische pagina op binnenzak.be (zonder configuratiedetails), vóór de repo publiek is (#8).** | Beslissing PO, 2026-12-15. `apps/site/leveranciers.html`, spec website §2 en P8, P16. De pagina noemt elke leverancier uit `leveranciers.md`; een test bewaakt dat. Past P8 aan: de site belooft geen register "op aanvraag" of "met de broncode" meer. |
 | B-46 | **Activiteit wordt niet gedeeld tussen tabbladen.** In de modus `shared` wist elk tabblad na zijn eigen inactiviteit; 'Ik werk verder' geldt alleen voor dat tabblad. | #76. Zo kan een vergeten tabblad van een vorige gebruiker niet openblijven doordat iemand anders in een ander tabblad werkt (ADR-0007, B-01). |
+| B-47 | **Aanmelden op een toestel met gratis plannen wordt geblokkeerd** als de licentie de modus `shared` oplegt, tot de plannen als bestand bewaard zijn of de gebruiker bewust "Toch wissen" kiest. | Spec `shell.md` §3.4 en §11 (#105, #107). |
+| B-48 | **Oude links:** staan er al gratis plannen op het toestel, dan slaat de shell het kiesscherm over en neemt "gratis" aan. | Spec `shell.md` §3 en §11 (#105, #106). |
+| B-49 | **De tweede tegel in de launcher heet "Netwerkkaart (ecogram)"**, met de status `binnenkort`. | Spec `shell.md` §5 en §11 (#105, #106, #40). |
 
 ## Scope van de pilot (eerste betaalde versie)
 

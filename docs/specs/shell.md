@@ -430,10 +430,10 @@ Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite p
 
 ## 11. Open vragen voor een mens
 
-1. **ADR-0017** (service worker met een eigen, smalle CSP): aanvaarden, verwerpen of uitstellen. Zonder ADR-0017 is er geen offline werken.
-2. **Waarschuwing vóór aanmelden op een toestel met gratis plannen** (§3.4 punt 2): volstaat een waarschuwing, of moet de shell aanmelden blokkeren tot de plannen geëxporteerd zijn?
-3. **Oude links:** is een kiesscherm voor bestaande gratis gebruikers op `/` aanvaardbaar (één klik), of wil de PO dat de eerste start na de verhuizing "gratis" aanneemt als `binnenzak-gezinsplan` al bestaat?
-4. **Naam van de tweede tegel** (#40): "Netwerkkaart (ecogram)" als werktitel, of een generieke tegel "Meer apps volgen" zonder naam?
+1. ✅ **ADR-0017:** aanvaard door de PO (2026-12-15, PR #127).
+2. ✅ **Aanmelden op een toestel met gratis plannen (B-47):** de shell **blokkeert** het aanmelden tot de plannen als bestand bewaard zijn, of tot de gebruiker bewust "Toch wissen" kiest. Dat geldt als de licentie de modus `shared` oplegt (en alles wist).
+3. ✅ **Oude links (B-48):** staat `binnenzak-gezinsplan` al op het toestel, dan slaat de shell het kiesscherm over en neemt "gratis" aan. Aanmelden kan later via de instellingen.
+4. ✅ **Tweede tegel (B-49):** "Netwerkkaart (ecogram)", met de status `binnenkort`.
 5. **MSAL-cache in `personal`** (§10.2 punt 3): bij #21 te beslissen.
 
 ### Niet geweten

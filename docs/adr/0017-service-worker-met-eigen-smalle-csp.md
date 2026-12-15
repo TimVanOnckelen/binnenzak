@@ -1,8 +1,8 @@
 # ADR-0017: Een service worker met een eigen, smalle CSP (`connect-src 'self'` alleen voor `/sw.js`)
 
-- **Status:** Voorgesteld
+- **Status:** Aanvaard (door de PO op 2026-12-15, comment op PR #127)
 - **Datum:** 2026-12-15
-- **Beslissers:** Tim (product owner), nog te beslissen
+- **Beslissers:** Tim (product owner)
 - **Gerelateerd:** ADR-0001, ADR-0002 (punt "Wat dit vraagt in de bouw": `connect-src`), ADR-0007; B-01, B-06, B-23; architectuur §5.4 en §8.1; spec [`shell.md`](../specs/shell.md) §7 en §9.6; [#105](https://github.com/TimVanOnckelen/binnenzak/issues/105), [#106](https://github.com/TimVanOnckelen/binnenzak/issues/106)
 
 ## Context
