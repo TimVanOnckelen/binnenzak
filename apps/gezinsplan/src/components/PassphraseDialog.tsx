@@ -200,8 +200,7 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
                 ref={first}
                 id={`${id}-zin`}
                 type={show ? 'text' : 'password'}
-                autoComplete={isExport ? 'new-password' : 'current-password'}
-                {...(shared ? SHARED_FIELD : {})}
+                {...(shared ? SHARED_FIELD : { autoComplete: isExport ? 'new-password' : 'current-password' })}
                 spellCheck={false}
                 autoCapitalize="off"
                 autoCorrect="off"
@@ -219,8 +218,7 @@ export function PassphraseDialog({ request, onEncrypt, onSave, onSavePlain, onOp
                 <input
                   id={`${id}-herhaling`}
                   type={show ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  {...(shared ? SHARED_FIELD : {})}
+                  {...(shared ? SHARED_FIELD : { autoComplete: 'new-password' })}
                   spellCheck={false}
                   autoCapitalize="off"
                   autoCorrect="off"
