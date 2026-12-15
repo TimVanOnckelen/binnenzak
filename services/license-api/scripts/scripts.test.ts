@@ -14,6 +14,8 @@ import { controleerBundel } from './controleer-bundel.mjs'
 import { malwareAdvisories } from './audit-rollback.mjs'
 // @ts-expect-error .mjs zonder types; alleen in deze test
 import { controleerEnvironment } from './controleer-environment.mjs'
+// @ts-expect-error .mjs zonder types; alleen in deze test
+import { controleerRollbackDoel, kandidaatIds } from './controleer-rollback-doel.mjs'
 import { createSigner } from '../src/sign'
 import { createSigningKey, createTestEnv } from '../src/testkit'
 
@@ -256,6 +258,58 @@ describe('controleer-environment.mjs', () => {
     const fouten: string[] = controleerEnvironment(env(geldigBeleid), lijst({ ...main, name: '<script>boos</script>' }))
     expect(fouten.length).toBeGreaterThan(0)
     for (const f of fouten) expect(f).not.toContain('boos')
+  })
+})
+
+// #96: een rollback mag alleen naar een commit die ooit geslaagd gedeployd werd, volgens de
+// deployment-records die de workflow zelf maakt (task license-api-upload, ref = de echte commit).
+describe('controleer-rollback-doel.mjs', () => {
+  const SHA = 'a'.repeat(40)
+  const ANDER = 'b'.repeat(40)
+  const record = (id: number, over: Record<string, unknown> = {}) => ({ id, sha: SHA, ref: SHA, task: 'license-api-upload', environment: 'license-api-production', ...over })
+  const status = (state: string, id = 1) => ({ id, state, environment: 'license-api-production' })
+
+  it('geen records: geen rollback', () => {
+    expect(kandidaatIds([], SHA)).toEqual([])
+    expect(controleerRollbackDoel(SHA, [], {})).not.toEqual([])
+  })
+
+  it('alleen failure (of nog geen status): geen rollback', () => {
+    expect(controleerRollbackDoel(SHA, [record(1)], { 1: [status('failure')] })).not.toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1)], { 1: [] })).not.toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1), record(2)], { 1: [status('error')], 2: [status('in_progress')] })).not.toEqual([])
+  })
+
+  it('success, ook na een eerdere failure of gevolgd door inactive (een nieuwere deploy): rollback mag', () => {
+    expect(controleerRollbackDoel(SHA, [record(1)], { 1: [status('success')] })).toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1), record(2)], { 1: [status('failure')], 2: [status('success', 2), status('failure', 1)] })).toEqual([])
+    // GitHub zet een oudere geslaagde deploy op inactive zodra een nieuwere slaagt.
+    expect(controleerRollbackDoel(SHA, [record(1)], { 1: [status('inactive', 2), status('success', 1)] })).toEqual([])
+  })
+
+  it('een record met een andere task (bv. de automatische deployment van de job): telt niet', () => {
+    expect(kandidaatIds([record(1, { task: 'deploy' })], SHA)).toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1, { task: 'deploy' })], { 1: [status('success')] })).not.toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1, { environment: 'github-pages' })], { 1: [status('success')] })).not.toEqual([])
+  })
+
+  it('een record met een andere sha in de respons wordt genegeerd', () => {
+    expect(kandidaatIds([record(1, { sha: ANDER }), record(2)], SHA)).toEqual([2])
+    expect(controleerRollbackDoel(SHA, [record(1, { sha: ANDER })], { 1: [status('success')] })).not.toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1, { sha: ANDER }), record(2)], { 1: [status('success')], 2: [status('failure')] })).not.toEqual([])
+  })
+
+  it('onbetrouwbare invoer faalt, gooit niet bij de controle, en geeft alleen geldige ID\'s door aan de shell', () => {
+    expect(() => kandidaatIds(null, SHA)).toThrow()
+    expect(() => kandidaatIds({ deployments: [] }, SHA)).toThrow()
+    expect(() => kandidaatIds([], 'main')).toThrow()
+    // Een ID die geen positief geheel getal is, wordt nooit doorgegeven (komt in een gh api-pad).
+    expect(kandidaatIds([record(1, { id: '1; rm -rf /' }), record(2, { id: -3 }), record(3, { id: 1.5 }), null, record(4)], SHA)).toEqual([4])
+    expect(controleerRollbackDoel(SHA, null, {})).not.toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1)], { 1: 'success' })).not.toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1)], { 1: [null, { state: ['success'] }] })).not.toEqual([])
+    expect(controleerRollbackDoel(SHA, [record(1)], null)).not.toEqual([])
+    expect(controleerRollbackDoel('main', [record(1)], { 1: [status('success')] })).not.toEqual([])
   })
 })
 

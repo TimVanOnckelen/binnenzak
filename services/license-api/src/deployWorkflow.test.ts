@@ -43,9 +43,10 @@ describe('deploy-license-api.yml', () => {
   })
 
   it('GITHUB_TOKEN: alleen lezen op workflowniveau; de deploy-job krijgt alleen wat de controles nodig hebben', () => {
-    // Bewust aangepast in #96: de environmentcheck leest de environment (actions: read).
+    // Bewust aangepast in #96: de environmentcheck leest de environment (actions: read),
     expect(doc.permissions).toEqual({ contents: 'read' })
-    expect(doc.jobs.deploy.permissions).toEqual({ contents: 'read', actions: 'read' })
+    // en maakt een eigen deployment-record voor de rollbackcontrole (deployments: write).
+    expect(doc.jobs.deploy.permissions).toEqual({ contents: 'read', actions: 'read', deployments: 'write' })
     expect(doc.jobs['poort-livegang'].permissions).toBeUndefined()
   })
 
@@ -103,6 +104,59 @@ describe('deploy-license-api.yml', () => {
     expect(run).toContain('git rev-parse --verify origin/main')
     expect(run).toMatch(/"\$sha" == "\$main_sha"/)
     expect(run).toMatch(/rollback=ja/)
+  })
+
+  describe('rollback alleen naar een eerder geslaagde deploy (#96)', () => {
+    type Step = { id?: string; name: string; if?: string; run?: string; env?: Record<string, string> }
+    const steps = doc.jobs.deploy.steps as Step[]
+    const idx = (pred: (s: Step) => boolean) => steps.findIndex(pred)
+
+    it('het deployment-record draagt de echt gedeployde commit (steps.doel.outputs.sha), niet github.sha', () => {
+      const i = idx((s) => s.id === 'record')
+      expect(i).toBeGreaterThan(idx((s) => s.id === 'doel'))
+      const stap = steps[i]
+      expect(stap.env?.DOEL_SHA).toBe('${{ steps.doel.outputs.sha }}')
+      expect(JSON.stringify(stap)).not.toContain('github.sha')
+      expect(stap.run).toContain('repos/$REPO/deployments"')
+      expect(stap.run).toContain('task: "license-api-upload"')
+      expect(stap.run).toContain('environment: "license-api-production"')
+      expect(stap.run).toContain('auto_merge: false')
+      expect(stap.run).toContain('required_contexts: []')
+      expect(stap.run).toContain('--arg ref "$DOEL_SHA"')
+      // Vóór de upload: een deploy zonder record kan later geen rollbackdoel worden.
+      expect(i).toBeLessThan(idx((s) => s.id === 'upload'))
+    })
+
+    it('status success pas na de smoketest en na de automatische rollback; failure bij elke fout', () => {
+      const success = idx((s) => s.id === 'record-geslaagd')
+      expect(success).toBeGreaterThan(idx((s) => s.id === 'smoketest'))
+      expect(success).toBeGreaterThan(idx((s) => s.name.startsWith('Automatische rollback')))
+      expect(steps[success].if).toBeUndefined()
+      expect(steps[success].run).toContain('state=success')
+      expect(steps[success].env?.RECORD_ID).toBe('${{ steps.record.outputs.id }}')
+      const failure = idx((s) => s.id === 'record-mislukt')
+      expect(failure).toBe(steps.length - 1)
+      expect(steps[failure].if).toBe("(failure() || cancelled()) && steps.record.outputs.id != ''")
+      expect(steps[failure].run).toContain('state=failure')
+      for (const s of [steps[success], steps[failure]]) expect(JSON.stringify(s)).not.toContain('secrets.')
+    })
+
+    it('de rollbackcontrole staat vóór de audit en vóór elke secret, en alleen bij een rollback', () => {
+      const i = idx((s) => s.id === 'rollback-doel')
+      expect(i).toBeGreaterThan(idx((s) => s.id === 'doel'))
+      expect(i).toBeLessThan(idx((s) => s.run?.includes('npm audit') ?? false))
+      expect(i).toBeLessThan(idx((s) => JSON.stringify(s).includes('secrets.')))
+      expect(i).toBeLessThan(idx((s) => s.id === 'record'))
+      const stap = steps[i]
+      expect(stap.if).toBe("steps.doel.outputs.rollback == 'ja'")
+      expect(stap.env?.DOEL_SHA).toBe('${{ steps.doel.outputs.sha }}')
+      expect(stap.run).toMatch(/set -euo pipefail/)
+      expect(stap.run).toContain('task=license-api-upload')
+      expect(stap.run).toContain('sha=$DOEL_SHA')
+      // Het script komt uit de workflow-commit (main), niet uit de oudere gekozen commit.
+      expect(stap.run).toContain('$RUNNER_TEMP/deploy/controleer-rollback-doel.mjs" controleer')
+      expect(steps.find((s) => s.id === 'doel')!.run).toContain('cp services/license-api/scripts/controleer-rollback-doel.mjs "$RUNNER_TEMP/deploy/"')
+    })
   })
 
   it('audit: een gewone deploy blokkeert volledig, een rollback blokkeert op productie en op malware', () => {
