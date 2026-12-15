@@ -42,13 +42,25 @@
     </section>
     <section class="blok">
       <h2>Leveranciers</h2>
-      <p>We werken met Europese leveranciers. We houden een leveranciersregister bij, waarin we elke leverancier toetsen aan vijf criteria: entiteit in de EU, geen toegang van buiten de EU, verwerking in de EU, Europese subverwerkers en een contract onder EU-recht. Wat niet aantoonbaar is, tellen we als niet voldaan.</p>
+      <!-- Waarom geen algemene zin "we werken met Europese leveranciers": voor de mailbox,
+           de staffelmails en de boekhouding is nog geen leverancier gekozen en getoetst
+           (leveranciersregister). Een DPO zou zo'n zin overnemen in de DPIA. We noemen dus
+           alleen de regel (ADR-0010) en per leverancier de stand van de toets. -->
+      <p>Elke leverancier die gegevens verwerkt, moet echt Europees zijn. Dat toetsen we aan vijf criteria: entiteit in de EU, geen toegang van buiten de EU, verwerking in de EU, Europese subverwerkers en een contract onder EU-recht. Wat niet aantoonbaar is, tellen we als niet voldaan. Een nieuwe leverancier komt pas in gebruik na die toets, vastgelegd in ons leveranciersregister.</p>
+      <p>Gekozen, de toets loopt nog:</p>
       <ul>
         <li><strong>Bunny.net</strong> (Slovenië): hosting van app en website. Nog te bevestigen bij de leverancier: welke entiteiten toegang hebben, waar de logs staan en wie de subverwerkers zijn.</li>
-        <li><strong>Vimexx</strong> (Nederland): domeinnamen en DNS.</li>
+        <li><strong>Vimexx</strong> (Nederland): domeinnamen en DNS. Nog te bevestigen: de eigendomsstructuur, de ligging van de nameservers en het contract.</li>
         <li><strong>Uitzonderingen</strong> zonder toegang tot klantgegevens: GitHub, Anthropic, npm en Let's Encrypt. Het register zegt waarom.</li>
       </ul>
-      <p>Het register is nog niet publiek. Het wordt openbaar samen met de broncode, zodra de juridische controle van de licentie klaar is. Tot dan vraag je het op via <a href="mailto:hallo@binnenzak.be">hallo@binnenzak.be</a>. De mailprovider voor die mailbox staat nog niet in het register; stuur dus geen gegevens van cliënten mee.</p>
+      <p>Nog niet gekozen en nog niet getoetst:</p>
+      <ul>
+        <li>de mailprovider voor de mailbox hallo@binnenzak.be;</li>
+        <li>de dienst voor de mails over de staffel;</li>
+        <li>de boekhouding.</li>
+      </ul>
+      <p>Die leveranciers krijgen pas gegevens nadat ze de toets in het register doorstaan hebben. Tot dan kunnen we niet beloven dat ze Europees zijn, en zeggen we dat ook niet. Stuur geen gegevens van cliënten mee als je ons mailt.</p>
+      <p>Het register is nog niet publiek, dus we kunnen er hier nog niet naar linken. Het wordt openbaar samen met de broncode, zodra de juridische controle van de licentie klaar is. Tot dan vraag je het op via <a href="mailto:hallo@binnenzak.be">hallo@binnenzak.be</a>.</p>
       <p>In de licentiedatabase staan alleen pseudonieme gegevens: een tenant-ID en een gebruikers-ID, met een verwerkersovereenkomst. Namen en e-mailadressen staan er niet in. Voor de facturatie en de meldingen over de staffel verwerken we wel, buiten de licentiedatabase, de naam van de organisatie en de naam en het e-mailadres van haar facturatiecontact. Over begeleiders bewaren we daar niets.</p>
     </section>
   </main>

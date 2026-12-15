@@ -39,6 +39,25 @@ describe('inhoud (#111)', () => {
     })
   }
 
+  // Review #111: "Europese leveranciers" als algemene bewering is niet gedekt zolang de
+  // leveranciers voor de mailbox, de staffelmails en de boekhouding niet getoetst zijn
+  // (leveranciersregister, ADR-0010 regel 1 en 2, ADR-0013 punt 4).
+  it('beweert nergens zonder voorbehoud dat al onze leveranciers Europees zijn', () => {
+    for (const n of paginas) {
+      const t = lees(n).body.textContent ?? ''
+      expect(t).not.toMatch(/(we|wij) werken (enkel |alleen )?met Europese leveranciers/i)
+      expect(t).not.toMatch(/(al onze|elke) leverancier(s)? (is|zijn) Europees/i)
+      // P8 is aangepast: het register is nog niet publiek, dus de site mag dat niet zeggen.
+      expect(t).not.toMatch(/publiek (leveranciers)?register/i)
+    }
+  })
+
+  it('de pagina voor IT en DPO zegt welke leveranciers nog niet getoetst zijn', () => {
+    const t = (lees('it-en-dpo.html').body.textContent ?? '').replace(/\s+/g, ' ')
+    expect(t).toMatch(/nog niet gekozen en nog niet getoetst/i)
+    for (const rol of ['mailbox', 'staffel', 'boekhouding']) expect(t).toContain(rol)
+  })
+
   it('de prijzenpagina noemt de staffels van B-29', () => {
     const t = lees('prijzen.html').body.textContent ?? ''
     for (const g of ['25', '100', '500']) expect(t).toContain(`tot ${g} actieve gebruikers`)

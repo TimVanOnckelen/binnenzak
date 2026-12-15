@@ -64,13 +64,14 @@ Een **belofte** is elke zin die zegt wat binnenzak wel of niet doet met gegevens
 | P5 | Op een gedeeld toestel blijft er niets achter; de organisatie zet dat aan. | ADR-0007, B-01 | `/begeleiders`, `/it-en-dpo` |
 | P6 | Geen analytics en geen trackers, ook niet op deze website. | ADR-0001, ADR-0014 punt 2 | `/privacy`, `/it-en-dpo` |
 | P7 | Onze hosting is Europees (Bunny.net, Slovenië), met servers enkel in de EU/EER. | ADR-0010, B-23, register | `/privacy`, `/it-en-dpo` |
-| P8 | Elke leverancier staat in een publiek register, met de uitzonderingen (GitHub, Anthropic, npm, Let's Encrypt) en waarom. | ADR-0010, register | `/it-en-dpo` |
+| P8 | We houden een leveranciersregister bij, met de uitzonderingen (GitHub, Anthropic, npm, Let's Encrypt) en waarom. Het register is **nog niet publiek**: tot het samen met de broncode openbaar wordt (#8, B-12), is het op aanvraag via mail. Pas als het publiek staat, zegt de site "publiek register" en komt er een link (acceptatiecriterium #111). De site zegt nooit zonder voorbehoud "we werken met Europese leveranciers" zolang P15 een open leverancier noemt. | ADR-0010 (regel 1), register, B-12 | `/privacy`, `/it-en-dpo` |
 | P9 | Voor de licentie verwerken we alleen pseudonieme gegevens (tenant-ID, gebruikers-ID), en daarvoor is er een verwerkersovereenkomst. | ADR-0005, architectuur §10, B-41 | `/it-en-dpo`, `/dpia` |
 | P10 | De gratis lokale versie is gratis, zonder account. Organisaties betalen. | B-10 | `/`, `/prijzen` |
 | P11 | De staffels voor organisaties zijn tot 25, tot 100 en tot 500 actieve gebruikers. | B-29, `licentietoken.md` | `/prijzen` |
 | P12 | De broncode is openbaar en na te kijken (Functional Source License). Pas online als #8 en de juridische check van B-12 dat toelaten. | ADR-0009, B-12 | `/it-en-dpo` |
 | P13 | Je kan het zelf nagaan: de headers en de netwerktab tonen geen enkel extern verzoek. | ADR-0014 (gevolgen), architectuur §8.1 | `/it-en-dpo` |
 | P14 | Een versleuteld bestand kan alleen geopend worden met je toestel of je passkey (of wachtwoordzin). Pas online na de onafhankelijke review van B-37. | ADR-0004, B-37 | `/begeleiders`, `/it-en-dpo` |
+| P15 | Voor de mailbox (`hallo@`), de staffelmails en de boekhouding is nog geen leverancier gekozen en getoetst. Die krijgen pas gegevens na de toets in het register; tot dan belooft de site niet dat ze Europees zijn. **Bijwerken** zodra de PO een van die leveranciers kiest (§6.4 vóór de livegang). | ADR-0010 (regel 1 en 2), ADR-0013 punt 4, B-41, register | `/it-en-dpo` |
 
 ### 3.3 Wat deze website zelf verwerkt (verplicht op `/privacy.html`)
 
