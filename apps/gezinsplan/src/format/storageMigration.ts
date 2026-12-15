@@ -257,12 +257,21 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
 /**
  * Een mislukte migratie terugdraaien (#76): het record, de meta en de back-ups van déze poging
  * verdwijnen weer, zodat de volgende start schoon opnieuw begint en localStorage de enige bron
- * blijft. Best effort: elke stap faalt los van de andere.
- * Waarom `delete` als terugval (met een voorwaardelijke reset van de meta, zodat een ander tabblad
- * niet overschreven wordt): de strikte `remove` van `commit` faalt (en draait dan ook de
- * meta niet terug) als het record een andere etag heeft of al weg is. Zonder terugval bleef een
- * record zonder `current` achter, waardoor de volgende `saveAtomic` op hetzelfde id een
- * conflict gaf en de app blijvend "niet beschikbaar" bleek.
+ * blijft.
+ *
+ * Waarom zo voorzichtig: zodra `saveAtomic` slaagde, staat de marker en kan een ander tabblad al
+ * gestart zijn. Dat tabblad wist dan de restanten in localStorage en kan het plan intussen bewaard
+ * hebben. Vanaf dan zijn het record en de back-ups misschien de enige kopie. Daarom:
+ * - Record en meta gaan samen terug, in één transactie, en alleen als het record nog de etag van
+ *   deze poging heeft (`remove` met etag) én de meta nog van deze poging is (`metaEquals`). Zo
+ *   verdwijnt nooit een tussentijdse save van een ander tabblad, en blijft er nooit een record
+ *   zonder meta of meta zonder record achter door deze stap.
+ * - Faalt dat, dan kijken we één keer (`list`) of het record nog van deze poging is. Kunnen we dat
+ *   niet nagaan, of hoort het record niet meer bij ons (andere etag, of al weg), dan raken we
+ *   niets aan: geen record, geen meta, geen back-ups.
+ * - De back-ups van deze poging ruimen we alleen op als het record door deze poging verwijderd is.
+ *   Anders kunnen ze, met een lege localStorage, de enige kopie zijn. Te veel back-ups laten staan
+ *   is herstelbaar (de gebruiker ziet ze bij elke start); te veel wissen niet.
  */
 async function rollbackMigration(
   store: LocalStore,
@@ -270,21 +279,28 @@ async function rollbackMigration(
   added: { text: string; reason: string }[],
   before: ReadonlySet<number>,
 ) {
-  const unset = { [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined }
-  await store
-    .commit({ remove: [{ id: ref.id, etag: ref.etag }], meta: unset })
-    .catch(async () => {
-      // Een ander tabblad kan intussen hetzelfde plan (opnieuw) gemigreerd hebben. Dan hoort het
-      // record bij dat tabblad (andere etag) en blijven record en meta ongemoeid. De meta
-      // resetten we alleen voorwaardelijk: nooit blind over de toestand van een ander tabblad.
-      const refs = await store.list().catch(() => null)
-      const present = refs?.find((r) => r.id === ref.id)
-      if (present && present.etag !== ref.etag) return
-      await store.delete(ref).catch(() => {})
-      await store
-        .commit({ meta: unset, metaEquals: { [MIGRATED_KEY]: true, [CURRENT_KEY]: ref.id } })
-        .catch(() => {})
-    })
+  const undo = () =>
+    store
+      .commit({
+        remove: [{ id: ref.id, etag: ref.etag }],
+        meta: { [MIGRATED_KEY]: undefined, [CURRENT_KEY]: undefined },
+        metaEquals: { [MIGRATED_KEY]: true, [CURRENT_KEY]: ref.id },
+      })
+      .then(
+        () => true,
+        () => false,
+      )
+  let removed = await undo()
+  if (!removed) {
+    const refs = await store.list().catch(() => null)
+    if (!refs) return
+    const present = refs.find((r) => r.id === ref.id)
+    if (!present || present.etag !== ref.etag) return
+    // Nog van deze poging: één herhaling (bv. na een tijdelijke fout). Dezelfde voorwaarden, dus
+    // een save of meta-wijziging van een ander tabblad tussen `list` en hier blijft staan.
+    removed = await undo()
+  }
+  if (!removed) return
   try {
     for (const b of await store.listBackups()) {
       if (!before.has(b.id) && added.some((a) => a.text === b.text && a.reason === b.reason)) await store.deleteBackup(b.id)

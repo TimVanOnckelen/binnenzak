@@ -413,6 +413,128 @@ describe.each(stores)('#76: een mislukte migratie in %s laat niets achter en her
     expect((await startFromStores(storage, store, opts)).kind).toBe('loaded')
     expect(storage.data.size).toBe(0)
   })
+
+  // Privacyreview #76: terugdraaien mag nooit iets wissen dat (intussen) de enige kopie kan zijn.
+  const BROKEN = `{"kapot": "${SECRET}"`
+  const withBackup = () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    storage.setItem(LEGACY_KEY, BROKEN)
+    return storage
+  }
+
+  it('tabblad B bewaarde intussen: record, meta én back-ups van de poging van A blijven staan, ook met een lege localStorage', async () => {
+    const storage = withBackup()
+    const store = make()
+    const spy = mismatch(store)
+    const del = vi.spyOn(store, 'deleteBackup')
+    vi.spyOn(store, 'commit').mockImplementationOnce(async () => {
+      // Tabblad B startte na de migratie van A: het wiste de restanten en bewaarde het plan.
+      storage.data.clear()
+      const [mine] = await store.list()
+      await store.save(`${(await store.open(mine)).text} `, { ref: mine, ifMatch: mine.etag, name: 'gezinsplan' })
+      throw new Error('conflict')
+    })
+    const state = await startFromStores(storage, store, opts)
+    spy.mockRestore()
+    expect(del).not.toHaveBeenCalled()
+    expect((await store.listBackups()).map((b) => b.text)).toEqual([BROKEN])
+    expect(await store.list()).toHaveLength(1)
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+    expect(state.kind).toBe('loaded')
+    expect(state.recovered.map((r) => r.text)).toEqual([BROKEN])
+  })
+
+  it('list faalt bij het terugdraaien: niets verwijderd, geen meta-reset, geen back-ups gewist', async () => {
+    const storage = withBackup()
+    const store = make()
+    const spy = mismatch(store)
+    const commit = vi.spyOn(store, 'commit').mockRejectedValueOnce(new Error('stuk'))
+    const list = vi.spyOn(store, 'list').mockRejectedValueOnce(new Error('stuk'))
+    const del = vi.spyOn(store, 'delete')
+    const delBackup = vi.spyOn(store, 'deleteBackup')
+    await startFromStores(storage, store, opts)
+    spy.mockRestore()
+    expect(list).toHaveBeenCalled()
+    // Alleen de eerste poging om terug te draaien; na de falende list niets meer.
+    expect(commit).toHaveBeenCalledTimes(1)
+    expect(del).not.toHaveBeenCalled()
+    expect(delBackup).not.toHaveBeenCalled()
+    const [rec] = await store.list()
+    expect(rec).toBeDefined()
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+    expect(await store.getMeta(CURRENT_KEY)).toBe(rec.id)
+    expect((await store.listBackups()).map((b) => b.text)).toEqual([BROKEN])
+  })
+
+  it('een save van een ander tabblad tussen list en verwijderen blijft staan (etag-controle), en de meta ook', async () => {
+    const storage = withBackup()
+    const store = make()
+    const spy = mismatch(store)
+    vi.spyOn(store, 'commit').mockRejectedValueOnce(new Error('tijdelijk'))
+    const realList = store.list.bind(store)
+    let saved = ''
+    vi.spyOn(store, 'list').mockImplementationOnce(async () => {
+      // De lijst toont nog de etag van A; meteen daarna bewaart tabblad B.
+      const refs = await realList()
+      const [mine] = refs
+      saved = `${(await store.open(mine)).text} `
+      await store.save(saved, { ref: mine, ifMatch: mine.etag, name: 'gezinsplan' })
+      return refs
+    })
+    await startFromStores(storage, store, opts)
+    spy.mockRestore()
+    const [rec] = await store.list()
+    expect((await store.open(rec)).text).toBe(saved)
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+    expect(await store.getMeta(CURRENT_KEY)).toBe(rec.id)
+    expect((await store.listBackups()).map((b) => b.text)).toEqual([BROKEN])
+  })
+
+  it('het record is al weg (niet door deze poging): de meta blijft staan en de back-ups ook', async () => {
+    const storage = withBackup()
+    const store = make()
+    const spy = mismatch(store)
+    const del = vi.spyOn(store, 'deleteBackup')
+    vi.spyOn(store, 'commit').mockImplementationOnce(async () => {
+      const [mine] = await store.list()
+      await store.delete(mine)
+      throw new Error('conflict')
+    })
+    await startFromStores(storage, store, opts)
+    spy.mockRestore()
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+    expect(del).not.toHaveBeenCalled()
+    expect((await store.listBackups()).map((b) => b.text)).toEqual([BROKEN])
+  })
+
+  it('de meta is intussen van een ander tabblad: het record van deze poging blijft staan (geen record weg zonder meta-reset)', async () => {
+    const storage = withBackup()
+    const store = make()
+    const spy = mismatch(store)
+    vi.spyOn(store, 'commit').mockImplementationOnce(async () => {
+      await store.setMeta({ [CURRENT_KEY]: 'ander-document' })
+      throw new Error('conflict')
+    })
+    await startFromStores(storage, store, opts)
+    spy.mockRestore()
+    expect(await store.list()).toHaveLength(1)
+    expect(await store.getMeta(MIGRATED_KEY)).toBe(true)
+    expect((await store.listBackups()).map((b) => b.text)).toEqual([BROKEN])
+  })
+
+  it('geslaagd terugdraaien na één tijdelijke fout: record, meta en de back-ups van deze poging weg, localStorage intact', async () => {
+    const storage = withBackup()
+    const store = make()
+    const spy = mismatch(store)
+    vi.spyOn(store, 'commit').mockRejectedValueOnce(new Error('tijdelijk'))
+    expect((await startFromStores(storage, store, opts)).kind).toBe('unavailable')
+    spy.mockRestore()
+    expect(await store.list()).toEqual([])
+    expect(await store.getMeta(MIGRATED_KEY)).toBeUndefined()
+    expect(await store.listBackups()).toEqual([])
+    expect(storage.data.get(LEGACY_KEY)).toBe(BROKEN)
+  })
 })
 
 describe.each(stores)('start: het bewaarde document in %s (opvolgpunt #10/PR #72)', (_label, make) => {

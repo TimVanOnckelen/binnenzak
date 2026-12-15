@@ -396,7 +396,24 @@ export function runLocalStoreContract(label: string, create: () => LocalStoreIns
       expect((await store.open(keep)).text).toBe(doc('b'))
     }))
 
-    it('moveToBackup bewaart de ruwe tekst ongewijzigd en haalt het document weg', withStore(async ({ store }) => {
+    // #76: de migratie draait een record terug met `commit({ remove })`, als voorwaardelijke
+    // delete. Een tussentijdse save van een ander tabblad mag daarbij nooit verdwijnen.
+    it('commit({ remove }) verwijdert alleen met de huidige etag, en laat een save van een ander tabblad staan', withStore(async ({ store, second }) => {
+      const other = await second()
+      const mine = await store.save(doc('a'), { id: 'a', name: 'a' })
+      const theirs = await other.save(doc('a, elders gewijzigd'), { ref: mine, ifMatch: mine.etag })
+      const e = await caught(store.commit({ remove: [{ id: 'a', etag: mine.etag }], meta: { m: 1 } }))
+      expect(e).toBeInstanceOf(ConflictError)
+      expect((await store.open(theirs)).text).toBe(doc('a, elders gewijzigd'))
+      expect(await store.getMeta('m')).toBeUndefined()
+      // Met de etag van de laatste save lukt het wel.
+      await store.commit({ remove: [{ id: 'a', etag: theirs.etag }] })
+      expect(await store.list()).toEqual([])
+      // Al weg: ook een conflict, geen stille no-op.
+      expect(await caught(store.commit({ remove: [{ id: 'a', etag: theirs.etag }] }))).toBeInstanceOf(ConflictError)
+    }))
+
+    it('moveToBackup bewaart de ruwe tekst ongewijzigd en haalt het document weg',withStore(async ({ store }) => {
       const raw = `\uFEFF{"kapot": "${MARKER_TEXT}" \u{1F600}`
       const ref = await store.save(raw, { id: 'kapot', name: 'k' })
       await store.setMeta({ current: 'kapot' })
