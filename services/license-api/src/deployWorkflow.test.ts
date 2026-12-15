@@ -75,19 +75,36 @@ describe('deploy-license-api.yml', () => {
     expect(rollback.run).toMatch(/exit 1\s*$/)
   })
 
-  it('audit blokkeert een gewone deploy, maar niet een rollback', () => {
-    // Een advisory van vandaag mag een rollback bij een incident niet tegenhouden (review #18).
+  it('een rollback is alleen een strikte voorouder van main, nooit de huidige main', () => {
+    // Review #18: anders maakt de SHA van main invullen de blokkerende audit facultatief.
+    const steps = doc.jobs.deploy.steps as { id?: string; run?: string }[]
+    const run = steps.find((s) => s.id === 'doel')!.run!
+    expect(run).toContain('git rev-parse --verify origin/main')
+    expect(run).toMatch(/"\$sha" == "\$main_sha"/)
+    expect(run).toMatch(/rollback=ja/)
+  })
+
+  it('audit: een gewone deploy blokkeert volledig, een rollback blokkeert op productie en op malware', () => {
     const steps = doc.jobs.deploy.steps as { id?: string; name: string; if?: string; run?: string }[]
-    expect(steps.find((s) => s.id === 'doel')!.run).toMatch(/-n "\$\{INVOER:-\}".*rollback=ja/)
     const audits = steps.filter((s) => s.run?.includes('npm audit'))
     expect(audits).toHaveLength(2)
-    const blokkerend = audits.find((s) => s.name === 'Audit')!
-    expect(blokkerend.if).toBe("steps.doel.outputs.rollback != 'ja'")
+    const gewoon = audits.find((s) => s.name === 'Audit')!
+    expect(gewoon.if).toBe("steps.doel.outputs.rollback != 'ja'")
+    expect(gewoon.run).toContain('npm audit --omit=dev --audit-level=high')
+    expect(gewoon.run).toContain('npm audit --audit-level=critical')
+
     const rollback = audits.find((s) => s.name !== 'Audit')!
     expect(rollback.if).toBe("steps.doel.outputs.rollback == 'ja'")
-    expect(rollback.run).toContain('::warning::')
-    expect(rollback.run).not.toMatch(/exit [1-9]/)
-    expect(rollback.run).not.toMatch(/set -[a-z]*e/)
+    // Productie-dependencies draaien in het Edge Script naast de secrets: die blokkeren altijd.
+    expect(rollback.run).toMatch(/set -euo pipefail/)
+    expect(rollback.run).toMatch(/^npm audit --omit=dev --audit-level=high$/m)
+    // Malware blokkeert ook op een dev-dependency: die draait in de build en kan de bundel vergiftigen.
+    expect(rollback.run).toContain('audit-rollback.mjs')
+    expect(rollback.run).toContain('$RUNNER_TEMP/deploy/audit-rollback.mjs')
+    // Alleen een gewone critical op een dev-dependency is bij een rollback een waarschuwing.
+    expect(rollback.run).toMatch(/if ! npm audit --audit-level=critical; then[\s\S]*::warning::/)
+    // Het controlescript komt uit de workflow-commit (main), niet uit de oudere gekozen commit.
+    expect(steps.find((s) => s.id === 'doel')!.run).toContain('cp services/license-api/scripts/audit-rollback.mjs "$RUNNER_TEMP/deploy/"')
   })
 
   it('de poort noemt de volledige toets van ADR-0010 (E1 tot E5, Q-03 vraag 1 tot 5)', () => {

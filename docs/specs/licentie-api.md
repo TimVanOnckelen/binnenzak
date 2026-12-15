@@ -365,7 +365,7 @@ Tot dan draaien de tests en de build in `ci.yml`, maar gaat er niets naar Bunny.
 ### 8.2 Deploy en rollback
 
 - **Deploy** (push op `main` met wijzigingen in `services/license-api/**` of `packages/license/**`, of `workflow_dispatch`): `npm ci`, lint, tests, privacy-guard, build van één ESM-bundel (`vite build --ssr`, geen nieuwe dependency), upload van de bundel naar het Edge Script, en de smoketest (§8.3). Faalt de smoketest, dan deployt de workflow meteen de vorige gedeployde commit opnieuw (automatische rollback) en faalt hij rood.
-- **Rollback** (`workflow_dispatch` met input `commit`): de commit moet een voorouder van `origin/main` zijn (`git merge-base --is-ancestor`), anders stopt de workflow. Hij bouwt en deployt die commit, met dezelfde smoketest. `npm audit` blokkeert een rollback **niet** (alleen een waarschuwing): de audit gebruikt de advisory-database van vandaag, en een nieuw advisory mag de rollback bij een incident niet tegenhouden. De gekozen commit stond al op `main` en doorliep toen de audit.
+- **Rollback** (`workflow_dispatch` met input `commit`): de commit moet een **strikte** voorouder van `origin/main` zijn (`git merge-base --is-ancestor`, en niet de huidige `main` zelf), anders stopt de workflow. Hij bouwt en deployt die commit, met dezelfde smoketest. `npm audit` blokkeert een rollback op de productie-dependencies (`--omit=dev --audit-level=high`, zoals een gewone deploy) en op elke malware-advisory, ook in een dev-dependency (`scripts/audit-rollback.mjs`). Alleen een gewone critical in een dev-dependency geeft bij een rollback een waarschuwing in plaats van een stop: de audit gebruikt de advisory-database van vandaag, en zo'n advisory mag de rollback bij een incident niet tegenhouden. Er is geen garantie dat de gekozen commit vroeger door de deploy-audit liep (het `paths`-filter, of een commit van vóór de livegangpoort), dus de rollback-audit steunt daar niet op.
 - Omdat migraties alleen additief zijn (§5.5), werkt oudere code met het nieuwere schema. Een rollback raakt de database niet.
 - **Secrets in CI:** alleen wat nodig is om de code te uploaden (een deploysleutel voor het script als Bunny die heeft, open vraag 4). **Nooit** de databasegegevens, nooit `LICENSE_SIGNING_JWK`, nooit `LOG_PEPPER`. Die staan alleen als secret in het Edge Script, manueel ingesteld.
 - Werkt de deploysleutel alleen als account-API-sleutel van Bunny, dan is dat een wijziging van de uitzondering voor GitHub in het register ("de deploy-secrets zijn beperkt tot de upload") en beslist een mens (open vraag 4).
@@ -496,7 +496,8 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 ### 10.7 CI
 
 - De workflow deployt niet zonder `LICENTIE_API_LIVEGANG_KLAAR = ja` of buiten `main` (gecontroleerd met een test die de workflow-YAML leest, naar het voorbeeld van `apps/gezinsplan/src/deployWorkflow.test.ts`).
-- Rollback met een commit die geen voorouder van `main` is: de workflow stopt.
+- Rollback met een commit die geen voorouder van `main` is, of met de huidige `main` zelf: de workflow stopt.
+- Een rollback blokkeert op een advisory in de productie-dependencies en op malware, ook in een dev-dependency.
 - De privacy-guard scant `services/license-api` (gebeurt al: `services/` zit in de bronscan) en vindt geen domein buiten de allowlist.
 
 ## 11. Open vragen (voor een mens)

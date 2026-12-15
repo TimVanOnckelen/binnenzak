@@ -10,6 +10,8 @@ import { smoketest } from './smoketest.mjs'
 import { main, maakSleutel } from './sleutel-maken.mjs'
 // @ts-expect-error .mjs zonder types; alleen in deze test
 import { controleerBundel } from './controleer-bundel.mjs'
+// @ts-expect-error .mjs zonder types; alleen in deze test
+import { malwareAdvisories } from './audit-rollback.mjs'
 import { createSigner } from '../src/sign'
 import { createSigningKey, createTestEnv } from '../src/testkit'
 
@@ -129,6 +131,13 @@ describe('kies-commit.sh (rollback alleen naar een voorouder van main)', () => {
     expect(r.run(r.oud)).toEqual({ code: 0, out: r.oud })
   })
 
+  it('de huidige main zelf is geen rollback: stopt (anders omzeilt de invoer de blokkerende audit)', () => {
+    // Review #18: `git merge-base --is-ancestor X X` slaagt, dus zonder deze regel deployt wie de
+    // SHA van main invult de nieuwste code met alleen een waarschuwing van de audit.
+    const r = repo()
+    expect(r.run(r.main).code).toBe(1)
+  })
+
   it('een commit die geen voorouder van main is: stopt', () => {
     const r = repo()
     expect(r.run(r.zijtak).code).toBe(1)
@@ -143,6 +152,33 @@ describe('kies-commit.sh (rollback alleen naar een voorouder van main)', () => {
     const r = repo()
     expect(r.run(r.oud.toUpperCase()).code).toBe(1)
     expect(r.run('0'.repeat(40)).code).toBe(1)
+  })
+})
+
+describe('audit-rollback.mjs (malware blokkeert ook een rollback)', () => {
+  const advisory = (title: string, severity = 'critical') => ({ source: 1, name: 'x', title, url: 'https://github.com/advisories/GHSA-xxxx', severity, range: '*' })
+  const rapport = (vulns: Record<string, unknown>) => ({ auditReportVersion: 2, vulnerabilities: vulns, metadata: {} })
+
+  it('vindt een malware-advisory, ook op een dev-dependency en ongeacht de ernst', () => {
+    const r = rapport({
+      'boos-pakket': { name: 'boos-pakket', severity: 'critical', via: [advisory('Malware in boos-pakket')] },
+      'ander-pakket': { name: 'ander-pakket', severity: 'low', via: [advisory('Embedded malicious code in ander-pakket', 'low')] },
+    })
+    expect(malwareAdvisories(r)).toEqual(['boos-pakket: Malware in boos-pakket', 'ander-pakket: Embedded malicious code in ander-pakket'])
+  })
+
+  it('een gewone kwetsbaarheid of een verwijzing naar een ander pakket is geen malware', () => {
+    const r = rapport({
+      a: { name: 'a', severity: 'critical', via: [advisory('Prototype pollution in a')] },
+      b: { name: 'b', severity: 'critical', via: ['a'] },
+    })
+    expect(malwareAdvisories(r)).toEqual([])
+  })
+
+  it('een onleesbaar rapport telt als vondst: niet vastgesteld is niet veilig', () => {
+    expect(() => malwareAdvisories(null)).toThrow()
+    expect(() => malwareAdvisories({ error: { code: 'ENOAUDIT' } })).toThrow()
+    expect(() => malwareAdvisories(rapport({ a: { via: 'geen lijst' } }))).toThrow()
   })
 })
 

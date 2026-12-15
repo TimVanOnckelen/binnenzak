@@ -5,9 +5,11 @@ name: Deploy licentie-API naar Bunny Edge Scripting
 #
 # - Deploy: bij een push op main die de API raakt, of met workflow_dispatch zonder invoer.
 # - Rollback: workflow_dispatch met de invoer `commit` = de volledige SHA van een eerdere commit
-#   op main. Die commit wordt gebouwd en gedeployd, met dezelfde controles en smoketest, behalve
-#   dat npm audit dan niet blokkeert (zie de stap Audit). Een commit die geen voorouder van main
-#   is, stopt de workflow (scripts/kies-commit.sh).
+#   op main (een strikte voorouder: de huidige main zelf stopt de workflow). Die commit wordt
+#   gebouwd en gedeployd, met dezelfde controles en smoketest. De audit blokkeert dan op de
+#   productie-dependencies en op malware, maar niet op een gewone critical in een
+#   dev-dependency (zie de stap Audit). Een commit die geen strikte voorouder van main is, stopt
+#   de workflow (scripts/kies-commit.sh).
 # - Automatische rollback: faalt de smoketest na de upload, dan zet de workflow meteen de code
 #   terug die vóór de upload live stond, en wordt hij rood.
 #
@@ -83,13 +85,26 @@ jobs:
           set -euo pipefail
           # Het uploadscript komt uit deze workflow-commit (main), niet uit de gekozen commit: wat
           # met de deploysleutel werkt, is altijd de laatste gereviewde versie.
+          # Hetzelfde voor de malwarecontrole van de rollback: een oude commit mag die niet missen.
           mkdir -p "$RUNNER_TEMP/deploy"
           cp scripts/bunny-edge-script.sh "$RUNNER_TEMP/deploy/"
+          cp services/license-api/scripts/audit-rollback.mjs "$RUNNER_TEMP/deploy/"
+          main_sha="$(git rev-parse --verify origin/main)"
           sha="$(bash services/license-api/scripts/kies-commit.sh "${INVOER:-}" origin/main "$GITHUB_SHA")"
+          # Rollback alleen als de gekozen commit een strikte voorouder van main is. kies-commit.sh
+          # weigert de huidige main al; dit is een tweede slot, want de rollback krijgt een lichtere
+          # audit en mag dus nooit de nieuwste code zijn (review #18).
+          if [[ -n "${INVOER:-}" ]]; then
+            if [[ "$sha" == "$main_sha" ]]; then
+              echo "::error::De gekozen commit is de huidige main, geen rollback."
+              exit 1
+            fi
+            echo "rollback=ja" >> "$GITHUB_OUTPUT"
+          else
+            echo "rollback=nee" >> "$GITHUB_OUTPUT"
+          fi
           git checkout --quiet --detach "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          # Een ingevulde invoer is een rollback (zie de audit-stappen hieronder).
-          if [[ -n "${INVOER:-}" ]]; then echo "rollback=ja" >> "$GITHUB_OUTPUT"; else echo "rollback=nee" >> "$GITHUB_OUTPUT"; fi
           echo "## Deploy licentie-API: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Setup Node.js
@@ -101,28 +116,37 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Bij een gewone deploy blokkeert de audit: nieuwe code met een gekende kwetsbaarheid gaat
-      # niet live. Bij een rollback niet: npm audit gebruikt de advisory-database van vandaag, niet
-      # die van de gekozen commit. Een advisory die vandaag verschijnt, zou anders precies de
-      # rollback blokkeren die een incident moet oplossen, en de beheerder dwingen om manueel in
-      # Bunny in te grijpen (buiten CI, zonder smoketest). De gekozen commit stond al op main en
-      # doorliep toen deze audit. Het resultaat blijft zichtbaar als waarschuwing in de run.
+      # Bij een gewone deploy blokkeert de audit volledig: nieuwe code met een gekende kwetsbaarheid
+      # gaat niet live.
+      # Bij een rollback blokkeert ze:
+      # - op de productie-dependencies (high en hoger): die draaien in het Edge Script naast
+      #   LICENSE_SIGNING_JWK, LOG_PEPPER en de databasegegevens;
+      # - op malware, ook in een dev-dependency: die draait in deze job en kan de bundel vergiftigen.
+      # Alleen een gewone critical in een dev-dependency is bij een rollback een waarschuwing: npm
+      # audit gebruikt de advisory-database van vandaag, en zo'n advisory mag de rollback bij een
+      # incident niet tegenhouden. We gaan er niet van uit dat de gekozen commit vroeger door deze
+      # audit liep: een commit die het paths-filter niet raakte, of van vóór de livegangpoort,
+      # deed dat nooit.
       - name: Audit
         if: steps.doel.outputs.rollback != 'ja'
         run: |
           npm audit --omit=dev --audit-level=high
           npm audit --audit-level=critical
 
-      - name: Audit (rollback, niet-blokkerend)
+      - name: Audit (rollback, blokkeert op productie en malware)
         if: steps.doel.outputs.rollback == 'ja'
         run: |
-          set -uo pipefail
-          if ! npm audit --omit=dev --audit-level=high || ! npm audit --audit-level=critical; then
-            echo "::warning::Rollback: npm audit meldt kwetsbaarheden in de gekozen commit. De rollback gaat door; plan een fix-forward."
+          set -euo pipefail
+          npm audit --omit=dev --audit-level=high
+          # npm audit eindigt niet-nul bij vondsten; het rapport zelf beslist hier.
+          npm audit --json > "$RUNNER_TEMP/audit.json" || true
+          node "$RUNNER_TEMP/deploy/audit-rollback.mjs" "$RUNNER_TEMP/audit.json"
+          if ! npm audit --audit-level=critical; then
+            echo "::warning::Rollback: npm audit meldt een critical in een dev-dependency (geen malware). De rollback gaat door; plan een fix-forward."
             {
               echo "## Audit bij de rollback"
               echo
-              echo "npm audit meldt kwetsbaarheden in de gekozen commit. De rollback gaat bewust door (incident eerst); plan een fix-forward."
+              echo "npm audit meldt een critical in een dev-dependency (geen malware, niet in productie). De rollback gaat bewust door (incident eerst); plan een fix-forward."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
