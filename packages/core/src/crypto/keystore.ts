@@ -327,6 +327,12 @@ export interface DataKeySource {
    * CryptoError('vergrendeld') als eerst de passkey nodig is.
    */
   load(mayCreate: boolean, recordsDekId?: string): Promise<LoadedKey | null>
+  /**
+   * Vergeet de DEK: in het geheugen en in de sleutelopslag (`dek` en `dek-nieuw`). Roept de
+   * versleutelde opslag aan na het wissen van de records (spec §3.3, §11 punt 13). Optioneel,
+   * zodat een sleutelbron in tests zonder opslag dit niet hoeft te kennen.
+   */
+  forget?(): Promise<void>
 }
 
 export interface KeySource extends DataKeySource {
@@ -335,6 +341,7 @@ export interface KeySource extends DataKeySource {
   setUnlocked(k: LoadedKey): void
   /** De DEK in het geheugen, als er een is. */
   current(): LoadedKey | null
+  forget(): Promise<void>
 }
 
 /**
@@ -355,6 +362,25 @@ export function createKeySource(keys: KeyStore): KeySource {
       unlocked = k
     },
     current: () => unlocked,
+    /*
+     * Waarom de sleutel mee weg moet bij wissen (spec §1.2 punt 4, ADR-0004): verwijderde records
+     * blijven als restant in de bestanden van de browser staan tot die ze compacteert. Blijft de
+     * DEK staan, dan ontsleutelt wie een kopie van het profiel neemt die restanten alsnog. Zonder
+     * DEK zijn ze waardeloos (of de DEK zelf als restant overblijft, is een restrisico, §1.2).
+     *
+     * Waarom dit veilig is met een ander open tabblad: dat tabblad heeft de oude DEK nog in het
+     * geheugen, maar elke schrijfactie met ciphertext controleert in dezelfde transactie de meta
+     * `dekId` (regel 5 in encrypted.ts). Na het wissen is die meta weg, dus dat tabblad krijgt
+     * een ConflictError in plaats van records te schrijven die niemand nog kan openen.
+     *
+     * Eerst het geheugen leeg: faalt het verwijderen halverwege, dan leest de volgende `load`
+     * opnieuw uit de opslag en gebruikt ze nooit een DEK die er niet meer staat.
+     */
+    async forget() {
+      unlocked = null
+      await keys.delete('dek-nieuw')
+      await keys.delete('dek')
+    },
     async load(mayCreate, recordsDekId) {
       if (unlocked) return unlocked
       const pending = await keys.get('dek-nieuw')

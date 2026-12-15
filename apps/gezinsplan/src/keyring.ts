@@ -95,7 +95,7 @@ export const turnOffPasskey = (k: Keyring) => disablePasskey(k.source)
  * records en de sleutel; de volgende start maakt een nieuwe sleutel.
  */
 export async function forgetEverything(k: Keyring): Promise<void> {
+  // clear() wist sinds de review ook de sleutel (en de DEK in het geheugen), zoals bij
+  // "Gegevens van dit toestel wissen".
   await k.store.clear()
-  await k.source.keys.delete('dek-nieuw')
-  await k.source.keys.delete('dek')
 }

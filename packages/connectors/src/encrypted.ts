@@ -309,12 +309,18 @@ export function createEncryptedStore(inner: LocalStore, opts: EncryptedStoreOpti
 
     /**
      * Wist documenten, back-ups en meta, ook zonder sleutel (zo werkt "Opnieuw beginnen" bij
-     * `sleutel-kwijt`). De sleutel zelf blijft: een ander open tabblad gebruikt ze nog, en zonder
-     * inhoud beschermt of verraadt ze niets. De volgende oproep begint opnieuw bij `ready`.
+     * `sleutel-kwijt`), en daarna de sleutel zelf (spec §3.3, §11 punt 13). Waarom de sleutel
+     * mee: verwijderde records blijven als restant op schijf tot de browser compacteert; zonder
+     * sleutel zijn die restanten niet meer te ontsleutelen. Een ander open tabblad met de oude
+     * sleutel in het geheugen kan daarna niet meer schrijven: regel 5 (meta `dekId` is weg).
+     * Waarom eerst de records: faalt het wissen, dan blijven ze leesbaar voor de gebruiker en
+     * meldt de app "wissen mislukt"; nooit records zonder sleutel door een halve wis.
+     * De volgende oproep begint opnieuw bij `ready`, met een nieuwe DEK.
      */
     async clear() {
       readyPromise = null
       await inner.clear()
+      await opts.keys.forget?.()
     },
 
     close() {

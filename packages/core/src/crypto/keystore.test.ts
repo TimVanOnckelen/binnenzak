@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
-import { KeyStoreError, createKeyStore, isKeyRecord, keyDatabaseName, loadDeviceKey, type PasskeyKeyRecord } from './keystore'
+import { KeyStoreError, createKeySource, createKeyStore, isKeyRecord, keyDatabaseName, loadDeviceKey, type PasskeyKeyRecord } from './keystore'
 import { decryptRecord, encryptRecord, generateDataKey } from './recordCrypto'
 
 // Spec versleuteling.md §3.2, §3.3 en §8.1 punten 4 en 5.
@@ -86,6 +86,25 @@ describe('keystore', () => {
     // Een ander dekId, zonder dek-nieuw: een fout, en dek blijft.
     await expect(ks.promote('00000000-0000-4000-8000-000000000002')).rejects.toBeInstanceOf(KeyStoreError)
     expect((await ks.get('dek'))?.mode).toBe('passkey')
+  })
+
+  it('forget (wissen): de DEK in het geheugen, dek en dek-nieuw zijn weg, ook in passkey-modus', async () => {
+    const ks = createKeyStore({ app: 'g', indexedDB: new IDBFactory() })
+    const source = createKeySource(ks)
+    const first = await source.load(true)
+    expect(first).not.toBeNull()
+    await ks.add(passkeyRecord('dek-nieuw'))
+    await source.forget()
+    expect(source.current()).toBeNull()
+    expect(await ks.get('dek')).toBeUndefined()
+    expect(await ks.get('dek-nieuw')).toBeUndefined()
+    // Zonder aanmaken is er niets meer; daarna een nieuwe DEK met een ander id.
+    expect(await source.load(false)).toBeNull()
+    expect((await source.load(true))?.dekId).not.toBe(first?.dekId)
+    await ks.replaceDek(passkeyRecord('dek') as PasskeyKeyRecord & { id: 'dek' })
+    await source.forget()
+    expect(await ks.get('dek')).toBeUndefined()
+    ks.close()
   })
 
   it('een onverwacht record wordt nooit als sleutel gebruikt', async () => {

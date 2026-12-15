@@ -1,6 +1,6 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CryptoError, createKeyStore, createKeySource, generateDataKey, isEncryptedRecord, toBase64, type DataKeySource } from '@binnenzak/core'
+import { CryptoError, createKeyStore, createKeySource, decryptRecord, generateDataKey, isEncryptedRecord, recordAadForDocument, toBase64, type DataKeySource } from '@binnenzak/core'
 import { MARKER_TEXT, runConnectorContract, runLocalStoreContract } from './contract'
 import { ENCRYPTED_FLAG, MAX_REENCRYPT_ATTEMPTS, UNENCRYPTED_REASON, createEncryptedStore } from './encrypted'
 import { ConflictError, NotFoundError } from './errors'
@@ -232,6 +232,44 @@ describe('versleutelde opslag', () => {
     await after.clear()
     await after.save('{"nieuw":1}', { id: 'nieuw', name: 'g' })
     expect((await after.list()).map((r) => r.id)).toEqual(['nieuw'])
+    d.cleanup()
+  })
+
+  it('wissen verwijdert ook de sleutel: een restant van een record is daarna met niets meer te openen', async () => {
+    const d = device()
+    const store = d.tab()
+    await store.save(`{"plan":"${MARKER_TEXT}"}`, { id: 'plan', name: 'g' })
+    const keys = createKeyStore({ app: APP, indexedDB: d.factory })
+    const old = await keys.get('dek')
+    expect(old?.mode).toBe('toestel')
+    // Een "restant": de ruwe ciphertext zoals die nog in niet-gecompacteerde bestanden kan staan.
+    const stored = (await d.raw().open((await d.raw().list())[0])).text
+    expect(isEncryptedRecord(stored)).toBe(true)
+    await store.clear()
+    expect(await keys.get('dek')).toBeUndefined()
+    expect(await keys.get('dek-nieuw')).toBeUndefined()
+    // Na het wissen: een nieuwe DEK, met een ander id, en het restant blijft onleesbaar.
+    await store.save('{"nieuw":1}', { id: 'nieuw', name: 'g' })
+    const fresh = await keys.get('dek')
+    expect(fresh?.dekId).not.toBe(old?.dekId)
+    const other = d.tab()
+    expect((await other.list()).map((r) => r.id)).toEqual(['nieuw'])
+    const freshKey = (fresh as { key: CryptoKey }).key
+    await expect(decryptRecord(freshKey, stored, recordAadForDocument(APP, 'plan'))).rejects.toBeTruthy()
+    keys.close()
+    d.cleanup()
+  })
+
+  it('wissen met een ander tabblad open: dat tabblad kan niet meer schrijven met de oude sleutel', async () => {
+    const d = device()
+    const a = d.tab()
+    const b = d.tab()
+    await a.save('{"plan":1}', { id: 'plan', name: 'g' })
+    expect((await b.list()).map((r) => r.id)).toEqual(['plan'])
+    await a.clear()
+    // B heeft de oude DEK nog in het geheugen; de controle op `dekId` (regel 5) houdt hem tegen.
+    await expect(b.save('{"oud":1}', { id: 'oud', name: 'g' })).rejects.toBeInstanceOf(ConflictError)
+    expect(await d.raw().list()).toEqual([])
     d.cleanup()
   })
 
