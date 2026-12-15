@@ -341,6 +341,16 @@
   "opmerkingen.statusGeplaatst": "Opmerking geplaatst.",
   "opmerkingen.statusOpgelost": "Opmerking gemarkeerd als opgelost.",
   "opmerkingen.statusHeropend": "Opmerking opnieuw geopend.",
+  "opmerkingen.verwijderen": "Verwijderen",
+  "opmerkingen.verwijderBevestig": "Deze opmerking verwijderen? Ze verdwijnt uit dit plan en uit het bestand dat je hierna bewaart. Oudere kopieën van dit bestand (bijvoorbeeld in Downloads, een mail, OneDrive of Google Drive) bevatten ze nog: verwijder die ook. Wie zo'n oudere kopie later opnieuw opent, ziet de opmerking terug.",
+  "opmerkingen.verwijderJa": "Ja, verwijderen",
+  "opmerkingen.verwijderNee": "Annuleren",
+  "opmerkingen.statusVerwijderd": "Opmerking verwijderd.",
+  "opmerkingen.weesUitleg": "Een opmerking over een onderdeel dat niet meer bestaat, blijft met haar volledige tekst in het bestand staan tot je ze verwijdert.",
+  "opmerkingen.uitlegPlaatsen": "Schrijf eerst een opmerking om ze te kunnen plaatsen.",
+  "opmerkingen.teken_one": "{n} teken over van {max}",
+  "opmerkingen.teken_other": "{n} tekens over van {max}",
+  "opmerkingen.tekenLimiet": "Je hebt de limiet van {max} tekens bereikt.",
   "opmerkingen.kopieZonder": "Kopie bewaren zonder opmerkingen",
   "opmerkingen.kopieZonderBewaard": "Kopie zonder opmerkingen en geschiedenis bewaard. Afdrukken en PNG of SVG bevatten nooit opmerkingen.",
   "geschiedenis.titel": "Geschiedenis",
@@ -349,6 +359,7 @@
   "geschiedenis.opmerkingGeplaatst": "Opmerking geplaatst",
   "geschiedenis.opmerkingOpgelost": "Opmerking opgelost",
   "geschiedenis.opmerkingHeropend": "Opmerking heropend",
+  "geschiedenis.opmerkingVerwijderd": "Opmerking verwijderd",
   "licentie.gratie": "Je licentie kon niet vernieuwd worden. Je kan gewoon verder werken tot {datum}. Maak verbinding met het internet, of vraag je beheerder om hulp.",
   "licentie.alleenLezen": "Alleen lezen: er is geen geldige licentie. Je kan plannen openen, afdrukken en exporteren. Vraag je beheerder om hulp.",
   "licentie.nietInLicentie": "Alleen lezen: Gezinsplan zit niet in de licentie van je organisatie. Je kan plannen openen, afdrukken en exporteren.",
@@ -356,5 +367,6 @@
   "licentie.cookieDoel": "Alleen als je aanmeldt via je organisatie: het ondertekende licentiebewijs, zodat Gezinsplan 7 dagen zonder internet werkt. Bevat een pseudonieme code voor jou en je organisatie, geen naam, geen e-mailadres en geen inhoud. Niet op een gedeeld toestel.",
   "licentie.cookieDuur": "Tot een nieuw bewijs het vervangt, of tot je het wist",
   "licentie.gedeeldDoel": "Alleen als je organisatie via de licentie een gedeeld toestel oplegt: onthoudt dat dit tabblad een gedeeld toestel is, zodat Gezinsplan na het herladen niets op het toestel bewaart. Bevat alleen de waarde 1, geen inhoud en geen code van jou of je organisatie.",
-  "licentie.gedeeldDuur": "Tot je het tabblad sluit"
+  "licentie.gedeeldDuur": "Tot je het tabblad sluit",
+  "opmerkingen.verwijderGroep": "Opmerking verwijderen bevestigen"
 }

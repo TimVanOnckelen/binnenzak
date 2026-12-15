@@ -16,7 +16,7 @@ const plan: FamilyPlan = {
 }
 const props: CommentsPanelProps = {
   plan, comments: [], history: [], author: null, readOnly: false, shared: false,
-  onAuthor: vi.fn(), onAdd: vi.fn(), onResolve: vi.fn(), onClose: vi.fn(),
+  onAuthor: vi.fn(), onAdd: vi.fn(), onResolve: vi.fn(), onDelete: vi.fn(), onClose: vi.fn(),
 }
 const comment = (id: string, by: string, extra: Partial<Comment> = {}): Comment => ({
   id, nodeId: node, by, at: '2026-01-01T10:00:00Z', text: `tekst van ${by}`, resolved: false, ...extra,
@@ -53,6 +53,7 @@ function Live({ initial, onlyOpen = false }: { initial: Comment[]; onlyOpen?: bo
       initialOnlyOpen={onlyOpen}
       onAdd={(nodeId, text) => setComments((cs) => [...cs, comment(`n${cs.length}`, 'Ik', { nodeId, text })])}
       onResolve={(id, resolved) => setComments((cs) => cs.map((c) => (c.id === id ? { ...c, resolved } : c)))}
+      onDelete={(id) => setComments((cs) => cs.filter((c) => c.id !== id))}
     />
   )
 }
@@ -141,12 +142,67 @@ describe('CommentsPanel', () => {
   it('koppelt elke knop aan zijn opmerking en heeft een tikdoel zonder inline-opvulling (WCAG 2.4.6, 2.5.8)', () => {
     const el = render(<CommentsPanel {...props} comments={[comment('c1', 'An'), comment('c2', 'Bo')]} />)
     const buttons = [...el.querySelectorAll<HTMLButtonElement>('.comment button')]
-    expect(buttons).toHaveLength(2)
+    expect(buttons).toHaveLength(4)
     const described = buttons.map((b) =>
       (b.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent ?? '').join(' '),
     )
     expect(described[0]).toContain('An')
-    expect(described[1]).toContain('Bo')
+    expect(described[2]).toContain('Bo')
     for (const b of buttons) expect(b.classList.contains('inline')).toBe(false)
+  })
+
+  it('verwijdert een weesopmerking pas na bevestiging en meldt het', () => {
+    const el = render(<Live initial={[comment('c1', 'An', { nodeId: 'weg' }), comment('c2', 'Bo')]} />)
+    expect(el.textContent).toContain('blijft met haar volledige tekst in het bestand staan')
+    const first = el.querySelector('.comment')!
+    click([...first.querySelectorAll('button')].find((b) => b.textContent === 'Verwijderen'))
+    // Nog niets weg: eerst bevestigen.
+    expect(el.querySelectorAll('.comment')).toHaveLength(2)
+    click([...el.querySelectorAll('button')].find((b) => b.textContent === 'Annuleren'))
+    expect(el.querySelectorAll('.comment')).toHaveLength(2)
+    // Na annuleren staat de focus terug op 'Verwijderen' van dezelfde opmerking (WCAG 2.4.3).
+    expect(document.activeElement).toBe([...first.querySelectorAll('button')].find((b) => b.textContent === 'Verwijderen'))
+    click([...first.querySelectorAll('button')].find((b) => b.textContent === 'Verwijderen'))
+    click([...el.querySelectorAll('button')].find((b) => b.textContent === 'Ja, verwijderen'))
+    expect(el.querySelectorAll('.comment')).toHaveLength(1)
+    expect(el.textContent).not.toContain('tekst van An')
+    expect(status(el)).toBe('Opmerking verwijderd.')
+    expect(document.activeElement?.tagName).toBe('H3')
+  })
+
+  it('toont geen verwijderknop in alleen-lezen', () => {
+    const el = render(<CommentsPanel {...props} readOnly comments={[comment('c1', 'An')]} />)
+    expect(el.textContent).not.toContain('Verwijderen')
+  })
+
+  it('laat de browser de naam niet onthouden op een gedeeld toestel (ADR-0007)', () => {
+    const el = render(<CommentsPanel {...props} shared />)
+    expect(el.querySelector('input[type="text"]')?.getAttribute('autocomplete')).toBe('off')
+  })
+
+  it('legt de uitgeschakelde knop uit, meldt de limiet en vraagt autocomplete voor de naam', () => {
+    const el = render(<Live initial={[]} />)
+    const submit = el.querySelector<HTMLButtonElement>('button[type="submit"]')!
+    expect(submit.disabled).toBe(true)
+    const uitleg = document.getElementById(submit.getAttribute('aria-describedby')!)
+    expect(uitleg?.textContent).toContain('Schrijf eerst een opmerking')
+    expect(el.querySelector('input[type="text"]')?.getAttribute('autocomplete')).toBe('name')
+    const area = el.querySelector('textarea')!
+    expect(document.getElementById(area.getAttribute('aria-describedby')!)?.textContent).toBe('2000 tekens over van 2000')
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!
+    act(() => {
+      setter.call(area, 'x'.repeat(2000))
+      area.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(el.textContent).toContain('0 tekens over van 2000')
+    expect(el.textContent).toContain('Je hebt de limiet van 2000 tekens bereikt.')
+    expect(submit.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('zet in de tijdlijn eerst wie en wat, dan wanneer', () => {
+    const el = render(<CommentsPanel {...props} history={[{ by: 'An', at: '2026-01-01T09:00:00Z', summary: 'Plan bewerkt' }]} />)
+    const li = el.querySelector('.timeline li')!
+    expect(li.firstElementChild?.tagName).toBe('SPAN')
+    expect(li.lastElementChild?.tagName).toBe('TIME')
   })
 })

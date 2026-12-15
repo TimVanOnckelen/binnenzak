@@ -731,6 +731,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               onAuthor={store.setAuthor}
               onAdd={store.addComment}
               onResolve={store.resolveComment}
+              onDelete={store.deleteComment}
               onClose={() => setCommentsOpen(false)}
             />
           )}
