@@ -1,0 +1,34 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 3,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000138",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-000000000135",
+      "name": "Sam"
+    },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-000000000136",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "x": 10.6,
+        "y": -0.4,
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000137",
+            "content": "<p>2de jaar</p>"
+          }
+        ]
+      }
+    ]
+  }
+}

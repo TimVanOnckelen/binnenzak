@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:binnenzak:schema:gezinsplan:payload:3",
+  "$comment": "Licentie: CC-BY-4.0 (ADR-0003 punt 8, B-21). Spec: docs/specs/bestandsformaat.md par. 3.1 en docs/specs/mindmap-bewerken.md par. 2 en 3. Payload van Gezinsplan, schemaVersion 3. Verschil met versie 2: x en y zijn de positie van een kaart, gehele getallen van -5000 tot 5000, altijd samen of allebei weg. Een geldig bestand is niet per se veilig: HTML in content wordt altijd door de sanitizer gehaald (spec par. 6 en 8). Uniciteit van de id's kan JSON Schema niet uitdrukken; de lezer herstelt dubbele id's.",
+  "title": "Gezinsplan-payload, schemaVersion 3",
+  "type": "object",
+  "required": ["familyMember", "aspects"],
+  "properties": {
+    "familyMember": { "$ref": "#/$defs/persoon" },
+    "aspects": { "type": "array", "items": { "$ref": "#/$defs/aspect" } }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "persoon": {
+      "type": "object",
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string" },
+        "photo": {
+          "type": "string",
+          "pattern": "^data:image/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=\\s]+$"
+        }
+      }
+    },
+    "aspect": {
+      "type": "object",
+      "required": ["id", "title", "color", "details"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "title": { "type": "string" },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$" },
+        "x": { "type": "integer", "minimum": -5000, "maximum": 5000 },
+        "y": { "type": "integer", "minimum": -5000, "maximum": 5000 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "details": { "type": "array", "items": { "$ref": "#/$defs/detail" } },
+        "subAspects": { "type": "array", "items": { "$ref": "#/$defs/aspect" } }
+      },
+      "dependentRequired": { "x": ["y"], "y": ["x"] }
+    },
+    "detail": {
+      "type": "object",
+      "required": ["id", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "content": { "type": "string" },
+        "startNewRow": { "type": "boolean" },
+        "sections": { "type": "array", "items": { "$ref": "#/$defs/sectie" } }
+      }
+    },
+    "sectie": {
+      "type": "object",
+      "required": ["id", "title", "content"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "title": { "type": "string" },
+        "content": { "type": "string" }
+      }
+    }
+  }
+}

@@ -1,0 +1,58 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 3,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000111",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-00000000010a",
+      "name": "Sam"
+    },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-00000000010d",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "width": 320,
+        "height": 240,
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-00000000010e",
+            "content": "<p><strong>Situatie:</strong> 2de jaar</p>"
+          }
+        ],
+        "subAspects": [
+          {
+            "id": "00000000-0000-4000-8000-00000000010b",
+            "title": "Vakken",
+            "color": "#FF8C8C",
+            "details": [
+              {
+                "id": "00000000-0000-4000-8000-00000000010c",
+                "content": "<p>Wiskunde, tekenen</p>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000010f",
+        "title": "Gezondheid & Welzijn",
+        "color": "#45B7D1",
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000110",
+            "content": "<p>Sport regelmatig</p>"
+          }
+        ]
+      }
+    ]
+  }
+}
