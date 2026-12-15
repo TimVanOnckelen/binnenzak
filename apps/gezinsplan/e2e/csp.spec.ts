@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { openApp } from './app'
 import { laadSecurityHeaders, metaCsp } from '../../../scripts/security-headers.mjs'
 
 /*
@@ -53,6 +54,7 @@ const violations = (page: Page) => page.evaluate(() => window.__violations)
  * (canvas) zodat ze een echte, brede PNG-data-URL is, zoals een gebruiker ze zou invoegen.
  */
 async function laadTestplan(page: Page) {
+  // Zonder plan: een gewone start, geen "Nieuw plan" (dat zou een leeg plan bewaren dat de migratie blokkeert).
   await page.goto('/')
   await page.evaluate(() => {
     const c = document.createElement('canvas')
@@ -99,7 +101,7 @@ test('het antwoord op / bevat alle security-headers uit hosting/security-headers
 })
 
 test('de app laadt zonder enige CSP-violation (ook geen inline stijlen van CSS-in-JS)', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await expect(page.getByRole('button', { name: 'Bestand' })).toBeVisible()
   await page.getByRole('button', { name: 'Bestand' }).click()
   page.on('dialog', (d) => d.accept())
@@ -112,7 +114,7 @@ test('de app laadt zonder enige CSP-violation (ook geen inline stijlen van CSS-i
 
 test('acceptatiecriterium: fetch naar een niet-toegelaten domein wordt geblokkeerd en verlaat de browser niet', async ({ page }) => {
   const teller = await telExterneRequests(page)
-  await page.goto('/')
+  await openApp(page)
   const resultaat = await page.evaluate(async () => {
     try {
       await fetch('https://geblokkeerd.example/x', { method: 'POST', body: 'inhoud' })
@@ -128,7 +130,7 @@ test('acceptatiecriterium: fetch naar een niet-toegelaten domein wordt geblokkee
 
 test('ook sendBeacon en WebSocket naar een niet-toegelaten domein worden geblokkeerd', async ({ page }) => {
   const teller = await telExterneRequests(page)
-  await page.goto('/')
+  await openApp(page)
   await page.evaluate(() => {
     navigator.sendBeacon('https://beacon.geblokkeerd.example/b', 'inhoud')
     try {
@@ -143,7 +145,7 @@ test('ook sendBeacon en WebSocket naar een niet-toegelaten domein worden geblokk
 
 test('een externe afbeelding die via de DOM wordt ingevoegd, wordt geblokkeerd (img-src)', async ({ page }) => {
   const teller = await telExterneRequests(page)
-  await page.goto('/')
+  await openApp(page)
   await page.evaluate(() => {
     const img = document.createElement('img')
     img.src = 'https://geblokkeerd.example/p.png'
@@ -154,7 +156,7 @@ test('een externe afbeelding die via de DOM wordt ingevoegd, wordt geblokkeerd (
 })
 
 test('een inline script dat via de DOM wordt ingevoegd, draait niet', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await page.evaluate(() => {
     const s = document.createElement('script')
     s.textContent = 'window.__inlineRan = true'
@@ -165,7 +167,7 @@ test('een inline script dat via de DOM wordt ingevoegd, draait niet', async ({ p
 })
 
 test('een inline stijl via <style> wordt geblokkeerd (style-src)', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await page.evaluate(() => {
     const s = document.createElement('style')
     s.textContent = 'body { background: url(https://geblokkeerd.example/bg.png) }'
@@ -191,7 +193,7 @@ async function zonderCspHeader(page: Page) {
 }
 
 test('de build bevat de volledige CSP als meta-tag, gelijk aan de header zonder frame-ancestors', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   const metas = await page.locator('meta[http-equiv="Content-Security-Policy"]').evaluateAll((els) => els.map((e) => e.getAttribute('content')))
   expect(metas).toContain(metaCsp(headers['Content-Security-Policy']))
 })
@@ -218,7 +220,7 @@ test('zonder CSP-header (vergeten Edge Rule) blokkeert de meta-CSP nog altijd fe
 
 test('zonder CSP-header draait een ingevoegd inline script nog altijd niet', async ({ page }) => {
   await zonderCspHeader(page)
-  await page.goto('/')
+  await openApp(page)
   await page.evaluate(() => {
     const s = document.createElement('script')
     s.textContent = 'window.__inlineRan = true'

@@ -3,7 +3,7 @@ import { act, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { createIndexedDbConnector, createMemoryConnector, type LocalStore, type MemoryData } from '@binnenzak/connectors'
 import { IDB_DATABASES, LOCAL_STORAGE_KEYS, usePlanStore } from './usePlanStore'
-import { commentsOf, historyOf, openText, serializePlan, withCollaboration } from './format/gezinsplan'
+import { commentsOf, historyOf, newDocumentMeta, openText, serializePlan, withCollaboration } from './format/gezinsplan'
 import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
 import { BACKUP_SINCE_KEY, useBackupReminder } from './backupReminder'
@@ -222,7 +222,7 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     await act(() => store.current.wipe())
     expect(localStorage.length).toBe(0)
     expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since', 'binnenzak_license_token'])
-    expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan'])
+    expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan', 'binnenzak-recent'])
   })
 })
 
@@ -538,6 +538,25 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
   })
 })
 
+describe('usePlanStore: flushSave (#104)', () => {
+  it('schrijft een openstaande autosave meteen weg, zonder de 800 ms af te wachten', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    expect(await storedText(conn)).toBeUndefined()
+    await act(async () => { await store.current.flushSave() })
+    expect(await storedText(conn)).toContain(SECRET)
+  })
+
+  it('bewaart het voorbeeld nooit en doet niets zonder wijziging', async () => {
+    const { store, conn } = await mount()
+    await act(async () => { await store.current.flushSave() })
+    expect(await storedText(conn)).toBeUndefined()
+    act(() => store.current.openExample(emptyPlan()))
+    await act(async () => { await store.current.flushSave() })
+    expect(await storedText(conn)).toBeUndefined()
+  })
+})
+
 describe('privacy: geen inhoud meer in localStorage (acceptatiecriterium #11)', () => {
   it('de store schrijft na de start nooit naar localStorage, ook niet bij migratie, autosave of wissen', async () => {
     localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)
@@ -677,5 +696,107 @@ describe('usePlanStore: licentie in alleen-lezen (#19, spec licentietoken §5.2)
     await render(false)
     act(() => store.current.update((d) => { d.familyMember.name = 'Nu wel' }))
     expect(store.current.plan.familyMember.name).toBe('Nu wel')
+  })
+})
+
+describe('usePlanStore: voorbeeld en startscherm (#104)', () => {
+  it('opent het voorbeeld zonder iets te bewaren, ook niet na een wijziging', async () => {
+    const { store, conn } = await mount()
+    expect(store.current.startedEmpty).toBe(true)
+    act(() => store.current.openExample(emptyPlan()))
+    expect(store.current.isExample).toBe(true)
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    await flush(2000)
+    expect(await storedText(conn)).toBeUndefined()
+    expect(store.current.storedId).toBeNull()
+    expect(store.current.savedAt).toBeNull()
+  })
+
+  it('bewaart wel zodra een ander plan geopend wordt, en dat is dan geen voorbeeld meer', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.openExample(emptyPlan()))
+    act(() => store.current.replace(emptyPlan()))
+    expect(store.current.isExample).toBe(false)
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    await flush()
+    expect(await storedText(conn)).toContain(SECRET)
+    expect(store.current.storedId).toBe(store.current.documentId)
+  })
+
+  it('ongedaan maken na Nieuw plan brengt het voorbeeld terug als voorbeeld, en bewaart het niet', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = 'Eigen plan' }))
+    await flush()
+    const ownId = store.current.documentId
+    act(() => store.current.openExample(emptyPlan()))
+    act(() => store.current.update((d) => { d.familyMember.name = 'Voorbeeld aangepast' }))
+    act(() => store.current.replace(emptyPlan()))
+    expect(store.current.isExample).toBe(false)
+    act(() => store.current.undo())
+    expect(store.current.plan.familyMember.name).toBe('Voorbeeld aangepast')
+    expect(store.current.isExample).toBe(true)
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    expect(store.current.isExample).toBe(true)
+    await flush(2000)
+    const text = await storedText(conn)
+    expect(text).toContain('Eigen plan')
+    expect(text).not.toContain(SECRET)
+    expect(store.current.storedId).toBe(ownId)
+  })
+
+  it('ongedaan maken na een geopend bestand en opnieuw doen houden de markering per document', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.openExample(emptyPlan()))
+    const opened = openText(serializePlan(emptyPlan(), newDocumentMeta()))
+    act(() => store.current.replace(opened.plan, opened.meta))
+    act(() => store.current.undo())
+    expect(store.current.isExample).toBe(true)
+    act(() => store.current.redo())
+    expect(store.current.isExample).toBe(false)
+    act(() => store.current.undo())
+    await flush(2000)
+    expect(await storedText(conn)).toBeUndefined()
+  })
+
+  it('het bestand van het voorbeeld heeft geen markering en opent als gewoon plan', async () => {
+    const { store } = await mount()
+    const example = emptyPlan()
+    act(() => store.current.openExample(example))
+    const text = store.current.fileText()
+    expect(text.toLowerCase()).not.toContain('voorbeeld')
+    const opened = openText(text)
+    act(() => store.current.replace(opened.plan, opened.meta))
+    expect(store.current.isExample).toBe(false)
+  })
+
+  it('peekStored leest alleen de titel, en meldt een ontbrekend document', async () => {
+    const { store } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = ' Mika ' }))
+    await flush()
+    expect(await store.current.peekStored(store.current.documentId)).toEqual({ title: 'Mika' })
+    expect(await store.current.peekStored('00000000-0000-4000-8000-000000000999')).toBe('niet-gevonden')
+  })
+
+  it('openStored opent het bewaarde document, en meldt een ontbrekend document', async () => {
+    const { store } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = 'Mika' }))
+    await flush()
+    const id = store.current.documentId
+    act(() => store.current.openExample(emptyPlan()))
+    await act(async () => { expect(await store.current.openStored(id)).toBe('ok') })
+    expect(store.current.isExample).toBe(false)
+    expect(store.current.plan.familyMember.name).toBe('Mika')
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await act(async () => { expect(await store.current.openStored('00000000-0000-4000-8000-000000000999')).toBe('niet-gevonden') })
+  })
+
+  it('startedEmpty is false met een bewaard plan', async () => {
+    const conn = createMemoryConnector()
+    const first = await mount(conn)
+    act(() => first.store.current.update((d) => { d.familyMember.name = 'Mika' }))
+    await flush()
+    const second = await mount(conn)
+    expect(second.store.current.startedEmpty).toBe(false)
+    expect(second.store.current.storedId).toBe(first.store.current.documentId)
   })
 })

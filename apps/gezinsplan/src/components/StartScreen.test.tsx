@@ -1,0 +1,167 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { StartScreen, type StartScreenProps, type StorageKind } from './StartScreen'
+
+// #104: het startscherm met de drie regels per modus (spec startscherm §2 en §3).
+
+beforeAll(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+})
+
+let root: Root | undefined
+let host: HTMLElement
+afterEach(() => {
+  act(() => root?.unmount())
+  root = undefined
+  host?.remove()
+})
+
+const noop = () => {}
+const last = { key: '5b3b1f0e-4c1a-4b7e-9d3a-2f6a1c1e0a11', at: '2026-12-15T10:30:00.000Z', title: 'Mika' }
+
+function render(props: Partial<StartScreenProps> & { storage: StorageKind }) {
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
+  act(() => root!.render(
+    <StartScreen lastPlan={null} onNew={noop} onOpen={noop} onExample={noop} onContinue={noop} onClearList={noop} {...props} />,
+  ))
+  return host
+}
+
+const rules = (el: HTMLElement) => [...el.querySelectorAll('.start-rules li')].map((li) => li.textContent)
+const labels = (el: HTMLElement) => [...el.querySelectorAll('button')].map((b) => b.textContent)
+
+describe('StartScreen: de drie regels', () => {
+  it('gratis lokaal', () => {
+    expect(rules(render({ storage: 'lokaal' }))).toEqual([
+      'Je plan staat alleen op dit toestel, in deze browser.',
+      'Niets gaat naar binnenzak: wij kunnen je plan niet zien.',
+      'Wis je de gegevens van deze browser, dan is je plan weg. Bewaar het daarom ook als bestand.',
+    ])
+  })
+
+  it('organisatie met cloud', () => {
+    expect(rules(render({ storage: 'cloud' }))).toEqual([
+      'Je plan staat in de cloud van je organisatie, of op dit toestel als je dat zo kiest.',
+      'Niets gaat naar binnenzak: wij kunnen je plan niet zien.',
+      'Wie erbij kan, regelt je organisatie, net als bij je andere documenten.',
+    ])
+  })
+
+  it('gedeeld toestel, met de duur uit de modus', () => {
+    expect(rules(render({ storage: 'gedeeld', idleMinutes: 10 }))).toEqual([
+      'Dit is een gedeeld toestel: je plan blijft alleen in dit tabblad.',
+      'Niets gaat naar binnenzak: wij kunnen je plan niet zien.',
+      'Alles wordt gewist als je afmeldt, na 10 minuten zonder activiteit of als je het tabblad sluit. Bewaar je plan als bestand als je het later nog nodig hebt.',
+    ])
+  })
+})
+
+describe('StartScreen: keuzes', () => {
+  it('heeft een main met een h1 die de focus krijgt, en de keuzes in de volgorde van de spec', () => {
+    const el = render({ storage: 'lokaal', lastPlan: last })
+    expect(el.querySelectorAll('main')).toHaveLength(1)
+    const h1 = el.querySelector('h1')!
+    expect(h1.textContent).toBe('Waar wil je mee beginnen?')
+    expect(document.activeElement).toBe(h1)
+    expect(labels(el).slice(0, 4).map((l) => l?.replace(/,.*$/, ''))).toEqual([
+      expect.stringContaining('Verder met je laatste plan'),
+      'Nieuw plan',
+      'Plan openen (bestand)',
+      'Voorbeeld bekijken',
+    ])
+  })
+
+  it('toont "Verder" alleen met een verwijzing, met de titel en het tijdstip als zichtbare tekst', () => {
+    expect(labels(render({ storage: 'lokaal' })).join()).not.toContain('Verder')
+    act(() => root?.unmount())
+    host.remove()
+    const el = render({ storage: 'lokaal', lastPlan: last })
+    const verder = [...el.querySelectorAll('button')].find((b) => b.textContent?.includes('Verder'))!
+    expect(verder.textContent).toContain('Mika, laatst geopend op')
+    expect(verder.getAttribute('title')).toBeNull()
+    expect(verder.hasAttribute('aria-describedby')).toBe(false)
+    expect(document.title).not.toContain('Mika')
+  })
+
+  it('toont zonder titel alleen het tijdstip', () => {
+    const el = render({ storage: 'lokaal', lastPlan: { ...last, title: '' } })
+    expect(el.querySelector('.start-detail')!.textContent).toMatch(/^Laatst geopend op /)
+  })
+
+  it('toont "Verder" nooit op een gedeeld toestel, ook niet met een verwijzing', () => {
+    const el = render({ storage: 'gedeeld', lastPlan: last })
+    expect(labels(el).join()).not.toContain('Verder')
+    expect(el.textContent).not.toContain('Mika')
+    expect(el.textContent).not.toContain('recent')
+    expect(labels(el)).not.toContain('Lijst met recente plannen wissen')
+  })
+
+  it('roept de juiste handler aan', () => {
+    const h = { onNew: vi.fn(), onOpen: vi.fn(), onExample: vi.fn(), onContinue: vi.fn(), onClearList: vi.fn(), onBack: vi.fn() }
+    const el = render({ storage: 'lokaal', lastPlan: last, ...h })
+    const click = (text: string) => act(() => [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!.click())
+    click('Nieuw plan')
+    click('Plan openen')
+    click('Voorbeeld bekijken')
+    click('Verder met')
+    click('Lijst met recente')
+    click('Terug naar je plan')
+    for (const fn of Object.values(h)) expect(fn).toHaveBeenCalledTimes(1)
+  })
+
+  it('zegt dat de verwijzing weg is', () => {
+    const el = render({ storage: 'lokaal', lastPlanGone: true })
+    expect(el.querySelector('[role="status"]')!.textContent).toContain('staat niet meer op dit toestel')
+  })
+
+  it('zet nieuw en voorbeeld uit zonder bewerkrecht', () => {
+    const el = render({ storage: 'lokaal', canCreate: false })
+    const disabled = [...el.querySelectorAll('button')].filter((b) => b.disabled).map((b) => b.textContent)
+    expect(disabled).toEqual(['Nieuw plan', 'Voorbeeld bekijken'])
+  })
+
+  // WCAG 2.4.3: een knop die verdwijnt terwijl ze de focus heeft, laat de focus niet op <body> vallen.
+  const rerender = (props: Partial<StartScreenProps>) =>
+    act(() => root!.render(
+      <StartScreen storage="lokaal" lastPlan={null} onNew={noop} onOpen={noop} onExample={noop} onContinue={noop} onClearList={noop} {...props} />,
+    ))
+  const button = (el: HTMLElement, text: string) => [...el.querySelectorAll('button')].find((b) => b.textContent?.includes(text))!
+
+  it('zet de focus op de h1 als "Lijst wissen" verdwijnt terwijl ze de focus heeft', () => {
+    const el = render({ storage: 'lokaal', lastPlan: last })
+    button(el, 'Lijst met recente').focus()
+    rerender({ lastPlan: null })
+    expect(document.activeElement).toBe(el.querySelector('h1'))
+  })
+
+  it('zet de focus op de h1 als "Verder" mislukt en verdwijnt', () => {
+    const el = render({ storage: 'lokaal', lastPlan: last })
+    button(el, 'Verder met').focus()
+    rerender({ lastPlan: null, lastPlanGone: true })
+    expect(document.activeElement).toBe(el.querySelector('h1'))
+  })
+
+  it('laat de focus staan als een andere knop ze heeft', () => {
+    const el = render({ storage: 'lokaal', lastPlan: last })
+    button(el, 'Plan openen').focus()
+    rerender({ lastPlan: null })
+    expect(document.activeElement).toBe(button(el, 'Plan openen'))
+  })
+})
+
+describe('StartScreen: live region (WCAG 4.1.3)', () => {
+  it('staat er altijd, ook leeg, en krijgt alleen de tekst erbij', () => {
+    const el = render({ storage: 'lokaal' })
+    const region = el.querySelector('[role="status"]')!
+    expect(region).not.toBeNull()
+    expect(region.textContent).toBe('')
+    act(() => root!.render(
+      <StartScreen lastPlan={null} lastPlanGone onNew={noop} onOpen={noop} onExample={noop} onContinue={noop} onClearList={noop} storage="lokaal" />,
+    ))
+    expect(el.querySelector('[role="status"]')).toBe(region)
+    expect(region.textContent).toContain('staat niet meer op dit toestel')
+  })
+})

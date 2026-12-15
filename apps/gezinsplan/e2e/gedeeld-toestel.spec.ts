@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { openApp } from './app'
 
 /*
  * #13, ADR-0007, B-01: de modus "gedeeld toestel". Draait tegen de tweede build met
@@ -54,7 +55,7 @@ async function menu(page: Page, item: string) {
 
 test('(a) de badge is zichtbaar en er is niets om de modus uit te zetten', async ({ page }) => {
   // Ook niet via een URL-parameter.
-  await page.goto('/?deviceMode=personal')
+  await openApp(page, '/?deviceMode=personal')
   await expect(naamVeld(page)).toBeVisible()
   const badge = page.getByRole('button', { name: 'Gedeeld toestel' })
   await expect(badge).toBeVisible()
@@ -73,7 +74,7 @@ test('(a) de badge is zichtbaar en er is niets om de modus uit te zetten', async
 })
 
 test('(b) tijdens het werken staat er niets in IndexedDB of localStorage', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await menu(page, 'Voorbeeldplan laden')
   await naamVeld(page).fill(NAAM)
   await page.getByLabel('Papierformaat').selectOption('A3')
@@ -86,13 +87,16 @@ test('(b) tijdens het werken staat er niets in IndexedDB of localStorage', async
 })
 
 test('(c) restanten worden bij de start gewist, zonder ze in te lezen', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await expect(naamVeld(page)).toBeVisible()
   await maakRestanten(page, NAAM)
   await page.reload()
-  await expect(naamVeld(page)).toBeVisible()
-  // Geen migratie uit localStorage: het restant mag niet als plan verschijnen.
-  await expect(naamVeld(page)).toHaveValue('')
+  // Geen migratie uit localStorage: het restant mag niet als plan verschijnen. Zonder plan toont
+  // de app het startscherm (#104), met de regels voor een gedeeld toestel en zonder "Verder".
+  await expect(page.locator('main.start')).toBeVisible()
+  await expect(page.locator('main.start')).toContainText('Dit is een gedeeld toestel')
+  await expect(page.getByRole('button', { name: 'Verder met je laatste plan' })).toHaveCount(0)
+  await expect(naamVeld(page)).toHaveCount(0)
   const nu = await opslag(page)
   expect(nu.databases).toEqual([])
   expect(nu.local).toEqual([])
@@ -101,7 +105,7 @@ test('(c) restanten worden bij de start gewist, zonder ze in te lezen', async ({
 })
 
 test('(d) na "Afmelden en wissen" is alles leeg, ook na Vorige (ADR-0007, acceptatiecriterium 1)', async ({ page }) => {
-  await page.goto('/')
+  await openApp(page)
   await naamVeld(page).fill(NAAM)
   await maakRestanten(page, NAAM)
   await menu(page, 'Afmelden en wissen')
@@ -119,12 +123,13 @@ test('(d) na "Afmelden en wissen" is alles leeg, ook na Vorige (ADR-0007, accept
 
   // Een nieuwe sessie start leeg.
   await page.getByRole('button', { name: 'Nieuwe sessie starten' }).click()
-  await expect(naamVeld(page)).toHaveValue('')
+  await expect(page.locator('main.start')).toBeVisible()
+  await expect(naamVeld(page)).toHaveCount(0)
 })
 
 test('(e) na 14 minuten een waarschuwing, verder werken kan, na 15 minuten zonder activiteit is alles gewist', async ({ page }) => {
   await page.clock.install()
-  await page.goto('/')
+  await openApp(page)
   await naamVeld(page).fill(NAAM)
   await maakRestanten(page, NAAM)
 
@@ -155,11 +160,11 @@ test('(e) na 14 minuten een waarschuwing, verder werken kan, na 15 minuten zonde
 })
 
 test('(f) een nieuw tabblad toont een leeg plan', async ({ page, context }) => {
-  await page.goto('/')
+  await openApp(page)
   await naamVeld(page).fill(NAAM)
   await page.waitForTimeout(1_000)
   const tweede = await context.newPage()
-  await tweede.goto('/')
+  await openApp(tweede)
   await expect(naamVeld(tweede)).toHaveValue('')
   expect(await tweede.content()).not.toContain(NAAM)
   await tweede.close()
@@ -167,11 +172,11 @@ test('(f) een nieuw tabblad toont een leeg plan', async ({ page, context }) => {
 
 test('(g) "Afmelden en wissen" in het ene tabblad wist ook het andere open tabblad (ADR-0007 §3)', async ({ page, context }) => {
   // Tabblad A en tabblad B in dezelfde browser, zoals "Tabblad dupliceren" op een leefgroep-pc.
-  await page.goto('/')
+  await openApp(page)
   await expect(naamVeld(page)).toBeVisible()
   const tabB = await context.newPage()
   tabB.on('dialog', (d) => d.accept())
-  await tabB.goto('/')
+  await openApp(tabB)
   await naamVeld(tabB).fill(NAAM)
   await expect(naamVeld(tabB)).toHaveValue(NAAM)
 

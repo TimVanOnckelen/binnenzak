@@ -147,6 +147,15 @@ async function renderApp(license: AppLicense) {
   })
   await vi.waitFor(() => expect(host!.querySelector('.editor-pane .loading')).toBeNull())
   await act(async () => {})
+  // Zonder bewaard plan opent het startscherm (#104). Deze tests willen het plan zelf: "Nieuw
+  // plan", of "Plan openen" als de licentie alleen-lezen is en nieuw uit staat.
+  if (host!.querySelector('.start')) {
+    const nieuw = buttons().find((b) => b.textContent?.trim() === t('start.nieuw'))!
+    const kies = nieuw.disabled ? buttons().find((b) => b.textContent?.trim() === t('start.openen'))! : nieuw
+    await act(async () => kies.click())
+    await vi.waitFor(() => expect(host!.querySelector('.start')).toBeNull())
+    await act(async () => {})
+  }
 }
 
 const $ = <T extends Element = HTMLElement>(sel: string) => host!.querySelector<T>(sel)
