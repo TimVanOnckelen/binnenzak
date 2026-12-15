@@ -88,13 +88,6 @@ export function shellWipeDeps(withSession: boolean): WipeDeps {
 }
 
 /**
- * "Alles wissen op dit toestel" (shell.md §2.5, §6): IndexedDB, localStorage, sessionStorage en
- * Cache Storage van de origin.
- * Waarom de markering van de licentie terugzetten: ook sessionStorage wordt gewist, maar legde een
- * licentie in dit tabblad `shared` op, dan moet dat na het wissen zo blijven (zoals
- * endSharedSession in Gezinsplan). De markering is geen inhoud en kan de modus alleen strenger maken.
- */
-/**
  * Een ander tabblad meldt dat de licentie `shared` oplegt (#19), terwijl deze pagina `personal`
  * is: wissen zoals escalateToShared in Gezinsplan, daarna herlaadt de shell.
  * Waarom eerst markeren: lukt het wissen maar half, dan start de herladen pagina toch in `shared`
@@ -118,6 +111,13 @@ export async function escalateShell(deps: WipeDeps = shellWipeDeps(false)): Prom
   }
 }
 
+/**
+ * "Alles wissen op dit toestel" (shell.md §2.5, §6): IndexedDB, localStorage, sessionStorage en
+ * Cache Storage van de origin.
+ * Waarom de markering van de licentie terugzetten: ook sessionStorage wordt gewist, maar legde een
+ * licentie in dit tabblad `shared` op, dan moet dat na het wissen zo blijven (zoals
+ * endSharedSession in Gezinsplan). De markering is geen inhoud en kan de modus alleen strenger maken.
+ */
 export async function wipeEverything(deps: WipeDeps = shellWipeDeps(true)): Promise<WipeResult> {
   const session = safe(() => window.sessionStorage)
   const licenseShared = readLicenseShared(session)
