@@ -538,6 +538,25 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
   })
 })
 
+describe('usePlanStore: flushSave (#104)', () => {
+  it('schrijft een openstaande autosave meteen weg, zonder de 800 ms af te wachten', async () => {
+    const { store, conn } = await mount()
+    act(() => store.current.update((d) => { d.familyMember.name = SECRET }))
+    expect(await storedText(conn)).toBeUndefined()
+    await act(async () => { await store.current.flushSave() })
+    expect(await storedText(conn)).toContain(SECRET)
+  })
+
+  it('bewaart het voorbeeld nooit en doet niets zonder wijziging', async () => {
+    const { store, conn } = await mount()
+    await act(async () => { await store.current.flushSave() })
+    expect(await storedText(conn)).toBeUndefined()
+    act(() => store.current.openExample(emptyPlan()))
+    await act(async () => { await store.current.flushSave() })
+    expect(await storedText(conn)).toBeUndefined()
+  })
+})
+
 describe('privacy: geen inhoud meer in localStorage (acceptatiecriterium #11)', () => {
   it('de store schrijft na de start nooit naar localStorage, ook niet bij migratie, autosave of wissen', async () => {
     localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)

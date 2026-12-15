@@ -617,7 +617,24 @@ export function usePlanStore(
     return () => clearTimeout(timer)
   }, [history.present, status, blocked, conflict, unavailable, scheduleSave])
 
+  /**
+   * Schrijft een openstaande autosave nu weg (#104): vóór het wisselen naar een ander plan mag de
+   * timer van 800 ms de laatste wijziging niet verliezen. Doet niets als autosave niet mag (voorbeeld,
+   * geblokkeerd, conflict) of er niets te bewaren is. Resolve als de bewaring klaar is.
+   */
+  const latest = useRef({ history, status, blocked, conflict, unavailable })
+  useEffect(() => {
+    latest.current = { history, status, blocked, conflict, unavailable }
+  })
+  const flushSave = useCallback(async (): Promise<void> => {
+    const { history: h, status: st, blocked: bl, conflict: co, unavailable: un } = latest.current
+    if (st !== 'ready' || bl || co || un || h.present.example || h.present === persisted.current) return
+    scheduleSave(h.present)
+    await queue.current
+  }, [scheduleSave])
+
   return {
+    flushSave,
     /** 'loading' until the stored plan is known; nothing is editable or saved before that. */
     status,
     /** What the app shows: the read-only plan when one is open, otherwise the own plan. */
