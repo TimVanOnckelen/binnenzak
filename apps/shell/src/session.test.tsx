@@ -61,6 +61,8 @@ interface MountOptions {
 function mount(policy: DevicePolicy, { factory = new IDBFactory(), session }: MountOptions = {}) {
   const modeSource = createModeSource(policy.mode)
   const settings = createSettingsStore({ mode: modeSource.get, storage: () => localStorage })
+  // De keuze is al gemaakt (#107): deze tests gaan over de launcher, niet over het kiesscherm.
+  settings.set('gebruik', 'gratis')
   const wipe = vi.fn(async () => ({ ok: true, failed: [] }))
   const r = render(
     <App
@@ -131,6 +133,8 @@ describe('escalatie naar shared vanuit een ander tabblad', () => {
     // Het wissen blijft hangen: zo kan de test zien wat er intussen nog gebeurt.
     const escalate = vi.fn(() => new Promise<never>(() => {}))
     const { settings } = mount(PERSONAL, { session: { openChannel, escalate, reload: vi.fn() } })
+    // De gratis keuze van mount() staat al in localStorage; deze test gaat over wat er daarna komt.
+    localStorage.clear()
     send({ type: 'gedeeld' })
     settings.set('thema', 'donker')
     expect(localStorage.length).toBe(0)

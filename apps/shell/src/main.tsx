@@ -4,7 +4,9 @@ import { createSettingsStore, wipeOrigin } from '@binnenzak/core'
 import '@binnenzak/ui/styles.css'
 import './app.css'
 import App from './App.tsx'
+import { heeftAppData, neemGratisAanBijAppData } from './kiezen'
 import { createModeSource, readShellPolicy, safe, shellWipeDeps, wipeEverything } from './policy'
+import { GEEN_LICENTIE, leesLicentie, type ShellLicentie } from './session/index'
 import { applyTheme } from './theme'
 
 const policy = readShellPolicy()
@@ -31,10 +33,41 @@ async function startWipe() {
   }
 }
 
-void startWipe().then(() => {
-  createRoot(document.getElementById('root')!).render(
-    <StrictMode>
-      <App policy={policy} modeSource={modeSource} settings={settings} wipe={() => wipeEverything()} />
-    </StrictMode>,
-  )
-})
+/**
+ * Alles wat vóór de eerste weergave lokaal gelezen wordt (#107), zonder netwerk:
+ * - B-48: staan er al plannen, dan geldt "gratis" zonder kiesscherm. Pas na het wissen in `shared`,
+ *   zodat een restant van een vorige sessie het kiesscherm daar niet overslaat.
+ * - De gecachete licentietoken, alleen gelezen en geverifieerd met de meegebouwde sleutels.
+ *   In `shared` geen opslag: daar staat de token alleen in het geheugen van de app.
+ */
+async function leesStart(): Promise<{ appData: boolean; licentie: ShellLicentie }> {
+  const appData = await heeftAppData(safe(() => window.indexedDB))
+  neemGratisAanBijAppData(settings, appData)
+  let licentie = GEEN_LICENTIE
+  try {
+    licentie = await leesLicentie({
+      gebruik: settings.get('gebruik'),
+      storage: modeSource.get() === 'personal' ? (safe(() => window.localStorage) ?? null) : null,
+    })
+  } catch {
+    // leesLicentie vangt zelf alles op; zonder licentie gelden de regels voor "geen geldige token".
+  }
+  return { appData, licentie }
+}
+
+void startWipe()
+  .then(leesStart)
+  .then(({ appData, licentie }) => {
+    createRoot(document.getElementById('root')!).render(
+      <StrictMode>
+        <App
+          policy={policy}
+          modeSource={modeSource}
+          settings={settings}
+          wipe={() => wipeEverything()}
+          heeftAppData={appData}
+          licentie={licentie}
+        />
+      </StrictMode>,
+    )
+  })

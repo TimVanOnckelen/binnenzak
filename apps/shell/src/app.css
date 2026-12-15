@@ -13,6 +13,31 @@ h3 { font-size: 1rem; }
 .shell-main { box-sizing: border-box; max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
 .shell-shared { padding: 10px 12px; border-left: 4px solid var(--accent); background: var(--paper); color: var(--ink); }
 .hint { color: var(--ink-2); font-size: 0.875rem; }
+.shell-licentie { padding: 10px 12px; border-left: 4px solid var(--accent); background: var(--paper); color: var(--ink); }
+/* De titel krijgt de focus na de keuze op het kiesscherm (WCAG 2.4.3); alleen een ring bij toetsenbord. */
+.shell-main h1:focus { outline: none; }
+.shell-main h1:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* Kiesscherm (#107, shell.md §3): één kolom tot 600 px, twee naast elkaar daarboven. Doelen van
+   minstens 44×44 px (WCAG 2.5.5); min(100%, …) houdt 320 px zonder horizontaal scrollen. */
+.kies { max-width: 760px; }
+.kies-keuzes { list-style: none; padding: 0; display: grid; grid-template-columns: 1fr; gap: 12px; }
+@media (min-width: 600px) { .kies-keuzes { grid-template-columns: 1fr 1fr; } }
+.kies-keuzes > li { min-width: 0; }
+.kies-knop {
+  box-sizing: border-box; width: 100%; height: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  padding: 16px; margin: 0; border: 1px solid var(--line-2); border-radius: var(--radius-xl); background: var(--paper); color: var(--ink);
+  font: inherit; text-align: left; cursor: pointer; touch-action: manipulation;
+}
+.kies-knop:hover { background: var(--hover); }
+.kies-knop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* Uitgeschakeld via aria-disabled: geen doorzichtigheid (die zou het contrast van de tekst breken),
+   wel een stippellijn en geen hover, zoals een tegel "binnenkort". */
+.kies-knop[aria-disabled='true'] { border-style: dashed; cursor: default; }
+.kies-knop[aria-disabled='true']:hover { background: var(--paper); }
+.kies-naam { font-weight: 700; font-size: 1.125rem; overflow-wrap: anywhere; }
+.kies-uitleg { color: var(--ink-2); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.kies-status { font-size: 0.875rem; font-weight: 600; color: var(--ink-2); }
 
 /* Tegels: zonder horizontaal scrollen vanaf 320 px (min(100%, 9rem)), meer kolommen op een tablet. */
 .tiles { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 12px; }
