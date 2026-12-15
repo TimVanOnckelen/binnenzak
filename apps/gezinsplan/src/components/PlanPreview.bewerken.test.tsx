@@ -3,9 +3,13 @@ import { act, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { FamilyPlan } from '../types'
 import { PlanPreview } from './PlanPreview'
+import { NoticeContext } from './useNotice'
 
 beforeAll(() => {
   ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+  // jsdom mist layout-API's die ProseMirror bij scrollIntoView gebruikt.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList
+  Range.prototype.getBoundingClientRect = () => new DOMRect()
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
 })
 
@@ -38,6 +42,7 @@ function mount(props: Partial<React.ComponentProps<typeof PlanPreview>> = {}) {
   function Harness() {
     const [plan, setPlan] = useState(base)
     return (
+      <NoticeContext.Provider value={{ notify: () => {}, dismiss: () => {}, close: () => {} }}>
       <PlanPreview
         plan={plan}
         pageSize="A4"
@@ -52,6 +57,7 @@ function mount(props: Partial<React.ComponentProps<typeof PlanPreview>> = {}) {
         }}
         {...props}
       />
+      </NoticeContext.Provider>
     )
   }
   act(() => root!.render(<Harness />))
@@ -186,5 +192,26 @@ describe('bewerken in de bubble (#132)', () => {
     await tick()
     expect(titleInput()).not.toBeNull()
     ce.remove()
+  })
+
+  it('Escape in de echte editor zet de focus terug op het veld en een tweede Escape sluit de kaart', async () => {
+    mount()
+    act(() => void card().click())
+    await tick()
+    const view = card().querySelector<HTMLElement>('.pv-point .rt-view')!
+    act(() => view.click())
+    await tick()
+    const ce = card().querySelector<HTMLElement>('[contenteditable="true"]')!
+    expect(ce).not.toBeNull()
+    ce.focus()
+    key(ce, 'Escape')
+    await tick()
+    expect(titleInput()).not.toBeNull()
+    expect(card().querySelector('[contenteditable="true"]')).toBeNull()
+    expect(document.activeElement).not.toBe(document.body)
+    expect(card().contains(document.activeElement)).toBe(true)
+    key(document.activeElement as HTMLElement, 'Escape')
+    await tick()
+    expect(titleInput()).toBeNull()
   })
 })
