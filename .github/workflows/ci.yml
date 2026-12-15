@@ -1,12 +1,14 @@
 name: CI
 
 # Controle bij elke PR en elke push naar main (#6).
-# - controle: lint, tests, privacy-guard op de bron en op de build (ADR-0001, architectuur §8.6).
+# - controle: lint, tests, privacy-guard op de bron en op de build (ADR-0001, architectuur §8.6),
+#   en de site-guard op de publieke website (ADR-0014, #110).
 # - audit: bekende kwetsbaarheden in dependencies (architectuur §8.4). Praat alleen met het
 #   npm-register, dat als uitzondering in docs/specs/leveranciers.md staat (ADR-0010).
-# - reproduceerbaar: twee builds uit dezelfde commit geven dezelfde bestanden (ADR-0009, ADR-0010).
+# - reproduceerbaar: twee builds uit dezelfde commit geven dezelfde bestanden, van de app en van de
+#   site (ADR-0009, ADR-0010).
 # - e2e: de app in Chrome met de echte security-headers; de CSP blokkeert niet-toegelaten
-#   domeinen en breekt export en afdrukken niet (#2).
+#   domeinen en breekt export en afdrukken niet (#2). Daarna de website met haar eigen headers (#110).
 #
 # Alle acties staan op een volledige commit-SHA: een tag kan verplaatst worden, een SHA niet.
 # Dependabot houdt de pins up-to-date (.github/dependabot.yml).
@@ -80,6 +82,12 @@ jobs:
       - name: Meta-CSP in de build (tweede laag naast de Edge Rules, #2)
         run: npm run headers:build
 
+      - name: Site-guard (bron, build en headers van binnenzak.be, #110)
+        # Geen JavaScript, formulieren, inline stijlen, opslag, analytics of externe bronnen in
+        # apps/site en apps/site/dist, en hosting/site-security-headers.json niet ruimer dan
+        # ADR-0014 (spec website §8). Na de build: de build is wat online gaat.
+        run: npm run guard:site
+
       - name: Bundel van de licentie-API (domeinen, eval, node-imports, #18)
         # `npm run build` bouwt ook services/license-api (lint en tests lopen al via de root).
         # De privacy-guard --dist kijkt alleen naar dist/ van de app; dit kijkt naar de bundel
@@ -140,10 +148,14 @@ jobs:
         # Bewijst alleen reproduceerbaarheid op dezelfde runner, niet tussen machines.
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          manifest() { (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum); }
+          # De app (dist/) en de publieke website (apps/site/dist/, #110).
+          manifest() {
+            (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
+            (cd apps/site/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  site/#')
+          }
           npm run build
           manifest > "$RUNNER_TEMP/build-1.sha256"
-          rm -rf dist
+          rm -rf dist apps/site/dist
           npm run build
           manifest > "$RUNNER_TEMP/build-2.sha256"
           if ! diff -u "$RUNNER_TEMP/build-1.sha256" "$RUNNER_TEMP/build-2.sha256"; then
@@ -178,3 +190,9 @@ jobs:
       - name: CSP en security-headers (Playwright, tegen vite preview)
         # Geen rapport of traces als artefact: die kunnen schermafdrukken van testplannen bevatten.
         run: npm run e2e
+
+      - name: Website binnenzak.be (Playwright, tegen vite preview met de site-headers, #110)
+        # E1 tot E7 uit spec website §12.2: geen consolefouten of CSP-schendingen, alleen verzoeken
+        # naar de eigen origin, axe in licht en donker, kopstructuur en sprongkoppeling, 360 en
+        # 320 px, niets opgeslagen, lettertype van de eigen origin. WebKit (E8) alleen lokaal.
+        run: npm run e2e:site

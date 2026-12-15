@@ -13,6 +13,7 @@
     "preview": "npm run preview -w @binnenzak/gezinsplan",
     "test": "vitest run",
     "e2e": "npm run e2e -w @binnenzak/gezinsplan",
+    "e2e:site": "npm run e2e -w @binnenzak/site",
     "guard": "node scripts/privacy-guard.mjs",
     "guard:dist": "node scripts/privacy-guard.mjs --dist",
     "guard:site": "node scripts/site-guard.mjs",
