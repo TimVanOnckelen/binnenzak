@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest'
+import yml from '../../../.github/workflows/deploy-license-api.yml?raw'
+import { parse } from 'yaml'
+
+// Spec licentie-API §8 en §10.7, naar het voorbeeld van apps/gezinsplan/src/deployWorkflow.test.ts:
+// het weghalen van de poort, de environment of de ancestor-check moet een rode test geven.
+
+const POORT = "vars.LICENTIE_API_LIVEGANG_KLAAR == 'ja'"
+const doc = parse(yml)
+
+describe('deploy-license-api.yml', () => {
+  it('deploy draait alleen op main en alleen als de poort open staat', () => {
+    const cond: string = doc.jobs.deploy.if
+    expect(cond).toContain("github.ref == 'refs/heads/main'")
+    expect(cond).toContain(POORT)
+    expect(cond).toContain('&&')
+    expect(cond).not.toContain('||')
+  })
+
+  it('de poort hangt van een exacte waarde af, niet van "iets ingevuld"', () => {
+    expect(yml).not.toMatch(/if:.*vars\.LICENTIE_API_LIVEGANG_KLAAR\s*(\)|$|&&)/m)
+    expect(yml).not.toContain("vars.LICENTIE_API_LIVEGANG_KLAAR != ''")
+  })
+
+  it('deploy gebruikt de environment license-api-production', () => {
+    expect(doc.jobs.deploy.environment).toBe('license-api-production')
+  })
+
+  it('een gesloten poort is zichtbaar in de run en raakt geen secrets', () => {
+    const job = doc.jobs['poort-livegang']
+    expect(job.if).toContain("vars.LICENTIE_API_LIVEGANG_KLAAR != 'ja'")
+    expect(JSON.stringify(job)).toContain('::warning::')
+    expect(JSON.stringify(job)).not.toContain('secrets.')
+  })
+
+  it('alleen de deploy-job heeft secrets, en alleen de deploysleutel', () => {
+    const secrets = [...yml.matchAll(/secrets\.([A-Z0-9_]+)/g)].map((m) => m[1])
+    expect(new Set(secrets)).toEqual(new Set(['BUNNY_LICENSE_API_DEPLOY_KEY']))
+    // CI krijgt nooit databasegegevens, de tekensleutel of de pepper (spec §8.2).
+    // Op de geparste workflow: het commentaar mag die namen wel noemen om uit te leggen waarom niet.
+    const zonderCommentaar = JSON.stringify(doc)
+    for (const forbidden of ['DATABASE', 'LICENSE_SIGNING_JWK', 'LOG_PEPPER']) expect(zonderCommentaar).not.toContain(forbidden)
+  })
+
+  it('alleen leesrechten voor GITHUB_TOKEN', () => {
+    expect(doc.permissions).toEqual({ contents: 'read' })
+  })
+
+  it('rollback: de invoer commit gaat via env naar kies-commit.sh met de ancestor-check, nooit rechtstreeks in een script', () => {
+    expect(doc.on.workflow_dispatch.inputs.commit.type).toBe('string')
+    const steps = doc.jobs.deploy.steps as { id?: string; run?: string; env?: Record<string, string> }[]
+    const doel = steps.find((s) => s.id === 'doel')!
+    expect(doel.env?.INVOER).toBe('${{ inputs.commit }}')
+    expect(doel.run).toContain('kies-commit.sh "${INVOER:-}" origin/main')
+    for (const s of steps) if (s.run) expect(s.run).not.toMatch(/\$\{\{\s*(inputs|github\.event)\./)
+  })
+
+  it('checkout zonder bewaarde credentials en met volledige geschiedenis (nodig voor de ancestor-check)', () => {
+    const checkout = doc.jobs.deploy.steps[0]
+    expect(checkout.with['persist-credentials']).toBe(false)
+    expect(checkout.with['fetch-depth']).toBe(0)
+  })
+
+  it('volgorde: controles en bundelcheck vóór de upload, smoketest erna, automatische rollback bij een fout', () => {
+    const names = (doc.jobs.deploy.steps as { name: string }[]).map((s) => s.name)
+    const at = (n: string) => names.findIndex((x) => x.startsWith(n))
+    for (const n of ['Audit', 'Lint', 'Tests', 'Privacy-guard', 'Bundel bouwen', 'Bundel controleren', 'Huidige live code bewaren']) {
+      expect(at(n), n).toBeGreaterThan(-1)
+      expect(at(n), n).toBeLessThan(at('Upload naar het Edge Script'))
+    }
+    expect(at('Smoketest')).toBeGreaterThan(at('Upload naar het Edge Script'))
+    const rollback = doc.jobs.deploy.steps[at('Automatische rollback')]
+    expect(rollback.if).toBe("failure() && steps.upload.outcome == 'success'")
+    expect(rollback.run).toContain('vorige.mjs')
+    expect(rollback.run).toMatch(/exit 1\s*$/)
+  })
+
+  it('alle acties staan op een volledige commit-SHA', () => {
+    const uses = [...yml.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1])
+    expect(uses.length).toBeGreaterThan(0)
+    for (const u of uses) expect(u).toMatch(/@[0-9a-f]{40}$/)
+  })
+
+  it('nooit twee deploys tegelijk', () => {
+    expect(doc.concurrency).toEqual({ group: 'deploy-license-api', 'cancel-in-progress': false })
+  })
+})

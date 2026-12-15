@@ -1,0 +1,181 @@
+name: Deploy licentie-API naar Bunny Edge Scripting
+
+# Deploy en rollback van de licentie-API (#18, spec docs/specs/licentie-api.md §8, B-23,
+# ADR-0005, ADR-0010). Uitleg, setup en sleutelbeheer: services/license-api/README.md.
+#
+# - Deploy: bij een push op main die de API raakt, of met workflow_dispatch zonder invoer.
+# - Rollback: workflow_dispatch met de invoer `commit` = de volledige SHA van een eerdere commit
+#   op main. Die commit wordt gebouwd en gedeployd, met dezelfde controles en smoketest. Een commit
+#   die geen voorouder van main is, stopt de workflow (scripts/kies-commit.sh).
+# - Automatische rollback: faalt de smoketest na de upload, dan zet de workflow meteen de code
+#   terug die vóór de upload live stond, en wordt hij rood.
+#
+# Een rollback raakt de database niet: migraties zijn alleen additief (spec §5.5), dus oudere code
+# werkt met het nieuwere schema. CI krijgt NOOIT de databasegegevens, LICENSE_SIGNING_JWK of
+# LOG_PEPPER: die staan alleen als secret in het Edge Script, manueel ingesteld (spec §8.2).
+#
+# Alle acties staan op een volledige commit-SHA, zoals in ci.yml en deploy.yml.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "services/license-api/**"
+      - "packages/license/**"
+      - "package-lock.json"
+      - ".github/workflows/deploy-license-api.yml"
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Rollback: volledige SHA (40 tekens) van een eerdere commit op main. Leeg = de huidige main."
+        required: false
+        default: ""
+        type: string
+
+# Alleen lezen: de upload gebruikt de deploysleutel van Bunny, niet GITHUB_TOKEN.
+permissions:
+  contents: read
+
+# Nooit twee deploys tegelijk: een automatische rollback mag geen nieuwere deploy overschrijven.
+concurrency:
+  group: deploy-license-api
+  cancel-in-progress: false
+
+env:
+  npm_config_engine_strict: "true"
+  LICENSE_API_URL: ${{ vars.LICENSE_API_URL || 'https://api.binnenzak.be' }}
+
+jobs:
+  deploy:
+    # Alleen main, en alleen als de poort voor de livegang open staat (spec §8.1). De PO zet de
+    # repo-variabele LICENTIE_API_LIVEGANG_KLAAR pas op exact 'ja' als Bunny schriftelijk
+    # geantwoord heeft op Q-03 vraag 1, 3 en 4 (Edge Scripting en Database in de EU/EER, logs) en
+    # het leveranciersregister dat toont (ADR-0010). Een exacte waarde en niet "ingevuld": een per
+    # vergissing aangemaakte lege of andere waarde opent de poort niet.
+    # Opgelet: bij workflow_dispatch leest GitHub dit bestand van de gekozen branch, en een branch
+    # kan deze regel weghalen. De afdwingbare grens is de environment license-api-production,
+    # beperkt tot main, met de deploysleutel als environment-secret (README, "Setup").
+    if: github.ref == 'refs/heads/main' && vars.LICENTIE_API_LIVEGANG_KLAAR == 'ja'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: license-api-production
+
+    steps:
+      - name: Checkout (volledige geschiedenis, voor de controle van de rollback)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Commit kiezen
+        id: doel
+        env:
+          # Via env, nooit ${{ }} in het script: zo kan de invoer geen shellcode worden.
+          INVOER: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          # Het uploadscript komt uit deze workflow-commit (main), niet uit de gekozen commit: wat
+          # met de deploysleutel werkt, is altijd de laatste gereviewde versie.
+          mkdir -p "$RUNNER_TEMP/deploy"
+          cp services/license-api/scripts/bunny-script.sh "$RUNNER_TEMP/deploy/"
+          sha="$(bash services/license-api/scripts/kies-commit.sh "${INVOER:-}" origin/main "$GITHUB_SHA")"
+          git checkout --quiet --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "## Deploy licentie-API: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Audit
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --audit-level=critical
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tests
+        run: npm test
+
+      - name: Privacy-guard (bron)
+        run: npm run guard
+
+      - name: Bundel bouwen
+        run: npm run build -w @binnenzak/license-api
+
+      - name: Bundel controleren (domeinen, eval, node-imports)
+        run: node services/license-api/scripts/controleer-bundel.mjs services/license-api/dist/license-api.mjs
+
+      - name: Huidige live code bewaren (voor de automatische rollback)
+        id: vorige
+        env:
+          BUNNY_DEPLOY_KEY: ${{ secrets.BUNNY_LICENSE_API_DEPLOY_KEY }}
+          SCRIPT_ID: ${{ vars.BUNNY_LICENSE_API_SCRIPT_ID }}
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/deploy/bunny-script.sh" ophalen "$RUNNER_TEMP/vorige.mjs"
+          if [[ -s "$RUNNER_TEMP/vorige.mjs" ]]; then echo "aanwezig=ja" >> "$GITHUB_OUTPUT"; else echo "aanwezig=nee" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Upload naar het Edge Script
+        id: upload
+        env:
+          BUNNY_DEPLOY_KEY: ${{ secrets.BUNNY_LICENSE_API_DEPLOY_KEY }}
+          SCRIPT_ID: ${{ vars.BUNNY_LICENSE_API_SCRIPT_ID }}
+        run: bash "$RUNNER_TEMP/deploy/bunny-script.sh" uploaden services/license-api/dist/license-api.mjs
+
+      - name: Smoketest
+        id: smoketest
+        run: |
+          set -euo pipefail
+          # Een paar pogingen: de nieuwe code moet over de randlocaties verspreid raken.
+          for poging in 1 2 3 4 5 6; do
+            if node services/license-api/scripts/smoketest.mjs "$LICENSE_API_URL"; then exit 0; fi
+            echo "poging $poging mislukt, opnieuw over 20 s"
+            sleep 20
+          done
+          exit 1
+
+      - name: Automatische rollback na een mislukte smoketest
+        if: failure() && steps.upload.outcome == 'success'
+        env:
+          BUNNY_DEPLOY_KEY: ${{ secrets.BUNNY_LICENSE_API_DEPLOY_KEY }}
+          SCRIPT_ID: ${{ vars.BUNNY_LICENSE_API_SCRIPT_ID }}
+          VORIGE_AANWEZIG: ${{ steps.vorige.outputs.aanwezig }}
+          DOEL_SHA: ${{ steps.doel.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$VORIGE_AANWEZIG" != "ja" ]]; then
+            echo "::error::Smoketest mislukt en er stond nog geen vorige code live: niets om terug te zetten. Zet het Edge Script manueel uit (README, Rollback)."
+            exit 1
+          fi
+          bash "$RUNNER_TEMP/deploy/bunny-script.sh" uploaden "$RUNNER_TEMP/vorige.mjs"
+          echo "::error::Smoketest mislukt: de vorige code staat terug live. Deze deploy is mislukt."
+          {
+            echo "## Automatische rollback"
+            echo
+            echo "De smoketest faalde na de upload van \`$DOEL_SHA\`; de code van vóór de upload staat terug live."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+  poort-livegang:
+    # Zichtbaar in de run waarom er niets online ging. Raakt geen secrets en geen Bunny.
+    if: github.ref == 'refs/heads/main' && vars.LICENTIE_API_LIVEGANG_KLAAR != 'ja'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Geen deploy, de poort voor de livegang is dicht
+        run: |
+          echo "::warning::Licentie-API niet gedeployd: LICENTIE_API_LIVEGANG_KLAAR staat niet op 'ja'. Eerst de antwoorden van Bunny op Q-03 vraag 1, 3 en 4 in docs/specs/leveranciers.md (spec licentie-API §8.1)."
+          {
+            echo "## Geen deploy van de licentie-API"
+            echo
+            echo "De poort voor de livegang is dicht (\`LICENTIE_API_LIVEGANG_KLAAR\` is niet \`ja\`)."
+            echo "Zie docs/specs/licentie-api.md §8.1 en services/license-api/README.md."
+          } >> "$GITHUB_STEP_SUMMARY"

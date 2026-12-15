@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +8,8 @@ import { parseJwks } from '@binnenzak/license'
 import { smoketest } from './smoketest.mjs'
 // @ts-expect-error .mjs zonder types; alleen in deze test
 import { main, maakSleutel } from './sleutel-maken.mjs'
+// @ts-expect-error .mjs zonder types; alleen in deze test
+import { controleerBundel } from './controleer-bundel.mjs'
 import { createSigner } from '../src/sign'
 import { createSigningKey, createTestEnv } from '../src/testkit'
 
@@ -85,5 +88,74 @@ describe('sleutel-maken.mjs', () => {
     writeFileSync(join(dir, 'bestaat'), 'oud')
     await expect(main(['bz-2027-03', join(dir, 'bestaat')], out)).rejects.toThrow()
     expect(readFileSync(join(dir, 'bestaat'), 'utf8')).toBe('oud')
+  })
+})
+
+describe('kies-commit.sh (rollback alleen naar een voorouder van main)', () => {
+  const script = new URL('./kies-commit.sh', import.meta.url).pathname
+
+  function repo() {
+    const dir = mkdtempSync(join(tmpdir(), 'kies-commit-'))
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' } }).trim()
+    git('init', '-q', '-b', 'main')
+    git('config', 'user.email', 'ci@voorbeeld.test')
+    git('config', 'user.name', 'ci')
+    git('config', 'commit.gpgsign', 'false')
+    git('commit', '-q', '--allow-empty', '-m', 'een')
+    const oud = git('rev-parse', 'HEAD')
+    git('commit', '-q', '--allow-empty', '-m', 'twee')
+    const main = git('rev-parse', 'HEAD')
+    git('checkout', '-q', '-b', 'zijtak', oud)
+    git('commit', '-q', '--allow-empty', '-m', 'niet op main')
+    const zijtak = git('rev-parse', 'HEAD')
+    git('checkout', '-q', 'main')
+    const run = (invoer: string) => {
+      try {
+        return { code: 0, out: execFileSync('bash', [script, invoer, 'main', main], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() }
+      } catch (e) {
+        return { code: (e as { status: number }).status, out: '' }
+      }
+    }
+    return { oud, main, zijtak, run }
+  }
+
+  it('lege invoer: de huidige commit', () => {
+    const r = repo()
+    expect(r.run('')).toEqual({ code: 0, out: r.main })
+  })
+
+  it('een voorouder van main: die commit', () => {
+    const r = repo()
+    expect(r.run(r.oud)).toEqual({ code: 0, out: r.oud })
+  })
+
+  it('een commit die geen voorouder van main is: stopt', () => {
+    const r = repo()
+    expect(r.run(r.zijtak).code).toBe(1)
+  })
+
+  it.each(['main', 'zijtak', 'HEAD~1', 'abc123', '$(touch /tmp/pwned)', '; echo x'])('invoer %j die geen volledige SHA is: stopt', (invoer) => {
+    const r = repo()
+    expect(r.run(invoer).code).toBe(1)
+  })
+
+  it('een volledige SHA in hoofdletters of een onbestaande SHA: stopt', () => {
+    const r = repo()
+    expect(r.run(r.oud.toUpperCase()).code).toBe(1)
+    expect(r.run('0'.repeat(40)).code).toBe(1)
+  })
+})
+
+describe('controleer-bundel.mjs', () => {
+  it('aanvaardt alleen de twee toegelaten domeinen', () => {
+    expect(controleerBundel('const a = "https://api.binnenzak.be"; fetch("https://login.microsoftonline.com/common/x")')).toEqual([])
+    expect(controleerBundel('fetch("https://telemetrie.example.com/x")')).toEqual(['domein telemetrie.example.com'])
+    expect(controleerBundel('import x from "https://esm.sh/@bunny.net/edgescript-sdk"')).toEqual(['domein esm.sh'])
+  })
+
+  it('weigert eval, new Function en node-imports', () => {
+    expect(controleerBundel('eval("1")')).toEqual(['eval of new Function'])
+    expect(controleerBundel('new Function("return 1")')).toEqual(['eval of new Function'])
+    expect(controleerBundel('import { DatabaseSync } from "node:sqlite"')).toEqual(['node-import of require'])
   })
 })
