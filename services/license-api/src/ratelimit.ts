@@ -1,0 +1,72 @@
+/*
+ * Rate limiting (#18, spec licentie-API §7.2, R1–R4).
+ *
+ * Twee lagen, zonder nieuwe leverancier:
+ * 1. vóór de tokenvalidatie, per isolate in het geheugen, per HMAC van het IP-adres. Zwak (elke
+ *    isolate telt apart), maar het beschermt de dure stappen (JWKS ophalen, RSA) tegen een
+ *    eenvoudige flood;
+ * 2. na de tokenvalidatie, in de database, per (tenant, oid), met vaste vensters van een uur.
+ *
+ * Privacy: het IP-adres wordt nooit bewaard, gelogd of in de database gezet; alleen een HMAC met
+ * LOG_PEPPER leeft kort in het geheugen van de isolate (R4). Ook de bucket in `rate_limits` is
+ * een HMAC: zo staat er geen tweede kopie van de oid in een tabel die niemand nodig heeft om te
+ * lezen.
+ */
+import { base64urlEncode } from '@binnenzak/license'
+import { ApiError } from './http'
+import type { Repository } from './db/repository'
+
+export const IP_LIMIT_PER_MINUTE = 30
+export const TOKEN_LIMIT_PER_HOUR = 20
+export const ADMIN_LIMIT_PER_HOUR = 300
+/** Begrenst het geheugen van de isolate: daarboven begint het tellen opnieuw. */
+const MAX_TRACKED_IPS = 10_000
+
+async function hmac(key: CryptoKey, text: string): Promise<string> {
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)))
+  return base64urlEncode(mac.slice(0, 16))
+}
+
+const tooMany = (retryAfter: number) => new ApiError(429, 'te-veel-verzoeken', { 'Retry-After': String(Math.max(1, Math.ceil(retryAfter))) })
+
+export interface IpLimiter {
+  /** Gooit 429 als dit IP te veel requests deed. `null`: IP onbekend, geen limiet (zie README). */
+  check(ip: string | null): Promise<void>
+}
+
+export function createIpLimiter(pepperKey: CryptoKey, now: () => number): IpLimiter {
+  const windows = new Map<string, { start: number; count: number }>()
+  return {
+    async check(ip) {
+      // Zonder IP geen gedeelde teller: anders kan één aanvaller iedereen buitensluiten
+      // (beschikbaarheid, spec §1 punt 4). De databaselimiet na de validatie blijft gelden.
+      if (ip === null || ip === '') return
+      const key = await hmac(pepperKey, `ip:${ip}`)
+      const minute = Math.floor(now() / 60_000) * 60
+      const entry = windows.get(key)
+      if (!entry || entry.start !== minute) {
+        if (windows.size >= MAX_TRACKED_IPS) windows.clear()
+        windows.set(key, { start: minute, count: 1 })
+        return
+      }
+      entry.count++
+      if (entry.count > IP_LIMIT_PER_MINUTE) throw tooMany(minute + 60 - now() / 1000)
+    },
+  }
+}
+
+/** Laag 2: per (tenant, oid) in de database. `kind` scheidt het token-endpoint van beheer. */
+export async function checkUserLimit(
+  repo: Repository,
+  pepperKey: CryptoKey,
+  kind: 'token' | 'admin',
+  tenantId: string,
+  oid: string,
+  nowSec: number,
+): Promise<void> {
+  const limit = kind === 'token' ? TOKEN_LIMIT_PER_HOUR : ADMIN_LIMIT_PER_HOUR
+  const windowStart = Math.floor(nowSec / 3600) * 3600
+  const bucket = `${kind}:${await hmac(pepperKey, `rl:${tenantId}:${oid}`)}`
+  const count = await repo.hitRateLimit(bucket, windowStart)
+  if (count > limit) throw tooMany(windowStart + 3600 - nowSec)
+}
