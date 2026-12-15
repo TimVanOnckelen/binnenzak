@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { isCryptoError, type CryptoErrorCode } from '@binnenzak/core'
 import { cryptoErrorText } from '../format/gezinsplan'
-import { recordErrorCode } from '../diagnose'
+import { logErrorCode } from '../diagnose'
 import {
   textUnlockBusy,
   textUnlockButton,
@@ -48,8 +48,7 @@ export function UnlockScreen({ onUnlock, onStartOver }: UnlockScreenProps) {
         setBusy(false)
         // Alleen de code loggen, nooit iets van de passkey (ADR-0001).
         const code = isCryptoError(e) ? e.code : 'onbekend'
-        recordErrorCode(code)
-        console.error('Ontgrendelen mislukt:', code)
+        logErrorCode('Ontgrendelen mislukt', code)
         setError(isCryptoError(e) ? e.code : 'onbekend')
         requestAnimationFrame(() => button.current?.focus())
       },

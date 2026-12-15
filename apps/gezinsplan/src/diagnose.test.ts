@@ -1,11 +1,16 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { errorName, reportError } from './format/storageMigration'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { vi } from 'vitest'
+import { CRYPTO_ERROR_CODES } from '@binnenzak/core'
+import { errorName } from './format/storageMigration'
 import {
   MAX_ERROR_CODES,
   MAX_REPORT_BYTES,
   buildDiagnose,
   clearRecordedErrors,
+  KNOWN_ERROR_CODES,
   describeBrowser,
+  logError,
+  logErrorCode,
   recentErrors,
   recordErrorCode,
   safeCode,
@@ -27,7 +32,11 @@ const base = (extra: Partial<DiagnoseInput> = {}): DiagnoseInput => ({
   ...extra,
 })
 
-beforeEach(() => clearRecordedErrors())
+beforeEach(() => {
+  clearRecordedErrors()
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => vi.restoreAllMocks())
 
 describe('diagnoserapport (#30, B-16)', () => {
   it('bevat de verwachte technische velden', () => {
@@ -46,8 +55,8 @@ describe('diagnoserapport (#30, B-16)', () => {
   it('bevat geen inhoud, namen of e-mailadressen, ook niet als die in een fout zaten', () => {
     // Een fout met inhoud in naam en boodschap: alleen een code mag door.
     const gemeen = Object.assign(new Error('Jan Peeters, jan@voorbeeld.be, Sofie'), { name: 'Sofie Janssens' })
-    reportError(gemeen)
-    reportError(Object.assign(new Error('x'), { name: 'QuotaExceededError' }))
+    logError('Test', gemeen)
+    logError('Test', Object.assign(new Error('x'), { name: 'QuotaExceededError' }))
     recordErrorCode('plan: Mira heeft angst')
     recordErrorCode('mira@voorbeeld.be')
     const r = buildDiagnose(base({ errors: recentErrors() }))
@@ -58,13 +67,13 @@ describe('diagnoserapport (#30, B-16)', () => {
     expect(r).toContain('onbekend')
   })
 
-  it('errorName is puur en reportError legt een fout precies één keer vast', () => {
+  it('errorName is puur en logError legt een fout precies één keer vast', () => {
     clearRecordedErrors()
     const fout = Object.assign(new Error('x'), { name: 'QuotaExceededError' })
     errorName(fout)
     errorName(fout)
     expect(recentErrors()).toHaveLength(0)
-    reportError(fout)
+    logError('Test', fout)
     expect(recentErrors()).toHaveLength(1)
   })
 
@@ -74,14 +83,27 @@ describe('diagnoserapport (#30, B-16)', () => {
     expect(buildDiagnose(base({ build: 'abcdef12' }))).toContain('build abcdef12')
   })
 
-  it('bevat geen veldnamen uit het plan', () => {
-    const r = buildDiagnose(base({ errors: [{ code: 'title', at: '2026-12-15T10:00:00Z' }] }))
-    // Een code die toevallig een veldnaam is, is nog altijd een code; maar de rapportkoppen
-    // zelf bevatten geen planvelden.
-    const koppen = r.split('\n').filter((l) => !l.startsWith('  '))
-    for (const veld of ['titel', 'naam', 'notities', 'opmerking', 'bubble', 'kind', 'cliënt']) {
-      expect(koppen.join('\n').toLowerCase()).not.toContain(veld)
-    }
+  it('aanvaardt alleen codes uit de allowlist; al het andere wordt `onbekend`', () => {
+    for (const waarde of ['title', 'Noor Peeters', 'noor@example.be', 'willekeurig-iets', 'content', 'QuotaExceededError ', '']) recordErrorCode(waarde)
+    recordErrorCode('klembord-mislukt')
+    recordErrorCode('QuotaExceededError')
+    const codes = recentErrors().map((e) => e.code)
+    expect(codes.slice(0, 7)).toEqual(Array(7).fill('onbekend'))
+    expect(codes.slice(-2)).toEqual(['klembord-mislukt', 'QuotaExceededError'])
+    const r = buildDiagnose(base({ errors: [{ code: 'title', at: '2026-12-15T10:00:00Z' }, { code: 'Noor Peeters', at: '2026-12-15T10:00:00Z' }, { code: 'noor@example.be', at: '2026-12-15T10:00:00Z' }] }))
+    expect(r.match(/Z onbekend$/gm)).toHaveLength(3)
+    for (const verboden of ['title', 'Noor', 'Peeters', 'example']) expect(r).not.toContain(verboden)
+    for (const code of [...CRYPTO_ERROR_CODES, 'klembord-mislukt', 'QuotaExceededError']) expect(safeCode(code)).toBe(code)
+    for (const code of KNOWN_ERROR_CODES) expect(safeCode(code)).toBe(code)
+  })
+
+  it('logError logt alleen context en code, nooit message, stack of het Error-object', () => {
+    const fout = Object.assign(new Error('Noor Peeters noor@example.be'), { name: 'Noor Peeters', code: 'title' })
+    const log = vi.mocked(console.error)
+    expect(logError('Bewaren mislukt', fout)).toBe('onbekend')
+    expect(logErrorCode('Passkey mislukt', 'sleutel-kwijt')).toBe('sleutel-kwijt')
+    expect(log.mock.calls).toEqual([['Bewaren mislukt:', 'onbekend'], ['Passkey mislukt:', 'sleutel-kwijt']])
+    expect(recentErrors().map((e) => e.code)).toEqual(['onbekend', 'sleutel-kwijt'])
   })
 
   it('bewaart hooguit de laatste 20 foutcodes, met tijdstip', () => {
@@ -104,7 +126,7 @@ describe('diagnoserapport (#30, B-16)', () => {
   it('maakt van alles wat niet op een code lijkt `onbekend`', () => {
     expect(safeCode('QuotaExceededError')).toBe('QuotaExceededError')
     expect(safeCode('sleutel-kwijt')).toBe('sleutel-kwijt')
-    expect(safeCode('met spatie')).toBe('onbekend')
+    expect(safeCode('Nieuwe-Fout')).toBe('onbekend')
     expect(safeCode(42)).toBe('onbekend')
   })
 

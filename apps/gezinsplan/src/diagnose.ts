@@ -5,8 +5,10 @@
  * bevat uitsluitend technische velden met een vaste vorm: de appversie, de build-hash, een grove
  * browser en OS, de connector, de licentiestate, de toestelmodus, de laatste 20 foutcodes en wat
  * de browser ondersteunt. Nooit titels, namen, bestandsnamen, e-mailadressen of foutteksten:
- * een fout wordt vervangen door een code, en een code die niet op een code lijkt door `onbekend`.
+ * een fout wordt vervangen door een code, en een code die niet in de allowlist staat door `onbekend`.
  */
+
+import { CRYPTO_ERROR_CODES, isCryptoError, isFormatError, type FormatErrorCode } from '@binnenzak/core'
 
 declare const __BINNENZAK_VERSION__: string | undefined
 declare const __BINNENZAK_BUILD__: string | undefined
@@ -20,10 +22,57 @@ export interface ErrorEntry {
   at: string
 }
 
-const SAFE_CODE = /^[A-Za-z][A-Za-z0-9-]{0,63}$/
+/**
+ * De enige foutcodes die in het rapport mogen komen (vaste allowlist). Alles daarbuiten, dus ook
+ * vrije tekst, veldnamen en waarden, wordt `onbekend`.
+ */
+const FORMAT_CODES: Record<FormatErrorCode, true> = {
+  'te-groot': true,
+  'geen-json': true,
+  'geen-envelop': true,
+  'nieuwere-envelop': true,
+  'andere-app': true,
+  versleuteld: true,
+  ongeldig: true,
+  'nieuwere-payload': true,
+}
+const OTHER_CODES = [
+  // Eigen codes van de app.
+  'klembord-mislukt',
+  'onbekend',
+  // Namen van opslagfouten (IndexedDB, localStorage, File System Access) en connectorfouten.
+  'QuotaExceededError',
+  'SecurityError',
+  'InvalidStateError',
+  'NotFoundError',
+  'NotAllowedError',
+  'NotSupportedError',
+  'AbortError',
+  'DataError',
+  'DataCloneError',
+  'ConstraintError',
+  'TransactionInactiveError',
+  'ReadOnlyError',
+  'VersionError',
+  'UnknownError',
+  'ConflictError',
+  'PermissionError',
+  'TypeError',
+  'RangeError',
+  'Error',
+]
+export const KNOWN_ERROR_CODES: ReadonlySet<string> = new Set<string>([
+  ...CRYPTO_ERROR_CODES,
+  ...Object.keys(FORMAT_CODES),
+  ...OTHER_CODES,
+])
 
-/** Een foutcode die er als een code uitziet; alles anders (vrije tekst, namen) wordt `onbekend`. */
-export const safeCode = (code: unknown): string => (typeof code === 'string' && SAFE_CODE.test(code) ? code : 'onbekend')
+/** Vaste licentietermen (packages/license: LicenseState en LicenseReason). */
+const LICENSE_TERMS: ReadonlySet<string> = new Set(['active', 'grace', 'readonly', 'geen-token', 'app-niet-in-licentie', 'verlopen'])
+const licenseTerm = (v: unknown): string => (typeof v === 'string' && LICENSE_TERMS.has(v) ? v : 'onbekend')
+
+/** Een bekende foutcode uit de allowlist; alles anders (vrije tekst, namen, veldnamen) wordt `onbekend`. */
+export const safeCode = (code: unknown): string => (typeof code === 'string' && KNOWN_ERROR_CODES.has(code) ? code : 'onbekend')
 
 const errors: ErrorEntry[] = []
 
@@ -32,6 +81,30 @@ export function recordErrorCode(code: unknown, now: Date = new Date()): void {
   errors.push({ code: safeCode(code), at: now.toISOString().slice(0, 19) + 'Z' })
   if (errors.length > MAX_ERROR_CODES) errors.splice(0, errors.length - MAX_ERROR_CODES)
 }
+
+/** Naam van een fout, zonder boodschap of stack: DOMException is niet overal een Error-subklasse. */
+export const errorName = (error: unknown): string => {
+  if (isFormatError(error) || isCryptoError(error)) return error.code
+  const name = (error as { name?: unknown } | null)?.name
+  // Zelfde letters-allowlist als toConnectorError: een eigen `name` kan in theorie inhoud bevatten (ADR-0001).
+  // Voor het rapport filtert `safeCode` daarna nog eens op de vaste lijst.
+  return typeof name === 'string' && /^[A-Za-z]{1,64}$/.test(name) ? name : 'onbekende fout'
+}
+
+/**
+ * Dé plek waar de app een fout logt: onthoudt de code voor het diagnoserapport en schrijft alleen
+ * context en code naar de console, nooit de message, de stack of het Error-object (ADR-0001, B-16).
+ * Geeft de code terug. `context` is een vaste tekst van de aanroeper, nooit data.
+ */
+export function logErrorCode(context: string, code: unknown): string {
+  const safe = safeCode(code)
+  recordErrorCode(safe)
+  console.error(`${context}:`, safe)
+  return safe
+}
+
+/** Logt een fout als code, zie `logErrorCode`. */
+export const logError = (context: string, error: unknown): string => logErrorCode(context, errorName(error))
 
 export const recentErrors = (): ErrorEntry[] => errors.slice()
 /** Voor tests. */
@@ -88,7 +161,7 @@ export function buildDiagnose(i: DiagnoseInput): string {
   const lic =
     i.license.kind === 'gratis'
       ? 'gratis'
-      : `organisatie, ${safeCode(i.license.state)}${i.license.reason ? ` (${safeCode(i.license.reason)})` : ''}`
+      : `organisatie, ${licenseTerm(i.license.state)}${i.license.reason ? ` (${licenseTerm(i.license.reason)})` : ''}`
   const errs = i.errors.slice(-MAX_ERROR_CODES)
   const lines = [
     'Gezinsplan diagnose (zonder inhoud)',
