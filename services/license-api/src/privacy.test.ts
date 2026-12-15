@@ -57,6 +57,18 @@ describe('geen namen of e-mailadressen (P1)', () => {
     for (const { v } of ids) if (v !== null) expect([OID_1, OID_2, OID_ADMIN]).toContain(v)
   })
 
+  it('geen tijdstip van aanmelding: seat-bezet in audit_log alleen op de dag (spec §5.2, #96)', async () => {
+    const { env } = await fullFlow()
+    const rows = env.driver.raw.prepare('SELECT action, at FROM audit_log').all() as { action: string; at: string }[]
+    const bezet = rows.filter((r) => r.action === 'seat-bezet')
+    expect(bezet.length).toBeGreaterThan(0)
+    // T0 is 10:00 UTC: het uur van de aanmelding mag nergens staan.
+    for (const r of bezet) expect(r.at).toMatch(/^\d{4}-\d{2}-\d{2}T00:00:00Z$/)
+    // De seats-tabel heeft alleen datums, geen tijdstippen.
+    const seats = env.driver.raw.prepare('SELECT assigned_on, last_active_on, released_on FROM seats').all() as Record<string, string | null>[]
+    for (const s of seats) for (const v of Object.values(s)) if (v !== null) expect(v).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
   it('de API-antwoorden bevatten geen naam of e-mailadres', async () => {
     const { responses } = await fullFlow()
     const text = responses.join('\n')

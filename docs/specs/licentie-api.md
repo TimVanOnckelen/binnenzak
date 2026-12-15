@@ -59,7 +59,7 @@ De client stuurt `Authorization: Bearer <access token voor onze API>`. Dat is ee
 
 1. Schema `Bearer`, token alleen `[A-Za-z0-9_.-]`, precies drie delen, hoogstens 8 KB.
 2. Header als JSON: `alg` exact `RS256`, `kid` aanwezig (`^[A-Za-z0-9_-]{1,128}$`). Toegelaten headervelden: `typ`, `alg`, `kid`, `x5t`. **Elk ander veld weigeren**, in het bijzonder `jku`, `jwk`, `x5u`, `x5c`, `crit` en `nonce` (een Graph-token heeft een `nonce` in de header en kan door ons niet gevalideerd worden; het wordt geweigerd en niet gelogd).
-3. Sleutel opzoeken op `kid` in de JWKS van Microsoft: `https://login.microsoftonline.com/common/discovery/v2.0/keys` (een toegestaan domein, CLAUDE.md). Alleen sleutels met `kty: "RSA"` en `use: "sig"` (of zonder `use`). Cache in het geheugen van de isolate: 24 uur. Onbekende `kid`: één keer opnieuw ophalen, hoogstens één keer per 5 minuten per isolate. Lukt het ophalen niet en is er geen cache: `503 tijdelijk-niet-beschikbaar`.
+3. Sleutel opzoeken op `kid` in de JWKS van Microsoft: `https://login.microsoftonline.com/common/discovery/v2.0/keys` (een toegestaan domein, CLAUDE.md). Alleen sleutels met `kty: "RSA"` en `use: "sig"` (of zonder `use`). Cache in het geheugen van de isolate: 24 uur. Onbekende `kid`: één keer opnieuw ophalen, hoogstens één keer per 5 minuten per isolate. Lukt het ophalen niet en is er geen cache: `503 tijdelijk-niet-beschikbaar`. Bij een lege cache hoogstens één poging per 10 s. Gelijktijdige requests **delen** de lopende fetch (één promise per isolate): ze wachten erop in plaats van een `503` te krijgen, en starten zelf geen fetch (#96).
 4. Handtekening controleren met WebCrypto: `importKey('jwk', …, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' })` en `verify`. Sleutels korter dan 2048 bits weigeren.
 5. **Pas daarna** de payload als JSON parsen (gewoon object, geen `__proto__` kopiëren) en controleren:
 
@@ -67,6 +67,7 @@ De client stuurt `Authorization: Bearer <access token voor onze API>`. Dat is ee
 |---|---|
 | `ver` | Exact `"2.0"` |
 | `aud` | Exact de client-ID van onze app-registratie (configuratie `ENTRA_AUDIENCE`). Een string, geen array. **Elke andere audience weigeren**, ook `https://graph.microsoft.com` en `00000003-0000-0000-c000-000000000000` |
+| `azp` | Exact dezelfde client-ID als `aud` (`ENTRA_AUDIENCE`), als string: de SPA en de API delen één app-registratie (architectuur §6.2). Ontbreekt `azp`, of is het een andere app, een array of geen string: weigeren (E20). Waarom: `aud` zegt alleen voor wie het token bestemd is; zonder deze regel kan elke andere app met toestemming voor `license.read` (bv. via consent-phishing) seats en de audit lezen. Geen terugval op `appid` (een v1-claim). Krijgt de SPA ooit een eigen registratie, dan komt er een aparte configuratiewaarde (#96) |
 | `tid` | GUID (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, kleine letters) |
 | `iss` | Exact `https://login.microsoftonline.com/<tid>/v2.0`, met de `tid` uit hetzelfde token. Geen ander formaat (geen v1 `sts.windows.net`) |
 | `oid` | GUID. Wordt de pseudonieme gebruikers-ID (`sub` in onze token en `user_id` in `seats`) |
@@ -109,7 +110,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
      - nu < `E`: `exp` = min(nu + 7 d, `E`), `graceUntil` = `exp` + 14 d, maar nooit later dan `G`;
      - `E` ≤ nu < `G`: `exp` = `E`, `graceUntil` = `G` (de token start meteen in gratie, spec licentietoken §4.4);
      - nu ≥ `G`, of `status` = `opgezegd` en nu ≥ `E`: `403 licentie-verlopen`. Er wordt dan **geen** seat bezet of bijgewerkt.
-  4. **Seat:** `INSERT … ON CONFLICT (tenant_id, user_id) DO UPDATE SET last_active_on = vandaag, released_on = NULL`. Was er geen rij, of stond `released_on` ingevuld: een auditregel `seat-bezet`. Een gewone verlenging schrijft **geen** auditregel (geen gebruikspatronen bijhouden, ADR-0005 alternatief A).
+  4. **Seat:** `INSERT … ON CONFLICT (tenant_id, user_id) DO UPDATE SET last_active_on = vandaag, released_on = NULL`. Was er geen rij, of stond `released_on` ingevuld: een auditregel `seat-bezet`, met als `at` alleen de dag (`<vandaag>T00:00:00Z`, §5.2). Een gewone verlenging schrijft **geen** auditregel (geen gebruikspatronen bijhouden, ADR-0005 alternatief A).
   5. **Geen blokkering op aantal seats** (B-11, ADR-0005 punt 5). Tellen en melden is #20.
   6. Token tekenen volgens spec licentietoken §2 en §4.4: header `{ "alg": "ES256", "typ": "JWT", "kid": <actieve kid> }`, claims `iss`, `sub` (= `oid`), `tid` (= Entra-`tid`), `apps`, `tier`, `deviceMode`, `features`, `iat`, `exp`, `graceUntil`. Niets anders.
 - **Antwoord `200`:** exact `{ "token": "<jwt>" }` (spec licentietoken §6).
@@ -197,7 +198,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
 }
 ```
 
-- Nieuwste eerst. `at` afgerond op de minuut.
+- Nieuwste eerst. `at`: voor `seat-bezet` alleen de dag (`T00:00:00Z`, §5.2); voor de andere acties afgerond op de minuut.
 
 ## 5. Datamodel
 
@@ -243,7 +244,7 @@ CREATE INDEX seats_last_active ON seats (last_active_on);
 CREATE TABLE audit_log (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id        TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  at               TEXT NOT NULL,                      -- ISO 8601, op de minuut
+  at               TEXT NOT NULL,                      -- ISO 8601; seat-bezet: alleen de dag (T00:00:00Z), andere acties: op de minuut
   actor_user_id    TEXT,                               -- oid of NULL (systeem)
   action           TEXT NOT NULL CHECK (action IN ('seat-bezet', 'seat-vrijgegeven', 'seat-verwijderd')),
   seat_id          TEXT,
@@ -269,7 +270,8 @@ Elke `user_id`, `actor_user_id` en `subject_user_id` moet in de code door dezelf
 ### 5.2 Wat er bewust niet in staat
 
 - **Geen naam van de organisatie, geen facturatieadres, btw-nummer of contactpersoon.** Architectuur §7.5 noemt die wel. Ze zijn nodig voor facturatie, niet voor licenties, en horen in de boekhouding (leverancier "Facturatie en mail" in het register, nog te kiezen). Zo bevat deze database **geen enkele naam**, wat de test in §10 eenvoudig en hard maakt. De koppeling gebeurt via `invoice_ref`.
-- Geen IP-adressen, user-agents, tijdstippen van aanmelding (alleen de dag), tokens of claims buiten `tid` en `oid`.
+- Geen IP-adressen, user-agents, tijdstippen van aanmelding (alleen de dag), tokens of claims buiten `tid` en `oid`. Concreet: `seat-bezet` (een aanmelding) staat in `audit_log` met `at` = `<dag>T00:00:00Z`; andere acties (`seat-vrijgegeven` door een beheerder, `seat-verwijderd` door het systeem) zijn geen aanmelding en staan op de minuut (#96).
+- **Restrisico (bewust, #96):** `GET /v1/audit` sorteert op de oplopende `id`. Een `seat-bezet`-regel staat daardoor tussen de `seat-vrijgegeven`-regels van dezelfde dag, en die staan op de minuut. Een beheerder van de klant kan zo de volgorde en een ruw tijdvenster van eerste aanmeldingen afleiden. Opvolging: sorteren binnen een dag op (`at`, `id`), of de regels van een dag samen teruggeven (#20).
 - Geen tabel `admins` (§3.3).
 
 ### 5.3 Bewaartermijnen
@@ -330,7 +332,7 @@ Tellen gebeurt bij het lezen. Er is geen achtergrondtaak die seats "vrijzet".
 ### 7.2 Rate limiting
 
 Twee lagen, zonder nieuwe leverancier:
-1. **Vóór de tokenvalidatie,** per isolate in het geheugen: hoogstens 30 requests per minuut per sleutel = HMAC(IP, `LOG_PEPPER`), nooit bewaard of gelogd. Dat is zwak (elke isolate telt apart), maar beschermt de dure stappen (JWKS ophalen, RSA-verificatie) tegen een eenvoudige flood.
+1. **Vóór de tokenvalidatie,** per isolate in het geheugen: hoogstens 30 requests per minuut per sleutel = HMAC(IP, `LOG_PEPPER`), nooit bewaard of gelogd. Dat is zwak (elke isolate telt apart), maar beschermt de dure stappen (JWKS ophalen, RSA-verificatie) tegen een eenvoudige flood. Hoogstens 10.000 tellers per isolate; daarboven verdwijnt de minst recent gebruikte teller (LRU), nooit alle tellers tegelijk (#96). Restrisico: meer dan 10.000 IP's per minuut kunnen tellers verdringen; laag 2 blijft gelden.
 2. **Na de tokenvalidatie,** in `rate_limits`: `POST /v1/token` hoogstens **20 per uur per (tenant, oid)**, de beheer-endpoints samen hoogstens **300 per uur per (tenant, oid)**. Vaste vensters van een uur. De bucket is `token:` of `admin:` gevolgd door een HMAC van (tenant, oid) met `LOG_PEPPER`, zodat deze tabel geen tweede leesbare kopie van de `oid` bevat.
 
 Uitwerking (#18): het IP komt uit de header die Bunny aan de rand zet (`CDN-ClientIP`, te bevestigen bij Bunny), nooit uit `X-Forwarded-For`. Zonder IP geldt laag 1 niet: een gedeelde teller zou één aanvaller toelaten iedereen buiten te sluiten.
@@ -358,6 +360,7 @@ Bunny Shield (WAF, rate limiting aan de rand) is een alternatief, maar is een an
 
 De workflow `.github/workflows/deploy-license-api.yml` deployt alleen als:
 - de ref `refs/heads/main` is (en de environment `license-api-production` is beperkt tot `main`, zoals bij de app);
+  - vóór elke stap die de deploysleutel ziet, controleert de workflow via de GitHub-API (`GITHUB_TOKEN`, `actions: read`) dat die environment exact één branch-policy heeft: de branch `main` (geen patroon, geen tag, niet "alle beschermde branches"); anders stopt hij (`scripts/controleer-environment.mjs`, #96). Dat is een tripwire tegen een verkeerde instelling, geen grens: de job heeft de environment dan al, en een branch kan de stap via `workflow_dispatch` weghalen. De grens is de environmentregel zelf. Of de deploysleutel een environment-secret is (en geen repo-secret), kan `GITHUB_TOKEN` niet lezen: dat blijft een manuele controle;
 - de repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` exact `ja` is. De PO zet die pas als Bunny schriftelijk en positief geantwoord heeft op **alle** vragen van Q-03: 1 (entiteiten en toegang buiten de EU/EER), 2 (controlerende aandeelhouder buiten de EU/EER), 3 (Edge Scripting en Database in de EU/EER), 4 (logs) en 5 (subverwerkers), en het register voor Bunny **E1 tot en met E5** als ✅ toont, inclusief een contract en verwerkersovereenkomst onder EU-recht (E5). De API verwerkt licentiegegevens (tenant-ID's, pseudonieme `oid`'s), dus een uitzondering kan niet (ADR-0010 regel 3) en de volledige toets geldt (ADR-0010 regel 1 en 2).
 
 Tot dan draaien de tests en de build in `ci.yml`, maar gaat er niets naar Bunny.
@@ -365,7 +368,7 @@ Tot dan draaien de tests en de build in `ci.yml`, maar gaat er niets naar Bunny.
 ### 8.2 Deploy en rollback
 
 - **Deploy** (push op `main` met wijzigingen in `services/license-api/**` of `packages/license/**`, of `workflow_dispatch`): `npm ci`, lint, tests, privacy-guard, build van één ESM-bundel (`vite build --ssr`, geen nieuwe dependency), upload van de bundel naar het Edge Script, en de smoketest (§8.3). Faalt de smoketest, dan deployt de workflow meteen de vorige gedeployde commit opnieuw (automatische rollback) en faalt hij rood.
-- **Rollback** (`workflow_dispatch` met input `commit`): de commit moet een **strikte** voorouder van `origin/main` zijn (`git merge-base --is-ancestor`, en niet de huidige `main` zelf), anders stopt de workflow. Hij bouwt en deployt die commit, met dezelfde smoketest. `npm audit` blokkeert een rollback op de productie-dependencies (`--omit=dev --audit-level=high`, zoals een gewone deploy) en op elke malware-advisory, ook in een dev-dependency (`scripts/audit-rollback.mjs`). Alleen een gewone critical in een dev-dependency geeft bij een rollback een waarschuwing in plaats van een stop: de audit gebruikt de advisory-database van vandaag, en zo'n advisory mag de rollback bij een incident niet tegenhouden. Er is geen garantie dat de gekozen commit vroeger door de deploy-audit liep (het `paths`-filter, of een commit van vóór de livegangpoort), dus de rollback-audit steunt daar niet op.
+- **Rollback** (`workflow_dispatch` met input `commit`): de commit moet een **strikte** voorouder van `origin/main` zijn (`git merge-base --is-ancestor`, en niet de huidige `main` zelf), anders stopt de workflow. Daarnaast moet de commit **ooit geslaagd gedeployd** zijn: er moet een deployment-record bestaan (GitHub Deployments, environment `license-api-production`, task `license-api-upload`, ref `main`, `payload.commit` = die commit) met minstens één status `success` (`scripts/controleer-rollback-doel.mjs`, #96). Dat record maakt de workflow zelf bij elke deploy, met de echt gedeployde commit (niet `github.sha`, want de automatische deployment van de environment-job draagt altijd de HEAD van `main`), en zet het pas na de smoketest op `success`; bij een fout op `failure`. Ref `main` en niet de SHA: de environment is beperkt tot de branch `main`, en een SHA als ref valt niet onder die regel (kans op een 422 die elke deploy blokkeert). Het veld `sha` van het record is daarom de HEAD van `main`, en alleen `payload.commit` telt. Vóór de livegang gaat de job `record-test` (workflow_dispatch met `recordtest`) dat na zonder deploy en zonder secrets; het manueel bootstrappen van een record staat in de README van de API. Zolang er niets gedeployd is, is er dus geen rollback mogelijk. Een vals record kan alleen wie schrijfrechten op de repo heeft, en opent dan nog alleen een strikte voorouder van `main`: defense-in-depth, geen grens. Hij bouwt en deployt die commit, met dezelfde smoketest. `npm audit` blokkeert een rollback op de productie-dependencies (`--omit=dev --audit-level=high`, zoals een gewone deploy) en op elke malware-advisory, ook in een dev-dependency (`scripts/audit-rollback.mjs`). Alleen een gewone critical in een dev-dependency geeft bij een rollback een waarschuwing in plaats van een stop: de audit gebruikt de advisory-database van vandaag, en zo'n advisory mag de rollback bij een incident niet tegenhouden. Er is geen garantie dat de gekozen commit vroeger door de deploy-audit liep (het `paths`-filter, of een commit van vóór de livegangpoort), dus de rollback-audit steunt daar niet op.
 - Omdat migraties alleen additief zijn (§5.5), werkt oudere code met het nieuwere schema. Een rollback raakt de database niet.
 - **Secrets in CI:** alleen wat nodig is om de code te uploaden (een deploysleutel voor het script als Bunny die heeft, open vraag 4). **Nooit** de databasegegevens, nooit `LICENSE_SIGNING_JWK`, nooit `LOG_PEPPER`. Die staan alleen als secret in het Edge Script, manueel ingesteld.
 - Werkt de deploysleutel alleen als account-API-sleutel van Bunny, dan is dat een wijziging van de uitzondering voor GitHub in het register ("de deploy-secrets zijn beperkt tot de upload") en beslist een mens (open vraag 4).
@@ -438,6 +441,7 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 | E17 | JWKS van Microsoft niet bereikbaar, lege cache | 503 |
 | E18 | `oid` of `tid` geen GUID (bv. een e-mailadres) | 401 |
 | E19 | RSA-sleutel van 1024 bits in de JWKS | 401 |
+| E20 | `azp` ontbreekt, is een andere client-ID (consent-phishing), een array of geen string; of alleen `appid` met onze client-ID | 401, niets geschreven |
 
 ### 10.3 Geen namen of e-mailadressen (acceptatiecriterium "database")
 
@@ -467,7 +471,7 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 
 | # | Situatie | Verwacht |
 |---|---|---|
-| T1 | Eerste aanmelding | seat met `assigned_on` = `last_active_on` = vandaag, auditregel `seat-bezet` |
+| T1 | Eerste aanmelding | seat met `assigned_on` = `last_active_on` = vandaag, auditregel `seat-bezet` met `at` = vandaag `T00:00:00Z` (geen uur of minuut) |
 | T2 | Tweede aanmelding dezelfde dag of later | `last_active_on` bijgewerkt, **geen** nieuwe auditregel |
 | T3 | Aanmelding na vrijgeven | `released_on` = NULL, auditregel `seat-bezet` |
 | T4 | Statussen op dag 30 en 31 na `last_active_on` | `actief`, dan `inactief` |
@@ -497,6 +501,8 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 
 - De workflow deployt niet zonder `LICENTIE_API_LIVEGANG_KLAAR = ja` of buiten `main` (gecontroleerd met een test die de workflow-YAML leest, naar het voorbeeld van `apps/gezinsplan/src/deployWorkflow.test.ts`).
 - Rollback met een commit die geen voorouder van `main` is, of met de huidige `main` zelf: de workflow stopt.
+- Rollback naar een commit zonder deployment-record met status `success` (alleen `failure`, een andere task, een andere commit in `payload.commit`, een ref anders dan `main`): de workflow stopt vóór de audit en vóór elke secret (#96).
+- De environment `license-api-production` wordt vóór de deploysleutel gecontroleerd: exact de branch `main` (#96).
 - Een rollback blokkeert op een advisory in de productie-dependencies en op malware, ook in een dev-dependency.
 - De privacy-guard scant `services/license-api` (gebeurt al: `services/` zit in de bronscan) en vindt geen domein buiten de allowlist.
 

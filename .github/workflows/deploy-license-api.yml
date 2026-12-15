@@ -9,7 +9,13 @@ name: Deploy licentie-API naar Bunny Edge Scripting
 #   gebouwd en gedeployd, met dezelfde controles en smoketest. De audit blokkeert dan op de
 #   productie-dependencies en op malware, maar niet op een gewone critical in een
 #   dev-dependency (zie de stap Audit). Een commit die geen strikte voorouder van main is, stopt
-#   de workflow (scripts/kies-commit.sh).
+#   de workflow (scripts/kies-commit.sh). Ook een commit zonder eigen deployment-record met status
+#   success stopt hem: een rollback gaat alleen naar code die ooit geslaagd live stond (#96,
+#   scripts/controleer-rollback-doel.mjs).
+# - Record-test: workflow_dispatch met `recordtest` aangevinkt. Maakt een deployment-record zoals
+#   de deploy, leest het terug langs de weg van de rollbackcontrole en ruimt het op. Geen deploy,
+#   geen secrets, ook als de poort dicht is. Eén keer draaien vóór de livegang (README,
+#   "Deployment-records").
 # - Automatische rollback: faalt de smoketest na de upload, dan zet de workflow meteen de code
 #   terug die vóór de upload live stond, en wordt hij rood.
 #
@@ -35,8 +41,14 @@ on:
         required: false
         default: ""
         type: string
+      recordtest:
+        description: "Alleen de deployment-records testen (geen deploy, geen secrets). Eén keer vóór de livegang."
+        required: false
+        default: false
+        type: boolean
 
-# Alleen lezen: de upload gebruikt de deploysleutel van Bunny, niet GITHUB_TOKEN.
+# Alleen lezen als standaard: de upload gebruikt de deploysleutel van Bunny, niet GITHUB_TOKEN.
+# De deploy-job zet zijn eigen, beperkte rechten (#96).
 permissions:
   contents: read
 
@@ -64,10 +76,19 @@ jobs:
     # Opgelet: bij workflow_dispatch leest GitHub dit bestand van de gekozen branch, en een branch
     # kan deze regel weghalen. De afdwingbare grens is de environment license-api-production,
     # beperkt tot main, met de deploysleutel als environment-secret (README, "Setup").
-    if: github.ref == 'refs/heads/main' && vars.LICENTIE_API_LIVEGANG_KLAAR == 'ja'
+    if: github.ref == 'refs/heads/main' && vars.LICENTIE_API_LIVEGANG_KLAAR == 'ja' && inputs.recordtest != true
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment: license-api-production
+    # GITHUB_TOKEN van deze job (#96): lezen van de code, actions: read voor de controle van de
+    # environment, en deployments: write voor het eigen deployment-record waarop de
+    # rollbackcontrole steunt. Bewust gekozen, ook al ziet deze job de deploysleutel: met
+    # deployments: write kan GITHUB_TOKEN alleen deployment-records en -statussen schrijven,
+    # geen code, geen instellingen. De upload gebruikt de deploysleutel van Bunny.
+    permissions:
+      contents: read
+      actions: read
+      deployments: write
 
     steps:
       - name: Checkout (volledige geschiedenis, voor de controle van de rollback)
@@ -75,6 +96,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+
+      # Vóór elke stap die de deploysleutel ziet (#96): de environment moet exact beperkt zijn tot
+      # de branch main. Een tripwire tegen een verkeerde instelling, geen grens: deze job heeft de
+      # environment al, en een branch kan via workflow_dispatch deze stap weghalen. De echte grens
+      # is de environmentregel zelf (README, Setup stap 5). Het script komt uit deze checkout
+      # (de workflow-commit), nog vóór "Commit kiezen" een oudere commit uitcheckt.
+      - name: Environment controleren (alleen main, vóór de deploysleutel)
+        id: environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$REPO/environments/license-api-production" > "$RUNNER_TEMP/environment.json"
+          gh api "repos/$REPO/environments/license-api-production/deployment-branch-policies" > "$RUNNER_TEMP/branch-policies.json"
+          node services/license-api/scripts/controleer-environment.mjs "$RUNNER_TEMP/environment.json" "$RUNNER_TEMP/branch-policies.json"
 
       - name: Commit kiezen
         id: doel
@@ -89,6 +126,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/deploy"
           cp scripts/bunny-edge-script.sh "$RUNNER_TEMP/deploy/"
           cp services/license-api/scripts/audit-rollback.mjs "$RUNNER_TEMP/deploy/"
+          cp services/license-api/scripts/controleer-rollback-doel.mjs "$RUNNER_TEMP/deploy/"
           main_sha="$(git rev-parse --verify origin/main)"
           sha="$(bash services/license-api/scripts/kies-commit.sh "${INVOER:-}" origin/main "$GITHUB_SHA")"
           # Rollback alleen als de gekozen commit een strikte voorouder van main is. kies-commit.sh
@@ -106,6 +144,55 @@ jobs:
           git checkout --quiet --detach "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "## Deploy licentie-API: \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # Rollback alleen naar een commit die ooit geslaagd gedeployd werd (#96, spec §8.2): volgens
+      # de eigen deployment-records (task license-api-upload, ref = main, de echt gedeployde commit staat in payload.commit). De
+      # automatische deployment van de environment-job draagt github.sha en zegt dus niets. Vóór de
+      # audit en vóór elke secret. Een defense-in-depth: wie schrijfrechten heeft, kan een record
+      # vervalsen, maar dan nog alleen naar een strikte voorouder van main (kies-commit.sh).
+      - name: Rollbackdoel controleren (eerder geslaagd gedeployd)
+        id: rollback-doel
+        if: steps.doel.outputs.rollback == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DOEL_SHA: ${{ steps.doel.outputs.sha }}
+        run: |
+          set -euo pipefail
+          map="$RUNNER_TEMP/rollback-doel"
+          mkdir -p "$map"
+          # Alle pagina's, zonder filter op sha: dat veld is de HEAD van main bij het aanmaken. De
+          # gedeployde commit staat in payload.commit (zie "Deployment-record aanmaken").
+          gh api --paginate "repos/$REPO/deployments?environment=license-api-production&task=license-api-upload&per_page=100" --jq '.[]' | jq -s . > "$map/deployments.json"
+          ids="$(node "$RUNNER_TEMP/deploy/controleer-rollback-doel.mjs" ids "$map/deployments.json" "$DOEL_SHA")"
+          for id in $ids; do
+            gh api "repos/$REPO/deployments/$id/statuses?per_page=100" > "$map/statuses-$id.json"
+          done
+          node "$RUNNER_TEMP/deploy/controleer-rollback-doel.mjs" controleer "$map/deployments.json" "$DOEL_SHA" "$map"
+
+      # Een eigen record met de commit die echt gedeployd wordt (niet github.sha), zodat een latere
+      # rollback kan nagaan of die commit ooit geslaagd live stond. Status success komt pas na de
+      # smoketest; elke fout of annulering zet failure.
+      # Waarom ref "main" en de commit in de payload (review van #96): de environment is beperkt tot
+      # de branch main, en een SHA als ref valt niet onder die regel. GitHub kan zo'n record
+      # weigeren (422), en dan zou elke deploy hier stoppen. Met ref main is het record altijd
+      # toegelaten; sha wordt dan de HEAD van main, dus de rollbackcontrole leest payload.commit.
+      # Mislukt het record toch, dan stopt de deploy (vóór elke secret): zonder record kan deze
+      # commit later nooit een rollbackdoel worden. Nagaan vóór de livegang met de record-test-job.
+      - name: Deployment-record aanmaken
+        id: record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          DOEL_SHA: ${{ steps.doel.outputs.sha }}
+        run: |
+          set -euo pipefail
+          jq -n --arg commit "$DOEL_SHA" '{ref: "main", environment: "license-api-production", task: "license-api-upload", auto_merge: false, required_contexts: [], production_environment: true, payload: {commit: $commit}, description: "licentie-API"}' > "$RUNNER_TEMP/deployment.json"
+          if ! id="$(gh api --method POST "repos/$REPO/deployments" --input "$RUNNER_TEMP/deployment.json" --jq .id)" || [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Het deployment-record kon niet aangemaakt worden; de deploy stopt (geen record = nooit een rollbackdoel). Zie services/license-api/README.md, Deployment-records."
+            exit 1
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -220,9 +307,79 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
+      # Pas na de smoketest (en na de stap die bij een fout terugzet): alleen een commit die echt
+      # geslaagd live stond, wordt een geldig rollbackdoel.
+      - name: Deployment-record op geslaagd zetten
+        id: record-geslaagd
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RECORD_ID: ${{ steps.record.outputs.id }}
+        run: gh api --method POST "repos/$REPO/deployments/$RECORD_ID/statuses" -f state=success -f description="Smoketest geslaagd" > /dev/null
+
+      - name: Deployment-record op mislukt zetten
+        id: record-mislukt
+        if: (failure() || cancelled()) && steps.record.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RECORD_ID: ${{ steps.record.outputs.id }}
+        run: gh api --method POST "repos/$REPO/deployments/$RECORD_ID/statuses" -f state=failure -f description="Deploy of smoketest mislukt" > /dev/null
+
+  # Review van #96: de records waarop de rollbackcontrole steunt, zijn nooit end-to-end getest, en
+  # de deploy-job draait pas als de poort open is. Deze job test precies die API-aanroepen (zelfde
+  # environment, ref main, payload.commit, zelfde lees- en controleweg) zonder deploy, zonder
+  # environment-job en dus zonder de deploysleutel. Een eigen task: een testrecord telt nooit als
+  # rollbackdoel (controleer-rollback-doel.mjs aanvaardt alleen license-api-upload als standaard).
+  record-test:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.recordtest == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Deployment-record aanmaken, teruglezen en opruimen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          map="$RUNNER_TEMP/recordtest"
+          mkdir -p "$map"
+          jq -n --arg commit "$GITHUB_SHA" '{ref: "main", environment: "license-api-production", task: "license-api-recordtest", auto_merge: false, required_contexts: [], production_environment: true, payload: {commit: $commit}, description: "licentie-API recordtest"}' > "$map/deployment.json"
+          if ! id="$(gh api --method POST "repos/$REPO/deployments" --input "$map/deployment.json" --jq .id)" || [[ ! "$id" =~ ^[0-9]+$ ]]; then
+            echo "::error::Record-test mislukt: GitHub weigert het deployment-record. Een echte deploy zou op dezelfde stap stoppen. Ga de environment en de branchregel na (README, Deployment-records)."
+            exit 1
+          fi
+          # Een deployment kan alleen weg als ze inactive is; opruimen ook als de test faalt.
+          opruimen() {
+            gh api --method POST "repos/$REPO/deployments/$id/statuses" -f state=inactive -f description="Recordtest opgeruimd" > /dev/null || true
+            gh api --method DELETE "repos/$REPO/deployments/$id" > /dev/null || echo "::warning::Het testrecord $id kon niet verwijderd worden; het telt nooit als rollbackdoel (task license-api-recordtest)."
+          }
+          trap opruimen EXIT
+          gh api --method POST "repos/$REPO/deployments/$id/statuses" -f state=success -f description="Recordtest" > /dev/null
+          gh api --paginate "repos/$REPO/deployments?environment=license-api-production&task=license-api-recordtest&per_page=100" --jq '.[]' | jq -s . > "$map/deployments.json"
+          ids="$(node services/license-api/scripts/controleer-rollback-doel.mjs ids "$map/deployments.json" "$GITHUB_SHA" license-api-recordtest)"
+          # Het eigen record moet gevonden worden, niet een overschot van een vorige run.
+          if ! grep -qx "$id" <<< "$ids"; then
+            echo "::error::Record-test mislukt: het record staat niet als ref main met payload.commit in de lijst. De rollbackcontrole zou het ook niet vinden."
+            exit 1
+          fi
+          for kandidaat in $ids; do
+            gh api "repos/$REPO/deployments/$kandidaat/statuses?per_page=100" > "$map/statuses-$kandidaat.json"
+          done
+          node services/license-api/scripts/controleer-rollback-doel.mjs controleer "$map/deployments.json" "$GITHUB_SHA" "$map" license-api-recordtest
+          echo "## Record-test geslaagd" >> "$GITHUB_STEP_SUMMARY"
+
   poort-livegang:
     # Zichtbaar in de run waarom er niets online ging. Raakt geen secrets en geen Bunny.
-    if: github.ref == 'refs/heads/main' && vars.LICENTIE_API_LIVEGANG_KLAAR != 'ja'
+    if: github.ref == 'refs/heads/main' && vars.LICENTIE_API_LIVEGANG_KLAAR != 'ja' && inputs.recordtest != true
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

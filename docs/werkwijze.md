@@ -61,6 +61,23 @@ Een agent beslist nooit over deze vier zaken:
 3. **`tier:kritiek`.** De PR vraagt expliciet een menselijke review van de privacy- en securitykeuzes.
 4. **`tier:mens`-issues** worden niet door agents opgepakt.
 
+## Branch protection op main
+
+Een mens stelt dit in (repo → Settings → Rules → Rulesets, of Branches → Branch protection rule), nooit een agent: een agent wijzigt geen repo-instellingen. Op `main`:
+
+- **verplichte statuschecks:** de jobs `controle`, `audit`, `reproduceerbaar` en `e2e` uit [`ci.yml`](../.github/workflows/ci.yml);
+- **"Require branches to be up to date before merging"**: de checks draaien op de code zoals ze na de merge op `main` staat;
+- **een pull request verplicht**, met minstens **1 goedkeuring** (een mens; agents mergen nooit, zie hierboven);
+- **geen force-push** en **geen verwijderen** van `main`;
+- **ook voor beheerders** (geen bypass, ook niet voor admins).
+
+**Waarom:** verschillende beveiligingen steunen erop dat `main` alleen gereviewde code bevat die door CI ging:
+- de environment `license-api-production` (en die van de app) is beperkt tot `main`; wat op `main` staat, krijgt dus de deploysleutel (spec licentie-API §8.1, #96);
+- een rollback van de licentie-API mag alleen naar een strikte voorouder van `main` die eerder geslaagd gedeployd werd (spec licentie-API §8.2, #96);
+- de privacy-guard en de audit in CI beschermen de regel van [ADR-0001](adr/0001-local-first-geen-inhoud-op-onze-servers.md) alleen als ze niet overgeslagen kunnen worden.
+
+Zonder deze instelling kan wie schrijfrechten heeft, rechtstreeks op `main` pushen of een force-push doen, en vallen die grenzen weg. Een workflow kan dit niet controleren: `GET /repos/{repo}/branches/main/protection` vraagt `administration: read`, en dat recht kan `GITHUB_TOKEN` niet krijgen. Daarom is het een vinkje in de PR en in deze lijst. Hernoem je een job in `ci.yml`, pas dan ook de verplichte checks aan: een verplichte check die niet meer bestaat, blokkeert elke merge.
+
 ## Nieuwe ideeën: de workflow `nieuw-idee`
 
 Een idee wordt pas gebouwd als het een getoetst issue is.

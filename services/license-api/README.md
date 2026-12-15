@@ -53,13 +53,14 @@ Pas na de antwoorden van Bunny. Elke stap hieronder is manueel; CI doet geen van
 2. **Edge Script** bij Bunny aanmaken (standalone), en een **Pull Zone** voor `api.binnenzak.be` met routingfilter EU/EER, logging **uit** en HTTPS geforceerd. CNAME bij Vimexx.
 3. **Bunny Database** aanmaken in de EU (na verificatie, open vraag 3), en `src/db/bunny.ts` bouwen (aparte PR, met tests tegen dezelfde repository-interface).
 4. **Variabelen en secrets van het Edge Script** (spec §9): `ENTRA_AUDIENCE`, `ALLOWED_ORIGINS` (de origin van de app, tijdens de overgang ook die van het Bunny-domein; spec §2), `LICENSE_SIGNING_JWK`, `LOG_PEPPER` (32 random bytes in base64url, bv. `node -e "console.log(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'))"`), `DATABASE_URL`, `DATABASE_TOKEN`.
-5. **GitHub**: environment `license-api-production`, beperkt tot `main`, met het environment-secret `BUNNY_LICENSE_API_DEPLOY_KEY`. Repo-variabelen `BUNNY_LICENSE_API_SCRIPT_ID` en eventueel `LICENSE_API_URL`. De scope van de deploysleutel is open vraag 4: is het een account-API-sleutel, dan beslist de PO eerst (register, uitzondering GitHub).
+5. **GitHub**: environment `license-api-production`, beperkt tot `main` ("Deployment branches and tags" → "Selected branches and tags" → exact één regel: de branch `main`, geen patroon), met het environment-secret `BUNNY_LICENSE_API_DEPLOY_KEY`. De workflow controleert die beperking vóór de deploysleutel en stopt anders (`scripts/controleer-environment.mjs`, #96), maar dat is een tripwire, geen grens. **Manueel te controleren**, want CI kan het niet lezen: de deploysleutel staat als environment-secret en **niet** als repo-secret. Stel ook **branch protection op `main`** in ([werkwijze, "Branch protection op main"](../../docs/werkwijze.md#branch-protection-op-main)): de beperking tot `main` en de rollback naar een voorouder van `main` beschermen alleen iets als `main` enkel gereviewde code bevat. Repo-variabelen `BUNNY_LICENSE_API_SCRIPT_ID` en eventueel `LICENSE_API_URL`. De scope van de deploysleutel is open vraag 4: is het een account-API-sleutel, dan beslist de PO eerst (register, uitzondering GitHub).
 6. **Te verifiëren bij Bunny** vóór de eerste deploy, en zo nodig aan te passen in `src/index.ts` en `scripts/bunny-edge-script.sh` (in de root van de repo):
    - hoe de runtime een handler registreert (we gebruiken `globalThis.Bunny.v1.serve`, **niet** de SDK van esm.sh: dat is code van een CDN);
    - hoe variabelen binnenkomen (`process.env` of `Deno.env`);
    - welke header het IP van de client draagt (we lezen `CDN-ClientIP`; een header die de client zelf kan zetten, zoals `X-Forwarded-For`, mag niet);
    - de endpoints `/compute/script/{id}/code` en `/compute/script/{id}/publish` van de Bunny-API.
-7. Pas daarna, en pas als E1 tot en met E5 voor Bunny in het register op ✅ staan, zet de PO `LICENTIE_API_LIVEGANG_KLAAR` op `ja`.
+7. **Record-test** (één keer, en opnieuw na elke wijziging aan de environment): "Run workflow" op `main` met **recordtest** aangevinkt. Zie [Deployment-records](#deployment-records). Faalt die, dan zou ook elke deploy falen: eerst oplossen.
+8. Pas daarna, en pas als E1 tot en met E5 voor Bunny in het register op ✅ staan, zet de PO `LICENTIE_API_LIVEGANG_KLAAR` op `ja`.
 
 ## Deploy
 
@@ -76,7 +77,29 @@ CI krijgt nooit de databasegegevens, `LICENSE_SIGNING_JWK` of `LOG_PEPPER`. Migr
 
 ## Rollback
 
-"Run workflow" op `main` met de invoer **commit** = de volledige SHA (40 tekens) van een eerdere commit op `main`. De workflow stopt als die commit geen voorouder van `main` is, of als het de huidige `main` zelf is (`scripts/kies-commit.sh`): voor de nieuwste code laat je de invoer leeg. Hij bouwt en test die commit en deployt ze met dezelfde smoketest. `npm audit` blokkeert ook een rollback bij een advisory (high of hoger) in de productie-dependencies en bij malware in eender welke dependency (`scripts/audit-rollback.mjs`). Alleen een gewone critical in een dev-dependency geeft een waarschuwing: zo'n advisory van vandaag mag een rollback bij een incident niet tegenhouden. Plan daarna een fix-forward. Stopt de audit de rollback, kies dan een nog oudere commit of zet het Edge Script uit (hieronder).
+"Run workflow" op `main` met de invoer **commit** = de volledige SHA (40 tekens) van een eerdere commit op `main`. De workflow stopt als die commit geen voorouder van `main` is, of als het de huidige `main` zelf is (`scripts/kies-commit.sh`): voor de nieuwste code laat je de invoer leeg. Hij stopt ook als die commit **nooit geslaagd gedeployd** werd: alleen een commit met een deployment-record (zie [Deployment-records](#deployment-records)) met status `success` mag (`scripts/controleer-rollback-doel.mjs`, #96). De workflow maakt dat record zelf bij elke deploy en zet het pas na de smoketest op `success`. Kies dus een commit uit de lijst van geslaagde deploys: `gh api --paginate "repos/<repo>/deployments?environment=license-api-production&task=license-api-upload" --jq '.[] | [.id, .payload.commit, .created_at] | @tsv'`. Opgelet: de kolom "commit" in de UI van Environments toont de HEAD van `main` bij de deploy, niet de gedeployde commit; die staat in `payload.commit`. Hij bouwt en test die commit en deployt ze met dezelfde smoketest. `npm audit` blokkeert ook een rollback bij een advisory (high of hoger) in de productie-dependencies en bij malware in eender welke dependency (`scripts/audit-rollback.mjs`). Alleen een gewone critical in een dev-dependency geeft een waarschuwing: zo'n advisory van vandaag mag een rollback bij een incident niet tegenhouden. Plan daarna een fix-forward. Stopt de audit de rollback, kies dan een nog oudere commit of zet het Edge Script uit (hieronder).
+
+### Deployment-records
+
+De rollbackcontrole steunt op records die de workflow zelf maakt (GitHub Deployments):
+
+- environment `license-api-production`, task `license-api-upload`, **ref `main`**;
+- de echt gedeployde commit in **`payload.commit`**. Het veld `sha` is de HEAD van `main` bij het aanmaken en zegt bij een rollback dus niets.
+
+Waarom ref `main` en niet de SHA (review van #96): de environment is beperkt tot de branch `main`, en een SHA als ref valt niet onder die regel. GitHub kan zo'n record weigeren met een 422, en dan zou elke deploy stoppen vóór de upload.
+
+**Vóór de livegang nagaan** (Setup stap 7): "Run workflow" op `main` met **recordtest** aangevinkt. De job `record-test` maakt een record zoals de deploy (met task `license-api-recordtest`, dat nooit als rollbackdoel telt), zet het op `success`, leest het terug langs de weg van de rollbackcontrole en verwijdert het. Geen deploy, geen environment-job, geen deploysleutel, ook als de poort dicht is. Daarna is de **eerste echte deploy** (workflow_dispatch zonder invoer, na het openen van de poort) de end-to-end-test: kijk na of er een record met `payload.commit` en status `success` is. Pas dan is een rollback naar die commit mogelijk.
+
+**Bootstrap van het eerste record.** Zonder record is geen enkele rollback mogelijk, ook niet naar een commit die live stond vóór deze controle bestond. Bij de merge van #96 stond de licentie-API nog niet live (de poort was dicht), dus normaal is er niets te bootstrappen: de eerste deploy maakt het eerste record. Staat er toch een commit live zonder record (bv. een manuele upload), dan maakt een beheerder met schrijfrechten het record met de hand, pas nadat hij in het dashboard van Bunny heeft nagegaan dat die code echt live stond en werkte:
+
+```sh
+SHA=<volledige SHA van de commit die live stond>
+id="$(jq -n --arg commit "$SHA" '{ref: "main", environment: "license-api-production", task: "license-api-upload", auto_merge: false, required_contexts: [], production_environment: true, payload: {commit: $commit}, description: "licentie-API (bootstrap)"}' \
+  | gh api --method POST "repos/<repo>/deployments" --input - --jq .id)"
+gh api --method POST "repos/<repo>/deployments/$id/statuses" -f state=success -f description="Bootstrap: manueel nagegaan"
+```
+
+Een rollback blijft daarna beperkt tot een strikte voorouder van `main`. Noteer elke bootstrap in de PR of het incident, want een manueel record is precies wat de controle anders tegenhoudt.
 
 - Een rollback raakt de database niet. Daarom zijn migraties **alleen additief** (test T11): oudere code werkt met het nieuwere schema. Een migratie die iets verwijdert of hernoemt, is verboden zolang een vorige versie nog terug moet kunnen.
 - Is de API zelf het probleem en helpt geen eerdere commit: zet het Edge Script uit in het dashboard van Bunny. De apps werken dan verder op hun gecachete token (7 dagen plus 14 dagen gratie, spec licentietoken §5).

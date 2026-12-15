@@ -16,7 +16,7 @@ import {
   type RsaKey,
 } from './testkit'
 
-// Spec licentie-API §10.2 (E1–E19) en §10.3 (P4): het acceptatiecriterium "Het Entra ID-token
+// Spec licentie-API §10.2 (E1–E20) en §10.3 (P4): het acceptatiecriterium "Het Entra ID-token
 // wordt correct gevalideerd: issuer, audience, tenant en app-rol".
 
 async function code(res: Response) {
@@ -262,6 +262,36 @@ describe('Entra-token via POST /v1/token', () => {
     expect((await env.request('POST', '/v1/token', { token: await mintEntraToken(weak, entraClaims()) })).status).toBe(401)
   })
 
+  it('E20: azp = onze client-ID (ENTRA_AUDIENCE): 200', async () => {
+    const env = await createTestEnv()
+    expect((await env.request('POST', '/v1/token', { token: await env.token({ azp: AUDIENCE }) })).status).toBe(200)
+  })
+
+  // Consent-phishing (#96): een andere app met toestemming voor license.read krijgt een token met
+  // onze aud, maar met haar eigen client-ID in azp. Die mag geen seats of audit lezen.
+  it('E20: azp van een andere app, ook met rol Binnenzak.Admin: 401, niets geschreven', async () => {
+    const env = await createTestEnv()
+    const vreemd = '99999999-2222-4333-8444-555555555555'
+    expect(await code(await env.request('POST', '/v1/token', { token: await env.token({ azp: vreemd }) }))).toEqual({
+      status: 401,
+      body: { code: 'ongeldig-sso-token' },
+    })
+    for (const path of ['/v1/seats', '/v1/audit', '/v1/tenant']) {
+      expect((await env.request('GET', path, { token: await env.adminToken({ azp: vreemd }) })).status, path).toBe(401)
+    }
+    expect(await rowCounts(env)).toEqual({ seats: 0, audit: 0, rate: 0 })
+  })
+
+  it.each([[undefined], [[AUDIENCE]], [1], [null], [`${AUDIENCE} `], [`api://${AUDIENCE}`]])('E20: azp %j: 401', async (azp) => {
+    const env = await createTestEnv()
+    expect((await env.request('POST', '/v1/token', { token: await env.token({ azp }) })).status).toBe(401)
+  })
+
+  it('E20: appid = onze client-ID maar geen azp (v1-claim in een v2-token): 401', async () => {
+    const env = await createTestEnv()
+    expect((await env.request('POST', '/v1/token', { token: await env.token({ azp: undefined, appid: AUDIENCE }) })).status).toBe(401)
+  })
+
   // Een spatie op het einde stript de Fetch-standaard al uit de headerwaarde; die test zou niets bewijzen.
   it('een token zonder Bearer-schema, met spaties of met vier delen: 401', async () => {
     const env = await createTestEnv()
@@ -323,3 +353,107 @@ describe('createEntraVerifier (P4)', () => {
     expect(init?.signal).toBeDefined()
   })
 })
+
+// #96: bij een koude start delen gelijktijdige requests de lopende fetch, in plaats van een 503
+// te krijgen omdat de eerste de poging al gestart heeft.
+describe('createEntraVerifier: gedeelde JWKS-fetch (#96)', () => {
+  /** Een fetch die pas antwoordt als de test dat zegt. */
+  function gatedJwks(keys: RsaKey[]) {
+    const state = { calls: 0, jwks: keys.map((k) => k.jwk), pending: [] as { ok(): void; fail(): void }[] }
+    const fetchFn = (() => {
+      state.calls++
+      return new Promise<Response>((resolve, reject) => {
+        state.pending.push({
+          ok: () => resolve(new Response(JSON.stringify({ keys: state.jwks }), { status: 200 })),
+          fail: () => reject(new TypeError('netwerk')),
+        })
+      })
+    }) as typeof fetch
+    return { state, fetch: fetchFn }
+  }
+
+  const ticks = () => new Promise((r) => setTimeout(r, 0))
+  const status = (r: PromiseSettledResult<unknown>) => (r.status === 'fulfilled' ? 200 : (r.reason as { status: number }).status)
+
+  it('5 gelijktijdige verify-calls bij een koude start: exact 1 fetch, 5 keer succes', async () => {
+    const key = await createRsaKey('k')
+    const ms = gatedJwks([key])
+    const v = createEntraVerifier({ audience: AUDIENCE, fetch: ms.fetch, now: () => T0 })
+    const auth = `Bearer ${await mintEntraToken(key, entraClaims())}`
+    const calls = Array.from({ length: 5 }, () => v.verify(auth))
+    await ticks()
+    expect(ms.state.calls).toBe(1)
+    ms.state.pending[0].ok()
+    expect((await Promise.allSettled(calls)).map(status)).toEqual([200, 200, 200, 200, 200])
+    expect(ms.state.calls).toBe(1)
+  })
+
+  it('een mislukte gedeelde fetch: 5 keer 503, geen nieuwe fetch binnen 10 s, daarna wel', async () => {
+    const key = await createRsaKey('k')
+    const ms = gatedJwks([key])
+    const clock = { now: T0 }
+    const v = createEntraVerifier({ audience: AUDIENCE, fetch: ms.fetch, now: () => clock.now })
+    const auth = `Bearer ${await mintEntraToken(key, entraClaims())}`
+    const calls = Array.from({ length: 5 }, () => v.verify(auth))
+    await ticks()
+    ms.state.pending[0].fail()
+    expect((await Promise.allSettled(calls)).map(status)).toEqual([503, 503, 503, 503, 503])
+    expect(ms.state.calls).toBe(1)
+
+    clock.now = T0 + 9_999
+    await expect(v.verify(auth)).rejects.toMatchObject({ status: 503 })
+    expect(ms.state.calls).toBe(1)
+
+    clock.now = T0 + 10_000
+    const retry = v.verify(auth)
+    await ticks()
+    expect(ms.state.calls).toBe(2)
+    ms.state.pending[1].ok()
+    await expect(retry).resolves.toMatchObject({ oid: OID_1 })
+  })
+
+  it('gelijktijdige onbekende kids (een geroteerde sleutel): 1 fetch, en allemaal aanvaard', async () => {
+    const key = await createRsaKey('k')
+    const ms = gatedJwks([key])
+    const clock = { now: T0 }
+    const v = createEntraVerifier({ audience: AUDIENCE, fetch: ms.fetch, now: () => clock.now })
+    const first = v.verify(`Bearer ${await mintEntraToken(key, entraClaims())}`)
+    await ticks()
+    ms.state.pending[0].ok()
+    await first
+    expect(ms.state.calls).toBe(1)
+
+    const rotated = await createRsaKey('k-2')
+    ms.state.jwks.push(rotated.jwk)
+    clock.now = T0 + 6 * 60 * 1000
+    const auth = `Bearer ${await mintEntraToken(rotated, entraClaims({}, clock.now))}`
+    const calls = Array.from({ length: 5 }, () => v.verify(auth))
+    await ticks()
+    expect(ms.state.calls).toBe(2)
+    ms.state.pending[1].ok()
+    expect((await Promise.allSettled(calls)).map(status)).toEqual([200, 200, 200, 200, 200])
+    expect(ms.state.calls).toBe(2)
+  })
+
+  it('gelijktijdige verzonnen kids: 1 fetch, allemaal 401', async () => {
+    const key = await createRsaKey('k')
+    const ms = gatedJwks([key])
+    const clock = { now: T0 }
+    const v = createEntraVerifier({ audience: AUDIENCE, fetch: ms.fetch, now: () => clock.now })
+    const first = v.verify(`Bearer ${await mintEntraToken(key, entraClaims())}`)
+    await ticks()
+    ms.state.pending[0].ok()
+    await first
+
+    clock.now = T0 + 6 * 60 * 1000
+    const strangers = await Promise.all(['x-1', 'x-2', 'x-3'].map((kid) => createRsaKey(kid)))
+    const auths = await Promise.all(strangers.map(async (k) => `Bearer ${await mintEntraToken(k, entraClaims({}, clock.now))}`))
+    const calls = auths.map((a) => v.verify(a))
+    await ticks()
+    expect(ms.state.calls).toBe(2)
+    ms.state.pending[1].ok()
+    expect((await Promise.allSettled(calls)).map(status)).toEqual([401, 401, 401])
+    expect(ms.state.calls).toBe(2)
+  })
+})
+

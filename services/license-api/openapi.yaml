@@ -225,7 +225,7 @@ paths:
     get:
       operationId: listAudit
       summary: Audit-log van de eigen tenant (beheerder)
-      description: Vereist `Binnenzak.Admin`. Nieuwste eerst; `at` op de minuut.
+      description: Vereist `Binnenzak.Admin`. Nieuwste eerst; `at` voor `seat-bezet` alleen de dag (`T00:00:00Z`), voor andere acties op de minuut.
       parameters:
         - $ref: '#/components/parameters/AuditLimit'
         - $ref: '#/components/parameters/Cursor'

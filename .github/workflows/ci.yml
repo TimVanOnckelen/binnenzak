@@ -12,7 +12,9 @@ name: CI
 # Dependabot houdt de pins up-to-date (.github/dependabot.yml).
 #
 # Om dit afdwingbaar te maken, moet een mens in de repo-instellingen de jobs controle, audit,
-# reproduceerbaar en e2e verplicht maken voor main (branch protection).
+# reproduceerbaar en e2e verplicht maken voor main (branch protection). De volledige instelling en
+# waarom de deploys erop steunen: docs/werkwijze.md, "Branch protection op main". Hernoem je een
+# job, pas dan ook de verplichte checks aan.
 
 on:
   pull_request:
