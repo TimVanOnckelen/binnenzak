@@ -105,11 +105,10 @@ export function StartScreen({
       <h1 id="start-title" ref={heading} tabIndex={-1}>
         {t('start.titel')}
       </h1>
-      {lastPlanGone && !last && (
-        <p className="start-gone" role="status">
-          {t('start.verderMislukt')}
-        </p>
-      )}
+      {/* WCAG 4.1.3: de live region staat er altijd; alleen de tekst komt erbij, anders leest een schermlezer ze niet voor. */}
+      <p className="start-gone" role="status">
+        {lastPlanGone && !last ? t('start.verderMislukt') : ''}
+      </p>
       <div className="start-choices" role="group" aria-label={t('start.keuzes')}>
         {last && (
           <Button variant="primary" className="start-choice" onClick={onContinue}>

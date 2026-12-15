@@ -151,3 +151,17 @@ describe('StartScreen: keuzes', () => {
     expect(document.activeElement).toBe(button(el, 'Plan openen'))
   })
 })
+
+describe('StartScreen: live region (WCAG 4.1.3)', () => {
+  it('staat er altijd, ook leeg, en krijgt alleen de tekst erbij', () => {
+    const el = render({ storage: 'lokaal' })
+    const region = el.querySelector('[role="status"]')!
+    expect(region).not.toBeNull()
+    expect(region.textContent).toBe('')
+    act(() => root!.render(
+      <StartScreen lastPlan={null} lastPlanGone onNew={noop} onOpen={noop} onExample={noop} onContinue={noop} onClearList={noop} storage="lokaal" />,
+    ))
+    expect(el.querySelector('[role="status"]')).toBe(region)
+    expect(region.textContent).toContain('staat niet meer op dit toestel')
+  })
+})
