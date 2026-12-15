@@ -1,0 +1,277 @@
+/*
+ * Stijlen van binnenzak.be (#110, spec docs/specs/website.md §4.4, §6.2 en §6.3).
+ *
+ * Eén CSS-bestand: de CSP laat geen inline stijlen toe (style-src 'self'). Het lettertype en de
+ * tokens komen uit @binnenzak/ui (B-31): zelf gehost, geen CDN. Vite bundelt alles tot één
+ * bestand met de woff2-bestanden ernaast.
+ *
+ * Maten in rem/em en geen vaste hoogtes op tekst, zodat 200% tekstgrootte en een breedte van
+ * 320 px werken zonder horizontaal scrollen (WCAG 1.4.4 en 1.4.10). Kleuren alleen uit de
+ * tokens, waarvan tokens.test.ts het contrast bewaakt, ook in het donkere thema.
+ */
+@import '@binnenzak/ui/fonts.css';
+@import '@binnenzak/ui/tokens.css';
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--ground);
+  line-height: 1.55;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.15em;
+}
+
+a:focus-visible,
+.knop:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+main:focus {
+  outline: none;
+}
+
+/* Sprongkoppeling: onzichtbaar tot ze focus krijgt (WCAG 2.4.1). */
+.sprong {
+  position: absolute;
+  left: 0.5rem;
+  top: -100rem;
+  z-index: 10;
+  padding: 0.5rem 1rem;
+  background: var(--paper);
+  color: var(--ink);
+  border: 2px solid var(--focus);
+  border-radius: var(--radius-md);
+}
+
+.sprong:focus {
+  top: 0.5rem;
+}
+
+/* Kop */
+.kop {
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+
+.kop-binnen,
+.voet-binnen,
+main {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+
+.kop-binnen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  padding-top: 0.75rem;
+  padding-bottom: 0.75rem;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 1.25rem;
+  text-decoration: none;
+}
+
+.logo img {
+  width: 2rem;
+  height: 2rem;
+}
+
+.kop nav {
+  flex: 1 1 20rem;
+}
+
+.kop ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kop nav a {
+  display: inline-block;
+  padding: 0.375rem 0;
+  color: var(--ink-2);
+  text-decoration: none;
+}
+
+.kop nav a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.kop nav a[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+}
+
+.knop {
+  display: inline-block;
+  padding: 0.625rem 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--jas);
+  color: var(--on-jas);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.knop:hover {
+  background: var(--jas-hover);
+}
+
+/* Inhoud */
+main {
+  padding-top: 2rem;
+  padding-bottom: 3rem;
+}
+
+h1,
+h2,
+h3 {
+  line-height: 1.2;
+  margin: 0 0 0.75rem;
+}
+
+h1 {
+  font-size: 2.25rem;
+}
+
+h2 {
+  font-size: 1.5rem;
+}
+
+p {
+  margin: 0 0 1rem;
+  max-width: 40em;
+}
+
+.hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2rem;
+  padding: 2rem 0 3rem;
+}
+
+.hero-tekst {
+  flex: 1 1 18rem;
+}
+
+.hero h1 {
+  font-size: 2.75rem;
+}
+
+.hero-jas {
+  flex: 0 1 20rem;
+  width: 20rem;
+}
+
+.blok {
+  margin: 0 0 1.5rem;
+  padding: 1.5rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+}
+
+/* Donker blok voor IT en DPO (B-31): alleen tokenparen met bewezen contrast (on-ink op ink). */
+.blok-donker {
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+}
+
+.blok-donker a {
+  color: var(--on-ink);
+}
+
+/*
+ * Eigen focuskleur in het donkere blok (WCAG 2.4.7, 1.4.11). Waarom: het vlak is hier --ink, en
+ * in het donkere thema zijn --ink en --focus allebei licht (ongeveer 1,9:1). --on-ink is het
+ * tokenpaar met bewezen contrast tegen --ink in beide thema's (packages/ui tokens.test.ts);
+ * src/focus.test.ts bewijst de 3:1 voor de ring.
+ */
+.blok-donker a:focus-visible,
+.blok-donker .knop:focus-visible {
+  outline-color: var(--on-ink);
+}
+
+.plaatshouder {
+  color: var(--ink-2);
+  font-style: italic;
+}
+
+.blok-donker .plaatshouder {
+  color: var(--on-ink);
+}
+
+/* Voet */
+.voet {
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+}
+
+.voet-binnen {
+  padding-top: 1.5rem;
+  padding-bottom: 1.5rem;
+}
+
+.voet-let-op {
+  font-weight: 600;
+}
+
+@media (max-width: 30rem) {
+  h1,
+  .hero h1 {
+    font-size: 1.875rem;
+  }
+
+  .blok {
+    padding: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

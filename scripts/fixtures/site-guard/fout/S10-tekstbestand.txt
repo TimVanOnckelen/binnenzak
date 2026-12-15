@@ -1,0 +1,3 @@
+regel een
+regel twee
+navigator.serviceWorker.register("/sw")

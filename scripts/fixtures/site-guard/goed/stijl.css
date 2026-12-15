@@ -1,0 +1,6 @@
+/* Geen Google Fonts, geen CDN: alles lokaal. localStorage wordt niet gebruikt. */
+@import './tokens.css';
+@import url("./fonts.css");
+@font-face { font-family: X; src: url(./a.woff2) format('woff2'), url("/assets/b.woff2"); }
+.jas { background: url(data:image/svg+xml;base64,PHN2Zy8+) no-repeat; }
+a[href^="https:"]::after { content: " (extern)"; }

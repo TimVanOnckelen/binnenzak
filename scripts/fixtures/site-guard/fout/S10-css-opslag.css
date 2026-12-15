@@ -1,0 +1,3 @@
+/* fixture */
+:root { color: black; }
+a::after { content: 'localStorage'; }

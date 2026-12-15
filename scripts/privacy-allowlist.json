@@ -27,6 +27,11 @@
       "reden": "Website van de uitgever, als gewone link in het info-venster (apps/gezinsplan/src/components/InfoDialog.tsx). De gebruiker opent die zelf; de app laadt er niets van."
     },
     {
+      "domein": "app.binnenzak.be",
+      "soort": "tekst",
+      "reden": "Gewone link \"Open Gezinsplan\" op de publieke website (apps/site, #110, ADR-0014, spec website §4.2). De site laadt er niets van (CSP default-src 'none', site-guard S1); de bezoeker opent de app zelf."
+    },
+    {
       "domein": "api.binnenzak.be",
       "soort": "verbinding",
       "reden": "Eigen licentie-API, nooit met inhoud (ADR-0001, ADR-0005). Staat in de CSP van architectuur §8.1."

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <title>binnenzak</title>
+  <rect width="32" height="32" rx="7" fill="#1f4fd6"/>
+  <path d="M9 8h14l-2 18H11z" fill="#ffffff"/>
+  <path d="M12 15h8v6h-8z" fill="#ff7a5c"/>
+</svg>
