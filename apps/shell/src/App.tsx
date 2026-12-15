@@ -21,7 +21,7 @@ export interface AppProps {
 export default function App({ policy, settings, wipe, apps = APPS, recent, confirm }: AppProps) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Na "Alles wissen" een nieuwe mount van de lijst: de stores en de toestand van voor het wissen
-  // gaan weg.
+  // gaan weg, en de lijst is leeg zonder de database opnieuw aan te maken.
   const [generation, setGeneration] = useState(0)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const shared = policy.mode !== 'personal'
@@ -49,7 +49,7 @@ export default function App({ policy, settings, wipe, apps = APPS, recent, confi
           </h2>
           <Tiles apps={apps} />
         </section>
-        <RecentList key={generation} mode={policy.mode} apps={apps} {...recent} />
+        <RecentList key={generation} mode={policy.mode} apps={apps} knownEmpty={generation > 0} {...recent} />
       </main>
       <Settings
         open={settingsOpen}

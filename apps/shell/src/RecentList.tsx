@@ -26,6 +26,12 @@ export interface RecentListProps {
   indexedDB?: IDBFactory | null
   sessionStorage?: () => Pick<Storage, 'setItem'> | undefined
   navigate?: (url: string) => void
+  /**
+   * De lijst is net gewist ("Alles wissen"): leeg tonen zonder IndexedDB te openen. Waarom: openen
+   * maakt de database `binnenzak-recent` meteen opnieuw aan, en dan is het toestel na het wissen
+   * niet leeg (shell.md §9.4, I2).
+   */
+  knownEmpty?: boolean
 }
 
 export function RecentList(props: RecentListProps) {
@@ -44,6 +50,7 @@ const newestFirst = (a: Item, b: Item) => (a.ref.at < b.ref.at ? 1 : a.ref.at > 
 function RecentListPersonal({
   apps,
   indexedDB,
+  knownEmpty = false,
   sessionStorage = () => safe(() => window.sessionStorage),
   navigate = (url) => window.location.assign(url),
 }: RecentListProps) {
@@ -59,7 +66,7 @@ function RecentListPersonal({
   )
   useEffect(() => () => stores.forEach((s) => s.store.close()), [stores])
 
-  const [items, setItems] = useState<Item[] | null>(null)
+  const [items, setItems] = useState<Item[] | null>(knownEmpty ? [] : null)
   const [status, setStatus] = useState('')
   const headingRef = useRef<HTMLHeadingElement>(null)
 
@@ -77,6 +84,7 @@ function RecentListPersonal({
   }, [stores])
 
   useEffect(() => {
+    if (knownEmpty) return
     let cancelled = false
     void load().then((list) => {
       if (!cancelled) setItems(list)
@@ -84,7 +92,7 @@ function RecentListPersonal({
     return () => {
       cancelled = true
     }
-  }, [load])
+  }, [load, knownEmpty])
 
   const storeFor = (app: AppEntry) => stores.find((s) => s.app.id === app.id)?.store
 

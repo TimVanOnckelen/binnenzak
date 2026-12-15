@@ -1,0 +1,92 @@
+import { expect, test } from '@playwright/test'
+import { bewaakNetwerk, databases, openLauncher, uuid, zetRecent } from './shell'
+
+// #106 deel 3 (shell.md §6, §9.4 I1 en I2).
+
+test('thema en standaardopslag blijven na herladen', async ({ page }) => {
+  const net = await bewaakNetwerk(page)
+  await openLauncher(page)
+  await page.getByRole('button', { name: 'Instellingen' }).click()
+  const dialoog = page.getByRole('dialog', { name: 'Instellingen' })
+  await dialoog.getByRole('radio', { name: 'Donker' }).check()
+  await dialoog.getByRole('radio', { name: 'Op dit toestel' }).click()
+  await page.reload()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: 'Instellingen' }).click()
+  await expect(dialoog.getByRole('radio', { name: 'Donker' })).toBeChecked()
+  await expect(dialoog.getByRole('radio', { name: 'Op dit toestel' })).toBeChecked()
+  expect(await page.evaluate(() => [localStorage.getItem('binnenzak_thema'), localStorage.getItem('binnenzak_opslag')])).toEqual([
+    'donker',
+    'toestel',
+  ])
+  net.geenVerzoekenBuiten()
+})
+
+test('de instellingen zijn met het toetsenbord bedienbaar', async ({ page }) => {
+  await openLauncher(page)
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Instellingen' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  const dialoog = page.getByRole('dialog', { name: 'Instellingen' })
+  await expect(dialoog).toBeVisible()
+  // De focus zit in de dialoog (focusval van showModal).
+  expect(await page.evaluate(() => !!document.activeElement?.closest('dialog'))).toBe(true)
+  await dialoog.getByRole('radio', { name: 'Licht' }).focus()
+  await page.keyboard.press('ArrowDown')
+  await expect(dialoog.getByRole('radio', { name: 'Donker' })).toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(dialoog).toBeHidden()
+})
+
+test('Alles wissen vraagt bevestiging en laat IndexedDB, beide storages en Cache Storage leeg', async ({ page }) => {
+  const net = await bewaakNetwerk(page)
+  await openLauncher(page)
+  await zetRecent(page, [{ key: uuid(1), at: '2026-12-15T13:05:00.000Z' }])
+  await page.evaluate(async () => {
+    // Een database van een app, alsof Gezinsplan er al was (de shell opent ze zelf nooit).
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.open('binnenzak-gezinsplan', 1)
+      req.onupgradeneeded = () => req.result.createObjectStore('documents')
+      req.onsuccess = () => {
+        req.result.close()
+        resolve()
+      }
+    })
+    localStorage.setItem('binnenzak_thema', 'donker')
+    localStorage.setItem('gezinsplan_page_size', 'A4')
+    sessionStorage.setItem('binnenzak_open', '{}')
+    await caches.open('x')
+  })
+  await page.reload()
+  await expect(page.locator('.recent-list > li')).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'Instellingen' }).click()
+  const dialoog = page.getByRole('dialog', { name: 'Instellingen' })
+
+  // Eerst annuleren: niets gewist.
+  page.once('dialog', (d) => d.dismiss())
+  await dialoog.getByRole('button', { name: 'Alles wissen op dit toestel' }).click()
+  expect(await databases(page)).toContain('binnenzak-gezinsplan')
+
+  let vraag = ''
+  page.once('dialog', (d) => {
+    vraag = d.message()
+    void d.accept()
+  })
+  await dialoog.getByRole('button', { name: 'Alles wissen op dit toestel' }).click()
+  await expect(dialoog.getByRole('status')).toHaveText('Alles van binnenzak op dit toestel is gewist.')
+  expect(vraag).toContain('OneDrive')
+  expect(await databases(page)).toEqual([])
+  expect(
+    await page.evaluate(async () => ({
+      local: localStorage.length,
+      session: sessionStorage.length,
+      caches: (await caches.keys()).length,
+    })),
+  ).toEqual({ local: 0, session: 0, caches: 0 })
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme', /.+/)
+  // Ook na herladen: de lijst is leeg; enkel binnenzak-recent komt terug (leeg) zodra ze gelezen wordt.
+  await page.reload()
+  await expect(page.locator('.recent-list > li')).toHaveCount(0)
+  net.geenVerzoekenBuiten()
+})

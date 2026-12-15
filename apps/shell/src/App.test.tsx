@@ -50,23 +50,26 @@ describe('App (launcher)', () => {
     expect(document.activeElement).toBe(open)
   })
 
-  it('na Alles wissen leest de launcher de recente lijst opnieuw', async () => {
+  it('na Alles wissen is de lijst leeg, zonder binnenzak-recent opnieuw aan te maken', async () => {
     const factory = new IDBFactory()
     const recent = createRecentStore({ app: 'gezinsplan', mode: () => 'personal', indexedDB: factory, log: () => {} })
     await recent.add({ kind: 'indexeddb', key: '00000000-0000-4000-8000-000000000001' })
     recent.close()
     const { container, wipe } = mount(PERSONAL, factory)
     await waitFor(() => expect(container.querySelectorAll('.recent-list > li')).toHaveLength(1))
-    // De echte wipe vervangen we door een clear van de lijst: hier telt dat de lijst opnieuw gelezen wordt.
     wipe.mockImplementation(async () => {
-      const s = createRecentStore({ app: 'gezinsplan', mode: () => 'personal', indexedDB: factory, log: () => {} })
-      await s.clear()
-      s.close()
+      await new Promise<void>((resolve) => {
+        const req = factory.deleteDatabase('binnenzak-recent')
+        req.onsuccess = () => resolve()
+      })
       return { ok: true, failed: [] }
     })
+    const open = vi.spyOn(factory, 'open')
     act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === t('shell.instellingen'))!.click())
     click([...container.querySelectorAll('dialog button')].find((b) => b.textContent === t('shell.inst.wissen')))
     await waitFor(() => expect(container.textContent).toContain(t('shell.recent.leeg')))
     expect(wipe).toHaveBeenCalledTimes(1)
+    expect(open).not.toHaveBeenCalled()
+    expect(await factory.databases()).toEqual([])
   })
 })
