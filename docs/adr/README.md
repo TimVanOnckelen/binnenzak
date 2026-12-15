@@ -33,3 +33,4 @@ binnenzak verkoopt vertrouwen. IT-diensten en DPO's willen niet alleen *wat* we 
 | [0012](0012-versleuteld-bestand-verbergt-history-comments-lock.md) | Een versleuteld bestand versleutelt ook `history`, `comments` en `lock` | Aanvaard (vult ADR-0003 aan) |
 | 0011 | Monorepo, React/Vite en de UI-bibliotheek | Nog te schrijven bij [#9](https://github.com/TimVanOnckelen/binnenzak/issues/9) en [#14](https://github.com/TimVanOnckelen/binnenzak/issues/14) |
 | [0013](0013-staffelmails-via-aparte-meldingsdienst.md) | Geautomatiseerde staffelmails via een aparte meldingsdienst | Aanvaard (provider open) |
+| [0015](0015-bestandshandles-recente-documenten.md) | Bestandshandles voor recente documenten bewaren we niet (in v1) | Aanvaard |

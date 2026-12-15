@@ -72,6 +72,7 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 | [0008 EU-hosting](../adr/0008-hosting-bij-eu-provider.md) | B-05 (vervangen door 0010) |
 | [0010 Europese leveranciers](../adr/0010-europese-leveranciers.md) | B-05, B-23 |
 | [0009 FSL](../adr/0009-source-available-onder-fsl.md) | B-12 |
+| [0015 Bestandshandles recente documenten](../adr/0015-bestandshandles-recente-documenten.md) | B-30 |
 
 ## Versleuteling
 
@@ -89,6 +90,12 @@ De beslissingen die de architectuur bepalen, hebben een ADR met context en alter
 | B-27 | **Geautomatiseerde staffelmails via een aparte meldingsdienst** (ADR-0013). De licentie-API berekent de staffelstatus maar mailt niet. De meldingsdienst kent alleen de facturatiecontacten en aggregaten. | Een intern endpoint met aggregaten in de licentie-API (#20). Een meldingsdienst als nieuw issue. Mailprovider: Mailgun als voorkeur van de PO, maar enkel na een sluitende toets aan ADR-0010 (E2). Terugval: Scaleway TEM of Brevo. |
 | B-28 | **Een seat komt vrij na 31 dagen zonder aanmelding** (`laatst actief < vandaag − 30`), zoals de code en spec §5.4. | De simulator (`docs/seats.html`) en de uitleg aan klanten worden aangepast aan de code (31 dagen). |
 | B-29 | **Staffels `tot-25`, `tot-100` en `tot-500`** (grens 25, 100, 500 actieve gebruikers). **Zwaar overschreden vanaf +25%** (`actief × 4 ≥ grens × 5`, bv. 32 bij 25). Een onbekende staffel geeft de status `onbekend`, zonder mail. | Een vaste tabel in de licentie-API. De bedragen per staffel blijven open (Q-01). |
+
+## Startscherm
+
+| ID | Beslissing | Gevolg voor de bouw |
+|---|---|---|
+| B-30 | **Aanvaard door de PO (2026-12-15, PR #114):** recente documenten zijn lokale verwijzingen **zonder titel, bestandsnaam of inhoud** (alleen app, soort, een UUID en een tijdstip), hoogstens 10 per app, in een eigen IndexedDB-database `binnenzak-recent`. De titel leest de app bij het tonen uit het document zelf. In de modus `shared` wordt niets bewaard (B-01). Bestandshandles worden niet bewaard (ADR-0015, aanvaard). | Spec [`startscherm.md`](startscherm.md). Een module `recent.ts` in `@binnenzak/core`, zonder netwerk en zonder dependency. De lijst bevat geen inhoud en geen namen; het tijdstip is wel een beperkt gebruiksgegeven (spec §4.2). Ze wordt niet apart versleuteld met de toestelsleutel (ADR-0004). Die uitzondering staat in [`versleuteling.md`](versleuteling.md) §1.2, §3.5 en §12 (DPIA, #32). Een nieuw veld met persoonsgegevens vraagt wel versleuteling. |
 
 ## Website
 
