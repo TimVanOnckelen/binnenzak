@@ -53,6 +53,13 @@ export function jsonResponse(status: number, body: string, extra: Record<string,
   return new Response(body, { status, headers })
 }
 
+/** Een statisch antwoord van de API, zoals het OpenAPI-bestand (#118): dezelfde security headers, geen JSON. */
+export function yamlResponse(body: string, extra: Record<string, string> = {}): Response {
+  const headers = new Headers({ ...SECURITY_HEADERS, 'Content-Type': 'application/yaml' })
+  for (const [k, v] of Object.entries(extra)) headers.set(k, v)
+  return new Response(body, { status: 200, headers })
+}
+
 export function errorResponse(error: ApiError): Response {
   const extra: Record<string, string> = { ...error.headers }
   // RFC 6750: een 401 op een bearer-API zegt welk schema verwacht wordt, zonder details.

@@ -20,7 +20,8 @@
  */
 import { LICENSE_ISSUER } from '@binnenzak/license'
 import defaultJwksText from '@binnenzak/license/jwks.json?raw'
-import { ApiError, errorResponse, isApiError, jsonResponse, preflight, withCors } from './http'
+import openapiText from '../openapi.yaml?raw'
+import { ApiError, errorResponse, isApiError, jsonResponse, preflight, withCors, yamlResponse } from './http'
 import { matchPath, type Route } from './routes'
 import { DEFAULT_LIMIT } from './routes'
 import { checkBody, checkSeatId, checkSizes, parseQuery, readBody } from './validate'
@@ -214,6 +215,10 @@ export function createApp(deps: AppDeps): App {
     if (route.id === 'jwks') {
       // Byte voor byte het meegebouwde bestand: de app en de API vertrouwen dezelfde sleutels.
       return jsonResponse(200, jwksText, { 'Cache-Control': 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' })
+    }
+    if (route.id === 'openapi') {
+      // Byte voor byte het bestand in de repo (#118, B-43): geen inhoud, geen authenticatie.
+      return yamlResponse(openapiText, { 'Cache-Control': 'public, max-age=3600' })
     }
     if (route.id === 'token' && app.signer === null) throw new ApiError(503, 'tijdelijk-niet-beschikbaar')
 

@@ -4,7 +4,7 @@
  * omgekeerd, geeft een rode test.
  */
 
-export type RouteId = 'token' | 'jwks' | 'tenant' | 'seats' | 'release' | 'audit' | 'intern-staffels'
+export type RouteId = 'token' | 'jwks' | 'openapi' | 'tenant' | 'seats' | 'release' | 'audit' | 'intern-staffels'
 export type Role = 'Binnenzak.User' | 'Binnenzak.Admin'
 /**
  * `dienst`: geen Entra-token, maar de dienstsleutel van de meldingsdienst (#20, ADR-0013). Een
@@ -35,6 +35,7 @@ const CURSOR: QueryParam = { name: 'cursor', min: 1, max: 64, kind: 'cursor' }
 export const ROUTES: readonly Route[] = [
   { id: 'token', method: 'POST', template: '/v1/token', query: [], role: 'Binnenzak.User' },
   { id: 'jwks', method: 'GET', template: '/.well-known/jwks.json', query: [], role: null },
+  { id: 'openapi', method: 'GET', template: '/openapi.yaml', query: [], role: null },
   { id: 'tenant', method: 'GET', template: '/v1/tenant', query: [], role: 'Binnenzak.Admin' },
   {
     id: 'seats',

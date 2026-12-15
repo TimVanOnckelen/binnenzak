@@ -199,7 +199,7 @@ describe('methodes, paden en foutformaat (C4, C5)', () => {
     expect(r2.headers.get('Allow')).toBe('GET, OPTIONS')
   })
 
-  it.each(['/', '/v1', '/v1/token/', '/V1/token', '/v1/tokens', '/v1/admin/seats', '/v1/tenants/onboard', '/openapi.yaml', '/v1/seats/x/y/release'])(
+  it.each(['/', '/v1', '/v1/token/', '/V1/token', '/v1/tokens', '/v1/admin/seats', '/v1/tenants/onboard', '/v1/seats/x/y/release'])(
     'onbekend pad %s: 404',
     async (path) => {
       const env = await createTestEnv()
