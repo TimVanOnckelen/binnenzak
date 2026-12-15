@@ -309,6 +309,12 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
               <td>{t('infoDialog.instellingDuur')}</td>
             </tr>
             <tr>
+              <td><code>{SETTING_KEYS.gebruik}</code></td>
+              <td>{t('techniek.localStorage')}</td>
+              <td>{t('infoDialog.gebruikDoel')}</td>
+              <td>{t('infoDialog.instellingDuur')}</td>
+            </tr>
+            <tr>
               <td><code>{HANDOFF_KEY}</code></td>
               <td>{t('techniek.sessionStorage')}</td>
               <td>{t('infoDialog.overdrachtDoel')}</td>
