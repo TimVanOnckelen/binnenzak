@@ -51,6 +51,8 @@ const SafeImage = Image.extend({
  * leaves it alone, and the sanitizer keeps it (numeric, on table/col only). Tiptap reads the
  * width back from the cell's `colwidth` attribute, so editing round-trips unchanged.
  * Not resizable: column resizing (prosemirror-tables) is not used.
+ * `View: null` (tiptap >= 3.3x): without it tiptap mounts its own node view, which sets style
+ * attributes on <table> and <col> through the DOM, so the CSP blocks them again.
  */
 const CspSafeTable = Table.extend({
   renderHTML({ node, HTMLAttributes }) {
@@ -76,7 +78,7 @@ const CspSafeTable = Table.extend({
 
 export const richTextExtensions = [
   StarterKit,
-  CspSafeTable.configure({ resizable: false }),
+  CspSafeTable.configure({ resizable: false, View: null }),
   TableRow,
   TableHeader,
   TableCell,
