@@ -285,14 +285,14 @@ describe.each(stores)('#76: een mislukte migratie in %s laat niets achter en her
     const store = make()
     const spy = vi.spyOn(store, 'listBackups').mockRejectedValue(new Error('stuk'))
     const state = await startFromStores(storage, store, opts)
-    expect(state).toMatchObject({ kind: 'unavailable', localContent: true })
+    expect(state).toMatchObject({ kind: 'unavailable', deviceContent: true })
     expect(storage.getItem(LEGACY_KEY)).not.toBeNull()
     spy.mockRestore()
     expect(await store.listBackups()).toEqual([])
     expect(await store.getMeta(MIGRATED_KEY)).toBeUndefined()
   })
 
-  it('unavailable: localContent volgt wat er echt in localStorage staat, ook onleesbaar (#76)', async () => {
+  it('unavailable: deviceContent is alleen false als localStorage leeg is én IndexedDB aantoonbaar leeg (#76)', async () => {
     const mk = (fill: (s: MemoryStorage) => void) => {
       const storage = new MemoryStorage()
       fill(storage)
@@ -300,9 +300,61 @@ describe.each(stores)('#76: een mislukte migratie in %s laat niets achter en her
       vi.spyOn(store, 'getMeta').mockRejectedValue(new Error('stuk'))
       return startFromStores(storage, store, opts)
     }
-    expect(await mk(() => {})).toMatchObject({ kind: 'unavailable', localContent: false })
-    expect(await mk((s) => s.setItem(DOCUMENT_KEY, `{"kapot": "${SECRET}"`))).toMatchObject({ localContent: true })
-    expect(await mk((s) => s.setItem(LEGACY_KEY, LEGACY))).toMatchObject({ localContent: true })
+    expect(await mk(() => {})).toMatchObject({ kind: 'unavailable', deviceContent: false })
+    expect(await mk((s) => s.setItem(DOCUMENT_KEY, `{"kapot": "${SECRET}"`))).toMatchObject({ deviceContent: true })
+    expect(await mk((s) => s.setItem(LEGACY_KEY, LEGACY))).toMatchObject({ deviceContent: true })
+  })
+
+  it('open faalt na de migratie: localStorage is leeg, maar het plan staat in IndexedDB, dus de wis-melding blijft (#76)', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    expect((await startFromStores(storage, store, opts)).kind).toBe('loaded')
+    expect(storage.data.size).toBe(0)
+    vi.spyOn(store, 'open').mockRejectedValue(new DOMException('stuk', 'UnknownError'))
+    const state = await startFromStores(storage, store, opts)
+    expect(state).toMatchObject({ kind: 'unavailable', name: 'UnknownError', deviceContent: true })
+  })
+
+  it('getMeta faalt terwijl IndexedDB een plan en een back-up bevat: de wis-melding blijft (#76)', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    storage.setItem(LEGACY_KEY, `{"kapot": "${SECRET}"`)
+    const store = make()
+    await startFromStores(storage, store, opts)
+    expect(storage.data.size).toBe(0)
+    vi.spyOn(store, 'getMeta').mockRejectedValue(new DOMException('stuk', 'UnknownError'))
+    expect(await startFromStores(storage, store, opts)).toMatchObject({ kind: 'unavailable', deviceContent: true })
+  })
+
+  it('alleen een back-up in IndexedDB telt ook als inhoud (#76)', async () => {
+    const store = make()
+    await store.commit({ backups: [{ text: `{"kapot": "${SECRET}"`, reason: 'ongeldig' }] })
+    vi.spyOn(store, 'getMeta').mockRejectedValue(new Error('stuk'))
+    expect(await startFromStores(new MemoryStorage(), store, opts)).toMatchObject({ kind: 'unavailable', deviceContent: true })
+  })
+
+  it('IndexedDB is niet na te kijken (list of listBackups faalt): bij twijfel blijft de wis-melding (#76)', async () => {
+    for (const m of ['list', 'listBackups'] as const) {
+      const store = make()
+      vi.spyOn(store, 'getMeta').mockRejectedValue(new Error('stuk'))
+      vi.spyOn(store, m).mockRejectedValue(new Error('stuk'))
+      expect(await startFromStores(new MemoryStorage(), store, opts)).toMatchObject({ kind: 'unavailable', deviceContent: true })
+    }
+  })
+
+  it('terugval na een conflict, open faalt: de wis-melding blijft (#76)', async () => {
+    const storage = new MemoryStorage()
+    storage.setItem(DOCUMENT_KEY, PLAN_V2)
+    const store = make()
+    // Een ander tabblad migreert "tegelijk": de eigen saveAtomic botst, de marker staat al.
+    vi.spyOn(store, 'saveAtomic').mockImplementationOnce(async () => {
+      const other = await store.save(PLAN_V2, { name: 'gezinsplan' })
+      await store.setMeta({ [MIGRATED_KEY]: true, [CURRENT_KEY]: other.id })
+      throw new DOMException('conflict', 'ConstraintError')
+    })
+    vi.spyOn(store, 'open').mockRejectedValue(new DOMException('stuk', 'UnknownError'))
+    expect(await startFromStores(storage, store, opts)).toMatchObject({ kind: 'unavailable', deviceContent: true })
   })
 
   it('B-32: een vierde back-up verdringt de oudste (hoogstens 3)', async () => {

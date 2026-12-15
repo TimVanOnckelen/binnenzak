@@ -117,8 +117,10 @@ const textReadOnly = () => formatErrorText('nieuwere-payload')
 const textStorageBlocked = () => t('app.storageBlocked')
 const textStorageBlockedBroken = () => t('app.storageBlockedBroken')
 const textConflict = () => t('app.conflict')
-const textStorageUnavailable = (localContent: boolean) =>
-  t(localContent ? 'app.storageUnavailable' : 'app.storageUnavailableEmpty')
+// De lege variant belooft dat er niets achterblijft: alleen als localStorage én IndexedDB
+// aantoonbaar leeg zijn. Anders de variant met "Gegevens van dit toestel wissen" (ADR-0007).
+const textStorageUnavailable = (deviceContent: boolean) =>
+  t(deviceContent ? 'app.storageUnavailable' : 'app.storageUnavailableEmpty')
 const textWipeFailed = () => t('app.wipeFailed')
 const textExportFailed = () => t('app.exportFailed')
 const textSaveFailed = () => t('app.saveFailed')
@@ -204,7 +206,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const license = useAppLicense()
   const licenseReadOnly = isLicenseReadOnly(license)
   const store = usePlanStore(stores.store, stores.storage, { licenseReadOnly })
-  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable, storageLocalContent } = store
+  const { plan, update, replace, undo, redo, loadRemovedImages, saveError, readOnly, autosaveBlocked, autosaveConflict, storageUnavailable, storageDeviceContent } = store
   const loading = store.status === 'loading'
   const { notify: showNotice, dismiss: hideNotice, close: closeNotice } = notice
 
@@ -254,11 +256,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       showNotice({
         id: 'autosave',
         tone: 'error',
-        text: cryptoCode ? cryptoErrorText(cryptoCode) : storageUnavailable ? textStorageUnavailable(storageLocalContent) : textSaveFailed(),
+        text: cryptoCode ? cryptoErrorText(cryptoCode) : storageUnavailable ? textStorageUnavailable(storageDeviceContent) : textSaveFailed(),
         action: cryptoCode === 'sleutel-kwijt' ? { label: textStartOver(), onSelect: startOver } : undefined,
       })
     } else hideNotice('autosave')
-  }, [saveError, storageUnavailable, storageLocalContent, cryptoCode, startOver, showNotice, hideNotice])
+  }, [saveError, storageUnavailable, storageDeviceContent, cryptoCode, startOver, showNotice, hideNotice])
 
   // Autosave staat uit omdat het bewaarde plan niet overschreven mag worden (spec §4, #11).
   useEffect(() => {

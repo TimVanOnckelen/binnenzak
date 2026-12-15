@@ -62,7 +62,17 @@ export type StartState =
    * IndexedDB is niet bruikbaar (privémodus, quota, …). Een plan uit localStorage wordt getoond
    * maar niet gewist; automatisch bewaren kan niet.
    */
-  | { kind: 'unavailable'; name: string; opened?: OpenedPlan; recovered: Recovered[]; localContent?: boolean }
+  | {
+      kind: 'unavailable'
+      name: string
+      opened?: OpenedPlan
+      recovered: Recovered[]
+      /**
+       * Kan er (nog) inhoud van een plan op dit toestel staan? Alleen false als localStorage leeg is
+       * én IndexedDB aantoonbaar geen documenten of back-ups bevat. Bij twijfel true.
+       */
+      deviceContent: boolean
+    }
 
 export interface StartOptions extends ReadOptions {
   /** Schrijft een plan als envelop-tekst. Geïnjecteerd, zodat deze module de store niet kent. */
@@ -167,17 +177,34 @@ function removeLeftovers(storage: StorageLike) {
   }
 }
 
+/**
+ * Is IndexedDB aantoonbaar leeg (geen documenten, geen back-ups)? Elke fout telt als "misschien
+ * niet leeg". Waarom zo streng: de melding zonder wis-verwijzing zegt dat er niets van het plan
+ * achterblijft. Op een gedeelde pc mag dat nooit vals geruststellen (ADR-0007, ADR-0001): de
+ * toestand 'unavailable' ontstaat ook als IndexedDB wel inhoud bevat maar `open` of `getMeta`
+ * faalt (bv. UnknownError, QuotaExceededError of InvalidStateError na de migratie).
+ */
+async function idbKnownEmpty(store: LocalStore): Promise<boolean> {
+  try {
+    const [refs, backups] = await Promise.all([store.list(), store.listBackups()])
+    return refs.length === 0 && backups.length === 0
+  } catch {
+    return false
+  }
+}
+
 /** Wat we zonder IndexedDB nog kunnen tonen: het plan uit localStorage, alleen in het geheugen. */
-function unavailable(error: unknown, storage: StorageLike, opts: StartOptions): StartState {
+async function unavailable(error: unknown, storage: StorageLike, store: LocalStore, opts: StartOptions): Promise<StartState> {
   const name = errorName(error)
   console.error('Lokale opslag niet beschikbaar:', name)
   let opened: OpenedPlan | undefined
   // Wat er echt in localStorage staat, ook als het onleesbaar of nieuwer is: alleen de aanwezigheid.
-  let localContent = false
+  // Kunnen we localStorage niet lezen, dan weten we het niet, en gaan we uit van inhoud.
+  let localContent = true
   try {
     localContent = storage.getItem(DOCUMENT_KEY) !== null || storage.getItem(LEGACY_KEY) !== null
   } catch {
-    // Geen toegang tot localStorage: dan staat er voor ons niets.
+    // Zie hierboven: bij twijfel blijft de wis-verwijzing in de melding.
   }
   try {
     const c = planMigration(storage.getItem(DOCUMENT_KEY), storage.getItem(LEGACY_KEY), opts).primary?.classified
@@ -185,7 +212,8 @@ function unavailable(error: unknown, storage: StorageLike, opts: StartOptions): 
   } catch (e) {
     console.error('Kon het bewaarde plan niet lezen:', errorName(e))
   }
-  return { kind: 'unavailable', name, opened, recovered: [], localContent }
+  const deviceContent = localContent || !(await idbKnownEmpty(store))
+  return { kind: 'unavailable', name, opened, recovered: [], deviceContent }
 }
 
 const refFor = (store: LocalStore, id: string): DocumentRef => ({ connector: store.id, id, name: RECORD_NAME, etag: '' })
@@ -210,7 +238,7 @@ async function loadCurrent(store: LocalStore, storage: StorageLike, opts: StartO
       await store.setMeta({ [CURRENT_KEY]: undefined }).catch(() => {})
       return { kind: 'empty', recovered }
     }
-    return unavailable(error, storage, opts)
+    return unavailable(error, storage, store, opts)
   }
 
   const c = classify(opened.text, opts)
@@ -284,7 +312,7 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
   try {
     migrated = await store.getMeta(MIGRATED_KEY)
   } catch (error) {
-    return unavailable(error, storage, opts)
+    return unavailable(error, storage, store, opts)
   }
   if (migrated) {
     // Restanten van een oudere versie (na een rollback) of van een ander tabblad: niet lezen.
@@ -304,7 +332,7 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
   try {
     existing = await store.listBackups()
   } catch (error) {
-    if (plan.backups.length > 0) return unavailable(error, storage, opts)
+    if (plan.backups.length > 0) return unavailable(error, storage, store, opts)
     existing = []
   }
   const before = new Set(existing.map((b) => b.id))
@@ -332,7 +360,7 @@ async function start(storage: StorageLike, store: LocalStore, opts: StartOptions
       removeLeftovers(storage)
       return loadCurrent(store, storage, opts, [])
     }
-    return unavailable(error, storage, opts)
+    return unavailable(error, storage, store, opts)
   }
 
   removeLeftovers(storage)

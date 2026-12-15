@@ -408,6 +408,7 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
     const { store } = await mount(conn)
     expect(store.current.storageUnavailable).toBe('InvalidStateError')
+    expect(store.current.storageDeviceContent).toBe(true)
     expect(localStorage.getItem('gezinsplan_autosave')).not.toBeNull()
     // Een tijdelijke fout: in IndexedDB kan nog een plan staan, dus wissen meldt een mislukking.
     await act(() => expect(store.current.wipe()).rejects.toMatchObject({ name: 'InvalidStateError' }))
@@ -425,9 +426,26 @@ describe('usePlanStore: IndexedDB en ifMatch (#11)', () => {
     for (const m of ['getMeta', 'clear'] as const) vi.spyOn(conn, m).mockRejectedValue(stuk)
     const { store } = await mount(conn)
     expect(store.current.storageUnavailable).toBe('UnknownError')
+    // localStorage is leeg, maar IndexedDB niet: de melding moet de wis-optie blijven noemen.
+    expect(localStorage.length).toBe(0)
+    expect(store.current.storageDeviceContent).toBe(true)
     await act(() => expect(store.current.wipe()).rejects.toMatchObject({ name: 'UnknownError' }))
     // Wat in IndexedDB staat, is niet gewist: de gebruiker mag dus niet "alles gewist" te zien krijgen.
     expect(data.documents.size + data.backups.length).toBeGreaterThan(0)
+  })
+
+  it('vangnet: faalt de start onverwacht, dan blijft de wis-melding staan, ook met een plan in localStorage (#76)', async () => {
+    localStorage.setItem('gezinsplan_autosave', fixture('import/autosave.json').text)
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const stuk = new DOMException('stuk', 'SecurityError')
+    // getItem buiten de try van de migratie: startFromStores verwerpt, het vangnet in de hook neemt over.
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw stuk
+    })
+    const { store } = await mount()
+    vi.mocked(Storage.prototype.getItem).mockRestore()
+    expect(store.current.storageUnavailable).toBe('SecurityError')
+    expect(store.current.storageDeviceContent).toBe(true)
   })
 
   it('Geen IndexedDB in deze browser: wissen lukt, want daar kan niets staan (#76)', async () => {

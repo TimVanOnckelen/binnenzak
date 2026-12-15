@@ -195,8 +195,9 @@ export function usePlanStore(
   const [conflict, setConflict] = useState(false)
   // IndexedDB cannot be used at all (private mode, …): autosave is impossible this session.
   const [unavailable, setUnavailable] = useState<string | null>(null)
-  // Staat er (nog) inhoud in localStorage terwijl IndexedDB niet werkt? Dan past een andere melding.
-  const [localContent, setLocalContent] = useState(false)
+  // Kan er nog inhoud op dit toestel staan terwijl IndexedDB niet werkt? Dan noemt de melding de
+  // wis-optie. Standaard true: bij twijfel nooit "er blijft niets achter" beloven (ADR-0007).
+  const [deviceContent, setDeviceContent] = useState(true)
   const [savedAt, setSavedAt] = useState<Date | null>(null)
   const [bytes, setBytes] = useState(0)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -298,7 +299,7 @@ export function usePlanStore(
             setRemovedImages(state.opened.removedImages)
           }
           setUnavailable(state.name)
-          setLocalContent(state.localContent ?? false)
+          setDeviceContent(state.deviceContent)
           setSaveError(state.name)
           break
         case 'empty':
@@ -323,7 +324,8 @@ export function usePlanStore(
     }).then(async (state) => apply(state, await readOrigin(state)), (error: unknown) => {
       // startFromStores vangt zelf alles op; dit is een vangnet tegen een eeuwige laadtoestand.
       console.error('Starten mislukt:', errorName(error))
-      apply({ kind: 'unavailable', name: errorName(error), recovered: [] })
+      // We weten niet wat er op het toestel staat: dus de melding mét wis-verwijzing (ADR-0007).
+      apply({ kind: 'unavailable', name: errorName(error), recovered: [], deviceContent: true })
     })
     return () => {
       cancelled = true
@@ -750,8 +752,11 @@ export function usePlanStore(
     autosaveConflict: conflict,
     /** IndexedDB cannot be used (error name): autosave is off this session. */
     storageUnavailable: unavailable,
-    /** Bij `storageUnavailable`: staat er een plan (ook een onleesbaar of nieuwer) in localStorage? */
-    storageLocalContent: localContent,
+    /**
+     * Bij `storageUnavailable`: kan er nog inhoud van een plan op dit toestel staan (localStorage,
+     * ook onleesbaar of nieuwer, of IndexedDB)? Alleen false als beide aantoonbaar leeg zijn.
+     */
+    storageDeviceContent: deviceContent,
     update,
     /** Opmerkingen en geschiedenis van het eigen document (#24). */
     /** Envelopvelden van het eigen document (voor tests en samenvoegen). */
