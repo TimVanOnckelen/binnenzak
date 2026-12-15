@@ -50,8 +50,8 @@ export default function App({
   recent,
   confirm,
   session,
-  heeftAppData = false,
-  licentie = GEEN_LICENTIE,
+  heeftAppData: heeftAppDataBijStart = false,
+  licentie: licentieBijStart = GEEN_LICENTIE,
   now = Date.now,
 }: AppProps) {
   const { mode, ending, warningMsLeft, extend } = useShellSession(policy, modeSource, session)
@@ -60,6 +60,11 @@ export default function App({
   // localStorage (ADR-0007), zodat het kiesscherm daar na herladen terugkomt (shell.md §3.3).
   const [gebruik, setGebruik] = useState<Gebruik | null>(() => settings.get('gebruik'))
   const [netGekozen, setNetGekozen] = useState(false)
+  // Wat main.tsx bij de start las (B-48, licentiecache). Als state, omdat "Alles wissen" beide
+  // ongeldig maakt zonder herladen: anders volgt de shell een toestel dat niet meer bestaat.
+  const [heeftAppData, setHeeftAppData] = useState(heeftAppDataBijStart)
+  const [licentie, setLicentie] = useState<ShellLicentie>(licentieBijStart)
+  const [wisMelding, setWisMelding] = useState<string | undefined>(undefined)
   const titel = useRef<HTMLHeadingElement>(null)
   // Na "Alles wissen" een nieuwe mount van de lijst: de stores en de toestand van voor het wissen
   // gaan weg, en de lijst is leeg zonder de database opnieuw aan te maken.
@@ -77,6 +82,24 @@ export default function App({
     settings.set('gebruik', 'gratis')
     setGebruik(settings.get('gebruik'))
     setNetGekozen(true)
+    setWisMelding(undefined)
+  }
+
+  const naWissen = (result: WipeResult) => {
+    setGeneration((g) => g + 1)
+    // Waarom opnieuw uit de store lezen en niet zomaar null: na een mislukt wissen kan de keuze
+    // nog in localStorage staan, en dan hoort de launcher (met de foutmelding) te blijven, zodat
+    // de gebruiker opnieuw kan wissen. Na een gelukt wissen is de store leeg en volgt het kiesscherm.
+    setGebruik(settings.get('gebruik'))
+    setNetGekozen(false)
+    if (result.ok) {
+      // De databases en de gecachete token zijn weg: niets van voor het wissen mag nog gelden,
+      // ook geen licentiestate van een vorige gebruiker op een gedeeld toestel.
+      setHeeftAppData(false)
+      setLicentie(GEEN_LICENTIE)
+      setSettingsOpen(false)
+      setWisMelding(t('shell.inst.wissenGelukt'))
+    }
   }
 
   const closeSettings = () => {
@@ -99,7 +122,7 @@ export default function App({
   if (moetKiezen({ gebruik, heeftAccount: false, verwerktRedirect: false, heeftAppData })) {
     return (
       <>
-        <Kiesscherm onGratis={kiesGratis} shared={shared} />
+        <Kiesscherm onGratis={kiesGratis} shared={shared} melding={wisMelding} />
         {shared && <IdleWarning msLeft={warningMsLeft} onContinue={extend} />}
       </>
     )
@@ -141,7 +164,7 @@ export default function App({
         settings={settings}
         wipe={wipe}
         confirm={confirm}
-        onWiped={() => setGeneration((g) => g + 1)}
+        onWiped={naWissen}
       />
       {shared && <IdleWarning msLeft={warningMsLeft} onContinue={extend} />}
     </>

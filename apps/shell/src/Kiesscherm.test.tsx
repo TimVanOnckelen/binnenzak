@@ -72,6 +72,16 @@ describe('Kiesscherm', () => {
     expect(r.container.textContent).not.toContain(t('shell.kies.gedeeld'))
   })
 
+  it('na Alles wissen: de melding als status en de focus op de titel; zonder melding geen focus', () => {
+    const { container } = render(<Kiesscherm onGratis={() => {}} melding={t('shell.inst.wissenGelukt')} />)
+    expect(container.querySelector('[role="status"]')!.textContent).toBe(t('shell.inst.wissenGelukt'))
+    expect(document.activeElement).toBe(container.querySelector('h1'))
+    cleanup()
+    const r = render(<Kiesscherm onGratis={() => {}} />)
+    expect(r.container.querySelector('[role="status"]')).toBeNull()
+    expect(document.activeElement).not.toBe(r.container.querySelector('h1'))
+  })
+
   it('alle zichtbare tekst komt uit i18n', () => {
     const { container } = render(<Kiesscherm onGratis={() => {}} />)
     const verwacht = [

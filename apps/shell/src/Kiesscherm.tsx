@@ -11,6 +11,7 @@
  * - De naam van een knop is de hele zichtbare inhoud (titel, uitleg en "binnenkort"), niet alleen de
  *   titel: wie met spraak bedient, zegt wat hij ziet (WCAG 2.5.3, axe label-content-name-mismatch).
  */
+import { useEffect, useRef } from 'react'
 import { AppHeader } from '@binnenzak/ui'
 import { t } from './i18n'
 
@@ -18,14 +19,33 @@ export interface KiesschermProps {
   onGratis: () => void
   /** Gedeeld toestel: de keuze wordt niet bewaard (shell.md §3.3). */
   shared?: boolean
+  /**
+   * Vaste tekst uit i18n na "Alles wissen" (nooit een databasenaam of foutboodschap, ADR-0001).
+   * Waarom hier: de dialoog met de status verdwijnt samen met de launcher, dus de bevestiging moet
+   * op het kiesscherm staan, anders hoort een schermlezer niet dat het wissen gelukt is (WCAG 4.1.3).
+   */
+  melding?: string
 }
 
-export function Kiesscherm({ onGratis, shared = false }: KiesschermProps) {
+export function Kiesscherm({ onGratis, shared = false, melding }: KiesschermProps) {
+  const titel = useRef<HTMLHeadingElement>(null)
+  // Na het wissen viel de focus weg met de dialoog: zet ze op de titel (WCAG 2.4.3). Bij een
+  // gewone eerste start niet: dan begint de focus bovenaan de pagina, zoals de browser het doet.
+  useEffect(() => {
+    if (melding) titel.current?.focus()
+  }, [melding])
   return (
     <>
       <AppHeader name={t('shell.naam')} />
       <main className="shell-main kies">
-        <h1>{t('shell.kies.titel')}</h1>
+        <h1 ref={titel} tabIndex={-1}>
+          {t('shell.kies.titel')}
+        </h1>
+        {melding && (
+          <p role="status" className="shell-shared">
+            {melding}
+          </p>
+        )}
         {shared && <p className="shell-shared">{t('shell.kies.gedeeld')}</p>}
         <ul className="kies-keuzes" role="list">
           <li>

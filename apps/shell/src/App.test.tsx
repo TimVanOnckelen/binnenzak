@@ -159,6 +159,71 @@ describe('App: kiesscherm', () => {
     expect(container.querySelector('h1')!.textContent).toBe(t('shell.titel'))
   })
 
+  // Review #107: na "Alles wissen" moet de shell de lege store volgen, niet de keuze van voor het wissen.
+  const wisAlles = (container: HTMLElement) => {
+    act(() => [...container.querySelectorAll('button')].find((b) => b.textContent === t('shell.instellingen'))!.click())
+    click([...container.querySelectorAll('dialog button')].find((b) => b.textContent === t('shell.inst.wissen')))
+  }
+
+  it('na Alles wissen (gelukt) komt het kiesscherm terug, met de melding en de focus op de titel', async () => {
+    const { container, wipe } = mount(PERSONAL, { heeftAppData: true })
+    expect(container.querySelector('.tiles')).not.toBeNull()
+    // Zoals wipeOrigin: localStorage is leeg na het wissen.
+    wipe.mockImplementation(async () => {
+      localStorage.clear()
+      return { ok: true, failed: [] }
+    })
+    wisAlles(container)
+    await waitFor(() => expect(container.querySelector('h1')!.textContent).toBe(t('shell.kies.titel')))
+    expect(container.querySelector('.tiles')).toBeNull()
+    expect(container.querySelector('dialog')).toBeNull()
+    expect(container.querySelector('[role="status"]')!.textContent).toBe(t('shell.inst.wissenGelukt'))
+    expect(document.activeElement).toBe(container.querySelector('h1'))
+    // De nieuwe keuze werkt gewoon opnieuw.
+    click(gratisKnop(container))
+    expect(container.querySelector('h1')!.textContent).toBe(t('shell.titel'))
+  })
+
+  it('na Alles wissen in shared komt het kiesscherm ook terug', async () => {
+    const { container } = mount(SHARED, { gebruik: 'gratis' })
+    wisAlles(container)
+    await waitFor(() => expect(container.querySelector('h1')!.textContent).toBe(t('shell.kies.titel')))
+    expect(container.querySelector('.tiles')).toBeNull()
+  })
+
+  it('na Alles wissen met organisatie en licentie: het kiesscherm, zonder melding uit de oude licentie', async () => {
+    const claims = {
+      sub: '00000000-0000-4000-8000-000000000001',
+      tid: '00000000-0000-4000-8000-0000000000aa',
+      apps: ['gezinsplan'],
+      tier: 'tot-25',
+      deviceMode: 'personal',
+      features: [],
+      iat: 1_796_860_800,
+      exp: 1_796_860_800 + 7 * 86_400,
+      graceUntil: 1_796_860_800 + 21 * 86_400,
+    } as LicenseClaims
+    // In de gratieperiode: de kop toont een melding zolang de licentie geldt.
+    const { container, wipe } = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims }, now: () => (1_796_860_800 + 10 * 86_400) * 1000 })
+    expect(container.querySelector('.shell-licentie')).not.toBeNull()
+    wipe.mockImplementation(async () => {
+      localStorage.clear()
+      return { ok: true, failed: [] }
+    })
+    wisAlles(container)
+    await waitFor(() => expect(container.querySelector('h1')!.textContent).toBe(t('shell.kies.titel')))
+    expect(container.querySelector('.shell-licentie')).toBeNull()
+  })
+
+  it('na Alles wissen (mislukt) blijft de launcher met de foutmelding in de dialoog', async () => {
+    const { container, wipe } = mount(PERSONAL, { heeftAppData: true })
+    wipe.mockImplementation(async () => ({ ok: false, failed: ['indexeddb'] }))
+    wisAlles(container)
+    await waitFor(() => expect(container.querySelector('dialog')!.textContent).toContain(t('shell.inst.wissenMislukt')))
+    expect(container.querySelector('h1')!.textContent).toBe(t('shell.titel'))
+    expect(container.querySelector('.tiles')).not.toBeNull()
+  })
+
   it('een ongeldige bewaarde keuze telt als niet gezet', () => {
     localStorage.setItem('binnenzak_gebruik', 'Sam Peeters')
     const { container } = mount(PERSONAL, { gebruik: null })

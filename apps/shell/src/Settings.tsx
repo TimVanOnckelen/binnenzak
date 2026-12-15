@@ -22,8 +22,8 @@ export interface SettingsProps {
   onClose: () => void
   mode: DeviceMode
   settings: SettingsStore
-  /** Na een geslaagd of deels geslaagd wissen: de launcher leest alles opnieuw. */
-  onWiped: () => void
+  /** Na het wissen, met het resultaat: de shell beslist zelf wat ze daarna toont (App.tsx). */
+  onWiped: (result: WipeResult) => void
   wipe: () => Promise<WipeResult>
   /** Injecteerbaar voor tests; standaard window.confirm, zoals in Gezinsplan. */
   confirm?: (message: string) => boolean
@@ -104,7 +104,7 @@ export function Settings({ open, onClose, mode, settings, onWiped, wipe, confirm
     setStatus(result.ok ? t('shell.inst.wissenGelukt') : t('shell.inst.wissenMislukt'))
     busyRef.current = false
     setBusy(false)
-    onWiped()
+    onWiped(result)
     // Vangnet: is de focus toch uit de dialoog gevallen (bv. door de native confirm), zet ze terug
     // op de knop, zodat een toetsenbord- of schermlezergebruiker niet opnieuw moet tabben (WCAG 2.4.3).
     const d = ref.current
