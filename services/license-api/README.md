@@ -1,5 +1,107 @@
 # @binnenzak/license-api
 
-Controlevlak voor licenties: SSO-tokens in, licentietokens uit (architectuur §7). Ontvangt nooit inhoud (ADR-0001).
+Het controlevlak voor licenties ([ADR-0005](../../docs/adr/0005-licenties-gescheiden-controlevlak-offline-jwt.md), issue #18): een Entra ID-token in, een ondertekende licentietoken uit, plus vier beheer-endpoints. Ontvangt nooit inhoud ([ADR-0001](../../docs/adr/0001-local-first-geen-inhoud-op-onze-servers.md)) en bewaart geen namen of e-mailadressen.
 
-Nog leeg: #9 zet alleen de structuur op (architectuur §5.1).
+- **Gedrag:** [`docs/specs/licentie-api.md`](../../docs/specs/licentie-api.md)
+- **Contract:** [`openapi.yaml`](openapi.yaml) (OpenAPI 3.1, bron van de waarheid; de tests S11 tot S13 houden code en contract gelijk)
+- **Token:** [`docs/specs/licentietoken.md`](../../docs/specs/licentietoken.md) en `@binnenzak/license`
+
+## Status
+
+De code en de tests zijn klaar; **productie is dicht**. Twee dingen houden de livegang tegen, bewust:
+
+1. De repo-variabele `LICENTIE_API_LIVEGANG_KLAAR` staat niet op `ja`. De PO zet die pas na de schriftelijke antwoorden van Bunny op Q-03 vraag 1, 3 en 4 ([leveranciersregister](../../docs/specs/leveranciers.md)).
+2. Er is nog geen databaseclient voor Bunny Database (`src/db/bunny.ts`, spec open vraag 3). Tot dan geeft elk request `503`.
+
+Daarnaast is `packages/license/jwks.json` leeg tot een mens de eerste sleutel maakt (zie [Sleutelbeheer](#sleutelbeheer)). Tot dan geeft `POST /v1/token` `503` en faalt de smoketest.
+
+## Opbouw
+
+| Bestand | Wat |
+|---|---|
+| `src/index.ts` | Entry van het Edge Script (alleen hier hangt iets van Bunny af) |
+| `src/app.ts` | Router: `Request → Response`, volgorde van de controles |
+| `src/routes.ts` | Routetabel (één bron voor router, logging en de OpenAPI-test) |
+| `src/validate.ts` | Strikte whitelist voor body, query en pad-ID; groottelimieten |
+| `src/entra.ts` | Validatie van het Entra-token (RS256 via WebCrypto, JWKS-cache) |
+| `src/sign.ts`, `src/token.ts` | ES256-licentietoken en de termijnen (7 dagen, 14 dagen gratie) |
+| `src/admin.ts` | Tenantstatus, seats, vrijgeven, audit |
+| `src/ratelimit.ts`, `src/log.ts`, `src/cleanup.ts` | Rate limiting, logging zonder persoonsgegevens, bewaartermijnen |
+| `src/db/` | Repository-interface, migraties (alleen additief) en de node:sqlite-adapter voor de tests |
+| `scripts/` | Sleutel maken, smoketest, bundelcontrole en commit kiezen voor de deploy. Het uploadscript staat in de root: `scripts/bunny-edge-script.sh` |
+
+## Lokaal
+
+```sh
+npm test                                   # alle tests, ook deze service (node:sqlite, geen netwerk)
+npm run build -w @binnenzak/license-api    # typecheck en één bundel: dist/license-api.mjs
+node services/license-api/scripts/controleer-bundel.mjs
+```
+
+De tests gebruiken een nep-JWKS van Microsoft, RSA- en ES256-sleutels uit WebCrypto en een vaste klok. Er gaat niets over het netwerk.
+
+## Setup (eenmalig, door een mens)
+
+Pas na de antwoorden van Bunny. Elke stap hieronder is manueel; CI doet geen van deze dingen.
+
+1. **Entra-app-registratie** in onze tenant (multitenant):
+   - `accessTokenAcceptedVersion: 2` in het manifest;
+   - een scope `license.read` onder "Een API beschikbaar maken";
+   - de app-rollen `Binnenzak.User` en `Binnenzak.Admin` (toewijsbaar aan gebruikers en groepen);
+   - **geen** API-machtigingen voor Microsoft Graph aan de serverkant.
+   De client-ID wordt `ENTRA_AUDIENCE`. Bij de klant: "Gebruikerstoewijzing vereist" in de enterprise app (architectuur §7.4).
+2. **Edge Script** bij Bunny aanmaken (standalone), en een **Pull Zone** voor `api.binnenzak.be` met routingfilter EU/EER, logging **uit** en HTTPS geforceerd. CNAME bij Vimexx.
+3. **Bunny Database** aanmaken in de EU (na verificatie, open vraag 3), en `src/db/bunny.ts` bouwen (aparte PR, met tests tegen dezelfde repository-interface).
+4. **Variabelen en secrets van het Edge Script** (spec §9): `ENTRA_AUDIENCE`, `ALLOWED_ORIGINS` (de origin van de app, tijdens de overgang ook die van het Bunny-domein; spec §2), `LICENSE_SIGNING_JWK`, `LOG_PEPPER` (32 random bytes in base64url, bv. `node -e "console.log(Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url'))"`), `DATABASE_URL`, `DATABASE_TOKEN`.
+5. **GitHub**: environment `license-api-production`, beperkt tot `main`, met het environment-secret `BUNNY_LICENSE_API_DEPLOY_KEY`. Repo-variabelen `BUNNY_LICENSE_API_SCRIPT_ID` en eventueel `LICENSE_API_URL`. De scope van de deploysleutel is open vraag 4: is het een account-API-sleutel, dan beslist de PO eerst (register, uitzondering GitHub).
+6. **Te verifiëren bij Bunny** vóór de eerste deploy, en zo nodig aan te passen in `src/index.ts` en `scripts/bunny-edge-script.sh` (in de root van de repo):
+   - hoe de runtime een handler registreert (we gebruiken `globalThis.Bunny.v1.serve`, **niet** de SDK van esm.sh: dat is code van een CDN);
+   - hoe variabelen binnenkomen (`process.env` of `Deno.env`);
+   - welke header het IP van de client draagt (we lezen `CDN-ClientIP`; een header die de client zelf kan zetten, zoals `X-Forwarded-For`, mag niet);
+   - de endpoints `/compute/script/{id}/code` en `/compute/script/{id}/publish` van de Bunny-API.
+7. Pas daarna zet de PO `LICENTIE_API_LIVEGANG_KLAAR` op `ja`.
+
+## Deploy
+
+Automatisch bij een push op `main` die `services/license-api/**`, `packages/license/**` of de lockfile raakt, of manueel met "Run workflow" zonder invoer ([`deploy-license-api.yml`](../../.github/workflows/deploy-license-api.yml)). De workflow:
+
+1. draait audit, lint, alle tests en de privacy-guard;
+2. bouwt de bundel en controleert ze (alleen `api.binnenzak.be` en `login.microsoftonline.com`, geen `eval`, geen `node:`-imports);
+3. bewaart de code die nu live staat;
+4. uploadt en publiceert de nieuwe bundel;
+5. draait de smoketest (`scripts/smoketest.mjs`, spec §8.3) tegen `LICENSE_API_URL`;
+6. faalt de smoketest, dan zet hij de bewaarde code terug en wordt hij rood.
+
+CI krijgt nooit de databasegegevens, `LICENSE_SIGNING_JWK` of `LOG_PEPPER`. Migraties past de API zelf toe bij het eerste request van een isolate.
+
+## Rollback
+
+"Run workflow" op `main` met de invoer **commit** = de volledige SHA (40 tekens) van een eerdere commit op `main`. De workflow stopt als die commit geen voorouder van `main` is (`scripts/kies-commit.sh`). Hij bouwt en test die commit en deployt ze met dezelfde smoketest.
+
+- Een rollback raakt de database niet. Daarom zijn migraties **alleen additief** (test T11): oudere code werkt met het nieuwere schema. Een migratie die iets verwijdert of hernoemt, is verboden zolang een vorige versie nog terug moet kunnen.
+- Is de API zelf het probleem en helpt geen eerdere commit: zet het Edge Script uit in het dashboard van Bunny. De apps werken dan verder op hun gecachete token (7 dagen plus 14 dagen gratie, spec licentietoken §5).
+
+## Sleutelbeheer
+
+De tekensleutel is ES256 (P-256). De publieke helft staat in `packages/license/jwks.json` (meegebouwd in app én API), de privéhelft alleen als secret `LICENSE_SIGNING_JWK` in het Edge Script.
+
+**Eerste sleutel of rotatie** (spec licentietoken §4.3), lokaal op de machine van de beheerder:
+
+```sh
+node services/license-api/scripts/sleutel-maken.mjs bz-2027-01 ~/bz-2027-01.prive.jwk > bz-2027-01.publiek.jwk
+```
+
+1. Voeg de publieke JWK toe aan `packages/license/jwks.json` (PR, review, merge). Laat de vorige sleutel staan zolang er apps zijn die alleen die kennen.
+2. Wacht tot de nieuwe app-versie uitgerold is: een app vertrouwt alleen sleutels uit haar eigen bundel.
+3. Plak de inhoud van het privébestand in het secret `LICENSE_SIGNING_JWK` van het Edge Script, en **wis het bestand** (`shred -u` of vergelijkbaar).
+4. Deploy (of wacht op de volgende). De API controleert bij het starten dat `kid`, `x` en `y` van de privésleutel in de meegebouwde JWKS staan en dat een proefhandtekening klopt; anders geeft `POST /v1/token` `503` en faalt de smoketest.
+
+Het script schrijft de privé-JWK nooit naar stdout en overschrijft nooit een bestaand bestand. Noodrotatie bij een gelekte sleutel: spec licentietoken §4.3.
+
+## Privacy en beveiliging in het kort
+
+- Geen namen, e-mailadressen, IP-adressen of inhoud in de database (tests P1, P2, P5). Gebruikers zijn hun `oid`.
+- Het Entra-token wordt nooit gelogd, bewaard of doorgestuurd; na de validatie bestaan alleen `tid`, `oid`, `roles` en `exp` nog (P4).
+- Eén logregel per request met alleen `t`, `m`, `r` (routesjabloon), `s`, `ms` en een HMAC van de tenant (P3).
+- Strikte requests: geen body of `{}`, alleen de queryparameters uit de OpenAPI; alles anders is `400` (S1 tot S13).
+- Geen eigen cryptografie: RSA-verificatie, ECDSA-tekenen, HMAC en random-ID's via WebCrypto. Zelfgeschreven is alleen formaatcode (JWT-delen, base64url uit `@binnenzak/license`). Dat vraagt een menselijke security-review (tier kritiek), met extra aandacht voor E13 tot E15.

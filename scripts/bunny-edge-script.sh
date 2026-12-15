@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Code van het Edge Script van de licentie-API ophalen of uploaden (#18, spec licentie-API §8.2).
 #
-#   bunny-script.sh ophalen <pad>    huidige live code naar <pad> (leeg bestand als er nog geen is)
-#   bunny-script.sh uploaden <pad>   <pad> als nieuwe code uploaden en publiceren
+#   bunny-edge-script.sh ophalen <pad>    huidige live code naar <pad> (leeg bestand als er nog geen is)
+#   bunny-edge-script.sh uploaden <pad>   <pad> als nieuwe code uploaden en publiceren
 #
 # Omgeving: BUNNY_DEPLOY_KEY (secret, environment license-api-production) en SCRIPT_ID (repo-
 # variabele BUNNY_LICENSE_API_SCRIPT_ID).
@@ -16,6 +16,10 @@
 # Waarom curl en geen action van een derde: één leverancier minder in de keten die de sleutel te
 # zien krijgt (ADR-0010). De sleutel gaat via stdin (curl --config -), niet op de opdrachtregel,
 # zodat hij niet in de proceslijst staat. De API-host staat vast in dit script.
+#
+# Waarom hier en niet in services/license-api/scripts: dit is CI-gereedschap, zoals de upload naar
+# de Storage Zone in deploy.yml. De privacy-guard scant de code die bij gebruikers of in het
+# controlevlak draait (apps/, packages/, services/); de API zelf spreekt de Bunny-API nooit aan.
 set -euo pipefail
 
 API="https://api.bunny.net"

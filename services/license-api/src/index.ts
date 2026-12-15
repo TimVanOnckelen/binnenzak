@@ -6,7 +6,7 @@
  *
  * Nog te verifiëren bij Bunny (spec open vraag 3 en 6, register Q-03), daarom bewust defensief:
  * - de API om een handler te registreren: we gebruiken de globale `Bunny.v1.serve` van de runtime,
- *   en NIET de SDK van een CDN (`https://esm.sh/@bunny.net/edgescript-sdk`): dat zou code van een
+ *   en NIET de SDK `@bunny.net/edgescript-sdk` via een publieke CDN: dat zou code van een
  *   derde laden bij elke start, wat ADR-0001 en ADR-0010 uitsluiten;
  * - hoe variabelen en secrets binnenkomen (`process.env` of `Deno.env`);
  * - welke header het IP van de client draagt;

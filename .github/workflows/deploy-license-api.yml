@@ -78,7 +78,7 @@ jobs:
           # Het uploadscript komt uit deze workflow-commit (main), niet uit de gekozen commit: wat
           # met de deploysleutel werkt, is altijd de laatste gereviewde versie.
           mkdir -p "$RUNNER_TEMP/deploy"
-          cp services/license-api/scripts/bunny-script.sh "$RUNNER_TEMP/deploy/"
+          cp scripts/bunny-edge-script.sh "$RUNNER_TEMP/deploy/"
           sha="$(bash services/license-api/scripts/kies-commit.sh "${INVOER:-}" origin/main "$GITHUB_SHA")"
           git checkout --quiet --detach "$sha"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -120,7 +120,7 @@ jobs:
           SCRIPT_ID: ${{ vars.BUNNY_LICENSE_API_SCRIPT_ID }}
         run: |
           set -euo pipefail
-          bash "$RUNNER_TEMP/deploy/bunny-script.sh" ophalen "$RUNNER_TEMP/vorige.mjs"
+          bash "$RUNNER_TEMP/deploy/bunny-edge-script.sh" ophalen "$RUNNER_TEMP/vorige.mjs"
           if [[ -s "$RUNNER_TEMP/vorige.mjs" ]]; then echo "aanwezig=ja" >> "$GITHUB_OUTPUT"; else echo "aanwezig=nee" >> "$GITHUB_OUTPUT"; fi
 
       - name: Upload naar het Edge Script
@@ -128,7 +128,7 @@ jobs:
         env:
           BUNNY_DEPLOY_KEY: ${{ secrets.BUNNY_LICENSE_API_DEPLOY_KEY }}
           SCRIPT_ID: ${{ vars.BUNNY_LICENSE_API_SCRIPT_ID }}
-        run: bash "$RUNNER_TEMP/deploy/bunny-script.sh" uploaden services/license-api/dist/license-api.mjs
+        run: bash "$RUNNER_TEMP/deploy/bunny-edge-script.sh" uploaden services/license-api/dist/license-api.mjs
 
       - name: Smoketest
         id: smoketest
@@ -155,7 +155,7 @@ jobs:
             echo "::error::Smoketest mislukt en er stond nog geen vorige code live: niets om terug te zetten. Zet het Edge Script manueel uit (README, Rollback)."
             exit 1
           fi
-          bash "$RUNNER_TEMP/deploy/bunny-script.sh" uploaden "$RUNNER_TEMP/vorige.mjs"
+          bash "$RUNNER_TEMP/deploy/bunny-edge-script.sh" uploaden "$RUNNER_TEMP/vorige.mjs"
           echo "::error::Smoketest mislukt: de vorige code staat terug live. Deze deploy is mislukt."
           {
             echo "## Automatische rollback"

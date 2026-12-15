@@ -322,7 +322,8 @@ Tellen gebeurt bij het lezen. Er is geen achtergrondtaak die seats "vrijzet".
 
 - Eén logregel per request, als JSON: `{ "t": <unix s>, "m": "POST", "r": "/v1/seats/{id}/release", "s": 200, "ms": 41, "tr": "<tenantRef>" }`.
   - `r` is het **routesjabloon**, nooit het echte pad (geen seat-ID's in logs). Onbekend pad: `"r": "?"`.
-  - `tr` = de eerste 12 hexadecimale tekens van HMAC-SHA-256(`tenants.id`, `LOG_PEPPER`), of afwezig vóór de tenantcontrole.
+  - `tr` = de eerste 12 hexadecimale tekens van HMAC-SHA-256(`tenants.id`, `LOG_PEPPER`), of afwezig vóór de tenantcontrole. In de code met het voorvoegsel `log:` vóór het ID (domeinscheiding: dezelfde pepper dient ook voor de rate limiting).
+  - Bij een onverwachte fout (500, of 503 door de database) komt er een sleutel `e` bij met alleen het type (`e.name`). Een ontbrekende configuratie geeft één regel `{ "t", "cfg": <naam> }` (§9).
 - **Nooit:** headers, `Authorization`, body, queryparameters, IP-adres, user-agent, `oid`, Entra-`tid`, claims, foutdetails van derden. Een uitzondering (exception) logt alleen het type (`e.name`), niet de boodschap.
 - Logging van de Pull Zone voor `api.binnenzak.be` staat **uit**, zoals voor de app (B-23). Wat Edge Scripting zelf logt (en waar, hoe lang) is Q-03 vraag 4: zolang dat niet beantwoord is, gaat de API niet live (§8.1).
 
@@ -330,7 +331,9 @@ Tellen gebeurt bij het lezen. Er is geen achtergrondtaak die seats "vrijzet".
 
 Twee lagen, zonder nieuwe leverancier:
 1. **Vóór de tokenvalidatie,** per isolate in het geheugen: hoogstens 30 requests per minuut per sleutel = HMAC(IP, `LOG_PEPPER`), nooit bewaard of gelogd. Dat is zwak (elke isolate telt apart), maar beschermt de dure stappen (JWKS ophalen, RSA-verificatie) tegen een eenvoudige flood.
-2. **Na de tokenvalidatie,** in `rate_limits`: `POST /v1/token` hoogstens **20 per uur per (tenant, oid)**, de beheer-endpoints samen hoogstens **300 per uur per (tenant, oid)**. Vaste vensters van een uur.
+2. **Na de tokenvalidatie,** in `rate_limits`: `POST /v1/token` hoogstens **20 per uur per (tenant, oid)**, de beheer-endpoints samen hoogstens **300 per uur per (tenant, oid)**. Vaste vensters van een uur. De bucket is `token:` of `admin:` gevolgd door een HMAC van (tenant, oid) met `LOG_PEPPER`, zodat deze tabel geen tweede leesbare kopie van de `oid` bevat.
+
+Uitwerking (#18): het IP komt uit de header die Bunny aan de rand zet (`CDN-ClientIP`, te bevestigen bij Bunny), nooit uit `X-Forwarded-For`. Zonder IP geldt laag 1 niet: een gedeelde teller zou één aanvaller toelaten iedereen buiten te sluiten.
 
 Bunny Shield (WAF, rate limiting aan de rand) is een alternatief, maar is een ander product waarvan E3 niet aangetoond is. Niet in v1.
 

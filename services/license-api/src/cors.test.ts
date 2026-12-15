@@ -11,7 +11,7 @@ const preflight = (origin: string, method = 'POST', headers = 'authorization, co
 })
 
 describe('CORS', () => {
-  it('C1: preflight van https://app.binnenzak.be: 204 met de juiste headers, zonder Allow-Credentials', async () => {
+  it('C1: preflight van de app-origin uit de configuratie: 204 met de juiste headers, zonder Allow-Credentials', async () => {
     const env = await createTestEnv()
     const res = await env.request('OPTIONS', '/v1/token', { headers: preflight(APP_ORIGIN) })
     expect(res.status).toBe(204)
@@ -37,8 +37,8 @@ describe('CORS', () => {
 
   it.each([
     preflight('https://evil.example'),
-    preflight('https://app.binnenzak.be.evil.example'),
-    preflight('http://app.binnenzak.be'),
+    preflight(APP_ORIGIN + '.evil.example'),
+    preflight(APP_ORIGIN.replace('https:', 'http:')),
     preflight('null'),
     preflight(APP_ORIGIN, 'DELETE'),
     preflight(APP_ORIGIN, 'POST', 'authorization, x-custom'),

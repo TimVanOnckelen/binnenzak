@@ -23,7 +23,8 @@ export const OID_1 = '00000000-0000-4000-8000-000000000001'
 export const OID_2 = '00000000-0000-4000-8000-000000000002'
 export const OID_ADMIN = '00000000-0000-4000-8000-0000000000ad'
 export const OID_B = '00000000-0000-4000-8000-0000000000b1'
-export const APP_ORIGIN = 'https://app.binnenzak.be'
+// Gereserveerde testdomeinen (RFC 6761): de echte origins staan alleen in de configuratie.
+export const APP_ORIGIN = 'https://app.binnenzak.test'
 export const BASE = 'https://api.binnenzak.be'
 
 // Herkenbare persoonsgegevens die een echt Entra-token bevat (P1). Geen ervan mag ergens belanden.
@@ -170,7 +171,7 @@ export async function createTestEnv(opts: TestEnvOptions = {}): Promise<TestEnv>
   const clock = { now: T0 }
   const env = {
     ENTRA_AUDIENCE: AUDIENCE,
-    ALLOWED_ORIGINS: `${APP_ORIGIN},https://binnenzak.b-cdn.net`,
+    ALLOWED_ORIGINS: `${APP_ORIGIN},https://cdn.binnenzak.test`,
     LICENSE_SIGNING_JWK: signing.privateJwkText,
     LOG_PEPPER: base64urlEncode(new Uint8Array(32).fill(7)),
     ...opts.env,
