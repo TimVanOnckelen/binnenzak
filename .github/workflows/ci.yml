@@ -195,14 +195,13 @@ jobs:
       - name: Chrome-versie
         run: google-chrome --version
 
-      - name: WebKit installeren (alleen de browser, versie via de Playwright-versie in de lockfile)
+      - name: WebKit installeren (browser en systeembibliotheken, versie via de Playwright-versie in de lockfile)
         # De env-variabele hierboven slaat downloads over; hier vragen we WebKit expliciet.
-        # Bewust zonder --with-deps: dat voert `sudo apt-get install` uit tegen de Ubuntu-
-        # pakketbronnen (Canonical en de Azure-mirror). Die bron staat niet in het
-        # leveranciersregister; B-52 dekt alleen de browserdownload van Playwright (ADR-0010).
-        # Ontbreekt er een systeembibliotheek op de runner, dan faalt de e2e-stap luid bij het
-        # starten van WebKit, en beslist de PO over een registerrij voor de pakketbronnen.
-        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 npx playwright install webkit
+        # Met --with-deps: WebKit heeft systeembibliotheken nodig (libwoff2, libenchant, libhyphen,
+        # libmanette, gstreamer-plugins-bad) die op de ubuntu-latest-runner ontbreken. Die komen via
+        # `apt-get` uit de pakketbronnen van de runner-image (Canonical en de Azure-mirror), alleen
+        # in CI. Voorgesteld in docs/specs/leveranciers.md, in afwachting van de PO (ADR-0010).
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 npx playwright install --with-deps webkit
 
       - name: CSP en security-headers (Playwright, tegen vite preview)
         # Geen rapport of traces als artefact: die kunnen schermafdrukken van testplannen bevatten.
