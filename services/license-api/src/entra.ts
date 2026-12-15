@@ -1,5 +1,5 @@
 /*
- * Validatie van het Entra ID-access token (#18, spec licentie-API §3.1, E1–E19).
+ * Validatie van het Entra ID-access token (#18, #96, spec licentie-API §3.1, E1–E20).
  *
  * Geen eigen cryptografie: de RS256-handtekening controleert WebCrypto (RSASSA-PKCS1-v1_5 met
  * SHA-256). Zelfgeschreven is alleen formaatcode: de vorm van het token, base64url (hergebruikt
@@ -246,6 +246,16 @@ export function createEntraVerifier(options: EntraVerifierOptions): EntraVerifie
     // Exact onze client-ID, als string. Een array (meerdere audiences) of Graph weigeren (E4, E5):
     // een Graph-token dat per vergissing hier belandt, mag nooit iets openen.
     if (own(payload, 'aud') !== audience) throw invalid()
+    // De client die het token aanvroeg (azp, de v2-claim), moet onze eigen app zijn (#96, E20).
+    // Waarom: `aud` zegt alleen voor wie het token bestemd is. Elke andere multitenant-app die
+    // toestemming krijgt voor `license.read` (bv. via consent-phishing bij een gebruiker of
+    // beheerder), kan een token met onze aud aanvragen en daarmee seats en de audit lezen. Alleen
+    // azp onderscheidt die app van de onze. De SPA en de API delen één app-registratie
+    // (architectuur §6.2), dus azp is exact ENTRA_AUDIENCE. Bewust geen terugval op `appid`: dat
+    // is een v1-claim, en een v2-token zonder azp is niet wat Entra voor een gedelegeerde
+    // aanvraag uitgeeft. Krijgt de SPA ooit een eigen registratie, dan komt hier een aparte
+    // configuratiewaarde, nooit een lijst die "ook" andere apps toelaat.
+    if (own(payload, 'azp') !== audience) throw invalid()
     const tid = own(payload, 'tid')
     const oid = own(payload, 'oid')
     if (typeof tid !== 'string' || !GUID.test(tid) || typeof oid !== 'string' || !GUID.test(oid)) throw invalid()

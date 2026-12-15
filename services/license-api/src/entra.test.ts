@@ -16,7 +16,7 @@ import {
   type RsaKey,
 } from './testkit'
 
-// Spec licentie-API §10.2 (E1–E19) en §10.3 (P4): het acceptatiecriterium "Het Entra ID-token
+// Spec licentie-API §10.2 (E1–E20) en §10.3 (P4): het acceptatiecriterium "Het Entra ID-token
 // wordt correct gevalideerd: issuer, audience, tenant en app-rol".
 
 async function code(res: Response) {
@@ -260,6 +260,36 @@ describe('Entra-token via POST /v1/token', () => {
     const weak = await createRsaKey('zwak', 1024)
     env.ms.state.keys = [weak.jwk]
     expect((await env.request('POST', '/v1/token', { token: await mintEntraToken(weak, entraClaims()) })).status).toBe(401)
+  })
+
+  it('E20: azp = onze client-ID (ENTRA_AUDIENCE): 200', async () => {
+    const env = await createTestEnv()
+    expect((await env.request('POST', '/v1/token', { token: await env.token({ azp: AUDIENCE }) })).status).toBe(200)
+  })
+
+  // Consent-phishing (#96): een andere app met toestemming voor license.read krijgt een token met
+  // onze aud, maar met haar eigen client-ID in azp. Die mag geen seats of audit lezen.
+  it('E20: azp van een andere app, ook met rol Binnenzak.Admin: 401, niets geschreven', async () => {
+    const env = await createTestEnv()
+    const vreemd = '99999999-2222-4333-8444-555555555555'
+    expect(await code(await env.request('POST', '/v1/token', { token: await env.token({ azp: vreemd }) }))).toEqual({
+      status: 401,
+      body: { code: 'ongeldig-sso-token' },
+    })
+    for (const path of ['/v1/seats', '/v1/audit', '/v1/tenant']) {
+      expect((await env.request('GET', path, { token: await env.adminToken({ azp: vreemd }) })).status, path).toBe(401)
+    }
+    expect(await rowCounts(env)).toEqual({ seats: 0, audit: 0, rate: 0 })
+  })
+
+  it.each([[undefined], [[AUDIENCE]], [1], [null], [`${AUDIENCE} `], [`api://${AUDIENCE}`]])('E20: azp %j: 401', async (azp) => {
+    const env = await createTestEnv()
+    expect((await env.request('POST', '/v1/token', { token: await env.token({ azp }) })).status).toBe(401)
+  })
+
+  it('E20: appid = onze client-ID maar geen azp (v1-claim in een v2-token): 401', async () => {
+    const env = await createTestEnv()
+    expect((await env.request('POST', '/v1/token', { token: await env.token({ azp: undefined, appid: AUDIENCE }) })).status).toBe(401)
   })
 
   // Een spatie op het einde stript de Fetch-standaard al uit de headerwaarde; die test zou niets bewijzen.

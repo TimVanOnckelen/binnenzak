@@ -67,6 +67,7 @@ De client stuurt `Authorization: Bearer <access token voor onze API>`. Dat is ee
 |---|---|
 | `ver` | Exact `"2.0"` |
 | `aud` | Exact de client-ID van onze app-registratie (configuratie `ENTRA_AUDIENCE`). Een string, geen array. **Elke andere audience weigeren**, ook `https://graph.microsoft.com` en `00000003-0000-0000-c000-000000000000` |
+| `azp` | Exact dezelfde client-ID als `aud` (`ENTRA_AUDIENCE`), als string: de SPA en de API delen één app-registratie (architectuur §6.2). Ontbreekt `azp`, of is het een andere app, een array of geen string: weigeren (E20). Waarom: `aud` zegt alleen voor wie het token bestemd is; zonder deze regel kan elke andere app met toestemming voor `license.read` (bv. via consent-phishing) seats en de audit lezen. Geen terugval op `appid` (een v1-claim). Krijgt de SPA ooit een eigen registratie, dan komt er een aparte configuratiewaarde (#96) |
 | `tid` | GUID (`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, kleine letters) |
 | `iss` | Exact `https://login.microsoftonline.com/<tid>/v2.0`, met de `tid` uit hetzelfde token. Geen ander formaat (geen v1 `sts.windows.net`) |
 | `oid` | GUID. Wordt de pseudonieme gebruikers-ID (`sub` in onze token en `user_id` in `seats`) |
@@ -438,6 +439,7 @@ Vitest, in `services/license-api/src/**/*.test.ts`. De database is in de tests `
 | E17 | JWKS van Microsoft niet bereikbaar, lege cache | 503 |
 | E18 | `oid` of `tid` geen GUID (bv. een e-mailadres) | 401 |
 | E19 | RSA-sleutel van 1024 bits in de JWKS | 401 |
+| E20 | `azp` ontbreekt, is een andere client-ID (consent-phishing), een array of geen string; of alleen `appid` met onze client-ID | 401, niets geschreven |
 
 ### 10.3 Geen namen of e-mailadressen (acceptatiecriterium "database")
 
