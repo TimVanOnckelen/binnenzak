@@ -2,7 +2,15 @@ import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import type { LicenseClaims, LicenseSession, LicenseSnapshot, LicenseStatus } from '@binnenzak/license'
+import {
+  createLicenseCache,
+  createLicenseSession,
+  parseJwks,
+  type LicenseClaims,
+  type LicenseSession,
+  type LicenseSnapshot,
+  type LicenseStatus,
+} from '@binnenzak/license'
 import App from './App'
 import {
   GRATIS,
@@ -11,6 +19,8 @@ import {
   isLicenseReadOnly,
   licenseDeviceMode,
   licenseNotice,
+  licenseReadOnlyText,
+  toAppLicense,
   useOrganisationLicense,
   type AppLicense,
 } from './license'
@@ -18,6 +28,7 @@ import { examplePlan } from './model'
 import { newDocumentMeta, serializePlan } from './format/gezinsplan'
 import { formatDate, t } from './i18n'
 import { fixture } from '../../../packages/core/src/testkit'
+import { generateTestKey, jwksOf, memoryStorage, signTestToken, validClaims } from '../../../packages/license/src/testkit'
 
 // #19, spec licentietoken §5.2, §7 en §10.5 (A1-A5): wat elke licentiestate in de app mag.
 
@@ -434,5 +445,74 @@ describe('useOrganisationLicense', () => {
     await session.start()
     await session.refresh()
     expect(localStorage.length).toBe(0)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// #107 deel 3: de bestaande regels per status, met een echte, getekende token uit de testkit en
+// dezelfde weg als in de app (cache → verifyLicenseToken → licenseState → toAppLicense). Zo bewijzen
+// de tests dat wat de shell als tegelstatus toont, overeenkomt met het gedrag van Gezinsplan.
+
+describe('Gezinsplan per licentiestatus, met een token uit de testkit (#107)', () => {
+  async function appLicenseVoor(claimsOverrides: Record<string, unknown> | 'zonder-apps' | null, nowSec: number) {
+    const key = await generateTestKey('test-107')
+    const storage = memoryStorage()
+    if (claimsOverrides !== null) {
+      const payload = validClaims(claimsOverrides === 'zonder-apps' ? {} : claimsOverrides)
+      if (claimsOverrides === 'zonder-apps') delete payload.apps
+      storage.setItem('binnenzak_license_token', await signTestToken(payload, key))
+    }
+    const session = createLicenseSession({
+      app: 'gezinsplan',
+      cache: createLicenseCache(storage),
+      fetchToken: () => Promise.reject(new Error('geen netwerk in deze test')),
+      jwks: parseJwks(jwksOf(key)),
+      now: () => nowSec * 1000,
+    })
+    return toAppLicense(await session.start())
+  }
+
+  it('active: bewerken mag, geen melding', async () => {
+    const l = await appLicenseVoor({}, T0 + DAY)
+    expect(l).toMatchObject({ kind: 'organisatie', status: { state: 'active' } })
+    expect(isLicenseReadOnly(l)).toBe(false)
+    expect(licenseNotice(l)).toBeNull()
+  })
+
+  it('grace: een waarschuwing met de datum, bewerken mag', async () => {
+    const l = await appLicenseVoor({}, T0 + 10 * DAY)
+    expect(isLicenseReadOnly(l)).toBe(false)
+    expect(licenseNotice(l)).toEqual({ id: 'licentie', tone: 'warning', text: t('licentie.gratie', { datum: GRACE_DATE }) })
+  })
+
+  it('readonly (verlopen): alleen-lezen, met de tekst voor geen geldige licentie', async () => {
+    const l = await appLicenseVoor({}, T0 + 30 * DAY)
+    expect(isLicenseReadOnly(l)).toBe(true)
+    expect(licenseReadOnlyText(l)).toBe(t('licentie.alleenLezen'))
+  })
+
+  it('app-niet-in-licentie: alleen-lezen met de eigen tekst, ook als de token nog loopt', async () => {
+    const l = await appLicenseVoor({ apps: ['netwerkkaart'] }, T0 + DAY)
+    expect(l).toMatchObject({ status: { state: 'readonly', reason: 'app-niet-in-licentie' } })
+    expect(isLicenseReadOnly(l)).toBe(true)
+    expect(licenseNotice(l)?.text).toBe(t('licentie.nietInLicentie'))
+  })
+
+  it('ontbrekende token (B-39): alleen-lezen', async () => {
+    const l = await appLicenseVoor(null, T0)
+    expect(l).toMatchObject({ status: { state: 'readonly', reason: 'geen-token' } })
+    expect(isLicenseReadOnly(l)).toBe(true)
+  })
+
+  it('bestaande token zonder claim apps: geweigerd, dus geen geldige token → alleen-lezen', async () => {
+    const l = await appLicenseVoor('zonder-apps', T0 + DAY)
+    expect(l).toMatchObject({ status: { state: 'readonly', claims: null, reason: 'geen-token' } })
+    expect(isLicenseReadOnly(l)).toBe(true)
+  })
+
+  it('gratis (B-10): geen melding, bewerken mag', () => {
+    expect(licenseNotice(GRATIS)).toBeNull()
+    expect(isLicenseReadOnly(GRATIS)).toBe(false)
+    expect(licenseReadOnlyText(GRATIS)).toBeNull()
   })
 })
