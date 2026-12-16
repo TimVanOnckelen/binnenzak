@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { RECENT_DATABASE, SETTING_KEYS, appendHistory, isFormatError, keyDatabaseName, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
+import { NO_STORAGE, RECENT_DATABASE, SETTING_KEYS, getLocalStorage, appendHistory, isFormatError, keyDatabaseName, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
 import { t } from './i18n'
 import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
 import { ConflictError, NotFoundError, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
@@ -146,19 +146,11 @@ const getDefaultStore = (): LocalStore => getKeyring().store
  */
 export const ENCRYPTED_ORIGIN_KEY = 'encryptedOrigin'
 
-/**
- * Opslag die niets bewaart. Ook voor de modus `shared` (#13): geen migratie uit localStorage en
- * geen pagina-instellingen op het toestel.
+/*
+ * NO_STORAGE (niets bewaren, ook in de modus `shared`) en getLocalStorage (localStorage of
+ * NO_STORAGE als die gooit) staan sinds #172 in @binnenzak/core (storage.ts).
  */
-export const NO_STORAGE: StorageLike = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
-/** localStorage can itself throw (blocked cookies in some browsers); then there is nothing to migrate. */
-export function getLocalStorage(): StorageLike {
-  try {
-    return window.localStorage
-  } catch {
-    return NO_STORAGE
-  }
-}
+export { NO_STORAGE, getLocalStorage }
 
 /** Size of a doc as it would be stored, for the size warning right after loading. */
 function measure(doc: Doc): number {

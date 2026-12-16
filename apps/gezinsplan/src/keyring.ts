@@ -16,11 +16,13 @@ import {
   evaluatePrf,
   forgetPasskeyCredentials,
   isCryptoError,
+  markFlag,
   passkeyCredentialIds,
   passkeyEnabled,
   prfSupport,
   registerPasskey,
   safeErrorName,
+  takeFlag,
   unlockWithPasskey,
   type KeySource,
   type Registration,
@@ -123,25 +125,13 @@ export const forgetPasskeysAfterWipe = (k: Keyring, ids: readonly string[]) => f
  */
 export const PASSKEY_OFF_FLAG = 'binnenzak_gezinsplan_passkey_uit'
 
-function markPasskeyOff() {
-  try {
-    window.sessionStorage.setItem(PASSKEY_OFF_FLAG, '1')
-  } catch {
-    // Geblokkeerd: dan ontbreekt alleen de melding na het herladen. De bevestiging vooraf
-    // (`versleuteling.unlockStartOverConfirm`) zei het al. Zie de restrisico's in de PR.
-  }
-}
+// Waarde altijd `1`, geblokkeerde opslag ingeslikt: zie @binnenzak/core sessionFlag.ts (#172).
+// Geblokkeerd: dan ontbreekt alleen de melding na het herladen. De bevestiging vooraf
+// (`versleuteling.unlockStartOverConfirm`) zei het al. Zie de restrisico's in de PR van #12.
+const markPasskeyOff = () => markFlag(PASSKEY_OFF_FLAG)
 
 /** Leest en wist de vlag in één keer, zodat de melding maar één keer verschijnt. */
-export function takePasskeyOffNotice(): boolean {
-  try {
-    const set = window.sessionStorage.getItem(PASSKEY_OFF_FLAG) !== null
-    window.sessionStorage.removeItem(PASSKEY_OFF_FLAG)
-    return set
-  } catch {
-    return false
-  }
-}
+export const takePasskeyOffNotice = (): boolean => takeFlag(PASSKEY_OFF_FLAG)
 
 /**
  * Wist de recente lijst van deze app (`binnenzak-recent`, startscherm §4). Waarom: de

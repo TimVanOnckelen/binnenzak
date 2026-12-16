@@ -10,20 +10,24 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import {
   LICENSE_SHARED_KEY,
   SESSION_CHANNEL,
-  SESSION_MSG_ENDED,
-  SESSION_MSG_SHARED,
   isSessionEndedMessage,
   isSharedModeMessage,
   openSessionChannel,
-  postSessionMessage,
   watchIdle,
   type SessionChannel,
+  browserWipeDeps as coreBrowserWipeDeps,
+  clearRenderedPlan,
+  endSharedSession as coreEndSharedSession,
+  escalateToShared as coreEscalateToShared,
+  getSessionStorage,
   readBuildPolicy as readCoreBuildPolicy,
+  sessionEndedUrl,
   readLicenseShared as readCoreLicenseShared,
   needsSharedEscalation,
   wipeOrigin,
   type DevicePolicy,
   type IdleWatch,
+  type SessionEndReason,
   type WipeDeps,
   type WipeResult,
 } from '@binnenzak/core'
@@ -44,20 +48,9 @@ declare const __BINNENZAK_DEVICE_POLICY__: unknown
  */
 export { LICENSE_SHARED_KEY }
 
-const sessionStore = () => safe(() => window.sessionStorage)
-
 /** Legde een token in dit tabblad `shared` op? Elke aanwezige waarde telt (fail closed). */
-export function readLicenseShared(storage: Pick<Storage, 'getItem'> | undefined = sessionStore()): boolean {
+export function readLicenseShared(storage: Pick<Storage, 'getItem'> | undefined = getSessionStorage()): boolean {
   return readCoreLicenseShared(storage)
-}
-
-function markLicenseShared(storage: Pick<Storage, 'setItem'> | undefined = sessionStore()) {
-  try {
-    storage?.setItem(LICENSE_SHARED_KEY, '1')
-  } catch {
-    // Geblokkeerd: dan wist de app toch, maar na het herladen is het tabblad weer `personal` tot
-    // de token opnieuw `shared` zegt (en de app opnieuw wist). Zie de restrisico's in de PR.
-  }
 }
 
 /**
@@ -74,26 +67,13 @@ export function readBuildPolicy(
 // De regel voor een token die `shared` oplegt staat sinds #107 in core, gedeeld met de shell.
 export { needsSharedEscalation, policyWithLicense } from '@binnenzak/core'
 
-/**
- * Na het wissen herlaadt de app met deze parameter en toont "Je sessie is beëindigd".
- * - `afgemeld` (`?sessie=beeindigd`): "Afmelden en wissen", in dit of een ander tabblad. Alle
- *   open tabbladen van Gezinsplan zijn gewist.
- * - `tabblad` (`?sessie=tabblad`): alleen dit tabblad (inactiviteit, terug uit de
- *   back/forward-cache). Andere tabbladen wissen zich na hun eigen inactiviteit.
- * - `gedeeld` (`?sessie=gedeeld`): de licentie legde de modus `shared` op terwijl dit tabblad
- *   `personal` was (#19). Wat op het toestel stond, is gewist, ook in de andere tabbladen.
- * Waarom twee waarden: het scherm mag niet meer beloven dan er gebeurd is.
+/*
+ * De reden van het einde van een sessie en de URL van het eindscherm staan sinds #172 in
+ * @binnenzak/core (deviceSession.ts), zodat elke app dezelfde parameter en dezelfde belofte
+ * gebruikt. Zie daar waarom er meer dan één reden is.
  */
-export type SessionEndReason = 'afgemeld' | 'tabblad' | 'gedeeld'
-export const SESSION_ENDED_PARAM = 'sessie'
-const REASON_VALUES: Record<SessionEndReason, string> = { afgemeld: 'beeindigd', tabblad: 'tabblad', gedeeld: 'gedeeld' }
-export const sessionEndedUrl = (reason: SessionEndReason = 'afgemeld') => `./?${SESSION_ENDED_PARAM}=${REASON_VALUES[reason]}`
-export function sessionEndReason(search: string): SessionEndReason | null {
-  const value = new URLSearchParams(search).get(SESSION_ENDED_PARAM)
-  for (const reason of Object.keys(REASON_VALUES) as SessionEndReason[]) if (REASON_VALUES[reason] === value) return reason
-  return null
-}
-export const isSessionEndedUrl = (search: string) => sessionEndReason(search) !== null
+export { SESSION_ENDED_PARAM, isSessionEndedUrl, sessionEndReason, type SessionEndReason } from '@binnenzak/core'
+export { sessionEndedUrl }
 
 /*
  * Het kanaal tussen de tabbladen van deze origin (#13, ADR-0007 §3) staat sinds #106 in
@@ -104,8 +84,14 @@ export const isSessionEndedUrl = (search: string) => sessionEndReason(search) !=
  */
 export { SESSION_CHANNEL, isSessionEndedMessage, isSharedModeMessage, openSessionChannel, type SessionChannel }
 
-const postToOtherTabs = (openChannel: () => SessionChannel | undefined, type: typeof SESSION_MSG_ENDED | typeof SESSION_MSG_SHARED) =>
-  postSessionMessage(type, openChannel)
+/** Een browser-API opvragen kan zelf gooien (geblokkeerde cookies, onveilige context). */
+function safe<T>(get: () => T): T | undefined {
+  try {
+    return get() ?? undefined
+  } catch {
+    return undefined
+  }
+}
 
 /** Luistert op het sessiekanaal naar één soort bericht. */
 function useChannelMessage(
@@ -159,27 +145,14 @@ export function useSharedModeBroadcast(
   useChannelMessage(enabled, isSharedModeMessage, onShared, openChannel)
 }
 
-/** Een browser-API opvragen kan zelf gooien (geblokkeerde cookies, onveilige context). */
-function safe<T>(get: () => T): T | undefined {
-  try {
-    return get() ?? undefined
-  } catch {
-    return undefined
-  }
-}
-
 /**
- * Wat er gewist wordt. `withSession`: ook sessionStorage. Bij de start niet: daar komt later de
- * MSAL-cache (#21), die een herlaadbeurt moet overleven; bij afmelden en inactiviteit wel.
+ * Wat er gewist wordt: alles van deze origin, met de databases van Gezinsplan als vangnet voor
+ * browsers zonder `indexedDB.databases()`. `withSession`: ook sessionStorage. Bij de start niet:
+ * daar komt later de MSAL-cache (#21), die een herlaadbeurt moet overleven; bij afmelden en
+ * inactiviteit wel. De regel zelf staat sinds #172 in @binnenzak/core.
  */
 export function browserWipeDeps(withSession: boolean): WipeDeps {
-  return {
-    indexedDB: safe(() => window.indexedDB),
-    knownDatabases: IDB_DATABASES,
-    localStorage: () => window.localStorage,
-    sessionStorage: withSession ? () => window.sessionStorage : undefined,
-    caches: safe(() => window.caches),
-  }
+  return coreBrowserWipeDeps({ knownDatabases: IDB_DATABASES, withSession })
 }
 
 export interface DeviceSession {
@@ -234,30 +207,12 @@ export interface EndSessionOptions {
 }
 
 /**
- * Alles wissen en herladen naar het scherm "Je sessie is beëindigd".
- * Waarom eerst de andere tabbladen verwittigen: dan verdwijnt hun plan zo snel mogelijk van het
- * scherm, ook als het wissen hier traag is of mislukt.
- * Waarom `location.replace` naar een andere URL: een echte navigatie gooit het geheugen van dit
- * tabblad weg (een hash-wijziging zou dat niet doen), en `replace` laat geen historiekitem achter
- * waar Vorige naar terug kan.
+ * Alles wissen en herladen naar het scherm "Je sessie is beëindigd" (regel in @binnenzak/core
+ * sinds #172). Gezinsplan geeft zijn databases mee, zodat ook een browser zonder
+ * `indexedDB.databases()` het plan, de sleutel en de recente lijst wist.
  */
-export async function endSharedSession({
-  reason = 'afgemeld',
-  announce = reason === 'afgemeld',
-  navigate = (url) => window.location.replace(url),
-  openChannel = openSessionChannel,
-}: EndSessionOptions = {}): Promise<WipeResult> {
-  if (announce) postToOtherTabs(openChannel, SESSION_MSG_ENDED)
-  // Waarom de markering van de licentie bewaren: ook sessionStorage wordt gewist, maar dit
-  // tabblad moet `shared` blijven, anders toont het geen eindscherm en bewaart het weer lokaal.
-  const licenseShared = readLicenseShared()
-  const result = await wipeOrigin(browserWipeDeps(true))
-  if (licenseShared) markLicenseShared()
-  // Ook als niet alles gewist kon worden: het geheugen moet weg. De start van de nieuwe pagina
-  // wist opnieuw en meldt het als het dan nog niet lukt.
-  navigate(sessionEndedUrl(reason))
-  return result
-}
+export const endSharedSession = (options: EndSessionOptions = {}): Promise<WipeResult> =>
+  coreEndSharedSession({ ...options, knownDatabases: IDB_DATABASES })
 
 export interface EscalateOptions {
   /** De andere tabbladen verwittigen. Niet als het bericht van een ander tabblad kwam. */
@@ -267,26 +222,11 @@ export interface EscalateOptions {
 }
 
 /**
- * De licentie legt `shared` op terwijl dit tabblad `personal` is (#19, ADR-0007, spec licentietoken
- * §9): meteen alles van deze origin wissen en herladen in de modus `shared`.
- * Waarom eerst markeren: lukt het wissen maar half, dan start de herladen pagina toch in `shared`
- * en wist ze opnieuw (fail closed).
- * Waarom sessionStorage niet wissen: daar staan de markering en later de aanmelding (#21); zonder
- * die aanmelding zou de nieuwe token pas na opnieuw aanmelden komen.
- * Waarom herladen en niet ter plekke omschakelen: de opslag (IndexedDB) is bij de start gekozen;
- * alleen een nieuwe pagina gebruikt gegarandeerd nergens nog de blijvende opslag.
+ * De licentie legt `shared` op terwijl dit tabblad `personal` is (#19): alles wissen en herladen
+ * in `shared` (regel in @binnenzak/core sinds #172, zie daar waarom eerst markeren).
  */
-export async function escalateToShared({
-  announce = true,
-  navigate = (url) => window.location.replace(url),
-  openChannel = openSessionChannel,
-}: EscalateOptions = {}): Promise<WipeResult> {
-  markLicenseShared()
-  if (announce) postToOtherTabs(openChannel, SESSION_MSG_SHARED)
-  const result = await wipeOrigin(browserWipeDeps(false))
-  navigate(sessionEndedUrl('gedeeld'))
-  return result
-}
+export const escalateToShared = (options: EscalateOptions = {}): Promise<WipeResult> =>
+  coreEscalateToShared({ ...options, knownDatabases: IDB_DATABASES })
 
 /**
  * Volgt de modus uit de licentietoken (#19, ADR-0007). Legt de token `shared` op terwijl dit
@@ -365,15 +305,8 @@ export function useIdleWipe(enabled: boolean, timeoutMs: number, onExpire: () =>
   return { warningMsLeft, extend }
 }
 
-/**
- * Haalt het getoonde plan uit de DOM. Bij `pagehide` aangeroepen, vóór de browser een momentopname
- * voor de back/forward-cache neemt (#76): zonder dit staat het plan na "Vorige" kort op het
- * scherm, vóór `pageshow` het wist en herlaadt. Het wegnavigeren is dan al onderweg; een
- * volgende render voegt niets meer toe.
- */
-export function clearRenderedPlan(doc: Document = document) {
-  doc.getElementById('root')?.replaceChildren()
-}
+// Sinds #172 in @binnenzak/core (deviceSession.ts).
+export { clearRenderedPlan }
 
 /**
  * Sluiten en terugkeren in de modus `shared`.

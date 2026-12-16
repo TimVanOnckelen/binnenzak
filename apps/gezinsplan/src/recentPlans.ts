@@ -6,54 +6,11 @@
  * verwijzing "Verder met je laatste plan" mag tonen. In de modus `shared` doet de lijst niets.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { RECENT_MAX_PER_APP, createRecentStore, type DeviceMode, type RecentStore } from '@binnenzak/core'
+import { createRecentStore, findLastPlan, type DeviceMode, type LastPlan, type PeekResult } from '@binnenzak/core'
 import { APP_ID } from './format/gezinsplan'
 
-/** Het laatste plan dat bruikbaar is, met zijn titel (gelezen uit het document) en tijdstip. */
-export interface LastPlan {
-  key: string
-  at: string
-  /** Leeg als het plan geen titel heeft of de titel niet te lezen was. */
-  title: string
-}
-
-export type PeekResult = { title: string } | 'niet-gevonden' | 'mislukt'
-
-/**
- * Zoekt de eerste verwijzing waarvan het document nog bestaat (spec §5.4). Een verwijzing naar
- * een document dat er niet meer is, wordt verwijderd. Geeft null in de modus `shared`, bij een
- * lege lijst, of als IndexedDB niet bruikbaar is: dan is er gewoon geen "Verder".
- */
-export async function findLastPlan(
-  recent: Pick<RecentStore, 'list' | 'remove'>,
-  peek: (key: string) => Promise<PeekResult>,
-  mode: DeviceMode,
-  /**
-   * Een verwijzing die de gebruiker zelf mag laten verwijderen (#106): de overdracht van de
-   * launcher wees naar een plan dat er niet meer is. Die wordt hier niet stil verwijderd en ook
-   * niet als "Verder" getoond; de app toont een melding met de keuze.
-   */
-  keep?: string | null,
-): Promise<LastPlan | null> {
-  if (mode !== 'personal') return null
-  let refs
-  try {
-    refs = await recent.list()
-  } catch {
-    return null
-  }
-  for (const ref of refs.slice(0, RECENT_MAX_PER_APP)) {
-    if (keep && ref.key === keep) continue
-    const found = await peek(ref.key)
-    if (found === 'mislukt') return null
-    if (found === 'niet-gevonden') {
-      await recent.remove(ref.id).catch(() => {})
-      continue
-    }
-    return { key: ref.key, at: ref.at, title: found.title }
-  }
-  return null
-}
+// Sinds #172 in @binnenzak/core (recentLast.ts), zodat elke app dezelfde regel volgt.
+export { findLastPlan, type LastPlan, type PeekResult }
 
 export interface RecentPlans {
   /** Onthoudt dat dit document bewaard staat. Doet niets in `shared`, en slikt elke fout in. */
