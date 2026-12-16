@@ -1,0 +1,23 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 4,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000172",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": {
+    "alg": "AES-GCM-256",
+    "kdf": "PBKDF2-SHA256",
+    "params": {
+      "iterations": 600000,
+      "salt": "hrB8IOEIHHt3H0pHKvmqxw=="
+    },
+    "iv": "MWZ0DrP0cYL/cBWx",
+    "keyRef": null
+  },
+  "payload": "4o4XXV556ut1i7CcMUdkIojeu8Ao2sUnuUcDfI4jibGOLI99rXkkJvWNYGirVFzmfBf8ovGettC3Fk2K+/WCsrwckA9vTcZEECTE5xtRYSH2yRYqjdeasPClG5FEqoIg5B7eBA9PixnXxSalbQNwF5+DawlmyrM50E81gD/NSq842V/3aXE4q+nBNlkTkiAX6rjDYvQ6WNCNw3sB/+klFHEXq06srF6RJqEflu+/CZL9qfXqtEOolnRGqVGYHyCNzuX4FfDcRQg77TA13uzka4hvVPs+BmezIUNQzpZXwn/Gx0sikSglThpbWPqPKGDo8TvKeoKcnTEnBKKDLl/NdeT25B6nEG3fz3qcr05Q4dr83KOyVvYES5IeLeGBite145DtJurLTpDCEj90sn0HH+f+SEfDnEkyHqtnq8URrFRLDd3emlDrSA6DCj2RglqwnB/nxbhrwvGJyVZ/itUdzt+nErXNJYKzI6AA/tW8ZRzBjE+NUHh/UPIxYkMGO03U6OJOg2YilzcaeKQCBrm8P6ttY2ayWdPjgdy5eHIinraF4U88G2pbExUFqW7b8MKA4tZ5n7p8Thguu98J7bk64wEyegj4L3AyJpOKjf4MJUA9xW9mxVcEW4BOiHnoBXRiag71bWC4F3yWw1Sec21Sbis73By+Vh5B1/urAfeY0otgorkU73ps/qR6BSeir4lS1pAdg+PLPcw6lOdUasJhN72Rof6HdAZdZ0HASEMB5cZ6aeeWf1xAV9mbJH3/9Aw8pBX1juhP0XJ+gc5dI52OOgU7fG+nUBH/WAqfZJh6RKhKsO382C0HYyzJ0HMTBpQzs2mpBnndlxcpNCKzFHR2AZ/foHL5+iicDpNnifEWZAEY+7+9V1Yg7Ccoi3HTtDT9G40YYyUTRFKuY18eUxJqv9G6CiLrzMq0qWSjA9Xvy0KmDIlMEuCNET/yEaR8TDc3dyXauwkbJxcm9VLNFd4x+pOIAhBn6T7suW5pPqqlfy4mwZT/ZTPjcyUeddK8BoFr2O5q4V57EodCz5t8CsYMw4xzQJPOM1M4LeDiWQXTqr+gtTo1IE+LRcFosRfTmoN/Lzn3vAqfvt5ycxzJPU+FDNS+6fS0BJWq5oarUkIZyzT2oVcfx97cx4unRFr53tfoAk5JGDLL+CwXpTfGeRFKTfUc9MBbnYRj0K2eDU4vK2qjPQ+sbMGVFCt1zzT21FFPR1JG3rKhkTZT8vBWnPFsaamNTxVj3SQ8JEK3Hgx6cDtl/M0iI6xuIkdcLdIvDCXYizwc2rLmhJEIkAltVmuSm+Gu/XoDCTb+TbxXQ8hImgr9kM62+CgCJDgbEvkPM1YMMCTGXfBW+yrhT6gwzvyDcjnZzlHicbHk7ozfRw3B2QWrUUlMET8uACzp0CWc78eUsORvCJXGtmvaH5rlB92zWVXBBQe3jRwB7KFVUsrFP+19TItsffTN0q3GRu/s6Urpv3kt4zOyCXzCR3tZK2n7AsPBAqX11wOjV5fIXQhVmXnYNc5I60FN+ywh9mU4E0tzSEsVyrLhqoAmAYeyPmiR4u9TMM9LBjAyCjE+frbDnwOqKV/CvYTNtOPKrws5TbovmW/btLPGTqX0L+nHcoKDOYG6q4JInaRUdWVZ89uOeFZRVNobK6IVKIpVDHYlSHkVyY9q5Qt6r8uPDnAAh0kBe5nuQyG+/Tj3xu4t8eSAJBJPnQvgFPFAKvzm4Ar7nmiQRZdamIEIZ4QBVeKC0AgjWhhGhP3JBpj11HQh"
+}
