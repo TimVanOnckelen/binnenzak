@@ -220,6 +220,21 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 12px; }
 
 /* ---------- Preview ---------- */
+/* Weergavekeuze (#158, spec weergaven.md §7): dezelfde rustige vorm als de knoppen Overzicht en Stap
+   voor stap. De gekozen weergave heeft een vlak, een rand en vet, dus kleur is nooit het enige
+   verschil (WCAG 1.4.1). Waarom flex-wrap: vijf knoppen passen niet altijd naast elkaar op 360 px,
+   en omslaan geeft nooit een paginabrede scrollbalk (WCAG 1.4.10). Doelen minstens 24 x 24 (2.5.8),
+   op touch en smal scherm 44 x 44 (hieronder). De focusring komt van de globale :focus-visible. */
+.view-switch {
+  display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 14px 0; padding: 2px; align-self: flex-start; max-width: calc(100% - 28px);
+  box-sizing: border-box; background: var(--sunken); border-radius: var(--radius-md);
+}
+.view-switch button {
+  border: 1px solid transparent; background: none; cursor: pointer; padding: 4px 12px; min-height: 28px; min-width: 24px;
+  font-size: 14px; color: var(--ink-2); border-radius: var(--radius-sm);
+}
+.view-switch button:hover { color: var(--ink); background: var(--hover-2); }
+.view-switch button[aria-pressed='true'] { color: var(--ink); font-weight: 600; background: var(--paper); border-color: var(--line-2); }
 .preview-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
 .preview-label { font-weight: 600; font-size: 14px; margin-right: 4px; }
 .select select { border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); padding: 4px 8px; font-size: 13px; }
@@ -420,7 +435,7 @@ dialog.idle-warning { width: min(480px, calc(100vw - 32px)); }
 /* ---------- Touch en smal scherm (B-06, #16) ---------- */
 /* Tikdoelen van minstens 44x44 px (WCAG 2.5.8 vraagt 24, de richtlijn van het project 44). */
 @media (pointer: coarse), (max-width: 600px) {
-  .tabs button, .stepper button, .menu-list button, .tb, .icon-btn, .icon-btn.small, .swatch-btn,
+  .tabs button, .view-switch button, .stepper button, .menu-list button, .tb, .icon-btn, .icon-btn.small, .swatch-btn,
   .prompt, .select select, .shared-badge-btn, .saved, .info-head [role='tab'], .rt-view, .photo {
     min-height: 44px; min-width: 44px;
   }
@@ -451,6 +466,7 @@ dialog.idle-warning { width: min(480px, calc(100vw - 32px)); }
   .storage-badge { max-width: 100%; }
   .storage-badge-file { max-width: 16ch; }
   .preview-bar { flex-wrap: wrap; padding: 8px 12px; }
+  .view-switch { margin: 8px 12px 0; max-width: calc(100% - 24px); }
   .preview-hint { padding: 0 12px 10px; }
   .stepper ol { padding: 0 8px; }
   .step-nav { flex-wrap: wrap; }
