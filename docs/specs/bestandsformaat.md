@@ -42,7 +42,7 @@ Een `.binnenzak`-bestand is **één JSON-document in UTF-8** (zonder ZIP, B-19),
 | Veld | Type | Verplicht | Regels |
 |---|---|---|---|
 | `formatVersion` | integer | ja | `1` voor deze spec. Versie van de envelop, niet van de payload. |
-| `app` | string | ja | Patroon `^[a-z][a-z0-9-]{0,31}$`. Bekend: `gezinsplan`. |
+| `app` | string | ja | Patroon `^[a-z][a-z0-9-]{0,31}$`. Bekend: `gezinsplan` (§3) en `signaleringsplan` ([`signaleringsplan.md`](signaleringsplan.md) §3). |
 | `schemaVersion` | integer | ja | ≥ 1. Versie van de payload van die app (§4). |
 | `kind` | string | ja | `"document"` of `"template"` (B-18, §2.4). |
 | `id` | string | ja | UUID (RFC 9562), kleine letters, patroon `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`. Stabiel over alle versies van hetzelfde document. |
