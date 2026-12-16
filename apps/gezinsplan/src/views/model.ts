@@ -157,7 +157,10 @@ function goalOf(blocks: ViewBlock[]): ViewGoal | null {
   if (!b || isEmptyHtml(b.html)) return null
   const body = parse(b.html)
   body.querySelectorAll('img,table').forEach((e) => e.remove())
-  return { html: b.html, text: collapse(body.textContent ?? '') }
+  const text = collapse(body.textContent ?? '')
+  // Spec §5.1: is de rest van het doelblok leeg (bv. alleen een afbeelding of tabel), dan geen doel.
+  if (!text) return null
+  return { html: b.html, text }
 }
 
 function nodeOf(aspect: LifeAspect, depth: 0 | 1): ViewNode {

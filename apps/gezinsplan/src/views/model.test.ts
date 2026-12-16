@@ -160,6 +160,9 @@ describe('doel', () => {
   it('19: geen doel', () => {
     expect(goal(['<strong>Situatie:</strong> s', '<strong>Acties:</strong> a'])).toBeNull()
     expect(goal([])).toBeNull()
+    // Spec §5.1: een doelblok met alleen een afbeelding of tabel geeft geen doel.
+    expect(goal(['<strong>Doel:</strong> <img src="data:image/png;base64,iVBORw0KGgo=" alt="">'])).toBeNull()
+    expect(goal(['<strong>Doel:</strong> <table><tbody><tr><td></td></tr></tbody></table>'])).toBeNull()
     expect(goal(['<strong>Doel:</strong>'])).toBeNull()
   })
   it('20: doel van een subonderdeel telt niet voor het onderdeel', () => {

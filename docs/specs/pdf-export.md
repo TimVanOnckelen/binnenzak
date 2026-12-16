@@ -1,9 +1,9 @@
 # Spec: PDF-export voor het dossier
 
-- **Status:** Voorstel op één punt (§1, wie als auteur telt), wacht op beslissing van de PO. De rest beschrijft wat [#28](https://github.com/TimVanOnckelen/binnenzak/issues/28) bouwt.
+- **Status:** Aanvaard. §1 (wie als auteur telt) is bevestigd door de PO op 2026-12-16 (B-57). De rest beschrijft wat [#28](https://github.com/TimVanOnckelen/binnenzak/issues/28) bouwt.
 - **Bron van de beslissingen:** [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md); B-02, B-22.
 
-## 1. Wie als auteur telt (voorstel, de PO beslist)
+## 1. Wie als auteur telt (B-57)
 
 **Wie als auteur telt: wie het plan bewerkte; opmerkingen tellen niet.**
 

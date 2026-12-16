@@ -309,11 +309,15 @@ Voor alle nieuwe weergaven:
 
 ## 10. Bewaren
 
-*Plaatshouder.* Waar de gekozen weergave bewaard wordt (in het plan, per toestel, of een combinatie), beslist de PO in #156. #158 vult deze sectie aan volgens die beslissing. Wat nu al vastligt, los van de keuze:
+**Beslist door de PO (2026-12-16, #156, B-56): de gekozen weergave staat in het plan zelf.** Ze reist mee met het bestand, naar een ander toestel en in de afdruk. #158 bouwt dit.
 
-- In de modus `shared` wordt **niets** over de weergave op het toestel bewaard (ADR-0007, B-01).
-- Komt de keuze in het plan, dan vraagt dat een nieuwe `schemaVersion` volgens [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md) punt 4 en opent een oudere app het plan alleen-lezen. Komt ze per toestel, dan is het een waarde uit een allowlist, zonder inhoud, naam of plan-id, en komt de sleutel in de InfoDialog-lijst en in `versleuteling.md` §12.
-- Een bewaarde waarde die niet (meer) bestaat, geeft de standaardweergave, zonder log.
+- Een nieuw optioneel veld in de payload, bv. `view: "mindmap" | "boom" | "tabel" | "kaarten" | "levenswiel"`, met een allowlist. Een onbekende of ontbrekende waarde geeft de mindmap, zonder log.
+- Dat vraagt **`schemaVersion` 4** volgens [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md) punt 4: migratie 3 → 4 zonder verlies, fixtures en tests per versie; een oudere app opent een v4-plan alleen-lezen. Zet de spec in `bestandsformaat.md` bij.
+- In een versleuteld bestand zit het veld in de ciphertext (ADR-0012, ADR-0016).
+- Samenvoegen (ADR-0006, #23): de recentste keuze wint; er komt nooit een conflictvraag voor de weergave.
+- Wisselen van weergave is een wijziging van het plan: één undo-stap, en het plan wordt bewaard zoals elke andere wijziging.
+- Modus `shared` (ADR-0007, B-01): de keuze zit in het plan, dus ze volgt het bestand of de cloud van de organisatie. Er komt **niets** over de weergave in `localStorage`, `sessionStorage` of een andere opslag op het toestel.
+- Een alleen-lezen plan (bv. een v4-plan in een oudere app, of een plan uit een gedeelde map zonder schrijfrechten): wisselen kan wel op het scherm, maar wordt niet bewaard.
 
 ## 11. Bewust niet in deze spec
 
