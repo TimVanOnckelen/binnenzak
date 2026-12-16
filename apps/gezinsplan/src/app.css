@@ -630,6 +630,33 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 .tabel td .pv-html { overflow-x: auto; }
 .tabel td img { max-width: 100%; height: auto; }
 @media (max-width: 960px) { .view-pane { overflow: visible; flex: none; } .tabel-scroll { overflow-x: auto; } }
+
+/* ---------- Weergaven Kaarten en Levenswiel (#160, weergaven.md §5 en §6.2) ----------
+   Ook op het lichte blad. Kleur is een rand of vlak; tekst op een vlak is zwart of wit naar contrast. */
+.kaarten { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+@media (max-width: 600px) { .kaarten { grid-template-columns: minmax(0, 1fr); } }
+.kaart { min-width: 0; box-sizing: border-box; background: var(--sheet-bg); color: var(--sheet-ink); border: 1px solid var(--sheet-line-soft); border-top: 6px solid var(--kleur, var(--sheet-line-soft)); border-radius: 6px; padding: 12px 14px; box-shadow: 0 1px 3px var(--sheet-shadow-1); overflow-wrap: anywhere; font-size: 14px; line-height: 1.4; }
+.kaart-kop { margin: 0 0 8px; font-size: 17px; line-height: 1.25; }
+.kaart-subkop { margin: 0 0 6px; font-size: 15px; line-height: 1.25; }
+.kaart-label { display: block; }
+.kaart-blok + .kaart-blok { margin-top: 8px; }
+.kaart .pv-html { overflow-x: auto; }
+.kaart img { max-width: 100%; height: auto; }
+.kaart-subs { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.kaart-sub { border-left: 4px solid var(--kleur, var(--sheet-line-soft)); padding-left: 10px; }
+@media print { .kaart { break-inside: avoid; } }
+
+.wiel { background: var(--sheet-bg); color: var(--sheet-ink); box-shadow: 0 1px 3px var(--sheet-shadow-1); padding: 12px; max-width: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
+.wiel-knop { margin: 0 0 12px; }
+.wiel-svg { display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto; }
+.wiel-melding { margin: 0 0 12px; }
+.wiel-alt { list-style: none; margin: 12px 0 0; padding: 0; font-size: 14px; line-height: 1.4; }
+.wiel-alt[hidden] { display: none; }
+.wiel-alt-item + .wiel-alt-item { margin-top: 10px; }
+.wiel-alt-doel { margin: 2px 0 0; }
+.wiel-alt-doel .pv-html, .wiel-alt-label { display: inline; }
+.wiel-alt-subs { list-style: none; margin: 6px 0 0 14px; padding: 0; }
+
 @media print {
   .tabel thead { display: table-header-group; }
   .tabel tr { break-inside: avoid; }

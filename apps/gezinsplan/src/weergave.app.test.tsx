@@ -16,7 +16,7 @@ vi.mock('html-to-image', () => ({ toSvg: vi.fn(async () => ''), toPng: vi.fn(asy
 vi.mock('./views/registry', async (importOriginal) => {
   const real = await importOriginal<typeof import('./views/registry')>()
   const TestBoom = () => <p data-testid="testboom">testweergave boom</p>
-  return { ...real, VIEWS: [...real.VIEWS, { key: 'kaarten', labelKey: 'weergaven.kaarten', Component: TestBoom }] }
+  return { ...real, VIEWS: [...real.VIEWS.filter((v) => v.key !== 'kaarten'), { key: 'kaarten', labelKey: 'weergaven.kaarten', Component: TestBoom }] }
 })
 
 beforeAll(() => {

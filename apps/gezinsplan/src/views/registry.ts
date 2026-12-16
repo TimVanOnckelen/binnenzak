@@ -14,6 +14,8 @@ import type { ComponentType } from 'react'
 import type { FamilyPlan, PageOrientation, PageSize } from '../types'
 import { BoomView } from '../components/BoomView'
 import { TabelView } from '../components/TabelView'
+import { KaartenView } from '../components/KaartenView'
+import { LevenswielView } from '../components/LevenswielView'
 
 /**
  * Alle weergaven die het bestandsformaat kent (`enum` in payload.v4.schema.json). Een nieuwe
@@ -50,6 +52,8 @@ export const VIEWS: readonly ViewDefinition[] = [
   { key: 'mindmap', labelKey: 'weergaven.mindmap' },
   { key: 'boom', labelKey: 'weergaven.boom', Component: BoomView },
   { key: 'tabel', labelKey: 'weergaven.tabel', Component: TabelView },
+  { key: 'kaarten', labelKey: 'weergaven.kaarten', Component: KaartenView },
+  { key: 'levenswiel', labelKey: 'weergaven.levenswiel', Component: LevenswielView },
 ]
 
 /**
