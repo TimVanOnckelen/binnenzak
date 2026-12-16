@@ -702,3 +702,21 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 .weergave-exporteren, .weergave-exporteren .tabel-scroll { overflow: visible; max-width: none; max-height: none; box-shadow: none; }
 .weergave-exporteren .tabel caption { position: static; }
 .weergave-exporteren :is(.boom, .wiel) { box-shadow: none; }
+
+/* Presentatiemodus (#35): rustig, groot, volledig scherm. Lettergrootte via klassen (CSP: geen style-attributen). */
+.presentatie { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); outline: none; font-size: 28px; }
+.presentatie.pres-size-1 { font-size: 22px; }
+.presentatie.pres-size-3 { font-size: 36px; }
+.presentatie.pres-size-4 { font-size: 46px; }
+.pres-bar, .pres-nav { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 24px; font-size: 16px; border-color: var(--line); }
+.pres-bar { border-bottom: 1px solid var(--line); }
+.pres-nav { border-top: 1px solid var(--line); justify-content: center; }
+.pres-kop { margin: 0 auto 0 0; font-weight: 700; }
+.pres-main { flex: 1; overflow-y: auto; padding: 32px max(24px, 8vw); }
+.pres-title { font-size: 1.5em; margin: 0 0 0.6em; }
+.pres-sub { margin-top: 1.2em; }
+.pres-sub .pres-title { font-size: 1.15em; }
+.pres-point { margin: 0 0 0.8em; line-height: 1.5; }
+.pres-leeg { color: var(--ink-2); }
+.pres-stap { margin: 0 12px; }
+.pres-hint { flex-basis: 100%; margin: 0; text-align: center; color: var(--ink-2); font-size: 14px; }

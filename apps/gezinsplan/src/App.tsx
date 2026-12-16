@@ -46,6 +46,7 @@ import { bestandsBasis, exporteerWeergave } from './views/exportWeergave'
 import { VIEWS, resolveView, type ViewKey } from './views/registry'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
+import { Presentatie } from './components/Presentatie'
 import { CommentsPanel } from './components/CommentsPanel'
 import { InfoDialog, type InfoTab } from './components/InfoDialog'
 import { NoticeProvider, NoticeSlot } from './components/Notice'
@@ -331,6 +332,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [step, setStep] = useState(0)
   const [focusId, setFocusId] = useState<string | null>(null)
   const [info, setInfo] = useState<InfoTab | null>(null)
+  const [presenting, setPresenting] = useState(false)
   const [bigPreview, setBigPreview] = useState(false)
   const [commentsOpen, setCommentsOpen] = useState(false)
   // De knop Opmerkingen krijgt de focus terug als het paneel sluit (WCAG 2.4.3).
@@ -1210,6 +1212,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                 : { label: t('app.toestelWissen'), onSelect: wipe, danger: true, separatorBefore: true, disabled: loading },
             ]}
           />
+          {!showStart && !loading && (
+            <Button onClick={() => setPresenting(true)}>{t('presentatie.start')}</Button>
+          )}
           {!showStart && (
             <Button variant="primary" onClick={print} disabled={busy}>
               {t('app.afdrukken')}</Button>
@@ -1341,6 +1346,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           onWipe={shared ? logout : wipe}
           shared={shared ? { idleMinutes: Math.round(device.policy.idleTimeoutMs / 60_000) } : null}
         />
+        {presenting && !showStart && <Presentatie plan={plan} onClose={() => setPresenting(false)} />}
         <IdleWarning msLeft={idle.warningMsLeft} onContinue={idle.extend} />
         {passkeyOpen && !shared && (
           <PasskeySettings
