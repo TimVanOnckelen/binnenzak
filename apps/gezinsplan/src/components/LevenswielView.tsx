@@ -41,12 +41,20 @@ function pad(begin: number, eind: number): string {
   return `M${f(x1)} ${f(y1)}A${R_BUITEN} ${R_BUITEN} 0 ${groot} 1 ${f(x2)} ${f(y2)}L${f(x3)} ${f(y3)}A${R_BINNEN} ${R_BINNEN} 0 ${groot} 0 ${f(x4)} ${f(y4)}z`
 }
 
-function Tekst({ node, begin, eind, n }: { node: ViewNode; begin: number; eind: number; n: number }) {
+function Tekst({ node, begin, eind, n, nummer }: { node: ViewNode; begin: number; eind: number; n: number; nummer?: number }) {
   const fill = tekstKleur(veiligeKleur(node.color))
   // Eén onderdeel of twee: het midden van de ring ligt bovenaan, zodat de tekst in de ring past.
   const midden = n === 1 ? 0 : (begin + eind) / 2
   const r = (R_BINNEN + R_BUITEN) / 2
   const [x, y] = punt(r, midden)
+  if (nummer !== undefined) {
+    // Smal scherm met veel onderdelen: alleen een groot nummer; titel en volledig doel staan in de lijst.
+    return (
+      <text x={f(x)} y={f(y + 15)} textAnchor="middle" fill={fill} fontSize={44} fontWeight={700} fontFamily="inherit">
+        {nummer}
+      </text>
+    )
+  }
   const grootte = n <= 4 ? 17 : n <= 8 ? 14 : 11.5
   const breedte = n <= 2 ? 26 : n <= 4 ? 20 : n <= 8 ? 15 : 11
   const titel = regels(node.title || t('reading.naamloos'), breedte, WIEL_TITEL_REGELS)
@@ -70,10 +78,13 @@ function Tekst({ node, begin, eind, n }: { node: ViewNode; begin: number; eind: 
   )
 }
 
-function Alternatief({ node }: { node: ViewNode }) {
+function Alternatief({ node, nummer }: { node: ViewNode; nummer?: number }) {
   return (
     <li className="wiel-alt-item">
-      <strong>{node.title || t('reading.naamloos')}</strong>
+      <strong>
+        {nummer !== undefined ? `${nummer}. ` : ''}
+        {node.title || t('reading.naamloos')}
+      </strong>
       {node.goal ? (
         <div className="wiel-alt-doel">
           <span className="wiel-alt-label">{t('weergaven.wiel.doel')}: </span>
@@ -112,14 +123,16 @@ export function LevenswielView({ plan }: ViewProps) {
   }
 
   const teVeel = n > WIEL_MAX
-  const open = teVeel || (keuze ?? telefoon)
+  const compact = telefoon && n > 4 && !teVeel
+  const open = teVeel || compact || (keuze ?? telefoon)
   const punten = taartpunten(n)
   const fotoR = R_BINNEN - 8
   const naamRegels = regels(naam, 12, 2)
 
   return (
     <div className="view-pane" {...vlak}>
-      {!teVeel && (
+      {compact && <p className="wiel-melding">{t('weergaven.wiel.compact')}</p>}
+      {!teVeel && !compact && (
         <Button className="wiel-knop" aria-expanded={open} aria-controls={lijstId} onClick={() => setKeuze(!open)}>
           {open ? t('weergaven.wiel.tekstVerberg') : t('weergaven.wiel.tekstToon')}
         </Button>
@@ -142,7 +155,7 @@ export function LevenswielView({ plan }: ViewProps) {
               />
             ))}
             {model.nodes.map((node, i) => (
-              <Tekst key={`x${node.id}`} node={node} begin={punten[i].begin} eind={punten[i].eind} n={n} />
+              <Tekst key={`x${node.id}`} node={node} begin={punten[i].begin} eind={punten[i].eind} n={n} nummer={compact ? i + 1 : undefined} />
             ))}
             {model.person.photo ? (
               <>
@@ -163,8 +176,8 @@ export function LevenswielView({ plan }: ViewProps) {
           </svg>
         )}
         <ul id={lijstId} role="list" className="wiel-alt" hidden={!open} aria-label={t('weergaven.wiel.tekst')}>
-          {model.nodes.map((node) => (
-            <Alternatief key={node.id} node={node} />
+          {model.nodes.map((node, i) => (
+            <Alternatief key={node.id} node={node} nummer={compact ? i + 1 : undefined} />
           ))}
         </ul>
       </div>

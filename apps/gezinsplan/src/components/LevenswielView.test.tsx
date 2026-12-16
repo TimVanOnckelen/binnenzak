@@ -110,6 +110,22 @@ describe('LevenswielView', () => {
     expect(el.innerHTML).not.toMatch(/https?:/)
   })
 
+  it('op een smalle telefoon met veel onderdelen: genummerd wiel en altijd de volledige tekst', () => {
+    const orig = window.matchMedia
+    window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia
+    try {
+      const el = show(planMet(10))
+      expect(el.querySelector('svg')!.textContent).toContain('12345678910')
+      expect(el.querySelector('button[aria-expanded]')).toBeNull()
+      const alt = el.querySelector('ul.wiel-alt') as HTMLElement
+      expect(alt.hidden).toBe(false)
+      expect(alt.textContent).toContain('Doel nummer 10')
+      expect(alt.textContent).not.toContain('…')
+    } finally {
+      window.matchMedia = orig
+    }
+  })
+
   it('een leeg plan toont de melding', () => {
     expect(show(emptyPlan()).textContent).toContain(t('weergaven.leeg'))
   })

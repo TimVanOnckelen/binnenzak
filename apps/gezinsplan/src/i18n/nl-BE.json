@@ -169,6 +169,7 @@
   "weergaven.wiel.doel": "Doel",
   "weergaven.wiel.teVeel": "Dit plan heeft meer dan {max} onderdelen. Het wiel wordt niet getekend; hieronder staat de tekst.",
   "weergaven.wiel.tekst": "Het levenswiel als tekst",
+  "weergaven.wiel.compact": "Op een smal scherm staan de onderdelen genummerd in het wiel. De volledige tekst staat eronder.",
   "weergaven.wiel.tekstToon": "Toon het levenswiel als tekst",
   "weergaven.wiel.tekstVerberg": "Verberg het levenswiel als tekst",
   "app.ongedaanMakenCtrlZ": "Ongedaan maken (Ctrl+Z)",
