@@ -45,6 +45,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .workspace { flex-direction: column; overflow-y: auto; }
   .editor-pane { overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
   .preview-pane { min-height: 70vh; }
+  /* Met de weergavegroep erboven (#158) krijgt de mindmap een vaste hoogte, zoals zonder de groep
+     (ongeveer 45vh): anders neemt de groep (op een smartphone twee rijen van 44 px) haar plek in en
+     past het blad zich aan die kleinere hoogte aan, zo klein dat inzoomen niets meer toont. Het
+     paneel groeit dan mee met de groep: de pagina wordt hoger, nooit breder (WCAG 1.4.10). */
+  .preview-pane:has(> .view-switch) { flex: none; }
+  .view-switch ~ .pv-frame { flex: none; height: 45vh; min-height: 280px; }
   .tabs button { padding: 8px 10px; }
   .topbar { padding: 6px 10px; }
   .saved { display: none; }
