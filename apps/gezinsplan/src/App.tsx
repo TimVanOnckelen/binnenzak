@@ -795,6 +795,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
   const autoStart = startMode === 'auto' && !loading && store.startedEmpty === true && store.recovered.length === 0 && !readOnly
   const showStart = autoStart || startMode === 'menu'
+  // De presentatie hoort bij een open plan; op het startscherm is er niets om te tonen.
+  const showPresentatie = presenting && !showStart
   // Het startscherm verdwijnt: de focus gaat naar het plan, niet naar <body> (WCAG 2.4.3).
   const closeStart = (toOpener = false) => {
     setStartMode('closed')
@@ -1148,7 +1150,16 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         * de klasse geeft de browserprint een leeg blad, net als bij de mindmap. De plan-id erbij: een
         * bevestiging voor het ene plan geldt nooit voor een ander plan dat intussen geopend werd.
         */}
-      <div className={`app${ShownView && printWeergave === plan.id ? ' app-weergave' : ''}`}>
+      {/*
+        * Tijdens de presentatie (#35) is de app eronder inert en onzichtbaar. Waarom: daarin staan de naam
+        * en de foto van de jongere (editor en voorbeeld). Een overlay met aria-modal sluit die niet af voor
+        * Tab of de virtuele cursor van een schermlezer; `inert` wel. De presentatie en de inactiviteits-
+        * waarschuwing staan daarom buiten deze div: een inerte voorouder zou ook hen onbereikbaar maken.
+        */}
+      <div
+        className={`app${ShownView && printWeergave === plan.id ? ' app-weergave' : ''}${showPresentatie ? ' app-presenteert' : ''}`}
+        inert={showPresentatie}
+      >
         <AppHeader name="Gezinsplan">
           {/* Op het startscherm geen bewerkknoppen: er is geen open plan (#135). */}
           {!showStart && (
@@ -1346,8 +1357,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           onWipe={shared ? logout : wipe}
           shared={shared ? { idleMinutes: Math.round(device.policy.idleTimeoutMs / 60_000) } : null}
         />
-        {presenting && !showStart && <Presentatie plan={plan} onClose={() => setPresenting(false)} />}
-        <IdleWarning msLeft={idle.warningMsLeft} onContinue={idle.extend} />
         {passkeyOpen && !shared && (
           <PasskeySettings
             actions={passkeyActions}
@@ -1372,6 +1381,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           />
         )}
       </div>
+      {showPresentatie && <Presentatie plan={plan} onClose={() => setPresenting(false)} />}
+      <IdleWarning msLeft={idle.warningMsLeft} onContinue={idle.extend} />
 
       {printSrc && (
         <div className="print-area">

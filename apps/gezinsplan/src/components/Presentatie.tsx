@@ -1,5 +1,5 @@
 import { Button, Checkbox } from '@binnenzak/ui'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { t } from '../i18n'
 import type { FamilyPlan, LifeAspect } from '../types'
 import { isEmptyHtml } from '../model'
@@ -13,6 +13,10 @@ import { SafeHtml } from './PlanPreview'
  * want een scherm delen via Teams toont enkel wat zichtbaar is, maar een schermlezer of
  * "inspecteren" leest de rest wel): de naam van de jongere en alle afbeeldingen (foto's, QR-codes).
  * Het plan heeft geen eigen "gevoelig"-vlag; een bestandsformaatwijziging valt buiten dit issue.
+ *
+ * De rest van de app staat zolang de presentatie open is `inert` en onzichtbaar (App.tsx): zo zitten
+ * de naam en de foto in de editor en het voorbeeld niet in de toegankelijkheidsboom en zijn ze niet
+ * met Tab of de virtuele cursor van een schermlezer bereikbaar. aria-modal alleen volstaat daar niet.
  *
  * Privacy (ADR-0001): alleen lokale weergave. De keuze "toon naam en afbeeldingen" en het
  * lettertype staan in component-state: ze worden niet bewaard, ook niet in het plan, zodat een
@@ -57,16 +61,26 @@ function Slide({ aspect, toonAfbeeldingen, sub }: { aspect: LifeAspect; toonAfbe
   )
 }
 
+const FOCUSABLE = 'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+
+/** Hoeveel er nog te scrollen valt in een richting (1 = omlaag, -1 = omhoog). De marge vangt afrondingen op. */
+function ruimte(el: HTMLElement, richting: 1 | -1): boolean {
+  return richting === 1 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 1
+}
+
 export function Presentatie({ plan, onClose }: { plan: FamilyPlan; onClose: () => void }) {
   const [index, setIndex] = useState(0)
   const [size, setSize] = useState<(typeof SIZES)[number]>(2)
   const [toonGevoelig, setToonGevoelig] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const main = useRef<HTMLElement>(null)
   const count = plan.aspects.length
   const last = Math.max(count - 1, 0)
   const current = Math.min(index, last)
   const aspect = plan.aspects[current]
   const go = (i: number) => setIndex(Math.min(Math.max(i, 0), last))
+  const kleinste = size === SIZES[0]
+  const grootste = size === SIZES[SIZES.length - 1]
 
   // Focus erin bij het openen en terug naar de knop die de modus opende bij het sluiten (WCAG 2.4.3).
   useEffect(() => {
@@ -75,29 +89,55 @@ export function Presentatie({ plan, onClose }: { plan: FamilyPlan; onClose: () =
     return () => opener?.focus?.()
   }, [])
 
-  // Toetsenbord en presenter-clickers: die sturen meestal PageDown/PageUp, soms pijltjes of Spatie.
+  // Een nieuw domein begint bovenaan, anders zou je midden in de tekst van het volgende domein landen.
+  useEffect(() => {
+    if (main.current) main.current.scrollTop = 0
+  }, [current])
+
+  /*
+   * Toetsenbord en presenter-clickers: die sturen meestal PageDown/PageUp, soms pijltjes of Spatie.
+   * Waarom omhoog/omlaag eerst scrollen: bij een groot lettertype past een domein niet altijd op één
+   * scherm. Zonder dat stuk zou de rest van de tekst alleen met een muis leesbaar zijn (WCAG 2.1.1).
+   * Een clicker scrolt zo eerst door een lang domein en bladert pas aan het einde verder.
+   * Links/rechts bladeren altijd, voor wie meteen naar een ander domein wil.
+   */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
       const target = e.target instanceof Element ? e.target : null
       // Enter en Spatie horen bij een knop of selectie die focus heeft.
       const onControl = !!target?.closest('button, a, input, select, textarea, [role="button"]')
+      const el = main.current
+      const scrollOf = (richting: 1 | -1, stap: number) => {
+        if (el && ruimte(el, richting)) el.scrollTop += richting * stap
+        else setIndex(richting === 1 ? Math.min(current + 1, last) : Math.max(current - 1, 0))
+      }
+      const regel = el ? (parseFloat(getComputedStyle(el).fontSize) || 28) * 3 : 0
+      const pagina = el ? Math.max(el.clientHeight * 0.85, regel) : 0
       let handled = true
       switch (e.key) {
         case 'ArrowRight':
-        case 'ArrowDown':
-        case 'PageDown':
           setIndex(Math.min(current + 1, last))
           break
         case 'ArrowLeft':
-        case 'ArrowUp':
-        case 'PageUp':
           setIndex(Math.max(current - 1, 0))
+          break
+        case 'ArrowDown':
+          scrollOf(1, regel)
+          break
+        case 'ArrowUp':
+          scrollOf(-1, regel)
+          break
+        case 'PageDown':
+          scrollOf(1, pagina)
+          break
+        case 'PageUp':
+          scrollOf(-1, pagina)
           break
         case ' ':
         case 'Enter':
           if (onControl) handled = false
-          else setIndex(Math.min(current + 1, last))
+          else scrollOf(e.shiftKey ? -1 : 1, pagina)
           break
         case 'Home':
           setIndex(0)
@@ -117,8 +157,32 @@ export function Presentatie({ plan, onClose }: { plan: FamilyPlan; onClose: () =
     return () => window.removeEventListener('keydown', onKey)
   }, [current, last, onClose])
 
+  /*
+   * Focusval (WCAG 2.4.3): Tab blijft binnen de presentatie. De achtergrond is ook inert (App.tsx),
+   * maar zonder val zou de focus via de adresbalk of een melding toch buiten de dialoog belanden.
+   */
+  const trapTab = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab' || !root.current) return
+    const items = [...root.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => !(el as HTMLButtonElement).disabled)
+    if (!items.length) return
+    const first = items[0]
+    const lastItem = items[items.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && (active === first || active === root.current)) {
+      e.preventDefault()
+      lastItem.focus()
+    } else if (!e.shiftKey && active === lastItem) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+
   const naam = useMemo(() => (toonGevoelig ? plan.familyMember.name : ''), [toonGevoelig, plan.familyMember.name])
 
+  /*
+   * Grensknoppen krijgen aria-disabled en geen disabled: een knop die focus heeft en uitgeschakeld
+   * wordt, verliest de focus naar <body> (WCAG 2.4.3). De handlers begrenzen zelf, dus een klik doet dan niets.
+   */
   return (
     <div
       ref={root}
@@ -127,6 +191,7 @@ export function Presentatie({ plan, onClose }: { plan: FamilyPlan; onClose: () =
       aria-modal="true"
       aria-labelledby="pres-kop"
       tabIndex={-1}
+      onKeyDown={trapTab}
     >
       <header className="pres-bar">
         <p id="pres-kop" className="pres-kop">
@@ -134,17 +199,18 @@ export function Presentatie({ plan, onClose }: { plan: FamilyPlan; onClose: () =
           {naam ? ` · ${naam}` : ''}
         </p>
         <Checkbox label={t('presentatie.toonGevoelig')} checked={toonGevoelig} onChange={(e) => setToonGevoelig(e.target.checked)} />
-        <Button aria-label={t('presentatie.kleinerLabel')} disabled={size === SIZES[0]} onClick={() => setSize((s) => Math.max(s - 1, 1) as typeof size)}>
+        <Button aria-label={t('presentatie.kleinerLabel')} aria-disabled={kleinste} onClick={() => setSize((s) => Math.max(s - 1, 1) as typeof size)}>
           A−
         </Button>
-        <Button aria-label={t('presentatie.groterLabel')} disabled={size === SIZES[SIZES.length - 1]} onClick={() => setSize((s) => Math.min(s + 1, 4) as typeof size)}>
+        <Button aria-label={t('presentatie.groterLabel')} aria-disabled={grootste} onClick={() => setSize((s) => Math.min(s + 1, 4) as typeof size)}>
           A+
         </Button>
         <Button variant="primary" onClick={onClose}>
           {t('presentatie.stoppen')}
         </Button>
       </header>
-      <main className="pres-main">
+      {/* Focusbaar met een naam: zo kan een toetsenbordgebruiker ook door een lang domein scrollen (WCAG 2.1.1). */}
+      <main ref={main} className="pres-main" tabIndex={0} aria-label={t('presentatie.inhoud')}>
         {aspect ? (
           <Slide key={aspect.id} aspect={aspect} toonAfbeeldingen={toonGevoelig} />
         ) : (
@@ -152,13 +218,13 @@ export function Presentatie({ plan, onClose }: { plan: FamilyPlan; onClose: () =
         )}
       </main>
       <nav className="pres-nav" aria-label={t('presentatie.navigatie')}>
-        <Button disabled={current === 0} onClick={() => go(current - 1)}>
+        <Button aria-disabled={current === 0} onClick={() => go(current - 1)}>
           {t('presentatie.vorige')}
         </Button>
         <p className="pres-stap" role="status">
           {t('presentatie.stap', { nu: String(count ? current + 1 : 0), totaal: String(count) })}
         </p>
-        <Button variant="primary" disabled={current >= last} onClick={() => go(current + 1)}>
+        <Button variant="primary" aria-disabled={current >= last} onClick={() => go(current + 1)}>
           {t('presentatie.volgende')}
         </Button>
         <p className="pres-hint">{t('presentatie.toetsen')}</p>
