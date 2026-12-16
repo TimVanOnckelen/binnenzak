@@ -128,7 +128,7 @@ describe('posities in een versleuteld bestand (spec mindmap-bewerken.md §4, §1
   const PATTERNS = ['"x": 4321', '"x":4321', '"y": -1234', '"y":-1234']
 
   const planWithPosition = () => {
-    const plain = openText(fixture('geldig/plan-v3.binnenzak').text)
+    const plain = openText(fixture('geldig/plan-v4.binnenzak').text)
     expect(setPositionIn(plain.plan, plain.plan.aspects[0].id, 4321, -1234)).toBe(true)
     const text = serializePlan(plain.plan, plain.meta)
     // Tegenproef: in het klare bestand staat de positie wel leesbaar.
@@ -162,6 +162,60 @@ describe('posities in een versleuteld bestand (spec mindmap-bewerken.md §4, §1
     for (const m of PATTERNS) expect(raw).not.toContain(m)
     // Langs de wrapper komt de tekst ongewijzigd terug.
     expect((await store.open(ref)).text).toBe(text)
+    keys.close()
+  }, 20_000)
+})
+
+describe('de weergave in een versleuteld bestand (#158, B-56, ADR-0012, ADR-0016)', () => {
+  /** JSON-vormen die nooit in base64 kunnen staan (base64 kent geen `"`, `:` of spatie). */
+  const PATTERNS = ['"view"', '"kaarten"', 'view":', '"weergave']
+
+  const planWithView = () => {
+    const plain = openText(fixture('geldig/plan-v4.binnenzak').text)
+    plain.plan.view = 'kaarten'
+    const text = serializePlan(plain.plan, plain.meta)
+    // Tegenproef: in het klare bestand staat de weergave wel leesbaar.
+    expect(text).toContain('"view": "kaarten"')
+    return { plain, text }
+  }
+
+  it('T9: de versleutelde export bevat de weergave nergens leesbaar, en na openen staat ze er terug', async () => {
+    const { plain, text } = planWithView()
+    const encrypted = await encryptPlanText(text, ZIN)
+    for (const m of PATTERNS) expect(encrypted).not.toContain(m)
+    const outer = JSON.parse(encrypted) as Record<string, unknown>
+    expect(typeof outer.payload).toBe('string')
+    expect(Object.keys(outer)).not.toContain('view')
+    expect(JSON.stringify({ ...outer, payload: '' })).not.toMatch(/view|kaarten|weergave/i)
+    const opened = await openEncryptedText(encrypted, ZIN)
+    expect(opened.plan.view).toBe('kaarten')
+    expect(opened.plan).toEqual(plain.plan)
+  }, 20_000)
+
+  it('T9: een veld view naast de ciphertext komt niet in het plan; alleen de ciphertext telt', async () => {
+    const { text } = planWithView()
+    const outer = JSON.parse(await encryptPlanText(text, ZIN)) as Record<string, unknown>
+    const tampered = JSON.stringify({ ...outer, view: 'tabel' })
+    let opened: Awaited<ReturnType<typeof openEncryptedText>> | undefined
+    try {
+      opened = await openEncryptedText(tampered, ZIN)
+    } catch (e) {
+      // Weigeren is ook goed: dan komt er zeker niets van buiten de ciphertext in het plan.
+      expect(e).toBeInstanceOf(Error)
+    }
+    if (opened) expect(opened.plan.view).toBe('kaarten')
+  }, 20_000)
+
+  it('T9: het lokale record (toestelsleutel, laag 1) bevat de weergave niet leesbaar', async () => {
+    const { text } = planWithView()
+    const data: MemoryData = { documents: new Map(), backups: [], meta: new Map() }
+    const keys = createKeyStore({ app: 'gezinsplan', indexedDB: new IDBFactory() })
+    const store = createEncryptedStore(createMemoryConnector({ data }), { app: 'gezinsplan', keys: createKeySource(keys) })
+    const ref = await store.save(text, { id: openText(text).plan.id, name: 'gezinsplan' })
+    const raw = [...data.documents.values()].map((d) => `${d.text} ${d.name}`).join('\n')
+    expect(raw.length).toBeGreaterThan(100)
+    for (const m of PATTERNS) expect(raw).not.toContain(m)
+    expect(openText((await store.open(ref)).text).plan.view).toBe('kaarten')
     keys.close()
   }, 20_000)
 })

@@ -5,6 +5,7 @@ import { COLORS } from './constants'
 import { isSafeImageDataUrl, sanitizeHtml, sanitizeHtmlReport } from './sanitize'
 import { dataUrlToSafeImageDataUrl, type ImageCodec } from './imageUpload'
 import { normalizePosition } from './positions'
+import { isViewKey } from './views/registry'
 
 /**
  * Nieuwe id: altijd een UUID uit WebCrypto. Het bestandsformaat eist UUID's voor elk onderdeel
@@ -221,6 +222,10 @@ export function normalizePlanReport(raw: FamilyPlan): NormalizeReport {
     createdAt: validDate(raw.createdAt),
     updatedAt: validDate(raw.updatedAt),
   }
+  // De weergave (#158): alleen een sleutel uit de allowlist. Waarom de sleutel wissen in plaats
+  // van op `undefined` zetten: dan bestaat het veld echt niet, ook niet voor een `hasOwn`-controle
+  // of een kopie van het plan, en een undo zet een plan zonder weergave exact terug.
+  if (!isViewKey(plan.view)) delete plan.view
   return { plan, removedImages }
 }
 

@@ -126,7 +126,7 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     const { store, conn } = await mount()
     expect(store.current.plan.familyMember.name).toBe('Sam')
     expect(localStorage.length).toBe(0)
-    expect(JSON.parse((await storedText(conn))!)).toMatchObject({ app: 'gezinsplan', schemaVersion: 3 })
+    expect(JSON.parse((await storedText(conn))!)).toMatchObject({ app: 'gezinsplan', schemaVersion: 4 })
   })
 
   it('§11.7 een plan met schemaVersion 99 is alleen-lezen en de store schrijft niets', async () => {
@@ -1264,7 +1264,7 @@ describe('usePlanStore: posities van bubbles (#130, spec mindmap-bewerken.md §6
     act(() => store.current.setPosition(FREE, -250, 125))
     await flush()
     const saved = (await storedText(conn))!
-    expect(JSON.parse(saved).schemaVersion).toBe(3)
+    expect(JSON.parse(saved).schemaVersion).toBe(4)
     const second = await mount(conn)
     expect(pos(second.store, A)).toEqual([420, -180])
     expect(pos(second.store, SUB)).toEqual([34, 96])
