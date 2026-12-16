@@ -159,6 +159,27 @@ describe('UnlockScreenView', () => {
   })
 })
 
+// Reviewbevinding #172 (WCAG 2.4.3, 2.4.7): de ontgrendelknop houdt de focus terwijl de passkey-vraag loopt.
+describe('UnlockScreenView tijdens het ontgrendelen', () => {
+  const texts = dummy<UnlockScreenTexts>(['title', 'intro', 'button', 'busy', 'lost', 'lostIntro', 'startOver', 'startOverConfirm', 'startOverFailed'])
+
+  it('aria-disabled in plaats van disabled: de focus blijft op de knop en een tweede klik doet niets', async () => {
+    let klaar: () => void = () => {}
+    const onUnlock = vi.fn(() => new Promise<void>((r) => { klaar = r }))
+    const el = mount(<UnlockScreenView texts={texts} errorText={errorText} onUnlock={onUnlock} onStartOver={async () => {}} />)
+    const button = el.querySelector('button')!
+    expect(button.getAttribute('aria-disabled')).toBe('false')
+    act(() => button.click())
+    expect(button.disabled).toBe(false)
+    expect(button.getAttribute('aria-disabled')).toBe('true')
+    expect(document.activeElement).toBe(button)
+    act(() => button.click())
+    expect(onUnlock).toHaveBeenCalledTimes(1)
+    await act(async () => klaar())
+    expect(button.getAttribute('aria-disabled')).toBe('false')
+  })
+})
+
 describe('PassphraseDialogView', () => {
   const texts = dummy<PassphraseDialogTexts>([
     'exportTitle', 'openTitle', 'reopened', 'exportIntro', 'openIntro', 'noRecovery', 'label', 'repeatLabel', 'hint', 'show',
@@ -361,5 +382,62 @@ describe('SharedDeviceBadgeView', () => {
     expect(panel.hidden).toBe(true)
     expect(document.activeElement).toBe(button)
     await expectNothingStored(watched, [localStorage, sessionStorage])
+  })
+})
+
+// Reviewbevinding #172 (WCAG 3.3.1, 4.1.2): aria-invalid en de foutmelding horen bij het veld dat fout is.
+describe('PassphraseDialogView: welk veld is fout', () => {
+  const texts = dummy<PassphraseDialogTexts>([
+    'exportTitle', 'openTitle', 'reopened', 'exportIntro', 'openIntro', 'noRecovery', 'label', 'repeatLabel', 'hint', 'show',
+    'encrypting', 'opening', 'ready', 'save', 'encrypt', 'open', 'savePlain', 'cancel',
+  ])
+  const type = (input: HTMLInputElement, value: string) => {
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+    act(() => {
+      set.call(input, value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+  const describedBy = (input: HTMLInputElement) => (input.getAttribute('aria-describedby') ?? '').split(' ').filter(Boolean)
+  const mountExport = () =>
+    mount(
+      <PassphraseDialogView
+        texts={texts}
+        errorText={errorText}
+        onEncrypt={vi.fn(async () => 'versleuteld')}
+        onSave={vi.fn()}
+        onOpen={vi.fn(async () => {})}
+        onFail={vi.fn()}
+        onClose={vi.fn()}
+        request={{ mode: 'export' }}
+      />,
+    )
+
+  it('zinnen verschillen: alleen het herhaalveld is ongeldig, en de melding hangt aan dat veld', () => {
+    const el = mountExport()
+    const [zin, herhaling] = el.querySelectorAll<HTMLInputElement>('input[type=password]')
+    type(zin, 'een lange fictieve zin')
+    type(herhaling, 'een andere fictieve zin')
+    act(() => el.querySelector('form')!.requestSubmit())
+    const fout = el.querySelector('[role=alert]')!
+    expect(fout.textContent).toBe('[fout:zinnen-verschillen]')
+    expect(herhaling.getAttribute('aria-invalid')).toBe('true')
+    expect(describedBy(herhaling)).toContain(fout.id)
+    expect(zin.hasAttribute('aria-invalid')).toBe(false)
+    expect(describedBy(zin)).not.toContain(fout.id)
+    expect(document.activeElement).toBe(herhaling)
+  })
+
+  it('zin te kort: alleen het eerste veld is ongeldig, het herhaalveld verwijst niet naar de melding', () => {
+    const el = mountExport()
+    const [zin, herhaling] = el.querySelectorAll<HTMLInputElement>('input[type=password]')
+    type(zin, 'kort')
+    type(herhaling, 'kort')
+    act(() => el.querySelector('form')!.requestSubmit())
+    const fout = el.querySelector('[role=alert]')!
+    expect(zin.getAttribute('aria-invalid')).toBe('true')
+    expect(describedBy(zin)).toContain(fout.id)
+    expect(herhaling.hasAttribute('aria-invalid')).toBe(false)
+    expect(describedBy(herhaling)).not.toContain(fout.id)
   })
 })

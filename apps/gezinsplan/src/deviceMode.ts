@@ -20,6 +20,7 @@ import {
   endSharedSession as coreEndSharedSession,
   escalateToShared as coreEscalateToShared,
   getSessionStorage,
+  ORIGIN_DATABASES,
   readBuildPolicy as readCoreBuildPolicy,
   sessionEndedUrl,
   readLicenseShared as readCoreLicenseShared,
@@ -29,7 +30,7 @@ import {
   type WipeResult,
 } from '@binnenzak/core'
 import { createMemoryConnector, type LocalStore } from '@binnenzak/connectors'
-import { IDB_DATABASES, NO_STORAGE, getLocalStorage } from './usePlanStore'
+import { NO_STORAGE, getLocalStorage } from './usePlanStore'
 import type { StorageLike } from './format/storageMigration'
 
 /** Gezet door Vite `define` (vite.config.ts): de gevalideerde config.json, of null. */
@@ -87,14 +88,23 @@ export { SESSION_CHANNEL, isSessionEndedMessage, isSharedModeMessage, openSessio
  */
 export { useSessionEndedBroadcast, useSharedModeBroadcast } from '@binnenzak/ui'
 
+/*
+ * Welke databases zeker gewist worden: die van ELKE app op deze origin (ORIGIN_DATABASES uit
+ * core), niet alleen die van Gezinsplan. Waarom: in een browser zonder `indexedDB.databases()`
+ * (Firefox < 126) wist wipeOrigin alleen wat we opsommen. Met enkel de eigen lijst bleef het
+ * versleutelde document van een andere app staan, met de toestelsleutel die het opent (ADR-0007,
+ * B-58, reviewbevinding #172). IDB_DATABASES blijft voor de cookieverklaring van deze app.
+ */
+const WIPE_DATABASES = ORIGIN_DATABASES
+
 /**
- * Wat er gewist wordt: alles van deze origin, met de databases van Gezinsplan als vangnet voor
+ * Wat er gewist wordt: alles van deze origin, met de databases van alle apps als vangnet voor
  * browsers zonder `indexedDB.databases()`. `withSession`: ook sessionStorage. Bij de start niet:
  * daar komt later de MSAL-cache (#21), die een herlaadbeurt moet overleven; bij afmelden en
  * inactiviteit wel. De regel zelf staat sinds #172 in @binnenzak/core.
  */
 export function browserWipeDeps(withSession: boolean): WipeDeps {
-  return coreBrowserWipeDeps({ knownDatabases: IDB_DATABASES, withSession })
+  return coreBrowserWipeDeps({ knownDatabases: WIPE_DATABASES, withSession })
 }
 
 export interface DeviceSession {
@@ -150,11 +160,11 @@ export interface EndSessionOptions {
 
 /**
  * Alles wissen en herladen naar het scherm "Je sessie is beëindigd" (regel in @binnenzak/core
- * sinds #172). Gezinsplan geeft zijn databases mee, zodat ook een browser zonder
- * `indexedDB.databases()` het plan, de sleutel en de recente lijst wist.
+ * sinds #172). Gezinsplan geeft de databases van alle apps mee, zodat ook een browser zonder
+ * `indexedDB.databases()` elk plan, elke sleutel en de recente lijst wist.
  */
 export const endSharedSession = (options: EndSessionOptions = {}): Promise<WipeResult> =>
-  coreEndSharedSession({ ...options, knownDatabases: IDB_DATABASES })
+  coreEndSharedSession({ ...options, knownDatabases: WIPE_DATABASES })
 
 export interface EscalateOptions {
   /** De andere tabbladen verwittigen. Niet als het bericht van een ander tabblad kwam. */
@@ -168,19 +178,19 @@ export interface EscalateOptions {
  * in `shared` (regel in @binnenzak/core sinds #172, zie daar waarom eerst markeren).
  */
 export const escalateToShared = (options: EscalateOptions = {}): Promise<WipeResult> =>
-  coreEscalateToShared({ ...options, knownDatabases: IDB_DATABASES })
+  coreEscalateToShared({ ...options, knownDatabases: WIPE_DATABASES })
 
 /**
  * Volgt de modus uit de licentietoken (#19, ADR-0007): zie @binnenzak/ui (sinds #172). Legt de
  * token `shared` op, of meldt een ander tabblad dat, dan wist dit tabblad meteen alles (met de
- * databases van Gezinsplan) en herlaadt het in `shared`.
+ * databases van alle apps) en herlaadt het in `shared`.
  */
 export function useLicenseSharedEscalation(
   policy: DevicePolicy,
   tokenMode: 'personal' | 'shared' | null,
   options: { escalate?: (options: EscalateOptions) => Promise<unknown>; openChannel?: () => SessionChannel | undefined } = {},
 ): boolean {
-  return useUiLicenseSharedEscalation(policy, tokenMode, { escalate: escalateToShared, ...options, knownDatabases: IDB_DATABASES })
+  return useUiLicenseSharedEscalation(policy, tokenMode, { escalate: escalateToShared, ...options, knownDatabases: WIPE_DATABASES })
 }
 
 /**
@@ -194,8 +204,8 @@ export { clearRenderedPlan }
 
 /**
  * Sluiten en terugkeren in de modus `shared` (bfcache, beforeunload): sinds #172 in
- * @binnenzak/ui. Gezinsplan geeft zijn databases mee voor het wissen.
+ * @binnenzak/ui. Gezinsplan geeft de databases van alle apps mee voor het wissen.
  */
 export function useSharedLifecycle(enabled: boolean, hasUnsavedWork: boolean, leaving: { current: boolean }) {
-  useUiSharedLifecycle({ enabled, hasUnsavedWork, leaving, knownDatabases: IDB_DATABASES })
+  useUiSharedLifecycle({ enabled, hasUnsavedWork, leaving, knownDatabases: WIPE_DATABASES })
 }

@@ -108,6 +108,7 @@ export function PassphraseDialogView({
   const id = useId()
   const ref = useRef<HTMLDialogElement>(null)
   const first = useRef<HTMLInputElement>(null)
+  const repeat = useRef<HTMLInputElement>(null)
   const saveButton = useRef<HTMLButtonElement>(null)
   const encrypted = useRef<string | null>(null)
   const [zin, setZin] = useState('')
@@ -160,7 +161,9 @@ export function PassphraseDialogView({
           // Bij twee verschillende zinnen alleen de herhaling wissen: de eerste kan juist zijn.
           if (err.code === 'zinnen-verschillen') setHerhaling('')
           setError(err.code)
-          first.current?.focus()
+          // De focus naar het veld dat fout is (WCAG 3.3.1): bij twee verschillende zinnen is dat
+          // de herhaling, die net leeggemaakt werd; anders het eerste veld.
+          ;(err.code === 'zinnen-verschillen' ? repeat.current : first.current)?.focus()
           return
         }
         throw err
@@ -188,7 +191,14 @@ export function PassphraseDialogView({
   const errorId = `${id}-fout`
   const hintId = `${id}-hint`
   const busyText = isExport ? texts.encrypting : texts.opening
-  const describedBy = [isExport ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined
+  /*
+   * Welk veld is fout (WCAG 3.3.1, 4.1.2)? 'zinnen-verschillen' hoort bij de herhaling, elke andere
+   * fout bij het eerste veld. Waarom niet op beide: een schermlezer meldt dan "ongeldig" op een
+   * veld dat juist is, en op het herhaalveld zonder uitleg als de melding er niet aan hangt.
+   */
+  const repeatIsWrong = error === 'zinnen-verschillen'
+  const firstIsWrong = error !== null && !repeatIsWrong
+  const describedBy = [isExport ? hintId : null, firstIsWrong ? errorId : null].filter(Boolean).join(' ') || undefined
 
   return (
     <dialog
@@ -225,7 +235,7 @@ export function PassphraseDialogView({
                 maxLength={PASSPHRASE_MAX * 2}
                 value={zin}
                 disabled={phase === 'bezig'}
-                aria-invalid={error ? true : undefined}
+                aria-invalid={firstIsWrong ? true : undefined}
                 aria-describedby={describedBy}
                 onChange={(e) => setZin(e.target.value)}
               />
@@ -234,6 +244,7 @@ export function PassphraseDialogView({
               <div className="field">
                 <label htmlFor={`${id}-herhaling`}>{texts.repeatLabel}</label>
                 <input
+                  ref={repeat}
                   id={`${id}-herhaling`}
                   type={show ? 'text' : 'password'}
                   {...(shared ? SHARED_FIELD : { autoComplete: 'new-password' })}
@@ -243,7 +254,8 @@ export function PassphraseDialogView({
                   maxLength={PASSPHRASE_MAX * 2}
                   value={herhaling}
                   disabled={phase === 'bezig'}
-                  aria-invalid={error === 'zinnen-verschillen' ? true : undefined}
+                  aria-invalid={repeatIsWrong ? true : undefined}
+                  aria-describedby={repeatIsWrong ? errorId : undefined}
                   onChange={(e) => setHerhaling(e.target.value)}
                 />
               </div>

@@ -14,6 +14,8 @@ export * from './wipe'
 export * from './storage'
 export * from './sessionFlag'
 export * from './deviceSession'
+// De databases van alle apps op de origin, voor het wissen (reviewbevinding #172, ADR-0007).
+export * from './originDatabases'
 // Versleuteling (#12, ADR-0004, ADR-0012, spec docs/specs/versleuteling.md).
 export { CryptoError, isCryptoError, requireSubtle, CRYPTO_ERROR_CODES, type CryptoErrorCode } from './crypto/errors'
 export { fromBase64, toBase64, fromBase64Url, toBase64Url } from './crypto/base64'

@@ -420,27 +420,65 @@ export function distPaden(root = REPO_ROOT) {
  * grens; dit is een vangnet in CI, naast de ESLint-regel in eslint.config.js.
  *
  * Geweigerd in code (niet in commentaar of strings):
- * - de identifiers in NETWERK_NAMEN, ook als eigenschap (`navigator.sendBeacon`, `window.fetch`)
- *   of als letterlijke index (`globalThis['fetch']`);
+ * - de identifiers in NETWERK_NAMEN, ook als eigenschap (`navigator.sendBeacon`, `window.fetch`,
+ *   `navigator.serviceWorker.register`), als letterlijke index (`globalThis['fetch']`) of als vaste
+ *   string in een aanroep (`Reflect.get(globalThis, 'fetch')`);
+ * - `new Image()`: een afbeelding laden is een GET naar een vrij te kiezen URL, met de inhoud in
+ *   de query. Alleen als constructor, zodat een type of variabele met die naam niet telt;
+ * - `window.open` (ook via globalThis of self): opent een URL, met de inhoud in de query;
+ * - in JSX van een gewoon HTML-element een dynamische URL in src, srcSet, href, xlinkHref,
+ *   action, formAction of poster. Een vaste tekst (`href="#inhoud"`) mag. Een eigen component
+ *   (hoofdletter) telt niet: die rendert zelf weer HTML, en daar kijkt deze check;
  * - `import()` met een URL, of met iets anders dan een vaste string (dan kunnen we het niet
  *   beoordelen, dus laten we het niet door).
- * Bewust geaccepteerde blinde vlek: een naam die pas in runtime ontstaat (`g['fe' + 'tch']`).
+ * Bewust geaccepteerde blinde vlekken: een naam die pas in runtime ontstaat (`g['fe' + 'tch']`),
+ * navigatie via `location` (de app navigeert zelf naar haar eindscherm), en DOM-API's zoals
+ * `el.setAttribute('src', u)`. De CSP blijft daarvoor de grens.
  */
 export const NETWERK_PAKKETTEN = ['packages/core/src/', 'packages/connectors/src/', 'packages/ui/src/', 'packages/export/src/']
-export const NETWERK_NAMEN = new Set(['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'sendBeacon'])
+export const NETWERK_NAMEN = new Set([
+  'fetch',
+  'fetchLater',
+  'XMLHttpRequest',
+  'WebSocket',
+  'WebTransport',
+  'EventSource',
+  'sendBeacon',
+  'RTCPeerConnection',
+  'webkitRTCPeerConnection',
+  'Worker',
+  'SharedWorker',
+  'importScripts',
+  'serviceWorker',
+])
+/** Objecten waarop `open` een URL opent (window.open). `dialog.open` of `store.open` tellen niet. */
+const VENSTER_OBJECTEN = new Set(['window', 'globalThis', 'self'])
+/** JSX-attributen van een HTML-element die een URL laden of ernaartoe sturen. */
+const URL_ATTRIBUTEN = new Set(['src', 'srcSet', 'href', 'xlinkHref', 'action', 'formAction', 'poster'])
 /**
- * Uitzonderingen per bestand (pad -> reden), alleen met een eigen review. Vandaag geen. Wanneer
- * connectors echte netwerkcode krijgt (M365, #21), komt dat ene bestand hier, met de reden.
+ * Uitzonderingen per exact pad (pad -> reden), alleen met een eigen review. Waarom exacte paden en
+ * geen regex op de bestandsnaam: een nieuw `contract.ts` of `testkit.ts` elders in een package zou
+ * anders stil overgeslagen worden (reviewbevinding #172). ESLint (eslint.config.js) sluit dezelfde
+ * twee paden uit, zodat beide vangnetten dezelfde bestanden controleren. Wanneer connectors echte
+ * netwerkcode krijgt (M365, #21), komt dat ene bestand hier, met de reden.
  */
-export const NETWERK_UITZONDERINGEN = new Map()
+export const NETWERK_UITZONDERINGEN = new Map([
+  [
+    'packages/core/src/testkit.ts',
+    'Testhulp (Ajv, fake-indexeddb): alleen in tests, ESLint verbiedt de import in productiecode en het zit niet in de publieke export.',
+  ],
+  [
+    'packages/connectors/src/contract.ts',
+    'Contractsuite van de connectors (vitest): alleen in tests, ESLint verbiedt de import in productiecode en het zit niet in de publieke export.',
+  ],
+])
 
 /** Valt dit pad (relatief t.o.v. de repo) onder de netwerkcheck? */
 export function isNetwerkPad(p) {
   if (!NETWERK_PAKKETTEN.some((map) => p.startsWith(map))) return false
   if (!/\.(?:[cm]?[jt]s|tsx|jsx)$/.test(p)) return false
-  // Tests, de testkit (Ajv, fixtures) en de contractsuite komen nooit in de bundle (eslint.config.js).
+  // Tests komen nooit in de bundle (eslint.config.js, vite): `*.test.*` op elk pad.
   if (/(^|\/)[^/]*\.test\.[^/]+$/.test(p)) return false
-  if (/(^|\/)(?:testkit|contract)\.ts$/.test(p)) return false
   return !NETWERK_UITZONDERINGEN.has(p)
 }
 
@@ -465,6 +503,10 @@ export function vindNetwerkcode(tekst, pad = 'bron.tsx') {
   const treffers = []
   const meld = (node, wat) => treffers.push({ regel: bron.getLineAndCharacterOfPosition(node.getStart(bron)).line + 1, wat })
   const isVasteString = (n) => t.isStringLiteral(n) || t.isNoSubstitutionTemplateLiteral(n)
+  /** De naam die een eigenschapstoegang leest: `a.b` of `a['b']`, anders null. */
+  const eigenschap = (n) =>
+    t.isPropertyAccessExpression(n) ? n.name.text : t.isElementAccessExpression(n) && isVasteString(n.argumentExpression) ? n.argumentExpression.text : null
+  const isVenster = (n) => t.isIdentifier(n) && VENSTER_OBJECTEN.has(n.text)
   const bezoek = (node) => {
     if ((t.isIdentifier(node) || t.isPrivateIdentifier(node)) && NETWERK_NAMEN.has(node.text)) meld(node, node.text)
     else if (t.isElementAccessExpression(node) && isVasteString(node.argumentExpression) && NETWERK_NAMEN.has(node.argumentExpression.text)) {
@@ -473,6 +515,22 @@ export function vindNetwerkcode(tekst, pad = 'bron.tsx') {
       const [arg] = node.arguments
       if (!arg || !isVasteString(arg)) meld(node, 'import() zonder vaste module')
       else if (URL_SPECIFIER.test(arg.text.trim())) meld(node, 'import() van een URL')
+    } else if (t.isNewExpression(node) && (t.isIdentifier(node.expression) ? node.expression.text : eigenschap(node.expression)) === 'Image') {
+      meld(node, 'new Image()')
+    } else if ((t.isPropertyAccessExpression(node) || t.isElementAccessExpression(node)) && isVenster(node.expression) && eigenschap(node) === 'open') {
+      meld(node, 'window.open')
+    } else if (t.isJsxAttribute(node) && t.isIdentifier(node.name) && URL_ATTRIBUTEN.has(node.name.text)) {
+      const element = node.parent.parent
+      const tag = t.isIdentifier(element.tagName) ? element.tagName.text : ''
+      const waarde = node.initializer
+      const vast = !waarde || t.isStringLiteral(waarde) || (t.isJsxExpression(waarde) && waarde.expression && isVasteString(waarde.expression))
+      if (/^[a-z]/.test(tag) && !vast) meld(node, `dynamische ${node.name.text}`)
+    }
+    // Een netwerknaam als vaste string in een aanroep: `Reflect.get(globalThis, 'fetch')`,
+    // `Object.getOwnPropertyDescriptor(window, 'fetch')`. Los van de takken hierboven: het kan
+    // samen met een andere treffer voorkomen.
+    if (t.isCallExpression(node)) {
+      for (const arg of node.arguments) if (isVasteString(arg) && NETWERK_NAMEN.has(arg.text)) meld(arg, arg.text)
     }
     t.forEachChild(node, bezoek)
   }

@@ -43,7 +43,15 @@ export interface UnlockScreenViewProps {
 export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onStartOver }: UnlockScreenViewProps) {
   const button = useRef<HTMLButtonElement>(null)
   const startOverButton = useRef<HTMLButtonElement>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusyState] = useState(false)
+  // Waarom ook een ref: de ontgrendelknop is aria-disabled en niet disabled, dus de browser houdt
+  // een tweede klik niet meer tegen. Een ref is meteen bijgewerkt, ook vóór de volgende render, zodat
+  // een dubbelklik nooit twee WebAuthn-vragen start.
+  const busyRef = useRef(false)
+  const setBusy = (v: boolean) => {
+    busyRef.current = v
+    setBusyState(v)
+  }
   const [error, setError] = useState<CryptoErrorCode | 'onbekend' | null>(null)
   const [lost, setLost] = useState(false)
   const [startOverFailed, setStartOverFailed] = useState(false)
@@ -52,8 +60,22 @@ export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onSt
     button.current?.focus()
   }, [])
 
+  /*
+   * "Opnieuw beginnen" mislukt: de knop was tijdens het wissen disabled en verloor zo de focus.
+   * Zet ze terug, zodat toetsenbord- en schermlezergebruikers niet op de body belanden (WCAG
+   * 2.4.3). Waarom in een effect en niet in een requestAnimationFrame: het effect loopt pas na de
+   * render waarin de knop weer enabled is. Een animatieframe kon daarvoor vallen, en focus() op
+   * een disabled knop doet niets.
+   * Waarom deze knop wel disabled blijft en de ontgrendelknop niet: tijdens het wissen mag er
+   * niets anders gebeuren, en het wissen start na een bevestigingsvenster, niet in een
+   * passkey-vraag waarbij de gebruiker op de knop blijft staan.
+   */
+  useEffect(() => {
+    if (startOverFailed) startOverButton.current?.focus()
+  }, [startOverFailed])
+
   const unlock = () => {
-    if (busy) return
+    if (busyRef.current) return
     setBusy(true)
     setError(null)
     setStartOverFailed(false)
@@ -72,6 +94,7 @@ export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onSt
   }
 
   const startOver = () => {
+    if (busyRef.current) return
     if (!window.confirm(texts.startOverConfirm)) return
     setBusy(true)
     setError(null)
@@ -81,10 +104,8 @@ export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onSt
       () => {
         setBusy(false)
         // Geen foutcode en geen melding van de fout: die kan namen uit de opslag bevatten (ADR-0001).
+        // De focus gaat terug naar de knop in het effect bovenaan.
         setStartOverFailed(true)
-        // De knop was tijdens het wissen disabled en verloor zo de focus. Zet ze terug, zodat
-        // toetsenbord- en schermlezergebruikers niet op de body belanden (WCAG 2.4.3).
-        requestAnimationFrame(() => startOverButton.current?.focus())
       },
     )
   }
@@ -93,7 +114,12 @@ export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onSt
     <main className="unlock-screen" aria-labelledby="unlock-title">
       <h1 id="unlock-title">{texts.title}</h1>
       <p>{texts.intro}</p>
-      <button ref={button} type="button" className="btn btn-ink" onClick={unlock} disabled={busy}>
+      {/*
+        aria-disabled en niet disabled (WCAG 2.4.3, 2.4.7): deze knop heeft de focus terwijl de
+        passkey-vraag van het toestel loopt. Een disabled knop laat de focus vallen naar de body,
+        en annuleert iemand de vraag, dan staat ze nergens. `unlock` negeert een klik zolang `busy`.
+      */}
+      <button ref={button} type="button" className="btn btn-ink" onClick={unlock} aria-disabled={busy}>
         {texts.button}
       </button>
       <p role="status" aria-live="polite" className="small">{busy ? texts.busy : ''}</p>

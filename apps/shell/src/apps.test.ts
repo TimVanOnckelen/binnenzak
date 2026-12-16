@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 // Alleen in de test: de shell zelf importeert de connectors niet en opent de database nooit.
 import { databaseName } from '@binnenzak/connectors'
-import { RECENT_DATABASE, keyDatabaseName } from '@binnenzak/core'
+import { ORIGIN_DATABASES, RECENT_DATABASE, keyDatabaseName } from '@binnenzak/core'
 import { APPS, KNOWN_DATABASES } from './apps'
 import nlBE from './i18n/nl-BE.json'
 
@@ -39,5 +39,11 @@ describe('registry van de apps', () => {
   it('kan niet gewijzigd worden tijdens het draaien', () => {
     expect(Object.isFrozen(APPS)).toBe(true)
     expect(Object.isFrozen(KNOWN_DATABASES)).toBe(true)
+  })
+
+  // Reviewbevinding #172 (ADR-0007): de shell en de apps wissen met één lijst, niet met een kopie.
+  it('"Alles wissen" gebruikt de gedeelde lijst van core, met de databases van elke app', () => {
+    expect(KNOWN_DATABASES).toBe(ORIGIN_DATABASES)
+    expect(KNOWN_DATABASES).toEqual(expect.arrayContaining(['binnenzak-signaleringsplan', 'binnenzak-signaleringsplan-sleutels']))
   })
 })

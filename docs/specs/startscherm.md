@@ -261,7 +261,7 @@ export function createRecentStore(opts: RecentStoreOptions): RecentStore
 - De verbinding opent pas bij de eerste oproep in de modus `personal`, en sluit zichzelf bij `versionchange` (zoals de IndexedDB-connector), zodat `wipeOrigin` niet geblokkeerd wordt.
 - `add` bewaart **alleen** de velden van §4.1, opgebouwd uit gevalideerde invoer. Extra velden in de invoer (bv. een `title` via een cast) worden genegeerd, nooit bewaard.
 - Geen `fetch`, geen `XMLHttpRequest`, geen `sendBeacon`, geen `WebSocket`, geen `console.log` met argumenten buiten `log`. Geen nieuwe dependency.
-- `wipeOrigin` hoeft niet te veranderen: het wist alles wat `indexedDB.databases()` geeft. De app zet `RECENT_DATABASE` wel in haar `knownDatabases` (`IDB_DATABASES` in `usePlanStore.ts`, sinds #172 via `appDatabases` in `@binnenzak/connectors`), voor browsers zonder `databases()`.
+- `wipeOrigin` hoeft niet te veranderen: het wist alles wat `indexedDB.databases()` geeft. De app zet `RECENT_DATABASE` wel in haar `knownDatabases`, voor browsers zonder `databases()`. Sinds de review van #172 is dat `ORIGIN_DATABASES` uit `@binnenzak/core`: de databases van elke app op de origin, ook die van de shell.
 
 ### 5.4 Wanneer een verwijzing "bruikbaar" is (voor de knop "Verder")
 

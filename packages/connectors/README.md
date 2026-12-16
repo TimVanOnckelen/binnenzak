@@ -9,8 +9,8 @@ De opslag-API van binnenzak ([ADR-0002](../../docs/adr/0002-browser-praat-rechts
 | `src/indexeddb.ts` | `createIndexedDbConnector({ app })`: database `binnenzak-<app>` met de stores `documents`, `backups` en `meta` |
 | `src/file.ts` | `createFileConnector()`: File System Access API (Chrome, Edge), met `<input type=file>` en `<a download>` als terugval (Safari, iOS, Firefox) |
 | `src/memory.ts` | `createMemoryConnector()`: in het geheugen, voor tests en later de gedeelde modus (#13) |
-| `src/appStorage.ts` | `appDatabases(app)`: de databases van een app (document, sleutels, recente lijst), voor het wissen in `shared` (#172) |
-| `src/appKeyring.ts` | `createAppKeyring({ app, passkeyUserName, log })`: de versleutelde opslag van een app en haar sleutels, met passkey aan, uit en ontgrendelen. Lui: aanmaken opent niets. De app houdt de singleton (#172) |
+| `src/appStorage.ts` | `appDatabases(app)`: de databases van een app (document, sleutels, recente lijst), voor de cookieverklaring. Weigert een app die niet in `STORAGE_APP_IDS` (core) staat. Wissen gebruikt `ORIGIN_DATABASES` uit core (#172) |
+| `src/appKeyring.ts` | `createAppKeyring({ app, log })`: de versleutelde opslag van een app en haar sleutels, met passkey aan, uit en ontgrendelen. De naam van de passkey volgt uit de app-ID (`passkeyUserName(app)`, "<App> op dit toestel"); een eigen naam wordt geweigerd (ADR-0004). Lui: aanmaken opent niets. De app houdt de singleton (#172) |
 | `src/fileLink.ts` | `FileLink`, `activeLink` en `classifyFileError` (een vaste code per fout, de app kiest de tekst) (#172) |
 | `src/documentPersistence.ts` | `createDocumentPersistence({ store, recordName, log })`: één document bewaren met etag, `current`, `encryptedOrigin` (fail-closed), één bewerking tegelijk, stoppen bij een conflict, en wissen (#172) |
 | `src/contract.ts` | De contractsuite die tegen elke connector draait. **Alleen voor tests** (ESLint) |
@@ -30,6 +30,6 @@ Later: `onedrive`, `sharepoint` (#21, #22) en `google` (#23).
 ## Restrisico's
 
 - IndexedDB-records zijn onversleuteld tot #12 (ADR-0004).
-- `appDatabases(app)` kent alleen de databases van één app. In een browser zonder `indexedDB.databases()` wist het wissen in `shared` vanuit app A dus niet de databases van app B. Een suite-brede lijst is nodig vóór een tweede app live gaat (vervolgwerk na #172).
+- Het wissen kent de databases van elke app via `ORIGIN_DATABASES` in `@binnenzak/core`. Een app die opslag gebruikt zonder in `STORAGE_APP_IDS` te staan, wordt in een browser zonder `indexedDB.databases()` niet door de andere apps gewist; `appDatabases(app)` weigert zo'n app, maar `createIndexedDbConnector` controleert dat niet.
 - Bij het native bestandspad zit er tussen de etag-controle en het schrijven een klein venster: de File System Access API kent geen atomische compare-and-swap. De etag (`lastModified:size`) mist een wijziging van dezelfde grootte binnen de tijdsresolutie van het bestandssysteem.
 - Wissen (`clear`) haalt de records uit IndexedDB; of de browser de bytes meteen van de schijf verwijdert, bepaalt de browser.

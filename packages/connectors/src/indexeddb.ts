@@ -13,6 +13,7 @@
  * Geen runtime-dependency (idb, dexie…): de paar regels hieronder volstaan, en elke dependency
  * in de opslaglaag is code die bij inhoud kan.
  */
+import { appDocumentDatabase } from '@binnenzak/core'
 import { ConflictError, NotFoundError, StorageError, toConnectorError } from './errors'
 import { MAX_BACKUPS } from './types'
 import type { AtomicExtra, BackupRecord, Capabilities, DocumentRef, LocalStore, OpenResult, ReplaceTextsInput, SaveOptions } from './types'
@@ -23,8 +24,11 @@ const BACKUPS = 'backups'
 const META = 'meta'
 const ALL_STORES = [DOCUMENTS, BACKUPS, META]
 
-/** Eén database per app (architectuur §5.4): apps op dezelfde origin zien elkaars data niet. */
-export const databaseName = (app: string): string => `binnenzak-${app}`
+/**
+ * Eén database per app (architectuur §5.4): apps op dezelfde origin zien elkaars data niet.
+ * De naam komt uit core (originDatabases.ts), zodat het wissen over alle apps dezelfde naam kent.
+ */
+export const databaseName = (app: string): string => appDocumentDatabase(app)
 
 interface StoredDoc {
   id: string

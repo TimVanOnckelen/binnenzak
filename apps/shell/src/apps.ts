@@ -4,7 +4,7 @@
  * (ADR-0001). Wie een app toevoegt, voegt hier een regel toe met een contrastmeting voor de kleur.
  */
 import type { ComponentType, SVGAttributes } from 'react'
-import { RECENT_DATABASE } from '@binnenzak/core'
+import { ORIGIN_DATABASES, appOwnDatabases } from '@binnenzak/core'
 import { GezinsplanIcon, NetwerkkaartIcon } from './icons'
 
 export type AppKleur = 'voering' | 'app-mint' | 'app-paars' | 'app-amber'
@@ -32,9 +32,9 @@ export const APPS: readonly AppEntry[] = Object.freeze([
     kleur: 'voering',
     icoon: GezinsplanIcon,
     beschikbaar: true,
-    // Gelijk aan databaseName('gezinsplan') en keyDatabaseName('gezinsplan'); apps.test.ts bewaakt
-    // dat. Bewust als tekst: de shell importeert de connectors niet en opent de database nooit.
-    databases: ['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels'],
+    // Uit de registry in core (originDatabases.ts), dezelfde bron als de connectors. De shell
+    // importeert de connectors niet en opent de database nooit.
+    databases: appOwnDatabases('gezinsplan'),
   },
   {
     // Werktitel uit #40 (B-49); geen verzonnen productnaam (B-31).
@@ -51,5 +51,8 @@ export const APPS: readonly AppEntry[] = Object.freeze([
 /**
  * Alles wat "Alles wissen" zeker moet raken, ook als `indexedDB.databases()` ontbreekt of faalt
  * (Firefox < 126): de databases van elke app en de gedeelde lijst met recente verwijzingen.
+ * Waarom geen eigen kopie meer: de apps wissen met dezelfde lijst (ORIGIN_DATABASES in core). Twee
+ * lijsten lopen uit elkaar, en dan wist de shell iets anders dan een app (reviewbevinding #172,
+ * ADR-0007). apps.test.ts bewaakt dat elke database uit APPS erin staat.
  */
-export const KNOWN_DATABASES: readonly string[] = Object.freeze([...APPS.flatMap((a) => a.databases), RECENT_DATABASE])
+export const KNOWN_DATABASES: readonly string[] = ORIGIN_DATABASES

@@ -12,11 +12,14 @@
  * 12). App.tsx maakt de sleutelring daar nooit aan (KeyGate).
  */
 import { takeFlag, type Registration } from '@binnenzak/core'
-import { createAppKeyring, type AppKeyring } from '@binnenzak/connectors'
+import { createAppKeyring, passkeyUserName, type AppKeyring } from '@binnenzak/connectors'
 import { APP_ID } from './format/gezinsplan'
 
-/** Vaste naam van de passkey: nooit een naam of e-mailadres van de gebruiker (§3.4). */
-export const PASSKEY_USER_NAME = 'Gezinsplan op dit toestel'
+/**
+ * Vaste naam van de passkey: nooit een naam of e-mailadres van de gebruiker (§3.4). Sinds de review
+ * van #172 leidt @binnenzak/connectors hem af van de app-ID; hier alleen nog ter info (tests).
+ */
+export const PASSKEY_USER_NAME = passkeyUserName(APP_ID)
 
 /**
  * sessionStorage-vlag: "Opnieuw beginnen" op het ontgrendelscherm zette de passkey uit (§11 punt 13).
@@ -37,7 +40,6 @@ export function getKeyring(): Keyring {
   if (keyring) return keyring
   keyring = createAppKeyring({
     app: APP_ID,
-    passkeyUserName: PASSKEY_USER_NAME,
     // Alleen een vaste tekst en een foutnaam uit de allowlist, nooit een id (ADR-0001).
     log: (_op, errorName) => console.warn('Recente lijst wissen mislukt:', errorName),
   })

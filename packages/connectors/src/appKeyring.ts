@@ -41,10 +41,11 @@ import { createIndexedDbConnector } from './indexeddb'
 export type AppKeyringLogOp = 'recent-wissen'
 
 export interface AppKeyringOptions {
-  /** De app-ID. Bepaalt de databasenamen, de AAD van de records en de HKDF-info van de passkey. */
+  /**
+   * De app-ID (^[a-z][a-z0-9-]{0,31}$). Bepaalt de databasenamen, de AAD van de records, de
+   * HKDF-info van de passkey en de naam van de passkey (passkeyUserName).
+   */
   app: string
-  /** Vaste naam van de passkey: nooit een naam of e-mailadres van de gebruiker (§3.4). */
-  passkeyUserName: string
   /** Alleen een vaste bewerking en een foutnaam uit de allowlist (`safeErrorName`). */
   log?: (op: AppKeyringLogOp, errorName: string) => void
   /** Injecteerbaar voor tests (fake-indexeddb). Standaard `globalThis.indexedDB`. */
@@ -97,8 +98,33 @@ export interface AppKeyring {
   forgetEverything(opts: { passkeyOffFlag: string }): Promise<void>
 }
 
+/*
+ * De naam van de passkey (user.name en user.displayName in WebAuthn, §3.4, ADR-0004).
+ *
+ * Waarom geen vrije tekst: die naam wordt gesynchroniseerd naar de sleutelhanger of
+ * wachtwoordmanager van het toestel (vaak buiten de EU, ADR-0010), en iedereen die op een gedeeld
+ * toestel de lijst met passkeys opent, ziet hem. Een app die er de naam van een cliënt of het
+ * e-mailadres van een begeleider in zou steken, lekt die dus. Daarom leidt het package de naam af
+ * van de app-ID en laat het geen andere waarde toe. De app-ID zelf moet een korte technische ID
+ * zijn: kleine letters, cijfers en koppeltekens, geen spaties of @. Het formaat "<App> op dit
+ * toestel" is dat van Gezinsplan vóór #172, zodat bestaande passkeys dezelfde naam houden.
+ */
+const APP_ID = /^[a-z][a-z0-9-]{0,31}$/
+
+/** "<App> op dit toestel". Gooit een TypeError bij een app-ID buiten het vaste formaat. */
+export function passkeyUserName(app: string): string {
+  if (typeof app !== 'string' || !APP_ID.test(app)) throw new TypeError('Ongeldige app-ID voor de passkey.')
+  return `${app[0].toUpperCase()}${app.slice(1)} op dit toestel`
+}
+
 export function createAppKeyring(opts: AppKeyringOptions): AppKeyring {
-  const { app, passkeyUserName } = opts
+  // Een eigen naam weigeren in plaats van negeren: wie hem meegeeft (JavaScript, of een cast),
+  // verwacht hem in de passkey te zien en moet horen dat dat niet mag.
+  if (Object.hasOwn(opts, 'passkeyUserName')) throw new TypeError('passkeyUserName is geen optie: de naam volgt uit de app-ID.')
+  const { app } = opts
+  // Meteen bij het aanmaken controleren, niet pas bij registreren: een fout app-ID mag ook geen
+  // databases of AAD bepalen.
+  const userName = passkeyUserName(app)
   const log = opts.log ?? (() => {})
   const idb = opts.indexedDB === undefined ? {} : { indexedDB: opts.indexedDB }
   const keys = createKeyStore({ app, ...idb })
@@ -145,7 +171,7 @@ export function createAppKeyring(opts: AppKeyringOptions): AppKeyring {
     canUsePasskey: () => prfSupport(k.webauthn),
     async registerForUnlock() {
       if (!k.webauthn) throw new CryptoError('prf-niet-beschikbaar')
-      return registerPasskey(k.webauthn, passkeyUserName)
+      return registerPasskey(k.webauthn, userName)
     },
     async confirmPasskey(reg) {
       if (reg.prf) return { ...reg, prf: reg.prf }
