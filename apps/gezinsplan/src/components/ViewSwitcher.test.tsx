@@ -29,7 +29,7 @@ function render(node: React.ReactNode) {
 
 const TestBoom = () => <p>testboom</p>
 /** Een testregister: de echte lijst plus een testweergave, zonder de groep aan te passen (T3). */
-const TEST_VIEWS: ViewDefinition[] = [...VIEWS, { key: 'boom', labelKey: 'weergaven.boom', Component: TestBoom }]
+const TEST_VIEWS: ViewDefinition[] = [VIEWS[0], { key: 'boom', labelKey: 'weergaven.boom', Component: TestBoom }]
 
 const buttons = (el: HTMLElement) => [...el.querySelectorAll<HTMLButtonElement>('[role="group"] button')]
 
@@ -47,7 +47,7 @@ describe('ViewSwitcher (#158)', () => {
   })
 
   it('T1: ook met een waarde die niet in de lijst staat, staat er precies één knop op ingedrukt (de mindmap)', () => {
-    const el = render(<ViewSwitcher views={TEST_VIEWS} value={'tabel' as ViewKey} onChange={() => {}} />)
+    const el = render(<ViewSwitcher views={TEST_VIEWS} value={'kaarten' as ViewKey} onChange={() => {}} />)
     const pressed = buttons(el).filter((b) => b.getAttribute('aria-pressed') === 'true')
     expect(pressed.map((b) => b.textContent)).toEqual(['Mindmap'])
   })
@@ -78,8 +78,9 @@ describe('ViewSwitcher (#158)', () => {
   })
 
   it('T4: met alleen de mindmap in het register staat de groep niet in de DOM', () => {
-    const el = render(<ViewSwitcher views={VIEWS} value="mindmap" onChange={() => {}} />)
-    expect(VIEWS).toHaveLength(1)
+    const alleenMindmap = [VIEWS[0]]
+    const el = render(<ViewSwitcher views={alleenMindmap} value="mindmap" onChange={() => {}} />)
+    expect(alleenMindmap).toHaveLength(1)
     expect(el.querySelector('[role="group"]')).toBeNull()
     expect(el.innerHTML).toBe('')
   })

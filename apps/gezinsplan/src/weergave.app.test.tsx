@@ -16,7 +16,7 @@ vi.mock('html-to-image', () => ({ toSvg: vi.fn(async () => ''), toPng: vi.fn(asy
 vi.mock('./views/registry', async (importOriginal) => {
   const real = await importOriginal<typeof import('./views/registry')>()
   const TestBoom = () => <p data-testid="testboom">testweergave boom</p>
-  return { ...real, VIEWS: [...real.VIEWS, { key: 'boom', labelKey: 'weergaven.boom', Component: TestBoom }] }
+  return { ...real, VIEWS: [...real.VIEWS, { key: 'kaarten', labelKey: 'weergaven.kaarten', Component: TestBoom }] }
 })
 
 beforeAll(() => {
@@ -105,8 +105,8 @@ describe('weergavekeuze in de app (#158)', () => {
     expect(mindmapShown()).toBe(true)
     const pageSize = (host!.querySelector('.preview-bar select') as HTMLSelectElement).value
 
-    await click(viewButton('Boom'))
-    expect(pressed()).toEqual(['Boom'])
+    await click(viewButton('Kaarten'))
+    expect(pressed()).toEqual(['Kaarten'])
     expect(host!.querySelector('[data-testid="testboom"]')).not.toBeNull()
     expect(mindmapShown()).toBe(false)
     // Het papierformaat volgt de wissel niet (WCAG 3.2.2).
@@ -126,8 +126,8 @@ describe('weergavekeuze in de app (#158)', () => {
     const keysBefore = Object.keys(localStorage).sort()
     expect(pressed()).toEqual(['Mindmap'])
 
-    await click(viewButton('Boom'))
-    expect(pressed()).toEqual(['Boom'])
+    await click(viewButton('Kaarten'))
+    expect(pressed()).toEqual(['Kaarten'])
     expect(host!.querySelector('[data-testid="testboom"]')).not.toBeNull()
     expect(undoButton().disabled).toBe(true)
     expect(Object.keys(localStorage).sort()).toEqual(keysBefore)
