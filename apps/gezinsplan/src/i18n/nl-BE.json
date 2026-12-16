@@ -162,6 +162,7 @@
   "weergaven.tabel.andere": "Andere notities",
   "weergaven.tabel.subonderdeelVan": "Subonderdeel van {titel}",
   "weergaven.kaarten.lijst": "Kaarten van het plan van {naam}",
+  "weergaven.kaarten.perBlad": "Elke kaart op een eigen blad",
   "weergaven.kaarten.vlak": "Scrolbaar gebied met de kaarten van het plan van {naam}",
   "weergaven.wiel.vlak": "Scrolbaar gebied met het levenswiel van het plan van {naam}",
   "weergaven.wiel.naam": "Levenswiel van {naam}",
@@ -581,6 +582,7 @@
   "pdf.enAnderen": "en {n} anderen",
   "pdf.klaar": "De PDF is klaar.",
   "pdf.mislukt": "De PDF kon niet gemaakt worden.",
+  "pdf.alleenMindmap": "Een PDF voor het dossier kan nu alleen vanuit de mindmap. Kies de mindmap, of gebruik Afdrukken en kies daar Opslaan als PDF.",
   "pdf.tekstTeKlein": "De mindmap is groot en de tekst wordt erg klein in de PDF. Kies Automatisch schikken of een groter papierformaat. Je kunt de PDF wel bewaren.",
   "pdf.geenAuteur": "Auteur(s): niet ingevuld",
   "pdf.tekensVervangen": "De PDF kan niet alle tekens tonen: {tekens}. Op het blad staat een gelijkende letter (bv. S voor \u015e). Zoeken en kopi\u00ebren in de PDF geven wel de juiste tekst. Kijk de namen na voor je de PDF in het dossier zet."

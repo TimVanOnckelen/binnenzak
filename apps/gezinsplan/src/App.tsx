@@ -2,7 +2,7 @@ import { t, useLocale } from './i18n'
 import { useConfirm } from './components/useConfirm'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMessageSquare, FiMinimize2 } from 'react-icons/fi'
-import { AppHeader, AppHeaderFill, AppIcon, Button } from '@binnenzak/ui'
+import { AppHeader, AppHeaderFill, AppIcon, Button, Checkbox } from '@binnenzak/ui'
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
 import { useIsPhone } from './useIsPhone'
@@ -42,6 +42,7 @@ import { OLD_KEY_REASON } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
 import { ViewSwitcher } from './components/ViewSwitcher'
+import { bestandsBasis, exporteerWeergave } from './views/exportWeergave'
 import { VIEWS, resolveView, type ViewKey } from './views/registry'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
@@ -137,6 +138,7 @@ const textSize = (): Record<Exclude<PlanSizeLevel, 'ok'>, string> => ({
 const textImagesRemoved = (n: number) => t('app.imagesRemoved', { n })
 const textPdfReady = () => t('pdf.klaar')
 const textPdfFailed = () => t('pdf.mislukt')
+const textPdfOnlyMindmap = () => t('pdf.alleenMindmap')
 const textPdfTooSmall = () => t('pdf.tekstTeKlein')
 const textPdfReplaced = (chars: string[]) => t('pdf.tekensVervangen', { tekens: chars.join(' ') })
 const textStorageBlockedEncrypted = () => t('versleuteling.storageBlockedEncrypted')
@@ -367,6 +369,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }, [])
   const previewRef = useRef<PlanPreviewHandle>(null)
   const [printSrc, setPrintSrc] = useState<string | null>(null)
+  // Afdrukken van Boom, Tabel, Kaarten of Levenswiel (#161): geen beeld, maar de HTML zelf met @media print.
+  // Bevat de id van het plan waarvoor de afdruk via `print()` bevestigd is, anders null. Zie `.app-weergave` hieronder.
+  const [printWeergave, setPrintWeergave] = useState<string | null>(null)
+  // 'Elke kaart op een eigen blad' (spec §6.2): alleen in de pagina-state, standaard uit, nooit in het plan.
+  const [kaartPerBlad, setKaartPerBlad] = useState(false)
+  const previewPaneRef = useRef<HTMLElement>(null)
 
   /*
    * De weergave (#158, B-56, spec weergaven.md §10). De keuze staat in het plan (`plan.view`) en
@@ -950,16 +958,27 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // alleen-lezen plan getoond wordt; een vraag te veel kost minder dan een stille klare kopie.
   const plainCopyAllowed = () =>
     !(store.fromEncryptedFile || store.readOnlyFromEncryptedFile) || window.confirm(textPassphraseSavePlainConfirm())
+  // Een nieuwe weergave gaat via dezelfde exportlogica als de mindmap (views/exportWeergave.ts), met de volledige inhoud.
+  const exportWeergave = async (formaat: 'png' | 'svg') => {
+    const node = previewPaneRef.current?.querySelector<HTMLElement>('.view-pane')
+    if (node) await exporteerWeergave(node, formaat, bestandsBasis(plan.familyMember.name), page.w)
+  }
   const exportPng = () => {
-    if (plainCopyAllowed()) void run(async () => previewRef.current?.exportPng())
+    if (plainCopyAllowed()) void run(async () => (ShownView ? exportWeergave('png') : previewRef.current?.exportPng()))
   }
   const exportSvg = () => {
-    if (plainCopyAllowed()) void run(async () => previewRef.current?.exportSvg())
+    if (plainCopyAllowed()) void run(async () => (ShownView ? exportWeergave('svg') : previewRef.current?.exportSvg()))
   }
 
   // PDF voor het dossier (#28, B-02). Auteur: wie het plan bewerkte; opmerkingen tellen niet (voorstel,
   // de PO beslist; docs/specs/pdf-export.md). Een e-mailadres als naam wordt in dossierPdf geweigerd.
   const exportPdf = () => {
+    // Waarom een eigen melding: de dossier-PDF bestaat (nog) alleen voor de mindmap. Een algemene
+    // foutmelding laat de begeleider denken dat er iets stuk is (WCAG 3.3.3, review #161).
+    if (ShownView) {
+      notice.notify({ id: 'export', tone: 'info', text: textPdfOnlyMindmap(), focus: true })
+      return
+    }
     if (!plainCopyAllowed()) return
     const authors = editAuthors(store.fileHistory, t('geschiedenis.bewerkt'))
     for (const id of ['pdf', 'pdf-klein', 'pdf-tekens']) notice.dismiss(id)
@@ -985,25 +1004,40 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }
 
   // Printing uses a print-resolution image of the sheet so paper matches the preview exactly.
-  const print = () =>
-    plainCopyAllowed() &&
-    run(async () => {
+  const print = () => {
+    if (!plainCopyAllowed()) return
+    // De nieuwe weergaven drukken zichzelf af (app.css, @media print): geen beeld nodig.
+    if (ShownView) return setPrintWeergave(plan.id)
+    return run(async () => {
       const src = await previewRef.current?.renderPng()
       if (src) setPrintSrc(src)
     })
+  }
   useEffect(() => {
-    if (!printSrc) return
+    if (!printSrc && !printWeergave) return
     // Via CSSOM instead of a <style> element: the CSP blocks inline styles (#2, src/pageRule.ts).
     const removePageRule = applyPageRule(pageSize, orientation)
-    const after = () => setPrintSrc(null)
+    const after = () => {
+      setPrintSrc(null)
+      setPrintWeergave(null)
+    }
     window.addEventListener('afterprint', after, { once: true })
-    const t = setTimeout(() => window.print(), 50)
+    // Waarom ook bij focus en na een minuut: iOS Safari en sommige WebViews sturen `afterprint` niet
+    // betrouwbaar. De bevestiging mag niet blijven gelden voor een latere Ctrl+P (ADR-0012, review #161).
+    let fallback: ReturnType<typeof setTimeout> | undefined
+    const t = setTimeout(() => {
+      window.print()
+      window.addEventListener('focus', after, { once: true })
+      fallback = setTimeout(after, 60_000)
+    }, 50)
     return () => {
       clearTimeout(t)
+      clearTimeout(fallback)
       window.removeEventListener('afterprint', after)
+      window.removeEventListener('focus', after)
       removePageRule()
     }
-  }, [printSrc, pageSize, orientation])
+  }, [printSrc, printWeergave, pageSize, orientation])
 
   // Na "Opnieuw beginnen" op het ontgrendelscherm herlaadt de pagina. Pas hier kan de app zeggen
   // dat de passkey uit staat, met dezelfde melding als na "Gegevens van dit toestel wissen"
@@ -1104,7 +1138,15 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
   return (
     <PlanContext.Provider value={ctx}>
-      <div className="app">
+      {/*
+        * `.app-weergave` maakt de app op papier zichtbaar (app.css, @media print). Waarom alleen tijdens een
+        * afdruk die via `print()` liep, en niet zolang een nieuwe weergave getoond wordt: Ctrl+P of het
+        * browsermenu gaat niet langs `plainCopyAllowed()`. Een plan uit een versleuteld bestand zou zo zonder
+        * bevestiging als klare kopie op papier of in een PDF belanden (ADR-0001, ADR-0004, ADR-0012). Zonder
+        * de klasse geeft de browserprint een leeg blad, net als bij de mindmap. De plan-id erbij: een
+        * bevestiging voor het ene plan geldt nooit voor een ander plan dat intussen geopend werd.
+        */}
+      <div className={`app${ShownView && printWeergave === plan.id ? ' app-weergave' : ''}`}>
         <AppHeader name="Gezinsplan">
           {/* Op het startscherm geen bewerkknoppen: er is geen open plan (#135). */}
           {!showStart && (
@@ -1222,7 +1264,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             </footer>
           </section>
 
-          <section className="preview-pane" aria-label={t('app.afdrukvoorbeeld')}>
+          <section className="preview-pane" ref={previewPaneRef} aria-label={t('app.afdrukvoorbeeld')}>
             {/* Boven de paginakeuze (spec §7). Het papierformaat volgt een wissel niet (WCAG 3.2.2). */}
             <ViewSwitcher views={VIEWS} value={shownView} onChange={chooseView} />
             <div className="preview-bar">
@@ -1242,13 +1284,16 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                 </select>
               </label>
               <span className="muted small">{page.w} × {page.h} {t('app.mm')}</span>
+              {shownView === 'kaarten' && (
+                <Checkbox label={t('weergaven.kaarten.perBlad')} checked={kaartPerBlad} onChange={(e) => setKaartPerBlad(e.target.checked)} />
+              )}
               <div className="topbar-fill" />
               <Button variant="icon" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? t('app.voorbeeldVerkleinen') : t('app.voorbeeldVergroten')} title={bigPreview ? t('app.verkleinen') : t('app.vergroten')}>
                 {bigPreview ? <FiMinimize2 aria-hidden /> : <FiMaximize2 aria-hidden />}
               </Button>
             </div>
             {ShownView ? (
-              <ShownView plan={plan} pageSize={pageSize} orientation={orientation} />
+              <ShownView plan={plan} pageSize={pageSize} orientation={orientation} kaartPerBlad={kaartPerBlad} />
             ) : (
               <>
                 <PlanPreview

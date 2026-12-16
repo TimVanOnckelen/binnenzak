@@ -6,6 +6,7 @@ import { toPng, toSvg } from 'html-to-image'
 import { buildDossierPdf, dossierTransform } from '../pdf/dossierPdf'
 import { MIN_READABLE_PT, sheetOps, smallestTextSize } from '../pdf/sheetToPdf'
 import { fontEmbedCSS } from '@binnenzak/ui'
+import { bestandsBasis, download } from '../views/exportWeergave'
 import type { Detail, FamilyPlan, LifeAspect, PageOrientation, PageSize } from '../types'
 import { localizeQrAlts } from '../types/planDSL'
 import { isSafeImageDataUrl, sanitizeHtml } from '../sanitize'
@@ -116,14 +117,6 @@ export interface PlanPreviewHandle {
   renderPng: () => Promise<string | null>
 }
 
-const download = (href: string, name: string) => {
-  const a = document.createElement('a')
-  a.href = href
-  a.download = name
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-}
 
 export const PlanPreview = forwardRef<
   PlanPreviewHandle,
@@ -495,7 +488,7 @@ export const PlanPreview = forwardRef<
     else if (e.key === '0') refit()
   }
 
-  const fileBase = `${(plan.familyMember.name || 'plan').trim().replace(/[^\p{L}\p{N}_-]+/gu, '-')}-gezinsplan`
+  const fileBase = bestandsBasis(plan.familyMember.name)
   const pixelRatio = () => {
     // 300 dpi print resolution for the chosen paper size.
     const targetPx = (page.w / 25.4) * 300

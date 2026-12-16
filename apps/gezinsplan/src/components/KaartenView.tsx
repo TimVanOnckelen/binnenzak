@@ -20,7 +20,7 @@ const Blok = ({ blok }: { blok: ViewBlock }) => (
 
 const stijl = (n: ViewNode) => ({ '--kleur': veiligeKleur(n.color) }) as CSSProperties
 
-export function KaartenView({ plan }: ViewProps) {
+export function KaartenView({ plan, kaartPerBlad = false }: ViewProps) {
   const model = useMemo(() => deriveViewModel(plan), [plan])
   const naam = model.person.name || t('weergaven.zonderNaam')
   const vlak = useScrollvlakProps(t('weergaven.kaarten.vlak', { naam }))
@@ -34,7 +34,7 @@ export function KaartenView({ plan }: ViewProps) {
   }
   return (
     <div className="view-pane" {...vlak}>
-      <ul role="list" className="kaarten" aria-label={t('weergaven.kaarten.lijst', { naam })}>
+      <ul role="list" className={kaartPerBlad ? 'kaarten kaarten-eigen-blad' : 'kaarten'} aria-label={t('weergaven.kaarten.lijst', { naam })}>
         {model.nodes.map((n) => (
           <li key={n.id} className="kaart" style={stijl(n)}>
             <h2 className="kaart-kop">{n.title || t('reading.naamloos')}</h2>

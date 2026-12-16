@@ -307,6 +307,8 @@ Voor alle nieuwe weergaven:
 - **Beeldexport** (PNG, SVG) gebruikt de bestaande route via `html-to-image` en `fontEmbed.ts`, gedeeld en niet per weergave gekopieerd. De export bevat de **volledige** inhoud, niet alleen wat op het scherm past. Het levenswiel mag als SVG rechtstreeks exporteren.
 - Geen netwerkverkeer tijdens afdrukken of exporteren (lettertypes en afbeeldingen zijn ingebed, ADR-0001).
 - De dossierwaardige PDF (B-02, #28) valt buiten deze spec; #161 schrijft in #28 hoe die dezelfde weergaven kan gebruiken.
+- **Gebouwd in #161:** `.app-weergave` op de app-schil en de regels onder `@media print` in `app.css` (alleen het vlak blijft over, altijd licht via de `--sheet-*`-tokens); `views/exportWeergave.ts` is de gedeelde route voor PNG en SVG (klasse `weergave-exporteren`, `filter` zonder knoppen, volledige breedte en hoogte, witte achtergrond). Het levenswiel drukt zijn tekstalternatief mee af (twee kolommen op 9 pt); bij veel subonderdelen loopt die lijst door op een tweede blad.
+- **Gevolgen voor de dossier-PDF (#28):** het menu-item 'Exporteren als PDF' werkt nog alleen voor de mindmap (`PlanPreview.exportPdf`); bij een andere weergave meldt het dat de PDF niet gemaakt kon worden. Een PDF van Boom, Tabel, Kaarten of Levenswiel kan later dezelfde `.view-pane` als bron nemen, maar vraagt een eigen tekstlaag per weergave (nu leest `sheetOps` de absoluut gepositioneerde kaarten van de mindmap). Tot dan is 'Afdrukken' met 'Opslaan als PDF' van de browser de route voor die weergaven; die PDF is niet getagd en heeft niet de dossierkop met auteurs en versie.
 
 ## 10. Bewaren
 

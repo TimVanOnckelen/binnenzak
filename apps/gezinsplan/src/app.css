@@ -400,7 +400,7 @@ dialog.info::backdrop { background: var(--backdrop); }
 .print-area { display: none; }
 @media print {
   body { background: var(--sheet-bg); }
-  .notice-main > .app, .notices, dialog { display: none !important; }
+  .notice-main > .app:not(.app-weergave), .notices, dialog { display: none !important; }
   /* Dezelfde bediening als bij de export (.pv-exporting) verdwijnt ook als het blad zelf op papier komt (#133). */
   :is(.pv-grip, .pv-chrome, .pv-menu, .pv-done, .pv-edge, .rt-toolbar) { display: none !important; }
   .print-area { display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; }
@@ -661,3 +661,44 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
   .tabel thead { display: table-header-group; }
   .tabel tr { break-inside: avoid; }
 }
+
+/* ---------- Afdrukken en beeldexport van de nieuwe weergaven (#161, weergaven.md §9) ----------
+   `.app-weergave` staat op de app alleen tijdens een afdruk via de knop 'Afdrukken' (App.tsx, `print()`) van Boom,
+   Tabel, Kaarten of Levenswiel. Waarom niet zolang de weergave getoond wordt: Ctrl+P en het browsermenu slaan de
+   bevestiging voor een plan uit een versleuteld bestand over; zonder de klasse geven ze een leeg blad. Op papier blijft
+   dan alleen het vlak van de weergave over: geen weergavekeuze, papierkeuze, menu, knoppen, zijpaneel of
+   focusring. Het blad is altijd licht, ook in het donkere thema (alleen de tokens `--sheet-*`). */
+@media print {
+  html, body, #root, .notice-shell:has(.app-weergave), .notice-shell:has(.app-weergave) .notice-main { height: auto; display: block; }
+  :root { color-scheme: light; }
+  .app-weergave { display: block; height: auto; min-height: 0; overflow: visible; background: var(--sheet-bg); color: var(--sheet-ink); }
+  .app-weergave > :not(.workspace), .app-weergave .editor-pane, .app-weergave .view-switch, .app-weergave .preview-bar,
+  .app-weergave .wiel-knop, .app-weergave button, .app-weergave select, .app-weergave input { display: none !important; }
+  .app-weergave .workspace { display: block; overflow: visible; height: auto; }
+  .app-weergave .preview-pane { display: block; min-height: 0; background: var(--sheet-bg); }
+  .app-weergave .view-pane { overflow: visible; padding: 0; background: var(--sheet-bg); color: var(--sheet-ink); }
+  .app-weergave *:focus, .app-weergave *:focus-visible { outline: none !important; }
+  .app-weergave .tabel-naam, .app-weergave .tabel-leeg { color: var(--sheet-ink); }
+  .app-weergave :is(.boom, .tabel-scroll, .wiel) { box-shadow: none; }
+  .app-weergave .tabel-scroll { overflow: visible; max-width: none; }
+  .app-weergave .tabel { width: 100%; }
+  .app-weergave .tabel caption { position: static; }
+  /* Op papier is het raster een gewone stapel: een paginaeinde in een raster breekt niet overal even goed. */
+  .app-weergave .kaarten { display: block; }
+  .app-weergave .kaart { margin: 0 0 4mm; box-shadow: none; }
+  .app-weergave .wiel { break-inside: avoid; padding: 0; }
+  .app-weergave .wiel-svg { max-width: 150mm; max-height: 150mm; }
+  /* Het tekstalternatief in twee kolommen op 9 pt (nooit kleiner, spec §6.1), zodat wiel en lijst op één blad passen. */
+  .app-weergave .wiel-alt { column-count: 2; column-gap: 8mm; font-size: 9pt; }
+  .app-weergave .wiel-alt-item { break-inside: avoid; }
+  /* 'Elke kaart op een eigen blad' (spec §6.2): alleen met de optie aan. Niet na de laatste kaart: dat geeft een leeg blad. */
+  .kaarten-eigen-blad > .kaart:not(:last-child) { break-after: page; }
+}
+
+/* Beeldexport (PNG, SVG): html-to-image maakt een beeld van het vlak. Het vlak is wit met donkere tekst, ook in
+   het donkere thema, en wordt niet bijgesneden: de volledige inhoud telt, niet wat op het scherm past. */
+.weergave-exporteren { background: var(--sheet-bg); }
+.weergave-exporteren, .weergave-exporteren .tabel-naam, .weergave-exporteren .tabel-leeg { color: var(--sheet-ink); }
+.weergave-exporteren, .weergave-exporteren .tabel-scroll { overflow: visible; max-width: none; max-height: none; box-shadow: none; }
+.weergave-exporteren .tabel caption { position: static; }
+.weergave-exporteren :is(.boom, .wiel) { box-shadow: none; }
