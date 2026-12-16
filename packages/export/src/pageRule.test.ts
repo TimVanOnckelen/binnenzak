@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyPageRule, pageRuleCss } from './pageRule'
-import type { PageOrientation, PageSize } from './types'
+import type { PageOrientation, PageSize } from './pageRule'
 
 // #2: het papierformaat bij afdrukken komt niet meer uit een inline <style> (de CSP blokkeert
 // die), maar uit een stylesheet via CSSOM.
