@@ -9,10 +9,12 @@ import {
   enablePasskey,
   evaluatePrf,
   registerPasskey,
+  unlockWithPasskey,
+  type WebAuthnEnv,
 } from '@binnenzak/core'
 import { createEncryptedStore, createIndexedDbConnector } from '@binnenzak/connectors'
 import { fixture } from '../../../packages/core/src/testkit'
-import { fakeAuthenticator } from '../../../packages/core/src/crypto/passkey.testkit'
+import { fakeAuthenticator, inPageRealm } from '../../../packages/core/src/crypto/passkey.testkit'
 import { usePlanStore } from './usePlanStore'
 import { getKeyring } from './keyring'
 import { findLastPlan } from './recentPlans'
@@ -49,7 +51,7 @@ afterEach(() => {
 })
 
 /** Het toestel van vóór #172, met een eigen nep-IndexedDB als `globalThis.indexedDB`. */
-async function oldDevice(withPasskey?: ReturnType<typeof fakeAuthenticator>['env']) {
+async function oldDevice(withPasskey?: WebAuthnEnv) {
   vi.stubGlobal('indexedDB', new IDBFactory())
   const keys = createKeyStore({ app: APP })
   const source = createKeySource(keys)
@@ -126,17 +128,24 @@ describe('bestaande opslag na de verhuizing (#172)', () => {
   })
 
   it('met een passkey: vergrendeld, ontgrendelen met dezelfde passkey opent hetzelfde plan', async () => {
-    const a = fakeAuthenticator({ prfOnCreate: false })
     // De browser-WebAuthn van dit "toestel" is de nep-authenticator (passkey.testkit.ts).
+    // inPageRealm: anders opent in jsdom elke passkey, en bewijst deze test niets.
+    const env = inPageRealm(fakeAuthenticator({ prfOnCreate: false }).env)
     vi.stubGlobal('PublicKeyCredential', {})
-    vi.stubGlobal('navigator', { ...navigator, credentials: a.env.credentials })
-    const { keyBefore } = await oldDevice(a.env)
+    vi.stubGlobal('navigator', { ...navigator, credentials: env.credentials })
+    const { keyBefore } = await oldDevice(env)
     expect(keyBefore).toMatchObject({ mode: 'passkey' })
 
     // Een nieuwe start van de app: een nieuwe module, dus een nieuwe sleutelring.
     vi.resetModules()
     const fresh = await import('./keyring')
     const k = fresh.getKeyring()
+    expect(await fresh.isLocked(k)).toBe(true)
+    // Een andere passkey opent het plan niet (ADR-0004).
+    const other = inPageRealm(fakeAuthenticator().env)
+    await expect(unlockWithPasskey({ source: k.source, env: other, app: APP, recordsDekId: await k.store.recordsDekId() })).rejects.toMatchObject({
+      code: 'passkey-past-niet',
+    })
     expect(await fresh.isLocked(k)).toBe(true)
     await fresh.unlock(k)
     expect(await fresh.isLocked(k)).toBe(false)

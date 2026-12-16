@@ -2,7 +2,7 @@
  * Bestanden openen en bewaren via de bestandsconnector (#11, ADR-0002): de keuzes die App maakt,
  * als pure functies zodat ze testbaar zijn zonder echte bestandskiezer.
  */
-import { AbortError, ConflictError, NotFoundError, PermissionError, createFileConnector, type DocumentRef, type FileConnector } from '@binnenzak/connectors'
+import { classifyFileError, createFileConnector, type FileConnector } from '@binnenzak/connectors'
 import { CryptoError, FormatError, stripBom } from '@binnenzak/core'
 import type { OpenedPlan } from './format/gezinsplan'
 import {
@@ -18,11 +18,12 @@ import { cryptoErrorText, formatErrorText } from './format/gezinsplan'
 export const createGezinsplanFileConnector = (): FileConnector =>
   createFileConnector({ extraOpenTypes: { 'application/octet-stream': ['.gpl'] } })
 
-/** Het bestand waarnaar "Bewaren als bestand" terugschrijft, gekoppeld aan één document. */
-export interface FileLink {
-  ref: DocumentRef
-  docId: string
-}
+/*
+ * FileLink en activeLink staan sinds #172 in @binnenzak/connectors (fileLink.ts), net als de
+ * code per soort fout (classifyFileError). Hier blijft wat van Gezinsplan is: `.gpl`, welk geopend
+ * plan gekoppeld mag worden, en de tekst bij elke code.
+ */
+export { activeLink, type FileLink } from '@binnenzak/connectors'
 
 /**
  * Mag "Bewaren als bestand" later terugschrijven naar het bestand dat net geopend werd?
@@ -38,10 +39,6 @@ export function canLinkOpenedFile(text: string, opened: OpenedPlan): boolean {
   return !opened.readOnly && !opened.encrypted && !opened.fromTemplate && opened.migratedFrom === null && stripBom(text).trimStart().startsWith('{')
 }
 
-/** Welke koppeling geldt nu: alleen als ze bij het lopende document hoort en de handle nog bestaat. */
-export const activeLink = (link: FileLink | null, docId: string, files: Pick<FileConnector, 'hasHandle'>): DocumentRef | null =>
-  link && link.docId === docId && files.hasHandle(link.ref) ? link.ref : null
-
 export type FileErrorNotice = null | { text: string; offerSaveAsNew: boolean }
 
 /**
@@ -50,16 +47,23 @@ export type FileErrorNotice = null | { text: string; offerSaveAsNew: boolean }
  * er nooit iets stil overschreven wordt en de gebruiker niets verliest.
  */
 export function saveFileErrorNotice(error: unknown): FileErrorNotice {
-  if (error instanceof AbortError) return null
-  if (error instanceof ConflictError) return { text: textFileConflict(), offerSaveAsNew: true }
-  if (error instanceof NotFoundError) return { text: textFileGone(), offerSaveAsNew: true }
-  if (error instanceof PermissionError) return { text: textFileNoPermission(), offerSaveAsNew: true }
-  return { text: textSaveFileFailed(), offerSaveAsNew: false }
+  switch (classifyFileError(error)) {
+    case 'geannuleerd':
+      return null
+    case 'conflict':
+      return { text: textFileConflict(), offerSaveAsNew: true }
+    case 'weg':
+      return { text: textFileGone(), offerSaveAsNew: true }
+    case 'geen-toestemming':
+      return { text: textFileNoPermission(), offerSaveAsNew: true }
+    case 'mislukt':
+      return { text: textSaveFileFailed(), offerSaveAsNew: false }
+  }
 }
 
 /** Wat de gebruiker ziet na een mislukte open. Een FormatError krijgt de vaste tekst per code. */
 export function openFileErrorText(error: unknown): string | null {
-  if (error instanceof AbortError) return null
+  if (classifyFileError(error) === 'geannuleerd') return null
   if (error instanceof FormatError) return formatErrorText(error.code)
   if (error instanceof CryptoError) return cryptoErrorText(error.code)
   return textOpenFailed()

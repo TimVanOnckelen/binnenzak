@@ -60,3 +60,40 @@ export function cancellingAuthenticator(): WebAuthnEnv {
   const err = () => Promise.reject(new DOMException('geannuleerd', 'NotAllowedError'))
   return { rpId: 'localhost', credentials: { create: err, get: err } }
 }
+
+/**
+ * Dezelfde authenticator, maar met de PRF-uitvoer als ArrayBuffer van de pagina (#172).
+ * Waarom: in jsdom is een ArrayBuffer uit de WebCrypto van Node geen `instanceof ArrayBuffer` van
+ * de pagina. `copy()` in passkey.ts maakt de PRF-uitvoer dan leeg, en dan opent elke passkey. Een
+ * echte browser geeft buffers van de pagina zelf. Zonder deze omzetting bewijst een jsdom-test
+ * met een passkey dus niets over "alleen dezelfde passkey" (zie de restrisico's in de PR van #172).
+ */
+export function inPageRealm(env: WebAuthnEnv): WebAuthnEnv {
+  const toPage = (b: unknown): ArrayBuffer | undefined => {
+    if (b === undefined) return undefined
+    const src = new Uint8Array(b as ArrayBuffer)
+    const out = new ArrayBuffer(src.byteLength)
+    new Uint8Array(out).set(src)
+    return out
+  }
+  type Results = { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } }
+  const wrap = (c: Credential | null) => {
+    if (!c) return c
+    const cred = c as unknown as { rawId: ArrayBuffer; getClientExtensionResults: () => Results }
+    return {
+      rawId: toPage(cred.rawId),
+      getClientExtensionResults: () => {
+        const r = cred.getClientExtensionResults()
+        const first = toPage(r.prf?.results?.first)
+        return { prf: { ...r.prf, ...(first ? { results: { first } } : {}) } }
+      },
+    } as unknown as Credential
+  }
+  return {
+    ...env,
+    credentials: {
+      create: async (o) => wrap(await env.credentials.create(o)),
+      get: async (o) => wrap(await env.credentials.get(o)),
+    },
+  }
+}

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { NO_STORAGE, RECENT_DATABASE, SETTING_KEYS, getLocalStorage, appendHistory, isFormatError, keyDatabaseName, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
+import { NO_STORAGE, SETTING_KEYS, getLocalStorage, appendHistory, isFormatError, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
 import { t } from './i18n'
 import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
-import { ConflictError, NotFoundError, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
+import { ConflictError, NotFoundError, appDatabases, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
 import { getKeyring } from './keyring'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
@@ -121,9 +121,9 @@ export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orie
  * IndexedDB databases of this app: the plan itself, (#12) the device key that encrypts it, and
  * (#104, spec startscherm §5.3) the list of recent plans. Waarom alle drie hier: browsers zonder
  * `indexedDB.databases()` wissen enkel wat we kennen. Listed in the cookie statement, and wiped in
- * the shared-device mode.
+ * the shared-device mode. Sinds #172 bepaalt @binnenzak/connectors (appDatabases) de namen per app-ID.
  */
-export const IDB_DATABASES = [databaseName(APP_ID), keyDatabaseName(APP_ID), RECENT_DATABASE]
+export const IDB_DATABASES = appDatabases(APP_ID)
 
 /**
  * The default store: encrypted IndexedDB (#12, keyring.ts). Created on first use, not at import:

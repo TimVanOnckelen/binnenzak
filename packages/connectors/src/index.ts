@@ -15,3 +15,7 @@ export {
   type EncryptedLocalStore,
   type EncryptedStoreOptions,
 } from './encrypted'
+// Wat een app nodig heeft om haar opslag samen te stellen, verhuisd uit Gezinsplan (#172).
+export { appDatabases } from './appStorage'
+export { createAppKeyring, type AppKeyring, type AppKeyringLogOp, type AppKeyringOptions } from './appKeyring'
+export { activeLink, classifyFileError, type FileErrorCode, type FileLink } from './fileLink'
