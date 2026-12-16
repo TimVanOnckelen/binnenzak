@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { beeldVanWeergave, EXPORT_KLASSE, exporteerWeergave } from './exportWeergave'
+import { beeldVanWeergave, EXPORT_KLASSE, ExportMisluktFout, exporteerWeergave, MAX_CANVAS_PIXELS, MAX_CANVAS_ZIJDE, pngPixelRatio } from './exportWeergave'
 import { BoomView } from '../components/BoomView'
 import { TabelView } from '../components/TabelView'
 import { KaartenView } from '../components/KaartenView'
@@ -10,7 +10,7 @@ import { emptyPlan, newAspect } from '../model'
 import type { FamilyPlan } from '../types'
 import type { ViewProps } from './registry'
 
-type Opts = { backgroundColor?: string; filter?: (n: Node) => boolean; fontEmbedCSS?: string; width?: number; height?: number }
+type Opts = { pixelRatio?: number; backgroundColor?: string; filter?: (n: Node) => boolean; fontEmbedCSS?: string; width?: number; height?: number }
 type Gezien = { opts: Opts; klasse: string; tekst: string }
 const { toPng, toSvg, gezien } = vi.hoisted(() => ({ toPng: vi.fn(), toSvg: vi.fn(), gezien: [] as unknown[] }))
 const maak = (data: string) => async (node: HTMLElement, opts: Opts) => {
@@ -103,5 +103,44 @@ describe('beeldexport van een weergave', () => {
     await exporteerWeergave(toon(weergaven[2][1], plan(2)), 'svg', 'Sam-gezinsplan')
     await exporteerWeergave(toon(weergaven[2][1], plan(2)), 'png', 'Sam-gezinsplan')
     expect(namen).toEqual(['Sam-gezinsplan.svg', 'Sam-gezinsplan.png'])
+  })
+
+  it('begrenst de PNG op de canvasgrootte van Safari en iOS, ook voor een hoge tabel', async () => {
+    // Het scenario uit de review: 900 x 5000 px gaf bij ratio 3 een canvas van ongeveer 40 miljoen pixels.
+    const node = toon(weergaven[1][1], plan(20))
+    Object.defineProperty(node, 'scrollWidth', { value: 900, configurable: true })
+    Object.defineProperty(node, 'scrollHeight', { value: 5000, configurable: true })
+    await beeldVanWeergave(node, 'png')
+    const ratio = (gezien[0] as Gezien).opts.pixelRatio!
+    expect(900 * ratio * (5000 * ratio)).toBeLessThanOrEqual(MAX_CANVAS_PIXELS)
+    expect(ratio).toBeGreaterThan(0)
+  })
+
+  it('pngPixelRatio: 300 dpi en hoogstens 3x voor een klein vlak, binnen de grenzen voor een groot vlak', () => {
+    expect(pngPixelRatio(400, 300)).toBe(3)
+    expect(pngPixelRatio(2480, 1000)).toBeCloseTo(1, 2)
+    for (const [w, h] of [[900, 5000], [800, 30000], [20000, 500], [3000, 3000]]) {
+      const r = pngPixelRatio(w, h)
+      expect(w * r * h * r, `${w}x${h}`).toBeLessThanOrEqual(MAX_CANVAS_PIXELS)
+      expect(Math.max(w, h) * r, `${w}x${h}`).toBeLessThanOrEqual(MAX_CANVAS_ZIJDE)
+    }
+    expect(pngPixelRatio(0, 0)).toBe(2)
+  })
+
+  it('meldt een mislukte export in plaats van een leeg bestand te downloaden', async () => {
+    const namen: string[] = []
+    HTMLAnchorElement.prototype.click = function (this: HTMLAnchorElement) {
+      namen.push(this.download)
+    }
+    for (const [formaat, mock, leeg] of [['png', toPng, 'data:,'], ['svg', toSvg, ''], ['png', toPng, 'data:image/png;base64,']] as const) {
+      mock.mockImplementationOnce(async () => leeg)
+      const node = toon(weergaven[1][1], plan(2))
+      await expect(exporteerWeergave(node, formaat, 'Sam-gezinsplan')).rejects.toBeInstanceOf(ExportMisluktFout)
+      // De tijdelijke exportklasse verdwijnt ook na een fout.
+      expect(node.classList.contains(EXPORT_KLASSE)).toBe(false)
+    }
+    expect(namen).toEqual([])
+    // De foutmelding bevat geen inhoud van het plan.
+    expect(new ExportMisluktFout('png').message).not.toMatch(/Sam|Onderdeel/)
   })
 })
