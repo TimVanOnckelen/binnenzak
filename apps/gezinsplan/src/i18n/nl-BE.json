@@ -162,6 +162,7 @@
   "weergaven.tabel.andere": "Andere notities",
   "weergaven.tabel.subonderdeelVan": "Subonderdeel van {titel}",
   "weergaven.kaarten.lijst": "Kaarten van het plan van {naam}",
+  "weergaven.kaarten.perBlad": "Elke kaart op een eigen blad",
   "weergaven.kaarten.vlak": "Scrolbaar gebied met de kaarten van het plan van {naam}",
   "weergaven.wiel.vlak": "Scrolbaar gebied met het levenswiel van het plan van {naam}",
   "weergaven.wiel.naam": "Levenswiel van {naam}",

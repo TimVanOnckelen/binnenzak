@@ -34,6 +34,8 @@ export interface ViewProps {
   plan: FamilyPlan
   pageSize: PageSize
   orientation: PageOrientation
+  /** Alleen Kaarten (#161): bij afdrukken elke kaart op een eigen blad. Alleen in de pagina-state, nooit in het plan. */
+  kaartPerBlad?: boolean
 }
 
 export interface ViewDefinition {
