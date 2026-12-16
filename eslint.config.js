@@ -6,6 +6,31 @@ import tseslint from 'typescript-eslint'
 import geenHardeTeksten from './eslint-rules/geen-harde-teksten.js'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+/*
+ * Geen netwerkcode: dezelfde regels voor de shell (#106) en voor de gedeelde packages (#172).
+ * `wie` staat in de melding, zodat duidelijk is welke beslissing een overtreding raakt.
+ */
+const NETWERK_NAMEN = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource']
+function geenNetwerkcode(wie) {
+  const message = `Geen netwerkcode in ${wie}.`
+  return {
+    'no-restricted-globals': ['error', ...NETWERK_NAMEN.map((name) => ({ name, message }))],
+    'no-restricted-properties': [
+      'error',
+      ...['window', 'globalThis', 'self'].flatMap((object) => NETWERK_NAMEN.map((property) => ({ object, property, message }))),
+    ],
+    'no-restricted-syntax': [
+      'error',
+      { selector: "MemberExpression[property.name='sendBeacon']", message: `Geen sendBeacon in ${wie}.` },
+      {
+        selector: 'ImportExpression > Literal[value=/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i]',
+        message: `Geen import() van een URL in ${wie}.`,
+      },
+      { selector: 'ImportExpression > :not(Literal)', message: `Alleen import() met een vaste, relatieve module in ${wie}.` },
+    ],
+  }
+}
+
 export default defineConfig([
   globalIgnores(['dist', 'apps/*/dist', '.claude']),
   {
@@ -57,34 +82,18 @@ export default defineConfig([
     // (#107 deel 3 leest alleen de gecachete token). Deel 2 (na #21) geeft één bestand in
     // src/session/ een uitzondering, met een eigen review.
     files: ['apps/shell/src/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-globals': [
-        'error',
-        ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
-          name,
-          message: 'Geen netwerkcode in de shell (#106, ADR-0001).',
-        })),
-      ],
-      'no-restricted-properties': [
-        'error',
-        ...['window', 'globalThis', 'self'].flatMap((object) =>
-          ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((property) => ({
-            object,
-            property,
-            message: 'Geen netwerkcode in de shell (#106, ADR-0001).',
-          })),
-        ),
-      ],
-      'no-restricted-syntax': [
-        'error',
-        { selector: "MemberExpression[property.name='sendBeacon']", message: 'Geen sendBeacon in de shell (#106, ADR-0001).' },
-        {
-          selector: 'ImportExpression > Literal[value=/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i]',
-          message: 'Geen import() van een URL in de shell (#106, ADR-0001).',
-        },
-        { selector: 'ImportExpression > :not(Literal)', message: 'Alleen import() met een vaste, relatieve module in de shell (#106).' },
-      ],
-    },
+    rules: geenNetwerkcode('de shell (#106, ADR-0001)'),
+  },
+  {
+    // De gedeelde packages hebben geen netwerkcode (#172, ADR-0001). Sinds #172 staan opslag,
+    // versleuteling en ontgrendelen hier: een verzoek vanuit deze code kan inhoud of sleutels
+    // lekken, en dat zie je niet in de review van een app. Vangnet bij het schrijven, naast de
+    // controle `netwerkcode` van de privacy-guard; de CSP blijft de echte grens. @binnenzak/license
+    // valt er bewust buiten (die haalt een token op, ADR-0005). Krijgt connectors echte
+    // netwerkcode (M365, #21), dan krijgt dat ene bestand hier een uitzondering, met een eigen review.
+    files: ['packages/{core,connectors,ui,export}/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}', 'packages/core/src/testkit.ts', 'packages/connectors/src/contract.ts'],
+    rules: geenNetwerkcode('de gedeelde packages (#172, ADR-0001)'),
   },
   {
     // CI-scripts (privacy-guard) draaien in Node, niet in de browser.
