@@ -15,7 +15,7 @@
 
 ## 2. Voettekst
 
-Minstens 9 pt, Helvetica; breedtes uit de AFM-tabel (`pdf/helvetica.ts`). Datum, versie en auteurs worden afgebroken en nooit afgekapt; alleen de naam in de kop mag met een beletselteken eindigen (ze staat ook op het blad).
+Minstens 9 pt, Helvetica; breedtes uit de AFM-tabel (`packages/export/src/helvetica.ts`). Datum, versie en auteurs worden afgebroken en nooit afgekapt; alleen de naam in de kop mag met een beletselteken eindigen (ze staat ook op het blad).
 
 ## 3. Meldingen
 

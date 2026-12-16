@@ -3,7 +3,7 @@ import { buildPdf, encodeWinAnsi, replacedCharacters, toWinAnsi, type Op } from 
 import { authorsLine, buildDossierPdf, cleanAuthors, dossierTransform, editAuthors, footerLayout, footerOps, FOOTER_SIZE, wrapText } from './dossierPdf'
 import { fitSheet, linkOps, parseColor, parseLinkPath } from './sheetToPdf'
 import { helveticaWidth } from './helvetica'
-import type { Layout } from '../components/mindmapLayout'
+import type { Layout } from './linkPath'
 
 const latin1 = (b: Uint8Array) => new TextDecoder('latin1').decode(b)
 const doc = (ops: Op[]) => ({ title: 'T', subject: 'S', creator: 'C', created: new Date(0), lang: 'nl-BE', pages: [{ width: 300, height: 300, ops }] })

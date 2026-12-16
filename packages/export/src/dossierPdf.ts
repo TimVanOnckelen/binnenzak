@@ -1,4 +1,4 @@
-import { formatDate, formatTime, t } from '../i18n'
+import { exportFormatDate as formatDate, exportFormatTime as formatTime, exportT as t } from './exportTexts'
 import { helveticaWidth } from './helvetica'
 import { buildPdf, replacedCharacters, toWinAnsi, type Op, type PdfPage } from './pdfWriter'
 import { fitSheet, type Transform } from './sheetToPdf'
@@ -103,7 +103,7 @@ export function footerLayout(pageW: number, info: DossierInfo, nr = 1, total = 1
   const pageLabel = t('pdf.pagina', { n: nr, totaal: total })
   const labelW = textWidth(pageLabel, FOOTER_SIZE)
   const lines: FooterLine[] = [
-    { text: fit(t('pdf.kop', { naam: info.name || t('preview.naam') }), FOOTER_SIZE, width - labelW - 12, true), bold: true, block: 0 },
+    { text: fit(t('pdf.kop', { naam: info.name || t('pdf.naam') }), FOOTER_SIZE, width - labelW - 12, true), bold: true, block: 0 },
   ]
   const made = t('pdf.gemaakt', stamp(info.created))
   const version = t('pdf.versie', stamp(info.version))

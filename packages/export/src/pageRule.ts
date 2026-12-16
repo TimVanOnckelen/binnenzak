@@ -1,4 +1,5 @@
-import type { PageOrientation, PageSize } from './types'
+export type PageSize = 'A4' | 'A3'
+export type PageOrientation = 'landscape' | 'portrait'
 
 /*
  * Paper size for printing (#2).
