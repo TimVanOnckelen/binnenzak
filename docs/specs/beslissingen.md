@@ -45,7 +45,7 @@
 | ID | Beslissing | Gevolg voor de bouw |
 |---|---|---|
 | B-17 | **De mindmap en de teksteditor blijven. De code-editor (DSL) verdwijnt uit de interface.** | De DSL-parser blijft eventueel alleen voor het importeren van oude plannen. `CodeEditor.tsx` verdwijnt uit de UI. |
-| B-18 | **Vrije structuur plus sjablonen.** Een voorziening kan sjablonen kiezen of zelf maken. | Een sjabloon is zelf een `.binnenzak`-bestand (`kind: "template"`). De sjablonen van de organisatie staan in een SharePoint-map die de beheerder instelt. We leveren startsjablonen mee, bv. drie kolommen (zorgen, wat goed gaat, wat moet gebeuren) en een signaleringsplan. Laat het gebruik van merknamen van methodieken eerst nakijken. |
+| B-18 | **Vrije structuur plus sjablonen.** Een voorziening kan sjablonen kiezen of zelf maken. | Een sjabloon is zelf een `.binnenzak`-bestand (`kind: "template"`). De sjablonen van de organisatie staan in een SharePoint-map die de beheerder instelt. We leveren startsjablonen mee, bv. drie kolommen (zorgen, wat goed gaat, wat moet gebeuren). ~~en een signaleringsplan~~ Vervallen: het signaleringsplan wordt een eigen app (B-64). Laat het gebruik van merknamen van methodieken eerst nakijken. |
 
 ## Bestandsformaat
 
@@ -135,10 +135,18 @@ Beslist door de PO in een quiz op 15 december 2026.
 | B-55 | **Aanvaard door de PO (2026-12-16, comment op PR #163, #157).** De weergaven Boom, Tabel, Kaarten en Levenswiel (#162) volgen de spec [`weergaven.md`](weergaven.md): alleen-lezen, alleen wat het plan bevat (B-18); een tekstblok heeft een label als het begint met een vet stuk dat op `:` eindigt (§2); het doel van een onderdeel is het eerste blok met label 'Doel' of 'Doelen', anders geen doel (§5.1). | #157 tot #161. Geen nieuw veld en geen nieuwe `schemaVersion` (ADR-0003); de modus `shared` volgt ADR-0007. Waar de gekozen weergave bewaard wordt, beslist #156. |
 | B-56 | **De gekozen weergave (Mindmap, Boom, Tabel, Kaarten, Levenswiel) wordt in het plan zelf bewaard** (gekozen door de PO op 2026-12-16, #156). Ze reist mee met het bestand, naar een ander toestel en in de afdruk. | `schemaVersion` 4 met migratie (ADR-0003 punt 4), in de ciphertext bij een versleuteld bestand, recentste wint bij samenvoegen. Spec [`weergaven.md`](weergaven.md) §10; gebouwd in #158 (PR #164). |
 | B-57 | **Auteurs in de dossier-PDF zijn alleen wie het plan bewerkte**; wie alleen opmerkingen plaatste, telt niet. Een naam die op een e-mailadres lijkt, komt nooit in de PDF (bevestigd door de PO op 2026-12-16). | Spec [`pdf-export.md`](pdf-export.md) §1; gebouwd in #28 (PR #150). |
+| B-58 | **Het Signaleringsplan wordt de tweede binnenzak-app en komt al in de pilot** (gekozen door de PO op 2026-12-16, #170). De Netwerkkaart (#40) blijft in de launcher op `binnenkort` staan en wordt de derde app. | Epic #195. Past de pilotscope hieronder aan. B-49 blijft gelden: de Netwerkkaart blijft beloofd, alleen later. De launcher krijgt een tegel voor het Signaleringsplan (#186). |
+| B-59 | **De app heet "Signaleringsplan"**, een algemene term uit de zorg. Het Driekolommenmodel gebruikt de merknaam "Signs of Safety" niet (zie B-18 en Q-04). | #170, #171. Geen verzonnen productnaam (B-31). |
+| B-60 | **Licentie: één bundel binnenzak.** Eén licentie geeft toegang tot alle apps, zonder aparte aankoop of staffel per app. | #187, #33. De claim `apps` in het licentietoken bevat standaard elke app uit de bundel (ADR-0005, geen nieuwe claim). |
+| B-61 | **Gedeelde code gaat eerst naar `packages/`**, voor het Signaleringsplan gebouwd wordt: opslag, versleuteling en ontgrendelen (#172), export en afdruk (#173), en het presentatiekader, startscherm, back-upherinnering en diagnose (#174). | Geen gekopieerde code tussen apps. De Netwerkkaart en een volgende app gebruiken dezelfde pakketten. |
+| B-62 | **De fasen van een signaleringsplan zijn vrij in te stellen**: een nieuw plan heeft groen, oranje en rood; je kunt fasen toevoegen, hernoemen, herordenen en verwijderen (minstens één). Een kleur komt uit een vaste, toegankelijke reeks, met een patroon voor zwart-wit. | Spec #171 legt het maximum vast (voorstel 6) en hoe de afdruk dat aanpakt. Schema #175, samenvoegen #176, editor #180, afdruk #182. |
+| B-63 | **De poster en de afdruk tonen standaard de voornaam en geen foto.** Een foto, de achternaam en contactgegevens komen er alleen bij na een keuze per afdruk, die niet bewaard wordt. | #182, #171. Een poster hangt in een leefgroep waar bezoekers en andere cliënten langskomen; zo opnemen in de DPIA (#32, #191). |
+| B-64 | **Het startsjabloon "signaleringsplan" uit B-18 vervalt in Gezinsplan.** Een signaleringsplan maak je alleen nog in de eigen app. Het driekolommensjabloon uit B-18 blijft. | #185, #27. Eén manier om een signaleringsplan te maken, met de juiste afdruk. |
+| B-65 | **Word:** het Signaleringsplan kan **exporteren naar .docx** (#192) en **een bestaand plan uit Word importeren** als voorstel (#193), allebei lokaal in de browser. Een **invoegtoepassing voor Word** komt pas na de pilot, eerst als ADR-voorstel (#194). | Een .docx is een klare kopie: dezelfde bevestiging als bij de PDF (ADR-0012). Een nieuwe bibliotheek voor .docx wordt in de PR gemotiveerd en lazy geladen. |
 
 ## Scope van de pilot (eerste betaalde versie)
 
-Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
+Prioriteit: **de pilot klaar krijgen met M365**. De tweede app, het Signaleringsplan, komt mee in de pilot (B-58, aangepast op 2026-12-16).
 
 1. Fase 0: opruimen en de kern (`@binnenzak/core`, bestandsformaat, toestelsleutel en de modus "gedeeld toestel").
 2. SSO met M365 en seats/staffeltelling (licentie-API, licentietoken, gratie en alleen-lezen).
@@ -146,8 +154,9 @@ Prioriteit: **de pilot klaar krijgen met M365**. De tweede app komt pas daarna.
 4. Een gedeelde SharePoint-map (`Sites.Selected`) met eTag-conflictdetectie en een scherm om versies samen te voegen (laag 1 uit §6.4).
 5. Sjablonen per voorziening.
 6. Een dossierwaardige PDF-export, de toegankelijkheidscheck en het diagnoserapport.
+7. De tweede app, het Signaleringsplan (B-58, epic #195).
 
-**Bewust niet in de pilot:** Google, real-time samenwerken, Stripe/Mollie, een uitgebreid beheerportaal, de tweede app en gezinsaccounts.
+**Bewust niet in de pilot:** Google, real-time samenwerken, Stripe/Mollie, een uitgebreid beheerportaal, de Netwerkkaart (derde app) en gezinsaccounts.
 
 ## Nog open
 
