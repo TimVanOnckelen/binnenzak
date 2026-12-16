@@ -161,7 +161,7 @@ Fictieve gegevens.
 | `contact.naam` | string | nee (standaard `""`) | 80 | 80 | |
 | `contact.telefoon` | string | nee (standaard `""`) | 30 | 30 | `^[+0-9 ()./-]*$`. Geen letters, dus ook geen `javascript:` of `tel:`. |
 | `contact.wanneer` | string | nee (standaard `""`) | 200 | 200 | |
-| `contact.faseIds[]` | array van UUID | ja | | 0 tot 12, uniek | Een ID die naar geen fase verwijst, is geldig en wordt genegeerd (§4.2 regel C3). |
+| `contact.faseIds[]` | array van UUID | ja | | 0 tot 12, uniek | Een ID die naar geen fase verwijst (verweesd), is geldig: de lezer aanvaardt hem, de weergave negeert hem, en een gewoon bewaren schrijft hem ongewijzigd terug. Alleen het resultaat van een samenvoeging ruimt hem op (§4.2 regel C3). |
 
 Waarom twee limieten: samenvoegen maakt een unie. Twee geldige versies met elk 20 items in dezelfde lijst kunnen samen 40 geven, en 6 + 6 nieuwe fasen samen 12. Het schema aanvaardt dat, zodat samenvoegen nooit een ongeldig bestand oplevert en er geen aparte "te veel"-conflicten nodig zijn. De editor laat pas opnieuw toevoegen als het aantal onder de editorlimiet zakt, en zegt dat zichtbaar. Tekstlimieten zijn in beide gelijk: samenvoegen plakt nooit teksten aan elkaar.
 
@@ -186,7 +186,7 @@ Zonder foto blijft een plan aan de limieten van §3.3 onder ongeveer 0,5 MB. De 
 | `payload.contacten[]` (rol, naam, telefoon, wanneer, faseIds) | leesbaar | ciphertext | versleuteld |
 | Onbekende velden | leesbaar | ciphertext (ADR-0016) | versleuteld |
 
-Let op: `app: "signaleringsplan"` blijft leesbaar. Wie het bestand ziet, weet dus dat het een signaleringsplan is. Samen met een bestandsnaam met een voornaam (§5) zegt dat iets over een cliënt. Dat volgt uit ADR-0012 (aanvaard) en hoort in de DPIA (#191).
+Let op: `app: "signaleringsplan"` blijft leesbaar. Wie het bestand ziet, weet dus dat het een signaleringsplan is. Dat volgt uit ADR-0012 (aanvaard) en hoort in de DPIA (#191). Daarom komt bij een versleuteld bestand de voornaam **nergens** leesbaar naast de ciphertext: niet in de standaardbestandsnaam en niet in de SharePoint-metadata (§5.1, regels P1 en P2). Anders zegt de combinatie "naam + signaleringsplan" zonder wachtwoordzin al dat voor die cliënt een crisisplan bestaat.
 
 ### 3.7 Migratie
 
@@ -195,7 +195,18 @@ Let op: `app: "signaleringsplan"` blijft leesbaar. Wie het bestand ziet, weet du
 
 ### 3.8 Sjablonen (`kind: "template"`, B-18, B-64)
 
-Zoals `bestandsformaat.md` §2.4, met één aanvulling: bij het maken van een plan uit een sjabloon krijgen **alle** ID's in de payload een nieuwe UUID (`kop`, fasen, items, contactpersonen), en worden de `faseIds` van de contactpersonen mee omgezet. Zo delen twee plannen uit hetzelfde sjabloon geen ID's. Sjablonen bevatten geen naam, geen telefoonnummer en geen foto (#185).
+Zoals `bestandsformaat.md` §2.4, met één aanvulling: bij het maken van een plan uit een sjabloon krijgen **alle** ID's in de payload een nieuwe UUID (`kop`, fasen, items, contactpersonen), en worden de `faseIds` van de contactpersonen mee omgezet. Zo delen twee plannen uit hetzelfde sjabloon geen ID's.
+
+**Een sjabloon bevat geen gegevens van een cliënt of een derde.** Waarom: een sjabloon van de organisatie staat in een gedeelde SharePoint-map (B-18) en elk plan dat eruit gemaakt wordt, erft wat erin staat. Een naam of gsm-nummer in een sjabloon verspreidt zich zo over de hele organisatie (dataminimalisatie, ADR-0001). Dat wordt afgedwongen op twee plaatsen, niet alleen beloofd:
+
+- **S1. Schrijver ("Bewaren als sjabloon", `kind: "template"`).** De app bouwt het sjabloon als een **nieuw document** (nieuwe envelop-`id`, nieuwe payload-ID's zoals hierboven), uit alleen de bekende velden van §3.3, en zet deze velden op hun lege waarde:
+  - `kop.voornaam` → `""`, `kop.achternaam` → `""`, `kop.foto` → `null`, `kop.opgesteldOp` → `null`, `kop.evaluatieOp` → `null`, `kop.opgesteldDoor` → `""`;
+  - per contactpersoon `naam` → `""` en `telefoon` → `""` (`rol`, `wanneer` en `faseIds` blijven: "Coördinator van wacht" is bruikbaar in een sjabloon);
+  - `history`, `comments` → `[]`, `lock` → `null`;
+  - **onbekende velden** in de payload (op elk niveau) gaan **niet** mee. De app kan ze niet tonen, dus de begeleider kan niet nakijken of er persoonsgegevens in staan. Dit is geen gewoon bewaren van hetzelfde document (ADR-0003 punt 5 blijft voor het plan zelf gelden), maar het maken van een nieuw, afgeleid document, zoals een Word-export. Zie §12.
+  - Vóór het bewaren toont de app een bevestiging met de vaste tekst: "Naam, foto, data en namen en nummers van contactpersonen gaan niet mee in het sjabloon. Kijk de signalen en afspraken na op namen." De tekst van de items, fasen en `wanneer` kan de app niet automatisch opschonen (restrisico, §13).
+- **S2. Lezer (plan uit een sjabloon).** Een sjabloon kan ook buiten de app gemaakt of aangepast zijn. Bij het maken van een plan uit een bestand met `kind: "template"` zet de app dezelfde velden van S1 op hun lege waarde, **vóór** de gebruiker iets ziet. Was er minstens één niet leeg, dan meldt de app (zonder de waarden te tonen of te loggen): "Dit sjabloon bevatte persoonsgegevens. Die zijn niet overgenomen." Het sjabloonbestand zelf verandert niet (de app schrijft er niet naar). Onbekende velden in een sjabloon volgen `bestandsformaat.md` §2.4 (behouden): de eigen schrijver zet er nooit een (S1), dus ze kunnen alleen van een nieuwere versie komen, die haar eigen sjabloonregels heeft.
+- Een sjabloon met niet-lege persoonsvelden is **geen** `ongeldig` bestand: weigeren zou een organisatie met zo'n sjabloon blokkeren, terwijl S2 het risico al wegneemt.
 
 ### 3.9 Schema en waar de code komt
 
@@ -237,7 +248,7 @@ Algemene regels, voor elk veld met een stabiele ID:
 | Items (volgorde binnen een lijst) | V1 tot V3, per lijst. |
 | `contacten[]` (bestaan, volgorde) | Zoals fasen en items: F1 tot F3 en V1 tot V3. |
 | `contact.rol`, `.naam`, `.telefoon`, `.wanneer` | Elk een scalair: A1 tot A3. Rol en telefoon zijn aparte waarden. |
-| `contact.faseIds` | Een verzameling, per element drieweg: toegevoegd aan één kant → erbij; weggehaald aan één kant → weg. Nooit een conflict. **C3.** Verwijst een ID na samenvoegen naar geen fase meer, dan laat de schrijver hem bij het bewaren weg. |
+| `contact.faseIds` | Een verzameling, per element drieweg: toegevoegd aan één kant → erbij; weggehaald aan één kant → weg. Nooit een conflict. **C3.** Verwijst een ID in het **resultaat van een samenvoeging** naar geen fase meer, dan laat de samenvoegfunctie hem weg uit dat resultaat. C3 geldt **alleen** bij samenvoegen, niet bij een gewoon bewaren: de schrijver ruimt nooit zelf op. Waarom: een gewoon bewaren moet byte-gelijk terugschrijven wat het las (§11.2 punt 2, ADR-0003 punt 5), en een verweesde ID is onschuldig (§3.3). |
 | Onbekende velden op een onderdeel | Die van mijn versie blijven; onbekende sleutels die alleen de andere versie heeft, komen erbij. Een onbekende sleutel met een andere waarde aan beide kanten: mijn versie, zonder conflictvraag (de app mag onbekende velden niet tonen, §3.5). |
 | `history`, `comments` | `mergeCollaboration` (collaboration.ts). Een opmerking waarvan het onderdeel na samenvoegen weg is, wordt een wees (`orphanComments`), zoals in Gezinsplan. |
 
@@ -279,7 +290,7 @@ Voorbeeld 6 in detail: B wisselde de volgorde, A niet, dus de volgorde van B gel
 
 | Veld | Bestandsnaam (voorstel) | `document.title` | Recente documenten (B-30) | Diagnoserapport (B-16) | SharePoint-metadata (B-22, opt-in) | Log, foutmelding, geschiedenisregel | Standaardafdruk en poster (B-63) |
 |---|---|---|---|---|---|---|---|
-| `kop.voornaam` | **Ja**, als voorstel bij "Bewaren als" *(voorstel aan de PO)* | Nee | Nee (getoond uit het document zelf, §4.3 van `startscherm.md`) | Nee | Ja, als kolom "titel", alleen als de organisatie de metadata aanzet | Nee | Ja |
+| `kop.voornaam` | **Onversleuteld:** ja, als voorstel bij "Bewaren als" en bij PDF- en Word-export *(voorstel aan de PO)*. **Versleuteld (`encryption` ≠ `null`): nee**, altijd de neutrale naam (P1) | Nee | Nee (getoond uit het document zelf, §4.3 van `startscherm.md`) | Nee | **Onversleuteld:** ja, als kolom "titel", alleen als de organisatie de metadata aanzet. **Versleuteld: nee** (P2) | Nee | Ja |
 | `kop.achternaam` | Nee | Nee | Nee | Nee | Nee | Nee | Nee, alleen na keuze per afdruk |
 | `kop.foto` | Nee | Nee | Nee | Nee | Nee | Nee | Nee, alleen na keuze per afdruk |
 | `kop.opgesteldOp`, `kop.evaluatieOp` | Nee | Nee | Nee | Nee | Nee *(zie §13, vraag over "evaluatie")* | Nee | Ja |
@@ -296,7 +307,9 @@ Voorbeeld 6 in detail: B wisselde de volgorde, A niet, dus de volgorde van B gel
 Toelichting:
 
 - **`document.title`** is altijd "Signaleringsplan · binnenzak". Waarom: de tabtitel komt in de browsergeschiedenis, en die wordt bij Chrome en Edge vaak gesynchroniseerd naar Google of Microsoft.
-- **Bestandsnaam:** de standaardnaam bij "Bewaren als" en bij export is `<voornaam>-signaleringsplan.binnenzak` (en `.pdf`, `.docx`), zoals Gezinsplan (`bestandsformaat.md` §8 punt 8), met dezelfde opschoning (`[^\p{L}\p{N}_-]+` → `-`). Een lege voornaam geeft `signaleringsplan`. De gebruiker kan de naam wijzigen. Het alternatief, nooit een naam in de bestandsnaam, is veiliger maar maakt plannen moeilijk terug te vinden. Dat is een keuze voor de PO.
+- **Bestandsnaam, onversleuteld:** de standaardnaam bij "Bewaren als" van een onversleuteld bestand en bij een PDF- of Word-export is `<voornaam>-signaleringsplan.binnenzak` (en `.pdf`, `.docx`), zoals Gezinsplan (`bestandsformaat.md` §8 punt 8), met dezelfde opschoning (`[^\p{L}\p{N}_-]+` → `-`). Een lege voornaam geeft `signaleringsplan`. De gebruiker kan de naam wijzigen. Het alternatief, nooit een naam in de bestandsnaam, is veiliger maar maakt plannen moeilijk terug te vinden. Dat is een keuze voor de PO.
+- **P1. Bestandsnaam, versleuteld:** voor elk `.binnenzak`-bestand dat met een wachtwoordzin versleuteld wordt (versleutelde export, en "Bewaren als" van een plan met `encryption` ≠ `null`) is de standaardnaam **altijd** `signaleringsplan-versleuteld.binnenzak`, nooit met de voornaam, ongeacht de keuze van de PO hierboven. Zo volgt deze app `versleuteling.md` §11 punt 10 (`gezinsplan-versleuteld.binnenzak`). Waarom: de bestandsnaam staat leesbaar naast de ciphertext, net als `app` (§3.6); met de voornaam erin weet iedereen met toegang tot de map, zonder wachtwoordzin, voor welke cliënt een signaleringsplan bestaat. Typt de gebruiker zelf een naam, dan is dat haar keuze; de app stelt er geen voor.
+- **P2. SharePoint-metadata, versleuteld:** zet de organisatie de metadata aan (B-22), dan vult de app bij een bestand met `encryption` ≠ `null` de kolom "titel" **niet** in (leeg; een bestaande waarde wordt leeggemaakt). De kolommen "app" en "laatst gewijzigd" mogen, omdat `app` en `updatedAt` volgens ADR-0012 toch al leesbaar in de envelop staan. Waarom: de metadata komt in de zoekindex en de lijstweergave van SharePoint, voor iedereen met leesrechten op de bibliotheek, en Microsoft indexeert ze als klare tekst. Een voornaam daar zou net blootleggen wat de versleuteling verbergt. Of bij een versleuteld bestand ook "app" beter wegblijft, is een vraag aan de PO (§13 vraag 11).
 - **Recente documenten:** het record van `startscherm.md` §4.1 ongewijzigd, met `app: "signaleringsplan"`, in `binnenzak-recent`. Geen titel, geen bestandsnaam, geen handle (ADR-0015).
 - **Diagnoserapport:** dezelfde allowlist als Gezinsplan, met de app-ID en de foutcodes van §9 en §8. Geen aantallen, geen tonen, geen fasenamen.
 - **Geschiedenisregels** gebruiken vaste zinnen uit i18n, zonder inhoud: "Plan bewerkt", "Fase toegevoegd", "Fase verwijderd", "Contactpersoon gewijzigd", "Samengevoegd". Nooit de naam van een fase, een item of een contactpersoon. "Plan bewerkt" is de regel die telt voor de auteurs in de PDF (B-57).
@@ -306,7 +319,12 @@ Toelichting:
 
 - Naam en telefoonnummer van een contactpersoon zijn persoonsgegevens van iemand die geen gebruiker is (ouder, voogd, arts). Ze staan alleen in de payload, dus in een versleuteld bestand alleen in de ciphertext, en lokaal alleen versleuteld met de toestelsleutel.
 - Geen opzoeking, geen validatie via een dienst, geen netwerkverkeer bij invoeren of tonen. De opmaakcontrole is het patroon van §3.3, lokaal.
-- **`tel:`-link:** in de leesversie en het bord **op het scherm** wordt een niet-leeg telefoonnummer een link `tel:<nummer>`, met alleen `+` en cijfers in de `href` (spaties en tekens als `/` en `.` weggelaten). Het nummer is al gevalideerd met het patroon van §3.3, dus er kan geen ander schema in de link komen. Het besturingssysteem kiest de app die belt; binnenzak stuurt niets. In bewerkvelden, de afdruk, de PDF en Word is het nummer gewone tekst (geen link-annotatie). In de presentatiemodus geen link.
+- **`tel:`-link:** in de leesversie en het bord **op het scherm** wordt een niet-leeg telefoonnummer een link `tel:<nummer>`, met alleen `+` en cijfers in de `href`. De `href` wordt zo gebouwd, in deze volgorde:
+  1. Begint het nummer (na weglaten van spaties vooraan) met `+`, dan wordt elke reeks `(0)` (een `0` tussen haakjes, met eventueel spaties binnen de haakjes) **weggelaten**. Waarom: in de schrijfwijze `+32 (0)470 …` is die nul alleen voor wie binnen het land belt; met de landcode erbij mag ze niet gekozen worden. Blijft ze staan, dan geeft `+32 (0)470 00 00 00` de link `tel:+320470000000`, een ongeldig nummer, en belt de begeleider in een crisis niet door.
+  2. Daarna worden alle andere tekens behalve `+` en cijfers weggelaten (spaties, `(`, `)`, `/`, `.`, `-`). Haakjes rond iets anders dan een losse `0`, en een nationaal nummer zonder `+` (bv. `(03) 123 45 67` → `tel:031234567`), houden hun cijfers.
+  3. Een `+` die niet het eerste teken is, wordt weggelaten. Blijven er geen cijfers over, dan komt er geen link (gewone tekst).
+
+  De getoonde tekst is altijd het nummer zoals ingevuld; alleen de `href` wordt omgezet. Het nummer is al gevalideerd met het patroon van §3.3, dus er kan geen ander schema in de link komen. Het besturingssysteem kiest de app die belt; binnenzak stuurt niets. In bewerkvelden, de afdruk, de PDF en Word is het nummer gewone tekst (geen link-annotatie). In de presentatiemodus geen link.
 - De DPIA (#191) vermeldt dat de organisatie de contactpersonen informeert dat hun nummer in het plan staat. Dat is werk van de organisatie, niet van de app.
 
 ### 5.3 Afdruk en poster (B-63)
@@ -444,7 +462,7 @@ Een fout heeft een code; de melding komt uit i18n; geen inhoud, namen, nummers o
 ## 10. Beveiligingsoverwegingen
 
 1. **Elk bestand en elke import is onbetrouwbare invoer** (`bestandsformaat.md` §8). Platte tekst in de payload wordt altijd als tekst gerenderd (React-tekstknooppunten), nooit als HTML.
-2. **`tel:`-links** worden alleen gebouwd uit een nummer dat het patroon van §3.3 haalt; de `href` bevat alleen `tel:+` en cijfers.
+2. **`tel:`-links** worden alleen gebouwd uit een nummer dat het patroon van §3.3 haalt, volgens de stappen van §5.2; de `href` bevat alleen `tel:`, hoogstens één `+` vooraan, en cijfers.
 3. **Foto:** alleen png, jpeg of webp als data-URL, opnieuw gecodeerd via canvas bij het toevoegen (EXIF met locatie valt zo weg), verkleind tot 1600 px.
 4. **Prototype-vervuiling:** een fixture met `__proto__` en `constructor` op elk niveau; samenvoegen gebruikt `Map`'s per ID, geen `Object.assign` of eigen deep-merge (`bestandsformaat.md` §8 punt 4).
 5. **Kleuren:** de toon is een `enum`; een kleur komt nooit als vrije waarde uit het bestand in een stijl. Zo kan een bestand geen CSS injecteren.
@@ -460,7 +478,8 @@ In `packages/core/fixtures/signaleringsplan/`, met fictieve gegevens (geen echte
 
 | Map | Inhoud | Verwachting |
 |---|---|---|
-| `geldig/` | volledig plan (3 fasen, alle lijsten, 3 contactpersonen, beide data); minimaal plan (1 fase, leeg); lang plan (6 fasen, 20 items per lijst van 300 tekens, 20 contactpersonen); 12 fasen en 40 items (na samenvoegen); dubbele toon; lege fasenaam en lege items; verweesde `faseIds`; met foto; sjabloon; onbekende velden op elk niveau; versleuteld (PBKDF2, met markeerteksten) | Schema geldig; round-trip byte-gelijk |
+| `geldig/` | volledig plan (3 fasen, alle lijsten, 3 contactpersonen, beide data); minimaal plan (1 fase, leeg); lang plan (6 fasen, 20 items per lijst van 300 tekens, 20 contactpersonen); 12 fasen en 40 items (na samenvoegen); dubbele toon; lege fasenaam en lege items; verweesde `faseIds`; met foto; sjabloon; onbekende velden op elk niveau; versleuteld (PBKDF2, met markeerteksten) | Schema geldig; round-trip byte-gelijk (ook met verweesde `faseIds`: de schrijver ruimt niet op, §4.2 C3) |
+| `geldig/` (sjabloon) | `sjabloon-met-persoonsgegevens`: `kind: "template"` met markeerteksten in voornaam, achternaam, foto, data, opgesteld door, contactnaam en telefoon | Schema geldig; een plan eruit heeft die velden leeg (§3.8 S2) |
 | `ongeldig/` | 0 fasen; 13 fasen; 41 items; tekst van 301 tekens; onbekende toon; toon `"Rood"`; dubbele ID; `faseIds` geen UUID; datum `2026-02-30`; telefoon `javascript:alert(1)`; foto als `https://`-URL; foto SVG; besturingsteken in een naam; `__proto__`-sleutels | Schema ongeldig; lezer geeft `ongeldig` (behalve `__proto__`: geen vervuiling) |
 | `toekomst/` | `schemaVersion` 2 | Alleen-lezen |
 | `andere-app/` | een Gezinsplan-bestand | `andere-app` |
@@ -471,7 +490,7 @@ In `packages/core/fixtures/signaleringsplan/`, met fictieve gegevens (geen echte
 2. Round-trip: lezen en schrijven zonder wijziging geeft dezelfde tekst; onbekende velden blijven (onversleuteld) of volgen ADR-0016 (versleuteld).
 3. Versleuteld: geen enkele markeertekst uit voornaam, achternaam, items, fasenamen, rol, naam of telefoon staat leesbaar in het bestand (zoek op de JSON-vorm `"voornaam":"…"` én op de markeertekst zelf).
 4. `migrate(1, p)` is de identiteit; `schemaVersion` 2 geeft `readOnly` en wordt niet teruggeschreven.
-5. Sjabloon → plan: alle ID's nieuw, `faseIds` mee omgezet, sjabloon ongewijzigd.
+5. Sjabloon → plan: alle ID's nieuw, `faseIds` mee omgezet, sjabloon ongewijzigd, persoonsvelden leeg (§3.8 S2; de privacytest staat in §11.4 punt 10).
 6. Elke foutcode van §9: de melding en elk logbericht bevatten geen markeertekst uit het bestand (gespiede `console`).
 
 ### 11.3 Samenvoegen (#176)
@@ -483,6 +502,7 @@ In `packages/core/fixtures/signaleringsplan/`, met fictieve gegevens (geen echte
 5. Samenvoegen van twee versies aan de editorlimiet geeft een schema-geldig resultaat (12 fasen, 40 items).
 6. Geen netwerk en geen inhoud in logs: gespiede `fetch` en `console`.
 7. ID's overleven opslaan, versleutelen, ontsleutelen en samenvoegen.
+8. C3: een samenvoeging waarin de andere kant fase R verwijderde (F2) en c1.faseIds = [R] had, geeft c1.faseIds = []; een gewoon bewaren van een bestand met een verweesde `faseIds` laat die ID staan (byte-gelijk).
 
 ### 11.4 Privacy
 
@@ -492,7 +512,18 @@ In `packages/core/fixtures/signaleringsplan/`, met fictieve gegevens (geen echte
 4. Geschiedenisregels: alleen vaste zinnen; geen fasenaam, item, naam of nummer.
 5. Afdruk: zonder vinkjes geen achternaam, foto, naam of nummer van een contactpersoon in de afdrukweergave; met vinkje wel; na sluiten staan de vinkjes weer uit en is niets bewaard (`localStorage`, IndexedDB).
 6. Word-export: `docProps/core.xml` en `app.xml` bevatten geen markeertekst; geen externe relaties.
-7. `tel:`-link: alleen `tel:+` en cijfers in de `href`; geen link in afdruk, PDF en Word.
+7. `tel:`-link: alleen `tel:`, een `+` vooraan en cijfers in de `href`; geen link in afdruk, PDF en Word. Tabeltest (§5.2):
+   - `+32 470 00 00 00` → `tel:+32470000000`
+   - `+32 (0)470 00 00 00` → `tel:+32470000000` (de `(0)` valt weg)
+   - `+32 ( 0 ) 470/00.00.00` → `tel:+32470000000`
+   - `0470 00 00 00` → `tel:0470000000`
+   - `(03) 123 45 67` → `tel:031234567` (geen `+`, dus de haakjes vallen weg maar de cijfers blijven)
+   - `+31 (0)20 000 0000` → `tel:+31200000000`
+   - `00 32 (0)470 00 00 00` → `tel:00320470000000` (zonder `+` wordt `(0)` niet herkend; een bekende beperking, in de hulptekst raadt de editor `+32` aan)
+   - `+` of `()` → geen link
+8. **Versleutelde bestandsnaam (P1):** een plan met voornaam `Robinmarker` versleuteld exporteren, en "Bewaren als" van een plan met `encryption` ≠ `null`, stellen `signaleringsplan-versleuteld.binnenzak` voor; de voorgestelde naam bevat de markeernaam nooit. Onversleuteld bewaren stelt `Robinmarker-signaleringsplan.binnenzak` voor (zolang de PO de voornaam in de bestandsnaam behoudt, §13 vraag 5).
+9. **SharePoint-metadata (P2):** met metadata aan schrijft de connector bij een versleuteld bestand geen titel (leeg, ook als er een oude waarde stond) en nooit de markeernaam; bij een onversleuteld bestand de voornaam. Test op de aanvraag die de connector naar Graph stuurt (gemockt), niet alleen op de UI.
+10. **Sjablonen (S1, S2):** "Bewaren als sjabloon" van een volledig plan met markeerteksten in voornaam, achternaam, foto, opgesteld door, data, contactnaam, telefoon, `history`, `comments` en onbekende payloadvelden: het geschreven sjabloon bevat geen enkele van die markeerteksten, en rol, `wanneer`, fasen en items blijven. Een plan uit de fixture `geldig/sjabloon-met-persoonsgegevens` heeft al die velden leeg, toont de melding van S2, en de melding en de logs bevatten geen markeertekst.
 
 ### 11.5 Afdruk, presentatie en toegankelijkheid (#182, #183, #189)
 
@@ -505,6 +536,8 @@ In `packages/core/fixtures/signaleringsplan/`, met fictieve gegevens (geen echte
 ## 12. ADR's
 
 - Deze spec **past geen aanvaarde ADR aan** en wijkt er niet van af. Ze vult ADR-0003 in voor een nieuwe `app` (wat punt 2 voorziet), volgt ADR-0012 en ADR-0016 voor de versleuteling, ADR-0006 en #23 voor het samenvoegen, ADR-0015 en B-30 voor de recente documenten, en ADR-0003 punt 9 en B-22 voor de SharePoint-metadata (alleen app, titel en laatst gewijzigd).
+- **Te controleren door de reviewer:** S1 (§3.8) laat onbekende payloadvelden weg bij "Bewaren als sjabloon". Deze spec leest ADR-0003 punt 5 ("onbekende velden blijven behouden bij opslaan") als een regel voor het bewaren van hetzelfde document, niet voor het maken van een nieuw, afgeleid document met een nieuwe `id`. Vindt de reviewer of de PO dat een afwijking, dan komt er een nieuwe ADR met status "Voorgesteld" en wordt S1 tot dan "weigeren als er onbekende velden zijn".
+- P1 en P2 (§5.1) maken de privacyregels strenger dan ADR-0003 punt 9 en B-22 toelaten (minder metadata bij een versleuteld bestand), in lijn met ADR-0012. Dat is geen afwijking.
 - Wat **wel** een nieuwe ADR zou vragen, en daarom hier niet gebeurt: een extra SharePoint-metadatakolom zoals "volgende evaluatie" (ADR-0003 punt 9 noemt de kolommen), een overzicht van plannen over cliënten heen op een server (ADR-0001), of een invoegtoepassing voor Word (#194).
 
 ## 13. Open vragen en wat we niet weten
@@ -515,12 +548,14 @@ Vragen voor de PO (komen ook in de PR):
 2. **Platte tekst in items** (§2.3), geen vet of opmaak. Dat wijkt af van de tekst van #180.
 3. **Contactgegevens op de afdruk** (§5.3): rol en "wanneer bellen" standaard wel, naam en nummer pas na een keuze. Klopt die lezing van B-63?
 4. **Dossier-PDF** (§5.3): dezelfde standaard als de poster, of standaard volledig (achternaam en contactgegevens wel, foto niet)?
-5. **Bestandsnaam** (§5.1): voornaam in de voorgestelde bestandsnaam, zoals Gezinsplan, of nooit een naam?
+5. **Bestandsnaam** (§5.1): voornaam in de voorgestelde bestandsnaam van een onversleuteld bestand, zoals Gezinsplan, of nooit een naam? (Een versleuteld bestand krijgt sowieso een neutrale naam, P1.)
 6. **Weergavekeuze niet in het plan** (§6.1), anders dan B-56.
 7. **Word-import zonder contactpersonen** (§8.2).
 8. **"Welke cliënten hebben nog geen plan?"** Kan niet zonder server (ADR-0001). Een opt-in kolom "volgende evaluatie" in SharePoint zou een overzicht in SharePoint zelf mogelijk maken, maar vraagt een nieuwe ADR (§12). Wil de PO dat later onderzoeken?
 9. **Status "besproken met de cliënt"** (datum en met wie): niet in v1. Gewenst in een volgende `schemaVersion`?
 10. **Pictogrammen of foto's per signaal** (voor cliënten die niet lezen): niet in v1; zou de grootte en de afdruk sterk veranderen.
+11. **SharePoint-metadata bij een versleuteld bestand** (§5.1 P2): de titel blijft al leeg. Moet de app dan ook de kolom "app" leeg laten (of helemaal geen metadata schrijven), zodat de zoekindex niet toont welke bestanden signaleringsplannen zijn? Voorstel: "app" mag, want het staat toch leesbaar in het bestand.
+12. **Onbekende velden in een sjabloon** (§3.8 S1, §12): weglaten bij "Bewaren als sjabloon", of het sjabloon weigeren zolang er onbekende velden zijn?
 
 Wat we niet weten:
 
@@ -528,4 +563,5 @@ Wat we niet weten:
 - **Het design.** Er is nog geen ontwerp voor het bord. Kleurwaarden en patronen zijn een voorstel dat de contrastdrempels haalt; het design kan ze vervangen zolang §7.2 gehaald wordt.
 - **Het samenvoegscherm van #23** bestaat nog niet, en ook niet hoe het de basis bewaart. Deze spec levert regels, geen scherm. Ontbreekt in #23 iets (bv. "geen voorselectie" of "geen bulkkeuze" per soort conflict), dan zet #176 dat als comment op #23.
 - **Merknamen.** "Signaleringsplan" is beslist (B-59). De standaardnamen van de fasen (Groen, Oranje, Rood) en de lijstkoppen zijn algemene termen; een juridische controle is niet gebeurd (Q-04).
+- **Namen in vrije tekst van een sjabloon.** S1 en S2 (§3.8) wissen de velden die voor namen en nummers bedoeld zijn, maar niet een naam die iemand in een item, een fasenaam of `wanneer` typte ("Bel mama Els"). Dat kan de app niet betrouwbaar herkennen; de bevestiging bij "Bewaren als sjabloon" wijst erop. Restrisico voor de DPIA (#191).
 - **Word-bibliotheek.** Welke bibliotheek #192 en #193 gebruiken, en of één bibliotheek beide kan, is niet onderzocht.
