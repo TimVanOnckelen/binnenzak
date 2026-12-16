@@ -47,7 +47,7 @@ test.describe('afdruk en export (Chrome)', () => {
     const download = page.waitForEvent('download')
     await page.getByRole('menuitem', { name: 'Bewaren als bestand' }).click()
     const pad = await (await download).path()
-    expect(JSON.parse(readFileSync(pad, 'utf8')).schemaVersion).toBe(3)
+    expect(JSON.parse(readFileSync(pad, 'utf8')).schemaVersion).toBe(4)
 
     // Een nieuwe context is een nieuw profiel: geen localStorage, geen IndexedDB van de eerste.
     const context = await browser.newContext({ viewport: page.viewportSize() ?? undefined })

@@ -8,6 +8,7 @@ import {
   importGpl,
   isValidPayloadV2,
   isValidPayloadV3,
+  isValidPayloadV4,
   legacyPlanToEnvelope,
   migrate,
   newDocumentMeta,
@@ -81,6 +82,7 @@ describe('§11.1 en §11.2 payloadschema: Ajv en de runtime-validatie zijn het e
     // Elke versie tegen elke fixture: zo vergelijkt de test ook een v3-payload met het v2-schema.
     expect(isValidPayloadV2(env.payload)).toBe(ajvValidate.gezinsplanV2(env.payload))
     expect(isValidPayloadV3(env.payload)).toBe(ajvValidate.gezinsplanV3(env.payload))
+    expect(isValidPayloadV4(env.payload)).toBe(ajvValidate.gezinsplanV4(env.payload))
   })
 
   it('ook op gemuteerde payloads', () => {
@@ -109,6 +111,7 @@ describe('§11.1 en §11.2 payloadschema: Ajv en de runtime-validatie zijn het e
     for (const v of variants) {
       expect(isValidPayloadV2(v), JSON.stringify(v).slice(0, 160)).toBe(ajvValidate.gezinsplanV2(v))
       expect(isValidPayloadV3(v), JSON.stringify(v).slice(0, 160)).toBe(ajvValidate.gezinsplanV3(v))
+      expect(isValidPayloadV4(v), JSON.stringify(v).slice(0, 160)).toBe(ajvValidate.gezinsplanV4(v))
     }
   })
 
@@ -143,18 +146,50 @@ describe('§11.1 en §11.2 payloadschema: Ajv en de runtime-validatie zijn het e
     for (const [name, v, expected] of variants) {
       expect(ajvValidate.gezinsplanV3(v), name).toBe(expected)
       expect(isValidPayloadV3(v), name).toBe(expected)
+      // Versie 4 heeft dezelfde regels voor posities.
+      expect(ajvValidate.gezinsplanV4(v), name).toBe(expected)
+      expect(isValidPayloadV4(v), name).toBe(expected)
     }
+  })
+
+  it('ook op gemuteerde weergaven in versie 4 (#158, T8 d)', () => {
+    const base = parse(fixture('geldig/plan-v4.binnenzak').text).payload as Record<string, unknown>
+    const withView = (view: unknown) => ({ ...base, view })
+    const without = Object.fromEntries(Object.entries(base).filter(([k]) => k !== 'view'))
+    const variants: [string, unknown, boolean][] = [
+      ['de fixture zelf', base, true],
+      ['zonder view', without, true],
+      ...(['mindmap', 'boom', 'tabel', 'kaarten', 'levenswiel'] as const).map((v): [string, unknown, boolean] => [v, withView(v), true]),
+      ['tijdlijn', withView('tijdlijn'), false],
+      ['leeg', withView(''), false],
+      ['hoofdletters', withView('MINDMAP'), false],
+      ['__proto__', withView('__proto__'), false],
+      ['null', withView(null), false],
+      ['getal', withView(42), false],
+      ['lijst', withView(['tabel']), false],
+      ['object', withView({ tabel: true }), false],
+      ['lange string', withView('tabel'.repeat(1000)), false],
+    ]
+    for (const [name, v, expected] of variants) {
+      expect(ajvValidate.gezinsplanV4(v), name).toBe(expected)
+      expect(isValidPayloadV4(v), name).toBe(expected)
+    }
+    // Het v3-schema kent `view` niet en laat het dus toe als onbekend veld (ADR-0003 punt 5).
+    expect(ajvValidate.gezinsplanV3(withView('tijdlijn'))).toBe(true)
   })
 })
 
 describe('§11.3 migrate(n, payload) op elk oud bestand', () => {
-  it.each(fixturesIn('oud').map((f) => [f.name, f] as const))('%s wordt een geldige v3 met unieke UUID\'s en zonder oude x/y', (_, f) => {
+  it.each(fixturesIn('oud').map((f) => [f.name, f] as const))('%s wordt een geldige v4 met unieke UUID\'s en zonder oude x/y', (_, f) => {
     const env = parse(f.text)
     // Elk oud bestand is geldig tegen het schema van zijn eigen versie.
     expect(ajvPayloadValid(env)).toBe(true)
     expect(env.schemaVersion).toBeLessThan(CURRENT_SCHEMA_VERSION)
     const out = migrate(env.schemaVersion, env.payload, counterIds())
-    expect(ajvValidate.gezinsplanV3(out), JSON.stringify(ajvValidate.gezinsplanV3.errors)).toBe(true)
+    expect(ajvValidate.gezinsplanV4(out), JSON.stringify(ajvValidate.gezinsplanV4.errors)).toBe(true)
+    expect(isValidPayloadV4(out)).toBe(true)
+    // Een oud bestand krijgt geen weergave: dan geldt de mindmap (T8 f).
+    expect(out).not.toHaveProperty('view')
     expect(positionKeys(out)).toEqual([])
     const ids = allIds(out)
     expect(ids.every((id) => UUID.test(id))).toBe(true)
@@ -222,6 +257,7 @@ describe('migratie 2 -> 3 (spec mindmap-bewerken.md §3.2, §15.1 punten 2 en 3)
     const before = structuredClone(payload)
     const out = migrate(2, payload, counterIds())
     expect(ajvValidate.gezinsplanV3(out), JSON.stringify(ajvValidate.gezinsplanV3.errors)).toBe(true)
+    expect(ajvValidate.gezinsplanV4(out), JSON.stringify(ajvValidate.gezinsplanV4.errors)).toBe(true)
     expect(isValidPayloadV3(out)).toBe(true)
     expect(positionKeys(out)).toEqual([])
     // Puur: de invoer verandert niet.
@@ -253,7 +289,7 @@ describe('migratie 2 -> 3 (spec mindmap-bewerken.md §3.2, §15.1 punten 2 en 3)
     expect(opened.migratedFrom).toBe(2)
     expect(opened.readOnly).toBe(false)
     const written = parse(serializePlan(opened.plan, opened.meta))
-    expect(written.schemaVersion).toBe(3)
+    expect(written.schemaVersion).toBe(4)
     expect(positionKeys(written.payload)).toEqual([])
   })
 
@@ -262,7 +298,7 @@ describe('migratie 2 -> 3 (spec mindmap-bewerken.md §3.2, §15.1 punten 2 en 3)
     for (const opened of [openLegacyPlan(legacy), openLegacyPlan(JSON.parse(fixture('import/autosave.json').text)), importGpl(fixture('import/plan.gpl').text), importDsl(fixture('import/plan.dsl.txt').text)]) {
       expect(opened.migratedFrom).toBe(1)
       const written = parse(serializePlan(opened.plan, opened.meta))
-      expect(ajvValidate.gezinsplanV3(written.payload)).toBe(true)
+      expect(ajvValidate.gezinsplanV4(written.payload)).toBe(true)
       expect(positionKeys(written.payload)).toEqual([])
     }
   })
@@ -281,8 +317,8 @@ const roundTrip = (text: string, mutate?: (plan: FamilyPlan) => void) => {
 }
 
 describe('§11.5 round-trip zonder wijziging', () => {
-  it.each(['geldig/plan-v3.binnenzak', 'geldig/plan-v3-zonder-posities.binnenzak', 'geldig/onbekende-velden-v3.binnenzak'])(
-    '%s geeft dezelfde tekst terug',
+  it.each(['geldig/plan-v4.binnenzak', 'geldig/plan-v4-zonder-weergave.binnenzak', 'geldig/onbekende-velden-v4.binnenzak'])(
+    '%s geeft dezelfde tekst terug (T8 b)',
     (name) => {
       const original = fixture(name).text
       const out = serializePlan(openText(original).plan, openText(original).meta)
@@ -296,8 +332,22 @@ describe('§11.5 round-trip zonder wijziging', () => {
     (name) => {
       const original = fixture(name).text
       const env = parse(original)
-      const expected = writeEnvelope({ ...env, schemaVersion: 3, payload: migrate(2, env.payload) })
+      const expected = writeEnvelope({ ...env, schemaVersion: 4, payload: migrate(2, env.payload) })
       expect(serializePlan(openText(original).plan, openText(original).meta)).toBe(expected)
+    },
+  )
+
+  it.each(['geldig/plan-v3.binnenzak', 'geldig/plan-v3-zonder-posities.binnenzak', 'geldig/onbekende-velden-v3.binnenzak'])(
+    '%s (versie 3) opent ongewijzigd: bewaren verschilt alleen in schemaVersion (T8 a)',
+    (name) => {
+      const original = fixture(name).text
+      const env = parse(original)
+      expect(env.schemaVersion).toBe(3)
+      const opened = openText(original)
+      expect(opened.readOnly).toBe(false)
+      expect(opened.migratedFrom).toBe(3)
+      expect(opened.plan).not.toHaveProperty('view')
+      expect(serializePlan(opened.plan, opened.meta)).toBe(writeEnvelope({ ...env, schemaVersion: 4 }))
     },
   )
 })
@@ -321,7 +371,7 @@ describe('§11.6 onbekende velden blijven behouden na lezen, wijzigen en schrijv
     expect(written.comments[0]).toMatchObject({ toekomstVeld: true })
     expect(p.familyMember.name).toBe('Sam gewijzigd')
     expect(ajvValidate.envelope(written)).toBe(true)
-    expect(ajvValidate.gezinsplanV3(written.payload)).toBe(true)
+    expect(ajvValidate.gezinsplanV4(written.payload)).toBe(true)
     // Onbekende velden komen na de bekende (spec §2.2).
     expect(Object.keys(written).slice(-1)).toEqual(['toekomstVeld'])
     expect(Object.keys(p.aspects[0]).at(-1)).toBe('toekomstVeld')
@@ -339,7 +389,29 @@ describe('§11.6 onbekende velden blijven behouden na lezen, wijzigen en schrijv
     expect(p.toekomstVeld).toEqual({ niveau: 'payload' })
     expect(written.toekomstVeld).toEqual({ niveau: 'envelop' })
     expect(written.comments[0]).toMatchObject({ toekomstVeld: true })
-    expect(ajvValidate.gezinsplanV3(written.payload)).toBe(true)
+    expect(ajvValidate.gezinsplanV4(written.payload)).toBe(true)
+  })
+
+  it('onbekende-velden-v4: de onbekende velden en de weergave blijven, ook na een andere keuze (T8 g)', () => {
+    const written = roundTrip(fixture('geldig/onbekende-velden-v4.binnenzak').text, (plan) => {
+      expect(plan.view).toBe('kaarten')
+      plan.view = 'levenswiel'
+      plan.familyMember.name = 'Sam gewijzigd'
+    })
+    const p = written.payload as Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(p.view).toBe('levenswiel')
+    // Bekende velden eerst, in vaste volgorde, onbekende erna (spec §2.2).
+    expect(Object.keys(p)).toEqual(['familyMember', 'aspects', 'view', 'toekomstVeld'])
+    expect(p.toekomstVeld).toEqual({ niveau: 'payload' })
+    expect(p.familyMember.toekomstVeld).toBe('persoon')
+    expect(p.aspects[0].toekomstVeld).toBe('aspect')
+    expect(p.aspects[0].subAspects[0].toekomstVeld).toBe('subaspect')
+    expect(p.aspects[0].details[0].toekomstVeld).toEqual(['detail'])
+    expect(p.aspects[1].details[0].sections[0].toekomstVeld).toBe(42)
+    expect(written.toekomstVeld).toEqual({ niveau: 'envelop' })
+    expect(written.history[0]).toMatchObject({ toekomstVeld: 'history' })
+    expect(written.comments[0]).toMatchObject({ toekomstVeld: true })
+    expect(ajvValidate.gezinsplanV4(written.payload)).toBe(true)
   })
 
   it('ook onbekende payloadvelden met de naam id, createdAt of updatedAt', () => {
@@ -453,8 +525,9 @@ describe('§11.12 import van .gpl, DSL en het oude localStorage-plan', () => {
   const check = (opened: OpenedPlan) => {
     const written = parse(serializePlan(opened.plan, opened.meta))
     expect(ajvValidate.envelope(written)).toBe(true)
-    expect(ajvValidate.gezinsplanV3(written.payload), JSON.stringify(ajvValidate.gezinsplanV3.errors)).toBe(true)
-    expect(written.schemaVersion).toBe(3)
+    expect(ajvValidate.gezinsplanV4(written.payload), JSON.stringify(ajvValidate.gezinsplanV4.errors)).toBe(true)
+    expect(written.schemaVersion).toBe(4)
+    expect(written.payload).not.toHaveProperty('view')
     expect(positionKeys(written.payload)).toEqual([])
     return written
   }
@@ -564,7 +637,7 @@ describe('planToEnvelope', () => {
     const plan = normalizePlan({ id: 'x', familyMember: { id: 'm', name: '' }, aspects: [], createdAt: new Date(0), updatedAt: new Date(0) })
     const env = planToEnvelope(plan, newDocumentMeta())
     expect(isValidEnvelope(env)).toBe(true)
-    expect(ajvValidate.gezinsplanV3(env.payload)).toBe(true)
+    expect(ajvValidate.gezinsplanV4(env.payload)).toBe(true)
     expect(writeEnvelope(env).endsWith('\n')).toBe(true)
     expect(ajvPayloadValid(env)).toBe(true)
   })
@@ -598,7 +671,7 @@ describe('posities in het plan (spec mindmap-bewerken.md §15.1)', () => {
     const expected = structuredClone(payload)
     expected.aspects[0].details[0].content = '<p>Gewijzigd</p>'
     expect(written.payload).toEqual(expected)
-    expect(written.schemaVersion).toBe(3)
+    expect(written.schemaVersion).toBe(4)
   })
 
   it('punt 7: schemaVersion 99 opent alleen-lezen; een rare positie wordt alleen op de kopie genormaliseerd', () => {
@@ -625,12 +698,13 @@ describe('posities in het plan (spec mindmap-bewerken.md §15.1)', () => {
     expect(isValidPayloadV3(env.payload)).toBe(false)
     const opened = openText(text)
     expect(opened.readOnly).toBe(false)
-    expect(opened.migratedFrom).toBeNull()
+    // Deze fixtures zijn versie 3: sinds #158 migreren ze (identiek) naar 4.
+    expect(opened.migratedFrom).toBe(3)
     const a = opened.plan.aspects[0]
     expect(a.x === undefined ? undefined : { x: a.x, y: a.y }).toEqual(expected)
     if (expected) expect(Object.is(a.y, -0)).toBe(false)
     const written = parse(serializePlan(opened.plan, opened.meta))
-    expect(ajvValidate.gezinsplanV3(written.payload)).toBe(true)
+    expect(ajvValidate.gezinsplanV4(written.payload)).toBe(true)
   })
 
   it('normalizePlan maakt een positie uit het geheugen geldig voor het bestand', () => {
@@ -644,5 +718,122 @@ describe('posities in het plan (spec mindmap-bewerken.md §15.1)', () => {
     expect(written.payload.aspects[0]).not.toHaveProperty('x')
     expect(written.payload.aspects[0]).not.toHaveProperty('y')
     expect(written.payload.aspects[1]).toMatchObject({ x: 5000, y: 5000 })
+  })
+})
+
+describe('de weergave in het plan (#158, B-56, spec weergaven.md §10)', () => {
+  const spyConsole = () => (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m).mockImplementation(() => {}))
+
+  it('T8 a: migratie 3 -> 4 is de identiteit op elke v3-fixture', () => {
+    const v3 = fixtures.filter((f) => f.name.endsWith('.binnenzak')).filter((f) => {
+      const env = parse(f.text)
+      return env.app === 'gezinsplan' && !env.encryption && env.schemaVersion === 3
+    })
+    expect(v3.length).toBeGreaterThan(5)
+    for (const f of v3) {
+      const payload = parse(f.text).payload
+      const before = structuredClone(payload)
+      const newId = vi.fn(counterIds())
+      expect(migrate(3, payload, newId), f.name).toEqual(before)
+      expect(newId).not.toHaveBeenCalled()
+      expect(payload).toEqual(before)
+    }
+    expect(codeOf(() => migrate(3, []))).toBe('ongeldig')
+    expect(codeOf(() => migrate(3, 'tekst'))).toBe('ongeldig')
+  })
+
+  it('plan-v4 met view "tabel" opent met de weergave, niet als migratie, en mag gekoppeld worden', () => {
+    const opened = openText(fixture('geldig/plan-v4.binnenzak').text)
+    expect(opened.plan.view).toBe('tabel')
+    expect(opened.readOnly).toBe(false)
+    expect(opened.migratedFrom).toBeNull()
+  })
+
+  it('plan-v4-zonder-weergave: het plan krijgt geen veld view, ook niet na bewerken en bewaren', () => {
+    const opened = openText(fixture('geldig/plan-v4-zonder-weergave.binnenzak').text)
+    expect(opened.plan).not.toHaveProperty('view')
+    opened.plan.familyMember.name = 'Ander'
+    expect(parse(serializePlan(opened.plan, opened.meta)).payload).not.toHaveProperty('view')
+  })
+
+  it.each([
+    'ongeldig/weergave-onbekend.binnenzak',
+    'ongeldig/weergave-null.binnenzak',
+    'ongeldig/weergave-getal.binnenzak',
+  ])('T8 c: %s faalt op het schema, opent zonder view en zonder log, en bewaart zonder view', (name) => {
+    const spies = spyConsole()
+    const text = fixture(name).text
+    const env = parse(text)
+    expect(ajvValidate.gezinsplanV4(env.payload)).toBe(false)
+    expect(isValidPayloadV4(env.payload)).toBe(false)
+    const opened = openText(text)
+    expect(opened.readOnly).toBe(false)
+    expect(opened.migratedFrom).toBeNull()
+    expect(opened.plan).not.toHaveProperty('view')
+    expect(opened.plan.familyMember.name).toBe('Sam')
+    const written = parse(serializePlan(opened.plan, opened.meta))
+    expect(written.payload).not.toHaveProperty('view')
+    expect(ajvValidate.gezinsplanV4(written.payload)).toBe(true)
+    for (const s of spies) expect(s).not.toHaveBeenCalled()
+  })
+
+  it('T8 c: ook __proto__, hoofdletters, een lijst, een object en een te lange string kosten alleen de weergave', () => {
+    const env = parse(fixture('geldig/plan-v4.binnenzak').text)
+    for (const view of ['__proto__', 'TABEL', ['tabel'], { tabel: 1 }, 'tabel'.repeat(10_000), true]) {
+      const opened = openEnvelopeValue({ ...env, payload: { ...(env.payload as object), view } })
+      expect(opened.plan).not.toHaveProperty('view')
+      expect(Object.getPrototypeOf(opened.plan)).toBe(Object.prototype)
+    }
+  })
+
+  it('T8 e: schema-99 en een v5-plan met view "tijdlijn" openen alleen-lezen, de payload blijft onaangeroerd en het scherm krijgt geen view', () => {
+    const spies = spyConsole()
+    const env = parse(fixture('toekomst/schema-99.binnenzak').text)
+    for (const value of [env, { ...env, schemaVersion: 5, payload: { ...(env.payload as object), view: 'tijdlijn' } }]) {
+      const before = structuredClone(value)
+      const opened = openEnvelopeValue(value)
+      expect(opened.readOnly).toBe(true)
+      expect(opened.plan).not.toHaveProperty('view')
+      expect(value).toEqual(before)
+    }
+    // Een bekende weergave in een nieuwere versie wordt wel getoond.
+    expect(openEnvelopeValue({ ...env, schemaVersion: 5, payload: { ...(env.payload as object), view: 'boom' } }).plan.view).toBe('boom')
+    for (const s of spies) expect(s).not.toHaveBeenCalled()
+  })
+
+  it('T8 f: v1 en v2 migreren naar een geldige v4 zonder weergave', () => {
+    for (const name of ['oud/oude-ids.binnenzak', 'geldig/plan-v2.binnenzak']) {
+      const opened = openText(fixture(name).text)
+      expect(opened.migratedFrom).toBeLessThan(3)
+      const written = parse(serializePlan(opened.plan, opened.meta))
+      expect(written.schemaVersion).toBe(4)
+      expect(ajvValidate.gezinsplanV4(written.payload)).toBe(true)
+      expect(written.payload).not.toHaveProperty('view')
+    }
+  })
+
+  it('T8 h: normalizePlan met een ongeldige view geeft een plan dat valideert, zonder veld view', () => {
+    const opened = openText(fixture('geldig/plan-v4.binnenzak').text)
+    for (const view of ['x', null, 42, undefined]) {
+      const raw = { ...opened.plan, view } as unknown as FamilyPlan
+      const plan = normalizePlan(raw)
+      expect(Object.prototype.hasOwnProperty.call(plan, 'view')).toBe(false)
+      const env = planToEnvelope(plan, opened.meta)
+      expect(env.payload).not.toHaveProperty('view')
+      expect(isValidPayloadV4(env.payload)).toBe(true)
+      // Zonder sanitizer weigert de schrijver een rare waarde; met sanitizer valideert het bestand.
+      if (view !== undefined) expect(codeOf(() => serializePlan(raw, opened.meta, { sanitize: false }))).toBe('ongeldig')
+      expect(ajvValidate.gezinsplanV4(parse(serializePlan(raw, opened.meta)).payload)).toBe(true)
+    }
+    // Een geldige waarde blijft.
+    expect(normalizePlan({ ...opened.plan, view: 'boom' }).view).toBe('boom')
+  })
+
+  it('kiezen en bewaren: de weergave komt na aspects in de payload, en heropenen geeft dezelfde keuze', () => {
+    const opened = openText(fixture('geldig/plan-v4-zonder-weergave.binnenzak').text)
+    opened.plan.view = 'mindmap'
+    const text = serializePlan(opened.plan, opened.meta)
+    expect(Object.keys(parse(text).payload as object)).toEqual(['familyMember', 'aspects', 'view'])
+    expect(openText(text).plan.view).toBe('mindmap')
   })
 })

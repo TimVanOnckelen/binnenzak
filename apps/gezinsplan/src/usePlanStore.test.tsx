@@ -8,6 +8,8 @@ import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
 import { BACKUP_SINCE_KEY, useBackupReminder } from './backupReminder'
 import { fixture } from '../../../packages/core/src/testkit'
+import { editAuthors } from './pdf/dossierPdf'
+import { t } from './i18n'
 
 type Store = ReturnType<typeof usePlanStore>
 
@@ -126,7 +128,7 @@ describe('usePlanStore: bestandsformaat .binnenzak (#10)', () => {
     const { store, conn } = await mount()
     expect(store.current.plan.familyMember.name).toBe('Sam')
     expect(localStorage.length).toBe(0)
-    expect(JSON.parse((await storedText(conn))!)).toMatchObject({ app: 'gezinsplan', schemaVersion: 3 })
+    expect(JSON.parse((await storedText(conn))!)).toMatchObject({ app: 'gezinsplan', schemaVersion: 4 })
   })
 
   it('§11.7 een plan met schemaVersion 99 is alleen-lezen en de store schrijft niets', async () => {
@@ -1264,7 +1266,7 @@ describe('usePlanStore: posities van bubbles (#130, spec mindmap-bewerken.md §6
     act(() => store.current.setPosition(FREE, -250, 125))
     await flush()
     const saved = (await storedText(conn))!
-    expect(JSON.parse(saved).schemaVersion).toBe(3)
+    expect(JSON.parse(saved).schemaVersion).toBe(4)
     const second = await mount(conn)
     expect(pos(second.store, A)).toEqual([420, -180])
     expect(pos(second.store, SUB)).toEqual([34, 96])
@@ -1283,5 +1285,176 @@ describe('usePlanStore: posities van bubbles (#130, spec mindmap-bewerken.md §6
     const saved = JSON.parse((await storedText(conn))!) as { payload: unknown }
     expect(JSON.stringify(saved.payload)).not.toMatch(/"x":|"y":/)
     expect(store.current.fileText()).not.toMatch(/"x":|"y":/)
+  })
+})
+
+describe('usePlanStore: de gekozen weergave (#158, B-56, spec weergaven.md §10, T10)', () => {
+  const PLAN_V4 = fixture('geldig/plan-v4-zonder-weergave.binnenzak').text
+
+  async function mountWithPlan(conn?: LocalStore, licenseReadOnly?: boolean) {
+    const m = conn ? await mount(conn) : await mount()
+    const opened = openText(PLAN_V4)
+    act(() => m.store.current.replace(opened.plan, opened.meta))
+    if (licenseReadOnly) {
+      await act(async () => root!.render(<Probe conn={m.conn} licenseReadOnly onStore={(s) => { m.store.current = s }} />))
+    }
+    return m
+  }
+
+  it('setView maakt één undo-stap en een autosave, maar geen geschiedenisregel; undo zet "geen weergave" exact terug', async () => {
+    const conn = createMemoryConnector({ data: newData() })
+    const { store } = await mountWithPlan(conn)
+    await flush()
+    const save = vi.spyOn(conn, 'saveAtomic')
+    const saveOne = vi.spyOn(conn, 'save')
+    const metaBefore = store.current.documentMeta
+    const updatedBefore = store.current.plan.updatedAt
+    expect(store.current.plan).not.toHaveProperty('view')
+
+    const historyBefore = historyOf(metaBefore)
+
+    act(() => store.current.setView('tabel'))
+    expect(store.current.plan.view).toBe('tabel')
+    // Bewaard zoals een wijziging (B-56), maar geen bewerking van de inhoud: geen regel in de
+    // geschiedenis, dus ook geen auteurschap in de dossier-PDF (B-57, weergaven.md §10).
+    expect(store.current.documentMeta).toBe(metaBefore)
+    expect(historyOf(store.current.documentMeta)).toEqual(historyBefore)
+    expect(store.current.plan.updatedAt).not.toBe(updatedBefore)
+    await flush()
+    expect(save.mock.calls.length + saveOne.mock.calls.length).toBeGreaterThan(0)
+    expect(JSON.parse((await storedText(conn))!).payload.view).toBe('tabel')
+
+    act(() => store.current.undo())
+    expect(store.current.plan).not.toHaveProperty('view')
+    act(() => store.current.redo())
+    expect(store.current.plan.view).toBe('tabel')
+  })
+
+  it('wie alleen van weergave wisselde, staat niet als auteur in de dossier-PDF (B-57)', async () => {
+    const { store } = await mountWithPlan()
+    const before = historyOf(store.current.documentMeta).length
+    act(() => store.current.setAuthor('Alleen Kijker'))
+    act(() => store.current.setView('tabel'))
+    act(() => store.current.setView('boom'))
+    act(() => store.current.setView('mindmap'))
+    expect(store.current.fileHistory).toHaveLength(before)
+    expect(editAuthors(store.current.fileHistory, t('geschiedenis.bewerkt'))).not.toContain('Alleen Kijker')
+    // Ook niet via het bewaarde bestand (de PDF kan uit een geopend bestand komen).
+    expect(store.current.fileText()).not.toContain('Alleen Kijker')
+
+    // Ter controle: een echte bewerking maakt de gebruiker wel auteur.
+    act(() => store.current.update((d) => { d.aspects[0].title = 'Ander domein' }))
+    expect(editAuthors(store.current.fileHistory, t('geschiedenis.bewerkt'))).toContain('Alleen Kijker')
+  })
+
+  it('een weergavewissel tussen twee bewerkingen verlengt de regel "Plan bewerkt" niet en maakt er geen nieuwe', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.setAuthor('An'))
+    act(() => store.current.update((d) => { d.aspects[0].title = 'Eerste' }))
+    const afterEdit = store.current.fileHistory
+    await flush(60_000)
+    act(() => store.current.setView('kaarten'))
+    expect(store.current.fileHistory).toEqual(afterEdit)
+    // De wissel blijft wel één eigen undo-stap: undo neemt alleen de weergave terug.
+    act(() => store.current.undo())
+    expect(store.current.plan).not.toHaveProperty('view')
+    expect(store.current.plan.aspects[0].title).toBe('Eerste')
+  })
+
+  it('setView met de huidige waarde maakt geen stap en geen autosave', async () => {
+    const conn = createMemoryConnector({ data: newData() })
+    const { store } = await mountWithPlan(conn)
+    act(() => store.current.setView('kaarten'))
+    await flush()
+    const plan = store.current.plan
+    const meta = store.current.documentMeta
+    const save = vi.spyOn(conn, 'saveAtomic')
+    const saveOne = vi.spyOn(conn, 'save')
+    act(() => store.current.setView('kaarten'))
+    await flush()
+    expect(store.current.plan).toBe(plan)
+    expect(store.current.documentMeta).toBe(meta)
+    expect(save).not.toHaveBeenCalled()
+    expect(saveOne).not.toHaveBeenCalled()
+    // Eén undo brengt "geen weergave" terug: er zat geen lege stap tussen.
+    act(() => store.current.undo())
+    expect(store.current.plan).not.toHaveProperty('view')
+  })
+
+  it('terug naar Mindmap zet de waarde expliciet; undo zet de vorige keuze terug', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.setView('boom'))
+    act(() => store.current.setView('mindmap'))
+    expect(store.current.plan.view).toBe('mindmap')
+    act(() => store.current.undo())
+    expect(store.current.plan.view).toBe('boom')
+  })
+
+  it('een sleutel buiten de allowlist verandert niets', async () => {
+    const { store } = await mountWithPlan()
+    const plan = store.current.plan
+    for (const v of ['tijdlijn', '__proto__', '', null, 42]) act(() => store.current.setView(v as never))
+    expect(store.current.plan).toBe(plan)
+  })
+
+  it('in alleen-lezen (nieuwere versie) verandert er niets aan het eigen plan', async () => {
+    const { store } = await mountWithPlan()
+    const own = store.current.documentPlan
+    act(() => store.current.openReadOnly(openText(fixture('toekomst/schema-99.binnenzak').text).plan))
+    act(() => store.current.setView('tabel'))
+    expect(store.current.documentPlan).toBe(own)
+    expect(store.current.plan).not.toHaveProperty('view')
+    act(() => store.current.closeReadOnly())
+    expect(store.current.plan).not.toHaveProperty('view')
+  })
+
+  it('met een licentie in alleen-lezen verandert er niets', async () => {
+    const { store } = await mountWithPlan(undefined, true)
+    expect(store.current.licenseReadOnly).toBe(true)
+    const own = store.current.documentPlan
+    act(() => store.current.setView('tabel'))
+    expect(store.current.documentPlan).toBe(own)
+  })
+
+  it('tijdens het laden verandert er niets', async () => {
+    let release: () => void = () => {}
+    const conn = createMemoryConnector({ data: newData() })
+    const gate = new Promise<void>((r) => { release = r })
+    const getMeta = conn.getMeta.bind(conn)
+    vi.spyOn(conn, 'getMeta').mockImplementation(async (k) => { await gate; return getMeta(k) })
+    const ref: { current?: Store } = {}
+    root = createRoot(document.createElement('div'))
+    await act(async () => root!.render(<Probe conn={conn} onStore={(s) => { ref.current = s }} />))
+    expect(ref.current!.status).toBe('loading')
+    const plan = ref.current!.plan
+    act(() => ref.current!.setView('tabel'))
+    expect(ref.current!.plan).toBe(plan)
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0) })
+    await act(async () => {})
+    expect(ref.current!.plan).not.toHaveProperty('view')
+  })
+
+  it('overleeft een herlading: autosave, de store opnieuw aanmaken, en de weergave is dezelfde', async () => {
+    const conn = createMemoryConnector({ data: newData() })
+    const { store } = await mountWithPlan(conn)
+    const historyBefore = store.current.fileHistory
+    act(() => store.current.setView('levenswiel'))
+    await flush()
+    const second = await mount(conn)
+    expect(second.store.current.plan.view).toBe('levenswiel')
+    // Bewaard zonder geschiedenisregel (weergaven.md §10, B-57).
+    expect(second.store.current.fileHistory).toEqual(historyBefore)
+    expect(openText(second.store.current.fileText()).plan.view).toBe('levenswiel')
+  })
+
+  it('T7: geen nieuwe sleutel per toestel: localStorage en IndexedDB-namen zijn exact die van vóór #158', async () => {
+    expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since', 'binnenzak_license_token'])
+    expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels', 'binnenzak-recent'])
+    const { store } = await mountWithPlan()
+    const before = Object.keys(localStorage).sort()
+    act(() => store.current.setView('tabel'))
+    await flush()
+    expect(Object.keys(localStorage).sort()).toEqual(before)
+    expect(JSON.stringify({ ...localStorage })).not.toMatch(/tabel|view|weergave/)
   })
 })

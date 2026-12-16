@@ -41,6 +41,8 @@ import {
 import { OLD_KEY_REASON } from './format/storageMigration'
 import { PlanContext, type PlanContextValue } from './components/PlanContext'
 import { PlanPreview, type PlanPreviewHandle } from './components/PlanPreview'
+import { ViewSwitcher } from './components/ViewSwitcher'
+import { VIEWS, resolveView, type ViewKey } from './views/registry'
 import { OverviewView, StepView, Stepper } from './components/Views'
 import { Menu } from './components/Menu'
 import { CommentsPanel } from './components/CommentsPanel'
@@ -365,6 +367,27 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   }, [])
   const previewRef = useRef<PlanPreviewHandle>(null)
   const [printSrc, setPrintSrc] = useState<string | null>(null)
+
+  /*
+   * De weergave (#158, B-56, spec weergaven.md §10). De keuze staat in het plan (`plan.view`) en
+   * wisselen gaat via store.setView: één undo-stap, bewaard zoals elke wijziging, maar zonder
+   * geschiedenisregel (geen auteurschap in de dossier-PDF, B-57), en nooit in een eigen sleutel
+   * op het toestel (ADR-0001, ADR-0007).
+   * Waar bewerken geblokkeerd is (alleen-lezen door een nieuwere versie of door de licentie, B-15,
+   * of tijdens het laden), werkt de keuze alleen op het scherm: `viewOverride` leeft in het geheugen
+   * van dit tabblad en komt nooit in opslag. Waarom ze wegvalt bij een ander document of zodra
+   * bewerken weer kan: een keuze voor het ene plan mag nooit een ander plan kleuren, en een
+   * bewerkbaar plan toont zijn eigen keuze.
+   */
+  const viewBlocked = readOnly || licenseReadOnly || loading
+  const viewScope = `${plan.id}|${viewBlocked}`
+  const [viewOverride, setViewOverride] = useState<{ scope: string; key: ViewKey } | null>(null)
+  const shownView = resolveView(viewBlocked && viewOverride?.scope === viewScope ? viewOverride.key : plan.view, VIEWS)
+  const ShownView = shownView === 'mindmap' ? undefined : VIEWS.find((v) => v.key === shownView)?.Component
+  const chooseView = (key: ViewKey) => {
+    if (viewBlocked) setViewOverride({ scope: viewScope, key })
+    else store.setView(key)
+  }
 
   const setPage = (size: PageSize, o: PageOrientation) => {
     setPageSize(size)
@@ -1200,6 +1223,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
           </section>
 
           <section className="preview-pane" aria-label={t('app.afdrukvoorbeeld')}>
+            {/* Boven de paginakeuze (spec §7). Het papierformaat volgt een wissel niet (WCAG 3.2.2). */}
+            <ViewSwitcher views={VIEWS} value={shownView} onChange={chooseView} />
             <div className="preview-bar">
               <span className="preview-label">{t('app.afdruk')}</span>
               <label className="select">
@@ -1222,19 +1247,25 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                 {bigPreview ? <FiMinimize2 aria-hidden /> : <FiMaximize2 aria-hidden />}
               </Button>
             </div>
-            <PlanPreview
-              ref={previewRef}
-              plan={plan}
-              pageSize={pageSize}
-              orientation={orientation}
-              onSelect={selectFromPreview}
-              activeId={mode === 'steps' && activeStep?.kind === 'domain' ? activeStep.id : null}
-              readOnly={readOnly || licenseReadOnly || loading}
-              onMove={store.setPosition}
-              onArrange={store.clearAllPositions}
-              onEdit={update}
-            />
-            <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
+            {ShownView ? (
+              <ShownView plan={plan} pageSize={pageSize} orientation={orientation} />
+            ) : (
+              <>
+                <PlanPreview
+                  ref={previewRef}
+                  plan={plan}
+                  pageSize={pageSize}
+                  orientation={orientation}
+                  onSelect={selectFromPreview}
+                  activeId={mode === 'steps' && activeStep?.kind === 'domain' ? activeStep.id : null}
+                  readOnly={readOnly || licenseReadOnly || loading}
+                  onMove={store.setPosition}
+                  onArrange={store.clearAllPositions}
+                  onEdit={update}
+                />
+                <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
+              </>
+            )}
           </section>
           {/* In de flow van de werkruimte, naast het plan: nooit een laag erover (WCAG 2.4.11, 1.4.10). */}
           {commentsOpen && !loading && (

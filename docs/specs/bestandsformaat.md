@@ -24,7 +24,7 @@ Een `.binnenzak`-bestand is **één JSON-document in UTF-8** (zonder ZIP, B-19),
 {
   "formatVersion": 1,
   "app": "gezinsplan",
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "kind": "document",
   "id": "3f0c6a8e-6d1b-4b7e-9a51-2b9a0f4c1d22",
   "createdAt": "2026-12-14T10:00:00.000Z",
@@ -89,9 +89,9 @@ Een bestand met `kind: "template"` wordt niet als zichzelf bewerkt. Bij openen m
 
 ## 3. De payload van Gezinsplan
 
-### 3.1 `schemaVersion` 3 (huidig)
+### 3.1 `schemaVersion` 4 (huidig)
 
-Sinds [#130](https://github.com/TimVanOnckelen/binnenzak/issues/130). Het enige verschil met versie 2: `x` en `y` zijn de **positie van de kaart** op het werkvlak. Het positiemodel (oorsprong, eenheid, normalisatie, samenvoegen) staat in [`mindmap-bewerken.md`](mindmap-bewerken.md) §2 tot §5.
+Sinds [#158](https://github.com/TimVanOnckelen/binnenzak/issues/158) (B-56). Het enige verschil met versie 3: het optionele veld **`view`**, de gekozen weergave van het plan ([`weergaven.md`](weergaven.md) §7 en §10). Sinds versie 3 ([#130](https://github.com/TimVanOnckelen/binnenzak/issues/130)) zijn `x` en `y` de **positie van de kaart** op het werkvlak. Het positiemodel (oorsprong, eenheid, normalisatie, samenvoegen) staat in [`mindmap-bewerken.md`](mindmap-bewerken.md) §2 tot §5.
 
 ```jsonc
 {
@@ -106,7 +106,8 @@ Sinds [#130](https://github.com/TimVanOnckelen/binnenzak/issues/130). Het enige 
       ],
       "subAspects": [ /* zelfde vorm als een aspect */ ]
     }
-  ]
+  ],
+  "view": "tabel"
 }
 ```
 
@@ -127,10 +128,15 @@ Sinds [#130](https://github.com/TimVanOnckelen/binnenzak/issues/130). Het enige 
 | `detail.content` | string (HTML) | ja | Subset van de sanitizer (`src/sanitize.ts`). Afbeeldingen alleen als data-URL. |
 | `detail.startNewRow` | boolean | nee | Standaard `true`. |
 | `detail.sections[]` | array | nee | `{ id: UUID, title: string, content: HTML }` |
+| `view` | string | nee | De gekozen weergave: exact één van `mindmap`, `boom`, `tabel`, `kaarten`, `levenswiel` (`enum`). Ontbreekt het, dan geldt `mindmap`. De app schrijft het veld pas als iemand een weergave kiest. Een lezer laat elke andere waarde (onbekend, `null`, een getal, hoofdletters) weg vóór de schemacontrole, zonder log of melding: het bestand opent wel en toont de mindmap. Een waarde die de app kent maar nog niet kan tonen, toont de mindmap en blijft in het bestand. **Samenvoegen** (ADR-0006, #23): `view` is een scalair, de recentste keuze wint, nooit een conflictvraag. In een versleuteld bestand zit het veld in de ciphertext, zoals de hele payload. |
 
 Ten opzichte van het oude `FamilyPlan` staan `id`, `createdAt` en `updatedAt` **niet** in de payload: die horen in de envelop. Elke `id` is een UUID en uniek in het bestand (ADR-0003 punt 3).
 
 Het JSON Schema kan niet controleren of HTML veilig is. **Een geldig bestand is niet per se een veilig bestand** (§6).
+
+### 3.1.1 `schemaVersion` 3 (vorige versie)
+
+Zoals versie 4, zonder het veld `view`. Een v3-bestand opent zonder verlies: migratie 3 → 4 is de identiteit (§4). Het schema van versie 3 blijft ongewijzigd.
 
 ### 3.2 `schemaVersion` 2 (oud)
 
@@ -163,6 +169,11 @@ Er bestaan geen `.binnenzak`-bestanden met versie 1 in het wild. Versie 1 bestaa
   2. Laat al het andere ongewijzigd: `width`, `height`, onbekende velden, de volgorde van velden en arrays. Geen nieuwe id's.
   3. Een v1-bestand of een import loopt via `1 → 2 → 3` en verliest zo ook zijn oude `x`/`y`.
   4. Gevolg: een bestaand `.binnenzak`-bestand opent eenmalig als gemigreerd en wordt niet gekoppeld om te overschrijven (`mindmap-bewerken.md` §3.4).
+- **Migratie 3 → 4 (Gezinsplan, #158, B-56):**
+  1. De identiteit: de payload blijft exact gelijk, alleen `schemaVersion` wordt 4. Geen v3-schrijver zette `view`; ontbreekt het, dan geldt de mindmap.
+  2. Een payload die geen object is, geeft `ongeldig`, zoals bij de vorige stappen.
+  3. Waarom een nieuwe versie voor een optioneel veld: `view` heeft een vaste lijst waarden. Een oudere app opent een v4-plan alleen-lezen in plaats van een keuze stil te negeren, en een volgende weergave krijgt zo ook een nieuwe versie.
+  4. Gevolg, zoals bij 2 → 3: een v3-bestand opent eenmalig als gemigreerd en wordt niet gekoppeld om te overschrijven, zodat een app die alleen versie 3 kent het bestand blijft kunnen wijzigen tot iemand het bewust als v4 bewaart.
 - **Hogere `schemaVersion` dan de app kent:** de app opent het bestand **alleen-lezen**, zonder te migreren, met een melding. Ze schrijft het niet terug, ook niet via autosave.
 - **Hogere `formatVersion` dan de lezer kent:** de lezer weigert het bestand met een duidelijke melding (§7). De envelop zelf is dan onbekend, dus alleen-lezen openen kan niet veilig.
 - Elke `schemaVersion` krijgt fixtures en tests, voor altijd (ADR-0003, Gevolgen).
@@ -243,7 +254,8 @@ Een lezer geeft een fout met een **code**. De melding in de UI komt uit een vast
 | `packages/core/schema/envelope.v1.schema.json` | Envelop, `formatVersion` 1 (§2). `if encryption != null then payload: string else payload: object`. |
 | `packages/core/schema/gezinsplan/payload.v1.schema.json` | Gezinsplan versie 1, soepel (§3.3). |
 | `packages/core/schema/gezinsplan/payload.v2.schema.json` | Gezinsplan versie 2 (§3.2). Ongewijzigd. |
-| `packages/core/schema/gezinsplan/payload.v3.schema.json` | Gezinsplan versie 3 (§3.1): als versie 2, met `x`/`y` als `integer` van -5000 tot 5000 en `dependentRequired` voor het paar. |
+| `packages/core/schema/gezinsplan/payload.v3.schema.json` | Gezinsplan versie 3 (§3.1.1): als versie 2, met `x`/`y` als `integer` van -5000 tot 5000 en `dependentRequired` voor het paar. Ongewijzigd. |
+| `packages/core/schema/gezinsplan/payload.v4.schema.json` | Gezinsplan versie 4 (§3.1): als versie 3, met het optionele `view` als `string` met `enum`. |
 
 Dialect JSON Schema 2020-12. Elk schema vermeldt in `$comment` de licentie `CC-BY-4.0` (SPDX-ID, zonder URL).
 
@@ -253,32 +265,33 @@ In `packages/core/fixtures/`, met **fictieve** gegevens (zoals het voorbeeldplan
 
 | Map | Inhoud | Verwachting |
 |---|---|---|
-| `geldig/` | v3-plan met posities (onderdeel, subonderdeel, op de grens, en een onderdeel zonder positie); v3 zonder posities; v3 met onbekende velden en een positie; v2-plan; v2 met afbeelding; leeg plan; sjabloon; onbekende velden op elk niveau; `history` met precies 200 regels; versleutelde envelop (payload string, met nep-ciphertext); bestand van een andere app | Schema van de eigen versie: geldig. v3: round-trip byte-gelijk. v2: `migrate()` → geldig v3 |
-| `oud/` | Envelop v1 met stringdetails, `member-1`/`detail-1`, dubbele ID's, ongeldige kleur; v2 met oude `x`/`y` (decimalen), `width`, `height` en onbekende velden | Schema van de eigen versie geldig; `migrate()` → geldig v3 zonder `x`/`y` |
-| `import/` | `autosave.json` (oud `localStorage`), `plan.gpl`, `plan.dsl.txt` | Import → geldig v3 |
+| `geldig/` | v4-plan met posities en `view: "tabel"`; v4 zonder weergave; v4 met onbekende velden en `view: "kaarten"`; v3-plan met posities (onderdeel, subonderdeel, op de grens, en een onderdeel zonder positie); v3 zonder posities; v3 met onbekende velden en een positie; v2-plan; v2 met afbeelding; leeg plan; sjabloon; onbekende velden op elk niveau; `history` met precies 200 regels; versleutelde envelop (payload string, met nep-ciphertext); bestand van een andere app | Schema van de eigen versie: geldig. v4: round-trip byte-gelijk. v3: bewaren verschilt alleen in `schemaVersion`. v2: `migrate()` → geldig v4 |
+| `oud/` | Envelop v1 met stringdetails, `member-1`/`detail-1`, dubbele ID's, ongeldige kleur; v2 met oude `x`/`y` (decimalen), `width`, `height` en onbekende velden | Schema van de eigen versie geldig; `migrate()` → geldig v4 zonder `x`/`y` en zonder `view` |
+| `import/` | `autosave.json` (oud `localStorage`), `plan.gpl`, `plan.dsl.txt` | Import → geldig v4 |
 | `toekomst/` | `schemaVersion` 99; `formatVersion` 2 | Alleen-lezen; `nieuwere-envelop` |
-| `ongeldig/` | ontbrekende `id`; `id` geen UUID; foute datum; `kind` onbekend; `history` met 201 regels (schema faalt, lezer opent wel); `encryption` gezet met object-payload; externe URL in `photo`; `__proto__`-sleutels; v3-posities buiten de grenzen, als string, half, `null` en met decimalen (schema faalt, lezer opent wel na normalisatie) | Schema: ongeldig |
+| `ongeldig/` | ontbrekende `id`; `id` geen UUID; foute datum; `kind` onbekend; `history` met 201 regels (schema faalt, lezer opent wel); `encryption` gezet met object-payload; externe URL in `photo`; `__proto__`-sleutels; v3-posities buiten de grenzen, als string, half, `null` en met decimalen (schema faalt, lezer opent wel na normalisatie); v4 met `view` onbekend (`"tijdlijn"`), `null` of een getal (schema faalt, lezer opent wel zonder `view`, dus met de mindmap) | Schema: ongeldig |
 
-De bestaande v2-fixtures blijven ongewijzigd: ze zijn vanaf versie 3 ook migratiefixtures.
+De bestaande v2- en v3-fixtures blijven ongewijzigd: ze zijn vanaf versie 3 en 4 ook migratiefixtures.
 
 ## 11. Testgevallen
 
 1. Elke fixture in `geldig/` en `oud/` valideert tegen de envelop en tegen het payloadschema van haar `app`/`schemaVersion` (Ajv, alleen in tests). Elke fixture in `ongeldig/` faalt.
 2. De runtime-validatie in `@binnenzak/core` geeft voor elke fixture hetzelfde oordeel als Ajv.
-3. `migrate(n, payload)` op elke fixture in `oud/` geeft een payload die tegen v3 valideert, met alleen unieke UUID's en zonder oude `x`/`y`.
-4. `migrate()` is idempotent op een payload van de huidige versie en verandert die niet. Migratie 2 → 3 is puur, maakt geen id's en behoudt `width`, `height`, onbekende velden en de volgorde.
-5. Lezen en schrijven zonder wijziging geeft dezelfde tekst terug (round-trip) voor een v3-bestand. Een v2-bestand geeft de gemigreerde envelop: alleen `schemaVersion` en de oude `x`/`y` verschillen.
+3. `migrate(n, payload)` op elke fixture in `oud/` geeft een payload die tegen v4 valideert, met alleen unieke UUID's en zonder oude `x`/`y`.
+4. `migrate()` is idempotent op een payload van de huidige versie en verandert die niet. Migratie 2 → 3 is puur, maakt geen id's en behoudt `width`, `height`, onbekende velden en de volgorde. Migratie 3 → 4 geeft op elke v3-fixture een diep gelijke payload.
+5. Lezen en schrijven zonder wijziging geeft dezelfde tekst terug (round-trip) voor een v4-bestand, met en zonder `view`. Een v3-bestand geeft dezelfde tekst met `schemaVersion` 4. Een v2-bestand geeft de gemigreerde envelop: alleen `schemaVersion` en de oude `x`/`y` verschillen.
 6. Onbekende velden op envelop, payload, aspect, detail, sectie en persoon blijven behouden na lezen, wijzigen en schrijven.
 7. `schemaVersion` 99 geeft `readOnly: true`, een ongewijzigde payload, en de store schrijft niets naar `localStorage`.
 8. `formatVersion` 2, `andere-app`, `versleuteld`, `geen-json` en `te-groot` geven de juiste foutcode, en de foutmelding en de log bevatten geen enkele waarde uit het bestand (test met een unieke markeertekst in elk veld).
 9. `history` met 205 regels wordt bij bewaren 200 regels, met één samenvattingsregel zonder inhoud.
 10. Een sjabloon openen geeft een nieuw document met een nieuwe `id` en lege `history`, `comments` en `lock`.
 11. `localStorage`-migratie: (a) alleen de oude sleutel → nieuwe sleutel geschreven, oude weg; (b) beide sleutels → nieuwe gebruikt, niets gewijzigd; (c) schrijven faalt (`QuotaExceededError`) → oude sleutel terug, plan in het geheugen; (d) oude inhoud onleesbaar → blijft staan, leeg plan; (e) tweede start doet niets.
-12. `.gpl` en DSL importeren via de fixtures in `import/` geeft een geldige v3-envelop.
+12. `.gpl` en DSL importeren via de fixtures in `import/` geeft een geldige v4-envelop.
 13. Een payload met een externe afbeelding of een `javascript:`-link wordt bij lezen én schrijven gesaniteerd: het geschreven bestand bevat geen `http(s)://` in een `src`.
 14. `__proto__` in de payload verandert `Object.prototype` niet.
 15. De schrijver schrijft geldige JSON zonder BOM, met `\n` op het einde, en het MIME-type `application/vnd.binnenzak+json`.
 16. Posities (versie 3): de testgevallen van [`mindmap-bewerken.md`](mindmap-bewerken.md) §15.1 (normalisatie per geval, opslaan en heropenen, versleuteling, store-acties en gedeeld toestel).
+17. Weergave (versie 4, #158): elke `ongeldig/weergave-*` faalt in Ajv, opent zonder `view` en zonder log, en wordt bewaard zonder `view`; een v5-plan met een onbekende `view` opent alleen-lezen met een onaangeroerde payload; in een versleuteld bestand staan `view` en de waarde niet leesbaar naast de ciphertext; Ajv en de runtime-validatie zijn het eens over gemuteerde waarden (`null`, getal, lijst, object, hoofdletters, `__proto__`, een lange string).
 
 ## 12. Bewust niet in deze spec
 

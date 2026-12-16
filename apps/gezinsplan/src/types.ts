@@ -1,3 +1,5 @@
+import type { ViewKey } from './views/registry';
+
 export interface FamilyMember {
   id: string;
   name: string;
@@ -37,6 +39,9 @@ export interface FamilyPlan {
   id: string;
   familyMember: FamilyMember;
   aspects: LifeAspect[];
+  // De gekozen weergave (#158, B-56): ontbreekt ze, dan geldt de mindmap. Alleen een sleutel uit de
+  // allowlist in views/registry.ts; de lezer en normalizePlanReport laten elke andere waarde weg.
+  view?: ViewKey;
   createdAt: Date;
   updatedAt: Date;
 }

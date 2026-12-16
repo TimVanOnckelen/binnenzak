@@ -49,6 +49,7 @@ export const schemas = {
   gezinsplanV1: schema('gezinsplan/payload.v1.schema.json'),
   gezinsplanV2: schema('gezinsplan/payload.v2.schema.json'),
   gezinsplanV3: schema('gezinsplan/payload.v3.schema.json'),
+  gezinsplanV4: schema('gezinsplan/payload.v4.schema.json'),
 }
 
 // strict: een tikfout in een schema (onbekend sleutelwoord) moet de test laten falen.
@@ -59,6 +60,7 @@ export const ajvValidate = {
   gezinsplanV1: ajv.compile(schemas.gezinsplanV1),
   gezinsplanV2: ajv.compile(schemas.gezinsplanV2),
   gezinsplanV3: ajv.compile(schemas.gezinsplanV3),
+  gezinsplanV4: ajv.compile(schemas.gezinsplanV4),
 }
 
 /** Ajv-oordeel over de payload van een envelop, of null als er geen schema voor is. */
@@ -69,5 +71,6 @@ export function ajvPayloadValid(env: unknown): boolean | null {
   if (e.schemaVersion === 1) return ajvValidate.gezinsplanV1(e.payload)
   if (e.schemaVersion === 2) return ajvValidate.gezinsplanV2(e.payload)
   if (e.schemaVersion === 3) return ajvValidate.gezinsplanV3(e.payload)
+  if (e.schemaVersion === 4) return ajvValidate.gezinsplanV4(e.payload)
   return null
 }

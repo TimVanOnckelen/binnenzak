@@ -44,7 +44,7 @@ test('bewaren als .binnenzak en opnieuw openen geeft hetzelfde plan', async ({ p
   const tekst = readFileSync(await bestand.path(), 'utf8')
   expect(tekst.charCodeAt(0)).not.toBe(0xfeff)
   expect(tekst.endsWith('}\n')).toBe(true)
-  expect(JSON.parse(tekst)).toMatchObject({ formatVersion: 1, app: 'gezinsplan', schemaVersion: 3, kind: 'document' })
+  expect(JSON.parse(tekst)).toMatchObject({ formatVersion: 1, app: 'gezinsplan', schemaVersion: 4, kind: 'document' })
 
   await page.getByRole('button', { name: 'Bestand' }).click()
   await page.getByRole('menuitem', { name: 'Nieuw plan' }).click()

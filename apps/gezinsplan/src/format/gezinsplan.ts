@@ -2,8 +2,8 @@
  * Gezinsplan in het `.binnenzak`-formaat (ADR-0003, spec docs/specs/bestandsformaat.md §3 t.e.m. §7).
  *
  * Eén pad voor elk bestand en elke oude bron (spec §5):
- *   bron -> envelop -> migrate() -> foto controleren -> posities normaliseren -> schema v3
- *        -> normalizePlanReport (sanitizer)
+ *   bron -> envelop -> migrate() -> foto controleren -> posities en weergave normaliseren
+ *        -> schema v4 -> normalizePlanReport (sanitizer)
  * Ook een geldig bestand met de huidige versie gaat door de sanitizer: het schema is een
  * structuurcontrole, geen beveiliging (spec §8.1).
  *
@@ -46,6 +46,7 @@ import { COLORS } from '../constants'
 import { decodeGpl, normalizePlanReport } from '../model'
 import { dslToPlan } from '../types/planDSL'
 import { POSITION_MAX, POSITION_MIN, normalizePayloadPositions } from '../positions'
+import { isViewKey } from '../views/registry'
 import type { FamilyPlan } from '../types'
 
 export const APP_ID = 'gezinsplan'
@@ -55,9 +56,16 @@ export const APP_ID = 'gezinsplan'
  * app schreef al `x`/`y` in een ander assenstelsel, en die waarden zitten nog in v2-bestanden.
  * Een nieuwe betekenis voor een bestaand veld vraagt een migratie (ADR-0003 punt 4).
  */
-export const CURRENT_SCHEMA_VERSION = 3
+/*
+ * Versie 4 sinds #158 (B-56, spec weergaven.md §10): het optionele veld `view`, de gekozen
+ * weergave. Waarom een nieuwe versie voor een optioneel veld: de waarde komt uit een vaste lijst
+ * (`enum`). Een v3-app zou het veld als onbekend bewaren, maar een v4-plan met een weergave die de
+ * v3-app niet kent, hoort alleen-lezen te openen in plaats van de keuze stil te negeren; en een
+ * volgende weergave krijgt zo ook een nieuwe versie (ADR-0003 punt 4).
+ */
+export const CURRENT_SCHEMA_VERSION = 4
 
-/* ---------- schema v2 en v3, handgeschreven spiegels van payload.v2/v3.schema.json ---------- */
+/* ---------- schema v2, v3 en v4, handgeschreven spiegels van payload.v2/v3/v4.schema.json ---------- */
 
 const COLOR = /^#[0-9a-fA-F]{6}$/
 /** Zelfde patroon als in het schema (hoofdlettergevoelig, zoals JSON Schema). */
@@ -110,9 +118,12 @@ const isPerson = (v: unknown) =>
 export const isValidPayloadV2 = (p: unknown): boolean =>
   isObject(p) && req(p, ['familyMember', 'aspects']) && isPerson(p.familyMember) && arrayOf(isAspectV2)(p.aspects)
 
-/** Valideert een payload zoals payload.v3.schema.json (de huidige versie). */
+/** Valideert een payload zoals payload.v3.schema.json. */
 export const isValidPayloadV3 = (p: unknown): boolean =>
   isObject(p) && req(p, ['familyMember', 'aspects']) && isPerson(p.familyMember) && arrayOf(isAspectV3)(p.aspects)
+
+/** Valideert een payload zoals payload.v4.schema.json (de huidige versie): v3 plus `view` uit de allowlist. */
+export const isValidPayloadV4 = (p: unknown): boolean => isValidPayloadV3(p) && opt(p as JsonObject, 'view', isViewKey)
 
 /* ---------- migratie 1 -> 2 (spec §4) ---------- */
 
@@ -203,9 +214,23 @@ function migrate2to3(input: unknown): unknown {
   return { ...input, aspects: input.aspects.map(withoutOldPosition) }
 }
 
+/* ---------- migratie 3 -> 4 (spec weergaven.md §10, B-56) ---------- */
+
+/**
+ * Migratie 3 -> 4 is de identiteit: versie 4 voegt alleen het optionele veld `view` toe, en geen
+ * v3-schrijver zette dat veld. Ontbreekt het, dan geldt de mindmap. Waarom toch een stap: de
+ * runner eist een stap per versie, zodat een vergeten stap nooit stil overgeslagen wordt.
+ * Een niet-object weigeren we hier al, zoals de vorige stappen.
+ */
+function migrate3to4(input: unknown): unknown {
+  if (!isObject(input)) throw new FormatError('ongeldig')
+  return input
+}
+
 const STEPS: ReadonlyMap<number, MigrationStep> = new Map([
   [1, migrate1to2],
   [2, migrate2to3],
+  [3, migrate3to4],
 ])
 
 /**
@@ -235,7 +260,7 @@ export const newDocumentMeta = (): DocumentMeta => ({
   payloadReserved: [],
 })
 
-const PAYLOAD_KEYS = ['familyMember', 'aspects']
+const PAYLOAD_KEYS = ['familyMember', 'aspects', 'view']
 const PERSON_KEYS = ['id', 'name', 'photo']
 const ASPECT_KEYS = ['id', 'title', 'color', 'x', 'y', 'width', 'height', 'details', 'subAspects']
 const DETAIL_KEYS = ['id', 'content', 'startNewRow', 'sections']
@@ -308,7 +333,7 @@ export function serializePlan(plan: FamilyPlan, meta: DocumentMeta, opts: Serial
   const full = planToEnvelope(clean, meta)
   const env = opts.withoutCollaboration ? withoutCollaboration(full) : full
   // Liever een melding dan een bestand dat we zelf niet meer openen.
-  if (!isValidPayloadV3(env.payload)) throw new FormatError('ongeldig')
+  if (!isValidPayloadV4(env.payload)) throw new FormatError('ongeldig')
   // Nooit opmerkingen of namen leesbaar naast een versleutelde payload (spec §8 punt 7).
   assertNoPlaintextCollaboration(env)
   return writeEnvelope(env)
@@ -399,7 +424,18 @@ function dropUnsafePhoto(payload: JsonObject): { payload: JsonObject; removed: n
   return { payload: { ...payload, familyMember: omitKeys(fm, ['photo']) }, removed: fm.photo ? 1 : 0 }
 }
 
-/** Gevalideerde envelop (payload v3 of hoger) naar plan, via de sanitizer. */
+/**
+ * Een `view` buiten de allowlist weglaten vóór de schemacontrole (spec weergaven.md §10). Waarom
+ * niet weigeren: zoals bij een rare positie kost het alleen die waarde, niet het bestand; het plan
+ * toont dan de mindmap. Waarom zonder log of melding: de waarde komt uit het bestand en is dus
+ * onbetrouwbaar, en een melding zou niets helpen (ADR-0001). Zonder `view` of met een geldige
+ * waarde blijft het dezelfde referentie.
+ */
+export function normalizePayloadView(payload: JsonObject): JsonObject {
+  return hasOwn(payload, 'view') && !isViewKey(payload.view) ? omitKeys(payload, ['view']) : payload
+}
+
+/** Gevalideerde envelop (payload v4 of hoger) naar plan, via de sanitizer. */
 function envelopeToPlan(env: Envelope, payload: JsonObject, removedBefore: number): Pick<OpenedPlan, 'plan' | 'meta' | 'removedImages'> {
   const payloadReserved = Object.entries(payload).filter(([k]) => (ENVELOPE_FIELDS as readonly string[]).includes(k))
   const raw = { ...omitKeys(payload, ENVELOPE_FIELDS), id: env.id, createdAt: env.createdAt, updatedAt: env.updatedAt }
@@ -425,7 +461,9 @@ export function openEnvelopeValue(value: unknown, opts: ReadOptions = {}): Opene
     const copy = structuredClone(env.payload) as JsonObject
     const { payload, removed } = dropUnsafePhoto(copy)
     // Ook hier normaliseren (op de kopie): een positie belandt als `left`/`top` in het scherm.
-    return { ...envelopeToPlan(env, normalizePayloadPositions(payload), removed), readOnly: true, fromTemplate: isTemplate, migratedFrom: null }
+    // En de weergave: een onbekende waarde (bv. een weergave van een latere versie) toont de mindmap.
+    const shown = normalizePayloadView(normalizePayloadPositions(payload))
+    return { ...envelopeToPlan(env, shown, removed), readOnly: true, fromTemplate: isTemplate, migratedFrom: null }
   }
 
   const from = env.schemaVersion
@@ -434,8 +472,9 @@ export function openEnvelopeValue(value: unknown, opts: ReadOptions = {}): Opene
   const { payload: withSafePhoto, removed } = dropUnsafePhoto(migrated)
   // Vóór het schema, zoals de foto: een rare positie kost alleen die positie, niet het bestand
   // (spec mindmap-bewerken.md §2.3). Een plan zonder posities blijft dezelfde referentie.
-  const payload = normalizePayloadPositions(withSafePhoto)
-  if (!isValidPayloadV3(payload)) throw new FormatError('ongeldig')
+  // Ook de weergave (spec weergaven.md §10): een onbekende waarde kost alleen die waarde.
+  const payload = normalizePayloadView(normalizePayloadPositions(withSafePhoto))
+  if (!isValidPayloadV4(payload)) throw new FormatError('ongeldig')
   const migratedEnv = { ...env, schemaVersion: CURRENT_SCHEMA_VERSION, payload }
   return {
     ...envelopeToPlan(migratedEnv, payload, removed),

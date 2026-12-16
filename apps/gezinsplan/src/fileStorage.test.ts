@@ -25,10 +25,11 @@ describe('bestanden openen en bewaren (#11)', () => {
   })
 
   it('alleen een .binnenzak-document van deze versie wordt aan zijn bestand gekoppeld', () => {
-    const doc = fixture('geldig/plan-v3.binnenzak').text
+    const doc = fixture('geldig/plan-v4.binnenzak').text
     expect(canLinkOpenedFile(doc, openText(doc))).toBe(true)
-    // Een v2-bestand migreert naar 3 (#130) en wordt dus eenmalig niet gekoppeld (mindmap-bewerken.md §3.4).
-    for (const name of ['geldig/plan-v2.binnenzak', 'geldig/sjabloon.binnenzak', 'toekomst/schema-99.binnenzak', 'import/plan.gpl']) {
+    // Een v2- of v3-bestand migreert naar 4 (#130, #158) en wordt dus eenmalig niet gekoppeld
+    // (mindmap-bewerken.md §3.4): terugschrijven zou het voor een oudere app alleen-lezen maken.
+    for (const name of ['geldig/plan-v2.binnenzak', 'geldig/plan-v3.binnenzak', 'geldig/sjabloon.binnenzak', 'toekomst/schema-99.binnenzak', 'import/plan.gpl']) {
       const text = fixture(name).text
       expect(canLinkOpenedFile(text, openText(text)), name).toBe(false)
     }

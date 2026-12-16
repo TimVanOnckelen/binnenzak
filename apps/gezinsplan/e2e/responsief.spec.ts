@@ -55,6 +55,24 @@ test.describe('Android-smartphone, 360 px', () => {
     expect(await tePetiteDoelen(page)).toEqual([])
   })
 
+  test('de weergavegroep (#158) slaat om zonder paginabrede scroll, met tikdoelen van minstens 44 x 44 px', async ({ page }) => {
+    await laadVoorbeeld(page)
+    const groep = page.getByRole('group', { name: 'Toon het plan als' })
+    // Met alleen de mindmap in het register is de groep verborgen (spec weergaven.md §7); ze verschijnt vanaf #159.
+    test.skip((await groep.count()) === 0, 'De weergavegroep is pas zichtbaar vanaf #159 (tweede weergave in het register).')
+    await expect(groep).toBeVisible()
+    for (const knop of await groep.getByRole('button').all()) {
+      const r = (await knop.boundingBox())!
+      expect(r.width).toBeGreaterThanOrEqual(43.5)
+      expect(r.height).toBeGreaterThanOrEqual(43.5)
+      await knop.tap()
+      await expect(knop).toHaveAttribute('aria-pressed', 'true')
+      const breedte = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, venster: window.innerWidth }))
+      expect(breedte.scroll).toBeLessThanOrEqual(breedte.venster)
+    }
+    expect(await tePetiteDoelen(page)).toEqual([])
+  })
+
   test('toont standaard een leesweergave en bewerkt per domein', async ({ page }) => {
     await laadVoorbeeld(page)
     await expect(page.locator('.read-section').first()).toBeVisible()

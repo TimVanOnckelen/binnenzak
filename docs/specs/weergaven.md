@@ -279,9 +279,10 @@ Kolommen: **Situatie, Doel, Acties**, geen 'Andere notities'. Rijen: Thuis en ge
 - **Plaats:** bovenaan het rechterpaneel (het afdrukvoorbeeld, `.preview-pane`), boven de balk met papierformaat en oriëntatie. De weergaven vervangen wat dat paneel toont (vandaag de mindmap). De werkruimte links (Overzicht en Stap voor stap, met de documentweergave) blijft ongewijzigd: daar en in de mindmap wordt bewerkt (B-53, B-54).
 - **Vorm:** een knoppengroep (`role="group"`) met de toegankelijke naam `weergaven.keuze` ("Toon het plan als"), een knop per beschikbare weergave (Mindmap, Boom, Tabel, Kaarten, Levenswiel) en `aria-pressed="true"` op precies één knop. Een andere naam dan de bestaande navigatie `app.weergave`, zodat een schermlezer de twee groepen uit elkaar houdt. Standaard: Mindmap. Met alleen de mindmap in het register is de groep verborgen (#158).
 - **Paginakeuze:** papierformaat (A4/A3) en oriëntatie blijven één keuze voor alle weergaven en gelden voor afdruk en export van de gekozen weergave. Een andere weergave kiezen verandert het formaat **niet** automatisch (geen onverwachte wijziging, WCAG 3.2.2). Boom en levenswiel zijn ontworpen voor staand; liggend schalen ze binnen het blad.
-- **Alleen-lezen (B-15) en ander alleen-lezen** (nieuwere payload, laden): de keuze werkt gewoon, want ze wijzigt het plan niet (§10).
-- **Modus `shared`** ([ADR-0007](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md)): de keuze werkt; ze leeft alleen in het geheugen van het tabblad en komt nooit in `localStorage`, `sessionStorage`, IndexedDB of Cache Storage. Wissen (`wipe.ts`) zet ze terug op Mindmap.
-- Op een smartphone: de groep slaat om, aanraakdoelen minstens 24 × 24 px (WCAG 2.5.8), geen paginabrede scrollbalk.
+- **Wisselen is een wijziging van het plan** (B-56, §10): één undo-stap, en het plan wordt bewaard zoals elke andere wijziging, maar zonder geschiedenisregel en dus zonder auteurschap in de dossier-PDF (B-57, §10).
+- **Alleen-lezen (B-15) en ander alleen-lezen** (nieuwere payload, laden): de keuze werkt **alleen op het scherm**. Ze leeft in het geheugen van het tabblad, verandert het plan niet (geen undo-stap, geen autosave) en valt weg bij een ander plan of zodra bewerken weer kan (§10). *(Rechtgezet in #158: deze zin stond hier vóór B-56 als "ze wijzigt het plan niet", wat §10 tegensprak.)*
+- **Modus `shared`** ([ADR-0007](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md)): de keuze werkt en zit in het plan, dus ze volgt het plan: in deze modus bewaart de autosave alleen in het geheugen van het tabblad. Ze komt nooit in `localStorage`, `sessionStorage`, IndexedDB of Cache Storage. Wissen (`wipe.ts`) wist het plan en dus ook de keuze: een nieuw plan toont de mindmap.
+- Op een smartphone: de groep slaat om, aanraakdoelen minstens 24 × 24 px (WCAG 2.5.8; in de app 44 × 44 px, zoals elk tikdoel op touch en smal scherm), geen paginabrede scrollbalk. De mindmap houdt er haar hoogte; de pagina wordt hoger, niet breder.
 
 ## 8. Alleen-lezen
 
@@ -309,13 +310,14 @@ Voor alle nieuwe weergaven:
 
 ## 10. Bewaren
 
-**Beslist door de PO (2026-12-16, #156, B-56): de gekozen weergave staat in het plan zelf.** Ze reist mee met het bestand, naar een ander toestel en in de afdruk. #158 bouwt dit.
+**Beslist door de PO (2026-12-16, #156, B-56): de gekozen weergave staat in het plan zelf.** Ze reist mee met het bestand, naar een ander toestel en in de afdruk. Gebouwd in #158: payloadveld `view`, `schemaVersion` 4 ([`bestandsformaat.md`](bestandsformaat.md) §3.1 en §4), de allowlist en het register in `apps/gezinsplan/src/views/registry.ts`, de groep in `components/ViewSwitcher.tsx`.
 
 - Een nieuw optioneel veld in de payload, bv. `view: "mindmap" | "boom" | "tabel" | "kaarten" | "levenswiel"`, met een allowlist. Een onbekende of ontbrekende waarde geeft de mindmap, zonder log.
 - Dat vraagt **`schemaVersion` 4** volgens [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md) punt 4: migratie 3 → 4 zonder verlies, fixtures en tests per versie; een oudere app opent een v4-plan alleen-lezen. Zet de spec in `bestandsformaat.md` bij.
 - In een versleuteld bestand zit het veld in de ciphertext (ADR-0012, ADR-0016).
 - Samenvoegen (ADR-0006, #23): de recentste keuze wint; er komt nooit een conflictvraag voor de weergave.
 - Wisselen van weergave is een wijziging van het plan: één undo-stap, en het plan wordt bewaard zoals elke andere wijziging.
+- **Maar wisselen is geen bewerking van de inhoud** (PO, 2026-12-16, PR #164): er komt **geen geschiedenisregel** ("Plan bewerkt" of een andere) en de gebruiker telt daardoor niet als auteur in de dossier-PDF ([B-57](beslissingen.md), [`pdf-export.md`](pdf-export.md) §1). Wat wel verandert: `view`, `updatedAt`, de autosave en (zodra die er is) de eTag. Een bestaande regel "Plan bewerkt" wordt door een wissel ook niet verlengd. Technisch: `setView` gaat door `change` met `{ authored: false }`, dat de undo-stap maakt maar `noteEdit` overslaat; de wissel heeft geen samenvoegsleutel, dus elke wissel blijft precies één eigen undo-stap en undo brengt de vorige weergave terug zonder de inhoud te raken. Er was daarom geen afwijking van "één undo-stap" nodig.
 - Modus `shared` (ADR-0007, B-01): de keuze zit in het plan, dus ze volgt het bestand of de cloud van de organisatie. Er komt **niets** over de weergave in `localStorage`, `sessionStorage` of een andere opslag op het toestel.
 - Een alleen-lezen plan (bv. een v4-plan in een oudere app, of een plan uit een gedeelde map zonder schrijfrechten): wisselen kan wel op het scherm, maar wordt niet bewaard.
 
@@ -397,7 +399,7 @@ Alle plannen in tests zijn verzonnen. Geen echte namen, scholen of situaties.
 
 ### 13.2 Voor de volgende issues
 
-- **#158:** de groep heeft een naam en precies één `aria-pressed="true"`; Tab, Enter en Spatie; een testweergave in het register verschijnt als knop; met alleen de mindmap is de groep verborgen; in alleen-lezen (B-15) en in de modus `shared` werkt de keuze en verandert het plan niet (geen undo-stap, geen autosave); na kiezen niets nieuw in `localStorage`, `sessionStorage` of IndexedDB in de modus `shared`.
+- **#158:** de groep heeft een naam en precies één `aria-pressed="true"`; Tab, Enter en Spatie; een testweergave in het register verschijnt als knop; met alleen de mindmap is de groep verborgen; kiezen is één undo-stap en wordt bewaard (B-56, §10), zonder nieuwe geschiedenisregel en zonder auteurschap in de dossier-PDF (B-57); in alleen-lezen (B-15) werkt de keuze alleen op het scherm en verandert het plan niet (geen undo-stap, geen autosave); in de modus `shared` blijft ze in het plan in het geheugen; na kiezen niets nieuw in `localStorage`, `sessionStorage` of IndexedDB in de modus `shared`. *(Rechtgezet in #158 in de lijn van §10 en B-56.)*
 - **#159 Boom:** elk onderdeel en subonderdeel van het voorbeeldplan in plan-volgorde, geen andere titels; geneste lijst; lijnen `aria-hidden`; 6 × 3 past binnen 210 × 297 mm; geen bewerkbaar veld; op 360 px geen horizontale scrollbalk.
 - **#159 Tabel:** `<caption>`, `scope="col"`, `scope="row"`; de kolommen van §4.5 en §4.6; een lege cel is een lege `<td>`; 'Andere notities' alleen als nodig en als laatste; 'Subonderdeel van …' in de DOM; scrollvlak met `role="region"`, naam en `tabindex="0"`; een ingebedde tabel en een QR-afbeelding in een cel blijven zichtbaar met `alt`.
 - **#160 Kaarten:** elk onderdeel en subonderdeel in precies één kaart, in plan-volgorde; kop per kaart, subonderdelen als lijst; op 360 px één kolom; geen bewerkbaar veld.
