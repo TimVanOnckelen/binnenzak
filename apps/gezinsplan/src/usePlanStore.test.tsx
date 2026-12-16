@@ -8,7 +8,7 @@ import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
 import { BACKUP_SINCE_KEY, useBackupReminder } from './backupReminder'
 import { fixture } from '../../../packages/core/src/testkit'
-import { editAuthors } from './pdf/dossierPdf'
+import { editAuthors } from '@binnenzak/export'
 import { t } from './i18n'
 
 type Store = ReturnType<typeof usePlanStore>

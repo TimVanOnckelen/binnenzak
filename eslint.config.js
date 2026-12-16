@@ -6,6 +6,36 @@ import tseslint from 'typescript-eslint'
 import geenHardeTeksten from './eslint-rules/geen-harde-teksten.js'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
+// Netwerkverbod (#106, #173, ADR-0001), gedeeld zodat shell en export niet uit elkaar groeien.
+const NETWERK_GLOBALS = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource']
+function geenNetwerkRegels(waar, issue) {
+  return {
+    'no-restricted-globals': [
+      'error',
+      ...NETWERK_GLOBALS.map((name) => ({ name, message: `Geen netwerkcode ${waar} (${issue}, ADR-0001).` })),
+    ],
+    'no-restricted-properties': [
+      'error',
+      ...['window', 'globalThis', 'self'].flatMap((object) =>
+        NETWERK_GLOBALS.map((property) => ({
+          object,
+          property,
+          message: `Geen netwerkcode ${waar} (${issue}, ADR-0001).`,
+        })),
+      ),
+    ],
+    'no-restricted-syntax': [
+      'error',
+      { selector: "MemberExpression[property.name='sendBeacon']", message: `Geen sendBeacon ${waar} (${issue}, ADR-0001).` },
+      {
+        selector: 'ImportExpression > Literal[value=/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i]',
+        message: `Geen import() van een URL ${waar} (${issue}, ADR-0001).`,
+      },
+      { selector: 'ImportExpression > :not(Literal)', message: `Alleen import() met een vaste, relatieve module ${waar} (${issue}).` },
+    ],
+  }
+}
+
 export default defineConfig([
   globalIgnores(['dist', 'apps/*/dist', '.claude']),
   {
@@ -57,34 +87,15 @@ export default defineConfig([
     // (#107 deel 3 leest alleen de gecachete token). Deel 2 (na #21) geeft één bestand in
     // src/session/ een uitzondering, met een eigen review.
     files: ['apps/shell/src/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-globals': [
-        'error',
-        ...['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((name) => ({
-          name,
-          message: 'Geen netwerkcode in de shell (#106, ADR-0001).',
-        })),
-      ],
-      'no-restricted-properties': [
-        'error',
-        ...['window', 'globalThis', 'self'].flatMap((object) =>
-          ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'].map((property) => ({
-            object,
-            property,
-            message: 'Geen netwerkcode in de shell (#106, ADR-0001).',
-          })),
-        ),
-      ],
-      'no-restricted-syntax': [
-        'error',
-        { selector: "MemberExpression[property.name='sendBeacon']", message: 'Geen sendBeacon in de shell (#106, ADR-0001).' },
-        {
-          selector: 'ImportExpression > Literal[value=/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i]',
-          message: 'Geen import() van een URL in de shell (#106, ADR-0001).',
-        },
-        { selector: 'ImportExpression > :not(Literal)', message: 'Alleen import() met een vaste, relatieve module in de shell (#106).' },
-      ],
-    },
+    rules: geenNetwerkRegels('in de shell', '#106'),
+  },
+  {
+    // @binnenzak/export krijgt de volledige plan-inhoud (sheetOps, buildDossierPdf) en mag die
+    // nergens heen sturen (#173, ADR-0001). De privacy-guard ziet alleen externe hostnamen, geen
+    // fetch naar dezelfde origin of naar een dynamische URL; daarom hetzelfde verbod als de shell,
+    // naast packages/export/src/geenNetwerk.test.ts. De CSP blijft de echte grens.
+    files: ['packages/export/src/**/*.{ts,tsx}'],
+    rules: geenNetwerkRegels('in @binnenzak/export', '#173'),
   },
   {
     // CI-scripts (privacy-guard) draaien in Node, niet in de browser.

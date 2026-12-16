@@ -4,13 +4,14 @@
 // geregistreerd met `registerMessages`. Wisselen kan zonder herladen met `setLocale`; componenten
 // die meeverschuiven gebruiken `useLocale()`.
 import { DEFAULT_LOCALE, createI18n } from '@binnenzak/ui'
+import { configureExportTexts, exportNlBE } from '@binnenzak/export'
 import nlBE from './nl-BE.json'
 
 export { DEFAULT_LOCALE }
 
 export type TextKey = keyof typeof nlBE
 
-const i18n = createI18n(nlBE as Record<string, string>, DEFAULT_LOCALE)
+const i18n = createI18n({ ...exportNlBE, ...(nlBE as Record<string, string>) }, DEFAULT_LOCALE)
 
 export const registerMessages = i18n.registerMessages
 /** Dezelfde sleutel in alle geregistreerde talen, bv. om een tekst te herkennen die in een andere taal bewaard werd. */
@@ -23,3 +24,6 @@ export const t = i18n.t
 export const formatDate = i18n.formatDate
 /** 09:05 */
 export const formatTime = i18n.formatTime
+
+// De PDF-voettekst gebruikt dezelfde vertaalfunctie en datumnotatie als de rest van de app (#173).
+configureExportTexts({ t, formatDate, formatTime })

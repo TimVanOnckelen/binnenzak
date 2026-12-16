@@ -1,5 +1,4 @@
-import type { Layout } from '../components/mindmapLayout'
-import { linkPath } from '../components/mindmapLayout'
+import { linkPath, type Layout } from './linkPath'
 import { helveticaWidth } from './helvetica'
 import { toWinAnsi, type Op, type PathSeg, type Rgb, type StructRole, type StructTag } from './pdfWriter'
 

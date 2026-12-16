@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Layout } from '../components/mindmapLayout'
+import type { Layout } from './linkPath'
 import { helveticaWidth } from './helvetica'
 import { buildPdf, toWinAnsi } from './pdfWriter'
 import { groupByLine, imageOp, imagePlan, MIN_READABLE_PT, sheetOps, smallestTextSize, type Ctx } from './sheetToPdf'
