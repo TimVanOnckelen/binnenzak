@@ -12,3 +12,17 @@ export { TextField, type TextFieldProps } from './TextField'
 export { TierSummaryView, type TierSummaryStatus, type TierSummaryTexts } from './TierSummaryView'
 export { fontEmbedCSS, FONT_FAMILY } from './fontEmbed'
 export { createI18n, DEFAULT_LOCALE, type I18n, type I18nMessages, type I18nParams } from './i18n'
+// Ontgrendelen, versleutelen en het gedeelde toestel, verhuisd uit Gezinsplan (#172). Zoals
+// TierSummaryView: alle teksten komen van de app (props), het pakket heeft geen eigen zinnen.
+export { UnlockScreenView, type UnlockScreenTexts, type UnlockScreenViewProps } from './UnlockScreenView'
+export {
+  PassphraseDialogView,
+  type PassphraseDialogTexts,
+  type PassphraseDialogViewProps,
+  type PassphraseRequest,
+} from './PassphraseDialogView'
+export { PasskeySettingsView, type PasskeyActions, type PasskeySettingsTexts, type PasskeySettingsViewProps } from './PasskeySettingsView'
+export { IdleWarning, type IdleWarningTexts } from './IdleWarning'
+export { SessionEndedView, type SessionEndedTexts } from './SessionEndedView'
+export { SharedDeviceBadgeView, type SharedDeviceBadgeTexts } from './SharedDeviceBadgeView'
+export * from './sessie'
