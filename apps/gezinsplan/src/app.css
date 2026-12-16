@@ -727,4 +727,4 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 .pres-point { margin: 0 0 0.8em; line-height: 1.5; }
 .pres-leeg { color: var(--ink-2); }
 .pres-stap { margin: 0 12px; }
-.pres-hint { flex-basis: 100%; margin: 0; text-align: center; color: var(--ink-2); font-size: 14px; }
+.pres-hint { flex-basis: 100%; margin: 0; text-align: center; color: var(--ink-2); font-size: 16px; }

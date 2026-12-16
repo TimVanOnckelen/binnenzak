@@ -156,7 +156,7 @@ describe('Presentatie', () => {
     expect(host.querySelector('.pres-stap')!.textContent).toBe('Domein 3 van 3')
     expect(knop('Vorige').getAttribute('aria-disabled')).toBe('false')
 
-    const groter = knop('Groter lettertype')
+    const groter = knop('A+ groter lettertype')
     groter.focus()
     act(() => groter.click())
     act(() => groter.click())
@@ -186,5 +186,25 @@ describe('Presentatie', () => {
     // Tussenin laat de val de browser gewoon zijn werk doen.
     first.focus()
     expect(tab()).toBe(false)
+  })
+
+  it('laat Escape en de pijltjes aan een open modale dialoog erboven (ADR-0007)', () => {
+    const onClose = vi.fn()
+    const host = render(<Presentatie plan={plan} onClose={onClose} />)
+    const dlg = document.createElement('dialog')
+    dlg.setAttribute('open', '')
+    document.body.append(dlg)
+    try {
+      key('ArrowRight')
+      key('Escape')
+      expect(onClose).not.toHaveBeenCalled()
+      expect(host.textContent).toContain('Eerste tekst')
+    } finally {
+      dlg.remove()
+    }
+    key('ArrowRight')
+    expect(host.textContent).toContain('Tweede tekst')
+    key('Escape')
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

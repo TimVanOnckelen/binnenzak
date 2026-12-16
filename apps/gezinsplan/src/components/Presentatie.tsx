@@ -105,6 +105,11 @@ export function Presentatie({ plan, onClose }: { plan: FamilyPlan; onClose: () =
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return
       const target = e.target instanceof Element ? e.target : null
+      // Waarom: een modale dialoog bovenop de presentatie (bv. de inactiviteitswaarschuwing in de modus
+      // `shared`, ADR-0007) moet zelf Escape en de pijltjes krijgen. Anders stopt Escape de presentatie
+      // in plaats van "verder werken", en bladert een clicker onzichtbaar door (review #35).
+      if (document.querySelector('dialog[open]')) return
+      if (target && target !== document.body && !root.current?.contains(target)) return
       // Enter en Spatie horen bij een knop of selectie die focus heeft.
       const onControl = !!target?.closest('button, a, input, select, textarea, [role="button"]')
       const el = main.current
