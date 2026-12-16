@@ -1,0 +1,76 @@
+{
+  "formatVersion": 1,
+  "app": "gezinsplan",
+  "schemaVersion": 4,
+  "kind": "document",
+  "id": "00000000-0000-4000-8000-000000000139",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "familyMember": {
+      "id": "00000000-0000-4000-8000-00000000013a",
+      "name": "Sam"
+    },
+    "aspects": [
+      {
+        "id": "00000000-0000-4000-8000-00000000013b",
+        "title": "School / Werk",
+        "color": "#FF6B6B",
+        "x": 420,
+        "y": -180,
+        "width": 320,
+        "height": 240,
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-00000000013c",
+            "content": "<p><strong>Situatie:</strong> 2de jaar, secundair onderwijs</p>"
+          }
+        ],
+        "subAspects": [
+          {
+            "id": "00000000-0000-4000-8000-00000000013d",
+            "title": "Vakken",
+            "color": "#FF8C8C",
+            "x": 34,
+            "y": 96,
+            "details": [
+              {
+                "id": "00000000-0000-4000-8000-00000000013e",
+                "content": "<p>Wiskunde, tekenen</p>"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-00000000013f",
+        "title": "Gezondheid & Welzijn",
+        "color": "#45B7D1",
+        "x": -5000,
+        "y": 5000,
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000140",
+            "content": "<p>Sport regelmatig</p>"
+          }
+        ]
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000141",
+        "title": "Hobby's & Toekomst",
+        "color": "#96CEB4",
+        "details": [
+          {
+            "id": "00000000-0000-4000-8000-000000000142",
+            "content": "<p>Voetbal, skateboarden</p>"
+          }
+        ]
+      }
+    ],
+    "view": "tabel"
+  }
+}

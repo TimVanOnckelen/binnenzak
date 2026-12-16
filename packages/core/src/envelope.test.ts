@@ -49,7 +49,8 @@ describe('§11.1 schema tegen de fixtures (Ajv, alleen in tests)', () => {
     },
   )
 
-  // Oud = een schemaVersion onder de huidige van Gezinsplan (3, sinds #130): 1 of 2.
+  // Oud = een schemaVersion 1 of 2. Een v3-bestand (vóór #158) staat bij geldig: het is de vorige
+  // versie, en het opent zonder verlies (migratie 3 -> 4 is de identiteit).
   it.each(fixturesIn('oud').map((f) => [f.name, f] as const))('%s is een geldige envelop met schemaVersion 1 of 2', (_, f) => {
     const env = parse(f.text)
     expect(ajvValidate.envelope(env)).toBe(true)
