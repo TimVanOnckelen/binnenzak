@@ -1,6 +1,6 @@
 # Spec: weergaven van een plan (boom, tabel, kaarten en levenswiel)
 
-- **Status:** Voorstel, wacht op goedkeuring van de PO in een comment op [#157](https://github.com/TimVanOnckelen/binnenzak/issues/157), met name de labelregel (§2) en de bepaling van 'het doel' (§5.1). Tot dan is dit geen beslissing.
+- **Status:** Aanvaard door de PO (2026-12-16, comment "ok" op PR #163). Keuzes in B-55 en B-56.
 - **Gebruikt door:** de kern (#157 deel 2: `apps/gezinsplan/src/views/model.ts`), de weergavekeuze en het bewaren (#158), Boom en Tabel (#159), Kaarten en Levenswiel (#160), afdruk, beeldexport en toegankelijkheid (#161). Epic: #162.
 - **Bron van de beslissingen:** [ADR-0001](../adr/0001-local-first-geen-inhoud-op-onze-servers.md), [ADR-0003](../adr/0003-bestandsformaat-binnenzak-envelop.md), [ADR-0007](../adr/0007-gedeelde-toestellen-door-organisatie-opgelegd.md), [ADR-0017](../adr/0017-service-worker-met-eigen-smalle-csp.md); B-02, B-06, B-07, B-09, B-15, B-17, B-18, B-53, B-54. Bij twijfel wint een aanvaarde ADR. Deze spec past geen ADR aan.
 
