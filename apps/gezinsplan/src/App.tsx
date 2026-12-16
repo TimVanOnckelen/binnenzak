@@ -138,6 +138,7 @@ const textSize = (): Record<Exclude<PlanSizeLevel, 'ok'>, string> => ({
 const textImagesRemoved = (n: number) => t('app.imagesRemoved', { n })
 const textPdfReady = () => t('pdf.klaar')
 const textPdfFailed = () => t('pdf.mislukt')
+const textPdfOnlyMindmap = () => t('pdf.alleenMindmap')
 const textPdfTooSmall = () => t('pdf.tekstTeKlein')
 const textPdfReplaced = (chars: string[]) => t('pdf.tekensVervangen', { tekens: chars.join(' ') })
 const textStorageBlockedEncrypted = () => t('versleuteling.storageBlockedEncrypted')
@@ -972,6 +973,12 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // PDF voor het dossier (#28, B-02). Auteur: wie het plan bewerkte; opmerkingen tellen niet (voorstel,
   // de PO beslist; docs/specs/pdf-export.md). Een e-mailadres als naam wordt in dossierPdf geweigerd.
   const exportPdf = () => {
+    // Waarom een eigen melding: de dossier-PDF bestaat (nog) alleen voor de mindmap. Een algemene
+    // foutmelding laat de begeleider denken dat er iets stuk is (WCAG 3.3.3, review #161).
+    if (ShownView) {
+      notice.notify({ id: 'export', tone: 'info', text: textPdfOnlyMindmap(), focus: true })
+      return
+    }
     if (!plainCopyAllowed()) return
     const authors = editAuthors(store.fileHistory, t('geschiedenis.bewerkt'))
     for (const id of ['pdf', 'pdf-klein', 'pdf-tekens']) notice.dismiss(id)
@@ -1015,10 +1022,19 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
       setPrintWeergave(null)
     }
     window.addEventListener('afterprint', after, { once: true })
-    const t = setTimeout(() => window.print(), 50)
+    // Waarom ook bij focus en na een minuut: iOS Safari en sommige WebViews sturen `afterprint` niet
+    // betrouwbaar. De bevestiging mag niet blijven gelden voor een latere Ctrl+P (ADR-0012, review #161).
+    let fallback: ReturnType<typeof setTimeout> | undefined
+    const t = setTimeout(() => {
+      window.print()
+      window.addEventListener('focus', after, { once: true })
+      fallback = setTimeout(after, 60_000)
+    }, 50)
     return () => {
       clearTimeout(t)
+      clearTimeout(fallback)
       window.removeEventListener('afterprint', after)
+      window.removeEventListener('focus', after)
       removePageRule()
     }
   }, [printSrc, printWeergave, pageSize, orientation])
