@@ -44,12 +44,27 @@ async function openPlan(page: Page, info: TestInfo, hoofd: number, subs: number)
   const pad = info.outputPath(`plan-${hoofd}x${subs}.binnenzak`)
   writeFileSync(pad, JSON.stringify(envelop))
   await zonderFsa(page)
+  // window.print() zou een dialoog openen: hier doet het niets, zodat de test zelf `media: 'print'` emuleert.
+  await page.addInitScript(() => {
+    window.print = () => {}
+  })
   await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   const kiezer = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: 'Openen…' }).click()
   await (await kiezer).setFiles(pad)
   await expect(page.locator('.pv-card').first()).toBeVisible()
+}
+
+/**
+ * Afdrukken zoals een begeleider het doet: via de knop 'Afdrukken' (met de bevestiging voor versleutelde plannen).
+ * Pas dan staat `.app-weergave` op de app en komt de weergave op papier (App.tsx, app.css). Kiest eerst A4 staand.
+ */
+const drukAf = async (page: Page) => {
+  // Staand, zoals `page.pdf({ format: 'A4' })`: de knop zet de @page-regel van de gekozen papierstand (pageRule.ts).
+  await page.locator('.preview-bar select').nth(1).selectOption('portrait')
+  await page.getByRole('banner').getByRole('button', { name: 'Afdrukken', exact: true }).click()
+  await expect(page.locator('.app.app-weergave')).toHaveCount(1)
 }
 
 /** Aantal pagina's van een PDF: de /Count van de pagina-boom (Chrome schrijft er één). */
@@ -113,6 +128,7 @@ test.describe('afdrukken', () => {
     await openPlan(page, info, 6, 3)
     for (const w of ['Boom', 'Tabel', 'Kaarten', 'Levenswiel'] as const) {
       await kies(page, w)
+      await drukAf(page)
       await page.emulateMedia({ media: 'print' })
       await expect(page.locator('.view-switch')).toBeHidden()
       await expect(page.locator('.preview-bar')).toBeHidden()
@@ -125,6 +141,20 @@ test.describe('afdrukken', () => {
     expect(verzoeken).toEqual([])
   })
 
+  // Ctrl+P of het browsermenu gaan niet langs de knop en dus niet langs de bevestiging voor een plan uit een
+  // versleuteld bestand. Dan komt er niets van het plan op papier: een leeg blad, net als bij de mindmap.
+  test('afdrukken buiten de knop om (Ctrl+P) toont niets van het plan', async ({ page }, info) => {
+    await openPlan(page, info, 6, 1)
+    for (const w of ALLE) {
+      await kies(page, w)
+      await expect(page.locator('.app-weergave')).toHaveCount(0)
+      await page.emulateMedia({ media: 'print' })
+      await expect(page.locator('.app')).toBeHidden()
+      expect(await page.locator('body').evaluate((b) => (b as HTMLElement).innerText.includes('Onderdeel 1'))).toBe(false)
+      await page.emulateMedia({ media: 'screen' })
+    }
+  })
+
   // De boom met 6 onderdelen van elk 3 subonderdelen (spec §6.1). Het wiel tekent alleen de hoofdonderdelen; hun
   // subonderdelen staan in het tekstalternatief, en een lange lijst geeft bewust meer pagina's (spec §9).
   for (const [w, subs] of [['Boom', 3], ['Levenswiel', 0]] as const) {
@@ -132,6 +162,7 @@ test.describe('afdrukken', () => {
       const verzoeken = externeVerzoeken(page)
       await openPlan(page, info, 6, subs)
       await kies(page, w)
+      await drukAf(page)
       await page.emulateMedia({ media: 'print' })
       const pdf = await page.pdf({ format: 'A4', landscape: false, printBackground: true })
       expect(paginaTelling(pdf)).toBe(1)
@@ -144,6 +175,7 @@ test.describe('afdrukken', () => {
     await openPlan(page, info, 4, 1)
     for (const w of ['Boom', 'Tabel', 'Kaarten', 'Levenswiel'] as const) {
       await kies(page, w)
+      await drukAf(page)
       await page.emulateMedia({ media: 'print', colorScheme: 'dark' })
       const kleuren = await page.evaluate(() => {
         const bg = (s: string) => getComputedStyle(document.querySelector(s)!).backgroundColor
@@ -160,6 +192,7 @@ test.describe('afdrukken', () => {
   test('de tabel herhaalt de kopregel en elke kaart op een eigen blad geeft een pagina per kaart', async ({ page }, info) => {
     await openPlan(page, info, 3, 0)
     await kies(page, 'Tabel')
+    await drukAf(page)
     await page.emulateMedia({ media: 'print' })
     expect(await page.locator('.tabel thead').evaluate((e) => getComputedStyle(e).display)).toBe('table-header-group')
     expect(await page.locator('.tabel tbody tr').first().evaluate((e) => getComputedStyle(e).breakInside)).toBe('avoid')
@@ -168,10 +201,13 @@ test.describe('afdrukken', () => {
     await kies(page, 'Kaarten')
     const optie = page.getByRole('checkbox', { name: 'Elke kaart op een eigen blad' })
     await expect(optie).not.toBeChecked()
+    await drukAf(page)
     await page.emulateMedia({ media: 'print' })
     const zonder = paginaTelling(await page.pdf({ format: 'A4' }))
     await page.emulateMedia({ media: 'screen' })
     await optie.check()
+    // page.pdf stuurt `afterprint`: de vorige bevestiging is voorbij, dus opnieuw via de knop.
+    await drukAf(page)
     await page.emulateMedia({ media: 'print' })
     const met = paginaTelling(await page.pdf({ format: 'A4' }))
     expect(zonder).toBe(1)

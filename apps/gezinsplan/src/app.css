@@ -663,7 +663,9 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 }
 
 /* ---------- Afdrukken en beeldexport van de nieuwe weergaven (#161, weergaven.md §9) ----------
-   `.app-weergave` staat op de app zolang Boom, Tabel, Kaarten of Levenswiel getoond wordt. Op papier blijft
+   `.app-weergave` staat op de app alleen tijdens een afdruk via de knop 'Afdrukken' (App.tsx, `print()`) van Boom,
+   Tabel, Kaarten of Levenswiel. Waarom niet zolang de weergave getoond wordt: Ctrl+P en het browsermenu slaan de
+   bevestiging voor een plan uit een versleuteld bestand over; zonder de klasse geven ze een leeg blad. Op papier blijft
    dan alleen het vlak van de weergave over: geen weergavekeuze, papierkeuze, menu, knoppen, zijpaneel of
    focusring. Het blad is altijd licht, ook in het donkere thema (alleen de tokens `--sheet-*`). */
 @media print {

@@ -369,7 +369,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const previewRef = useRef<PlanPreviewHandle>(null)
   const [printSrc, setPrintSrc] = useState<string | null>(null)
   // Afdrukken van Boom, Tabel, Kaarten of Levenswiel (#161): geen beeld, maar de HTML zelf met @media print.
-  const [printWeergave, setPrintWeergave] = useState(false)
+  // Bevat de id van het plan waarvoor de afdruk via `print()` bevestigd is, anders null. Zie `.app-weergave` hieronder.
+  const [printWeergave, setPrintWeergave] = useState<string | null>(null)
   // 'Elke kaart op een eigen blad' (spec §6.2): alleen in de pagina-state, standaard uit, nooit in het plan.
   const [kaartPerBlad, setKaartPerBlad] = useState(false)
   const previewPaneRef = useRef<HTMLElement>(null)
@@ -999,7 +1000,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const print = () => {
     if (!plainCopyAllowed()) return
     // De nieuwe weergaven drukken zichzelf af (app.css, @media print): geen beeld nodig.
-    if (ShownView) return setPrintWeergave(true)
+    if (ShownView) return setPrintWeergave(plan.id)
     return run(async () => {
       const src = await previewRef.current?.renderPng()
       if (src) setPrintSrc(src)
@@ -1011,7 +1012,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     const removePageRule = applyPageRule(pageSize, orientation)
     const after = () => {
       setPrintSrc(null)
-      setPrintWeergave(false)
+      setPrintWeergave(null)
     }
     window.addEventListener('afterprint', after, { once: true })
     const t = setTimeout(() => window.print(), 50)
@@ -1121,7 +1122,15 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
   return (
     <PlanContext.Provider value={ctx}>
-      <div className={`app${ShownView ? ' app-weergave' : ''}`}>
+      {/*
+        * `.app-weergave` maakt de app op papier zichtbaar (app.css, @media print). Waarom alleen tijdens een
+        * afdruk die via `print()` liep, en niet zolang een nieuwe weergave getoond wordt: Ctrl+P of het
+        * browsermenu gaat niet langs `plainCopyAllowed()`. Een plan uit een versleuteld bestand zou zo zonder
+        * bevestiging als klare kopie op papier of in een PDF belanden (ADR-0001, ADR-0004, ADR-0012). Zonder
+        * de klasse geeft de browserprint een leeg blad, net als bij de mindmap. De plan-id erbij: een
+        * bevestiging voor het ene plan geldt nooit voor een ander plan dat intussen geopend werd.
+        */}
+      <div className={`app${ShownView && printWeergave === plan.id ? ' app-weergave' : ''}`}>
         <AppHeader name="Gezinsplan">
           {/* Op het startscherm geen bewerkknoppen: er is geen open plan (#135). */}
           {!showStart && (
