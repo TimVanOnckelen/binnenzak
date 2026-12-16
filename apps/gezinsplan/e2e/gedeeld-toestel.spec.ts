@@ -1,5 +1,7 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
 import { openApp } from './app'
+import { zonderFsa } from './fsa'
 
 /*
  * #13, ADR-0007, B-01: de modus "gedeeld toestel". Draait tegen de tweede build met
@@ -190,4 +192,55 @@ test('(g) "Afmelden en wissen" in het ene tabblad wist ook het andere open tabbl
   expect(await opslag(tabB)).toEqual(LEEG)
   expect(await opslag(page)).toEqual(LEEG)
   await tabB.close()
+})
+
+/*
+ * (h) #158, B-56 (spec weergaven.md §7 en §10): de gekozen weergave zit in het plan, dus in de
+ * modus `shared` alleen in het geheugen. Niets over de weergave in localStorage, sessionStorage,
+ * IndexedDB of Cache Storage, ook niet nadat de autosave liep.
+ */
+const fixture = (naam: string) => fileURLToPath(new URL(`../../../packages/core/fixtures/${naam}`, import.meta.url))
+
+/** Alle sleutels en waarden die deze origin bewaart, als één tekst om in te zoeken. */
+const alleOpslag = (page: Page) =>
+  page.evaluate(async () => {
+    const stukken: string[] = []
+    for (const s of [localStorage, sessionStorage]) for (const k of Object.keys(s)) stukken.push(k, s.getItem(k) ?? '')
+    stukken.push(...(await indexedDB.databases()).map((d) => d.name ?? ''), ...(await caches.keys()))
+    return stukken.join('\n')
+  })
+
+async function openWeergavePlan(page: Page) {
+  // Zonder File System Access: de terugval met <input type=file>, die Playwright kan bedienen.
+  await zonderFsa(page)
+  await openApp(page)
+  await page.getByRole('button', { name: 'Bestand', exact: true }).click()
+  const kiezer = page.waitForEvent('filechooser')
+  await page.getByRole('menuitem', { name: 'Openen…' }).click()
+  // plan-v4.binnenzak heeft `view: "tabel"` (fictief plan).
+  await (await kiezer).setFiles(fixture('geldig/plan-v4.binnenzak'))
+  await expect(naamVeld(page)).toHaveValue('Sam')
+}
+
+test('(h) een plan met een gekozen weergave: na bewerken en autosave staat er niets over de weergave op het toestel', async ({ page }) => {
+  await openWeergavePlan(page)
+  await naamVeld(page).fill(NAAM)
+  // Langer dan de debounce van de autosave (600 ms): die schrijft in shared alleen naar het geheugen.
+  await page.waitForTimeout(1_500)
+  expect(await opslag(page)).toEqual(LEEG)
+  expect(await alleOpslag(page)).not.toMatch(/tabel|view|weergave/i)
+})
+
+test('(h) kiezen in de weergavegroep schrijft niets naar het toestel', async ({ page }) => {
+  await openWeergavePlan(page)
+  const groep = page.getByRole('group', { name: 'Toon het plan als' })
+  // Met alleen de mindmap in het register is de groep verborgen (spec §7); ze verschijnt vanaf #159.
+  test.skip((await groep.count()) === 0, 'De weergavegroep is pas zichtbaar vanaf #159 (tweede weergave in het register).')
+  for (const knop of await groep.getByRole('button').all()) {
+    await knop.click()
+    await expect(knop).toHaveAttribute('aria-pressed', 'true')
+  }
+  await page.waitForTimeout(1_500)
+  expect(await opslag(page)).toEqual(LEEG)
+  expect(await alleOpslag(page)).not.toMatch(/tabel|boom|kaarten|levenswiel|mindmap|view|weergave/i)
 })

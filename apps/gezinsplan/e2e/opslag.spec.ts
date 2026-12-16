@@ -265,7 +265,7 @@ test.describe('native pad zoals in Chrome en Edge (nep File System Access API)',
     await bestand(page, 'Openen…')
     await expect(page.locator('.notice')).toHaveCount(0)
 
-    const tekst = readFileSync(fixture('geldig/plan-v3.binnenzak'), 'utf8')
+    const tekst = readFileSync(fixture('geldig/plan-v4.binnenzak'), 'utf8')
     await page.evaluate((t) => {
       window.__schijf.bestanden['plan.binnenzak'] = { tekst: t, lastModified: 1 }
       window.__schijf.teOpenen = 'plan.binnenzak'
