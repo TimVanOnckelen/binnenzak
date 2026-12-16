@@ -130,8 +130,6 @@ export function computeLayout(plan: FamilyPlan, size: Record<string, { w: number
   return { boxes, center: shift(center), width: maxX - minX, height: maxY - minY, links, frame }
 }
 
-
-
 /**
  * Waar een kaart nu staat, in de positie-eenheden van het bestand (spec §2.1): een onderdeel tegenover
  * het midden van de naamkaart, een subonderdeel tegenover de linkerbovenhoek van zijn onderdeel.
