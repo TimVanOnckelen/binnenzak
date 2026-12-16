@@ -574,3 +574,63 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
   .start-panel { min-height: 280px; padding: 40px 40px 32px; }
   .start-main { padding: 32px 40px 48px; }
 }
+
+/* ---------- Weergaven Boom en Tabel (#159, weergaven.md §4 en §6.1) ----------
+   Alleen lezen. Het vlak is het lichte blad (--sheet-bg, --sheet-ink), ook in het donkere thema, zoals de
+   mindmap: tekst staat nooit op de kleur van een onderdeel, die is enkel een rand (WCAG 1.4.1, 1.4.3). */
+.view-pane { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; padding: 16px; box-sizing: border-box; }
+.boom, .tabel-scroll { background: var(--sheet-bg); color: var(--sheet-ink); box-shadow: 0 1px 3px var(--sheet-shadow-1); }
+.boom { padding: var(--boom-marge, 8mm); box-sizing: border-box; font-size: var(--boom-tekst, 9.75pt); line-height: 1.3; max-width: 100%; }
+.boom ol { list-style: none; margin: 0; padding: 0; }
+.boom-kind { display: flex; flex-direction: column; align-items: center; }
+.boom-persoon { display: flex; flex-direction: column; align-items: center; gap: 2mm; min-height: calc(var(--boom-kind) - var(--boom-niveauspatie)); font-weight: 600; }
+.boom-foto { width: 14mm; height: 14mm; border-radius: 50%; object-fit: cover; border: 1px solid var(--sheet-line); }
+.boom-naam { overflow-wrap: anywhere; text-align: center; }
+.boom-leeg { margin: 4mm 0 0; }
+.boom-stam { width: 0; height: var(--boom-niveauspatie); border-left: 2px solid var(--sheet-line); }
+.boom-hoofd { align-self: stretch; display: grid; grid-template-columns: repeat(var(--boom-kolommen, 1), minmax(0, 1fr)); row-gap: var(--boom-niveauspatie); }
+.boom-knoop { position: relative; min-width: 0; padding: 0 calc(var(--boom-kolomspatie) / 2); }
+.boom-doos {
+  box-sizing: border-box; padding: var(--boom-padding); text-align: center; overflow-wrap: anywhere; hyphens: auto;
+  border: 1px solid var(--sheet-line); border-top: var(--boom-rand) solid var(--kleur, var(--sheet-line-soft)); border-radius: 2mm; background: var(--sheet-bg);
+}
+/* De rail boven de hoofdonderdelen: een balk over de breedte van het knooppunt en een steun naar de doos. */
+.boom-hoofd > .boom-knoop > .boom-lijn { position: absolute; left: 0; right: 0; top: calc(-1 * var(--boom-niveauspatie)); height: var(--boom-niveauspatie); border-top: 2px solid var(--sheet-line); }
+.boom-hoofd > .boom-knoop > .boom-lijn::after { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 2px solid var(--sheet-line); }
+.boom-een-rij .boom-hoofd > .boom-knoop:first-child > .boom-lijn { left: 50%; }
+.boom-een-rij .boom-hoofd > .boom-knoop:last-child > .boom-lijn { right: 50%; }
+.boom-een-rij .boom-hoofd > .boom-knoop:only-child > .boom-lijn { border-top: 0; }
+.boom-sub { margin-top: var(--boom-subspatie); margin-left: var(--boom-subspatie); display: flex; flex-direction: column; gap: var(--boom-subspatie); border-left: 2px solid var(--sheet-line); padding-left: var(--boom-subspatie); }
+.boom-sub > .boom-knoop { padding: 0; }
+.boom-sub > .boom-knoop > .boom-lijn { position: absolute; left: calc(-1 * var(--boom-subspatie)); top: 50%; width: var(--boom-subspatie); border-top: 2px solid var(--sheet-line); }
+.boom-sub .boom-doos { text-align: left; }
+/* Verticale boom (weergaven.md §6.1): op een smartphone en overal waar de kolommen niet met hun
+   minimumbreedte naast elkaar passen (BoomView zet dan `boom-vertikaal`). Alleen op scherm: op papier
+   blijft het de horizontale boom van de A4-maat. De rails blijven zo verbonden met de stam, want er
+   is maar één kolom. */
+@media screen {
+  .boom.boom-vertikaal .boom-hoofd { grid-template-columns: minmax(0, 1fr); row-gap: var(--boom-subspatie); border-left: 2px solid var(--sheet-line); padding-left: var(--boom-subspatie); }
+  .boom.boom-vertikaal .boom-hoofd > .boom-knoop { padding: 0; }
+  .boom.boom-vertikaal .boom-hoofd > .boom-knoop > .boom-lijn { left: calc(-1 * var(--boom-subspatie)); right: auto; top: 1.4em; width: var(--boom-subspatie); height: 0; border-top: 2px solid var(--sheet-line); }
+  .boom.boom-vertikaal .boom-hoofd > .boom-knoop > .boom-lijn::after { display: none; }
+  .boom.boom-vertikaal .boom-doos { text-align: left; }
+}
+@media screen and (max-width: 600px) { .boom { padding: 12px; } }
+
+.tabel-naam { margin: 0 0 8px; font-weight: 600; color: var(--ink); }
+.tabel-leeg { margin: 0; color: var(--ink-2); }
+.tabel-scroll { max-width: 100%; overflow: auto; }
+.tabel { border-collapse: collapse; font-size: 13px; line-height: 1.4; }
+.tabel caption { text-align: left; font-weight: 600; padding: 10px 12px; position: sticky; left: 0; }
+.tabel th, .tabel td { border: 1px solid var(--sheet-rule); padding: 6px 10px; text-align: left; vertical-align: top; min-width: 9em; max-width: 24em; }
+.tabel thead th { background: var(--sheet-th); border-bottom: 2px solid var(--sheet-line); white-space: nowrap; }
+.tabel tbody th { border-left: 6px solid var(--kleur, var(--sheet-line-soft)); font-weight: 600; min-width: 9em; }
+.tabel .tabel-sub th { padding-left: 24px; font-weight: 400; }
+.tabel .tabel-blok + .tabel-blok { margin-top: 6px; }
+.tabel td .pv-html { overflow-x: auto; }
+.tabel td img { max-width: 100%; height: auto; }
+@media (max-width: 960px) { .view-pane { overflow: visible; flex: none; } .tabel-scroll { overflow-x: auto; } }
+@media print {
+  .tabel thead { display: table-header-group; }
+  .tabel tr { break-inside: avoid; }
+}

@@ -6,7 +6,7 @@ import { DEFAULT_VIEW, VIEWS, VIEW_KEYS, isViewKey, resolveView, type ViewDefini
 afterEach(() => vi.restoreAllMocks())
 
 const Test = () => null
-const withBoom: ViewDefinition[] = [...VIEWS, { key: 'boom', labelKey: 'weergaven.boom', Component: Test }]
+const withBoom: ViewDefinition[] = [VIEWS[0], { key: 'boom', labelKey: 'weergaven.boom', Component: Test }]
 
 describe('allowlist van weergaven', () => {
   it('bevat precies de vijf weergaven uit de spec, met mindmap als standaard', () => {
@@ -21,8 +21,9 @@ describe('allowlist van weergaven', () => {
     }
   })
 
-  it('het register bevat in #158 alleen de mindmap, en elke sleutel staat in de allowlist', () => {
-    expect(VIEWS.map((v) => v.key)).toEqual(['mindmap'])
+  it('het register bevat sinds #159 de mindmap, de boom en de tabel, en elke sleutel staat in de allowlist', () => {
+    expect(VIEWS.map((v) => v.key)).toEqual(['mindmap', 'boom', 'tabel'])
+    expect(VIEWS.filter((v) => v.key !== 'mindmap').every((v) => v.Component !== undefined)).toBe(true)
     for (const v of VIEWS) expect(isViewKey(v.key)).toBe(true)
   })
 })
@@ -37,8 +38,8 @@ describe('resolveView: wat er op het scherm komt (T6)', () => {
     },
   )
 
-  it("'tabel' staat in de allowlist maar niet in het register: de mindmap, en de waarde blijft onaangeroerd", () => {
-    expect(resolveView('tabel', VIEWS)).toBe('mindmap')
+  it("'kaarten' staat in de allowlist maar (nog) niet in het register: de mindmap, en de waarde blijft onaangeroerd", () => {
+    expect(resolveView('kaarten', VIEWS)).toBe('mindmap')
     expect(resolveView('tabel', withBoom)).toBe('mindmap')
   })
 

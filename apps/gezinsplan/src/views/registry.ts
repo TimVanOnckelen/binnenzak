@@ -12,6 +12,8 @@
  */
 import type { ComponentType } from 'react'
 import type { FamilyPlan, PageOrientation, PageSize } from '../types'
+import { BoomView } from '../components/BoomView'
+import { TabelView } from '../components/TabelView'
 
 /**
  * Alle weergaven die het bestandsformaat kent (`enum` in payload.v4.schema.json). Een nieuwe
@@ -43,8 +45,12 @@ export interface ViewDefinition {
   Component?: ComponentType<ViewProps>
 }
 
-/** De weergaven die deze build kan tonen. Boom en Tabel komen in #159, Kaarten en Levenswiel in #160. */
-export const VIEWS: readonly ViewDefinition[] = [{ key: 'mindmap', labelKey: 'weergaven.mindmap' }]
+/** De weergaven die deze build kan tonen. Boom en Tabel sinds #159, Kaarten en Levenswiel in #160. */
+export const VIEWS: readonly ViewDefinition[] = [
+  { key: 'mindmap', labelKey: 'weergaven.mindmap' },
+  { key: 'boom', labelKey: 'weergaven.boom', Component: BoomView },
+  { key: 'tabel', labelKey: 'weergaven.tabel', Component: TabelView },
+]
 
 /**
  * De weergave die op het scherm komt voor een waarde uit het plan. Een waarde die in de
