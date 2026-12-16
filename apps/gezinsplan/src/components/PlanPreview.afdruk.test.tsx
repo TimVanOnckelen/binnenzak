@@ -92,6 +92,15 @@ describe('afdruk en export tonen geen bediening (#133)', () => {
     expect(toolbar?.inhoud).toMatch(/display:\s*none\s*!important/)
   })
 
+  it('@media print verbergt de presentatie (#35), zodat Ctrl+P tijdens het presenteren een leeg blad geeft', () => {
+    const regels = printBlok()
+    const pres = regels.find((r) => r.kop.split(',').some((s) => s.trim() === '.presentatie'))
+    expect(pres?.inhoud).toMatch(/display:\s*none\s*!important/)
+    // Geen latere print-regel mag de presentatie weer zichtbaar maken.
+    const zichtbaar = regels.filter((r) => r.kop.includes('.presentatie') && !/display:\s*none/.test(r.inhoud) && /display:/.test(r.inhoud))
+    expect(zichtbaar).toEqual([])
+  })
+
   it('PNG en SVG worden gemaakt met .pv-exporting, ook terwijl een bubble in bewerkmodus staat', async () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} })
     Range.prototype.getClientRects = () => [] as unknown as DOMRectList
