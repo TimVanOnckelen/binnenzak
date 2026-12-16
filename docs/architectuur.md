@@ -116,6 +116,15 @@ binnenzak/
 
 Tooling: pnpm workspaces met Vite. De apps blijven los te bouwen en los te deployen, maar delen de packages.
 
+**Opslag, versleuteling en ontgrendelen (#172).** Wat elke app nodig heeft om lokaal te bewaren, staat in de packages, geparametriseerd op de app-ID. Wat een app eigen is (het model, undo, de migratie uit oude opslag, de teksten), blijft in de app. De verdeling:
+
+- `core`: pure logica, zonder React en zonder connectors. `storage.ts` (`StorageLike`, `NO_STORAGE`, `getLocalStorage`), `sessionFlag.ts` (een vlag in `sessionStorage`, waarde altijd `1`), `deviceSession.ts` (het einde van een sessie in de modus `shared`, met de databases van de app als parameter) en `recentLast.ts` ("Verder met je laatste plan").
+- `connectors`: alles wat een `LocalStore` samenstelt. `appStorage.ts` (`appDatabases(app)`), `appKeyring.ts` (de sleutelring, lui), `fileLink.ts` (koppeling met een bestand en foutcodes) en `documentPersistence.ts` (etag, `current`, `encryptedOrigin`, wachtrij, conflict, wissen). Waarom niet in `core`: `connectors` hangt al af van `core`, dus dat zou een cyclus geven.
+- `ui`: React. De hooks in `src/sessie/` en de schermen `UnlockScreenView`, `PassphraseDialogView`, `PasskeySettingsView`, `IdleWarning`, `SessionEndedView` en `SharedDeviceBadgeView`, zonder eigen zinnen (de app geeft `texts`).
+- De app houdt de singleton van de sleutelring (één per tabblad), haar databasenamen en `localStorage`-sleutels, de Vite-define van het toestelbeleid, en dunne wrappers met dezelfde namen als vroeger.
+
+De packages `core`, `connectors`, `ui` en `export` hebben geen netwerkcode: de privacy-guard (controle `netwerkcode`) en ESLint bewaken dat (§8).
+
 ### 5.2 Het bestandsformaat (`.binnenzak`)
 
 Eén gemeenschappelijke "envelop" voor alle apps, vastgelegd in [ADR-0003](adr/0003-bestandsformaat-binnenzak-envelop.md). De volledige spec, met de JSON Schema's, de foutcodes en de import van het oude `.gpl`, staat in [`docs/specs/bestandsformaat.md`](specs/bestandsformaat.md). Het oude `FamilyPlan` wordt de payload van Gezinsplan (`schemaVersion` 2, zonder `id` en data, die in de envelop staan).
@@ -170,6 +179,7 @@ interface StorageConnector {
 - **Fouten** hebben een vaste code en boodschap, zonder inhoud of bestandsnaam (ADR-0001).
 - **Contracttests** (`src/contract.ts`) draaien tegen elke connector; welke gevallen gelden, volgt uit `capabilities()`.
 - De lokale opslag van een app (`LocalStore`: `indexeddb`, `memory`) kan daarbovenop meta, back-ups en atomaire stappen, voor de start en de autosave van een app.
+- Sinds #172 staat de volgorde van de autosave zelf ook in `@binnenzak/connectors` (`createDocumentPersistence`): een nieuw document met `saveAtomic` en `metaEquals` op `current`, hetzelfde document met `ifMatch`, de herkomstvlag `encryptedOrigin` in dezelfde transactie (fail-closed bij een leesfout), één bewerking tegelijk, en stoppen bij een conflict (ADR-0006). De sleutelring (`createAppKeyring`) stelt de versleutelde opslag samen; `appDatabases(app)` geeft de databases die het wissen in `shared` moet kennen.
 
 | Connector | Waar staat de data | Gebruik |
 |---|---|---|
@@ -443,7 +453,7 @@ Dit maakt het verschil tussen *"wij beloven het"* en *"je kan het zelf controler
 3. **Source-available** (FSL, §7.7), zodat een DPO of IT-afdeling de code kan nakijken.
 4. **Reproduceerbare, ondertekende releases** met vastgezette dependencies (`npm ci`, lockfile) en automatische dependency-audits in CI.
 5. **Een "Privacy"-scherm in de app** dat live toont waar de data staat en met welke diensten de app verbonden is.
-6. **Lint-regel en CI-check:** een build faalt als er een nieuw extern domein in de code opduikt dat niet op de allowlist staat.
+6. **Lint-regel en CI-check:** een build faalt als er een nieuw extern domein in de code opduikt dat niet op de allowlist staat. Sinds #172 faalt de check ook bij netwerkcode (`fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `sendBeacon`, `import()` van een URL) in de packages `core`, `connectors`, `ui` en `export`, waar opslag en versleuteling staan. Uitzonderingen alleen per bestand, met een eigen review.
 
 ---
 

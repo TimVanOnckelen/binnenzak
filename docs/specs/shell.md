@@ -157,7 +157,7 @@ Voorgestelde i18n-sleutels: `shell.kies.titel`, `shell.kies.organisatie`, `shell
 
 Via de instellingen (§6) of het kiesscherm na afmelden:
 1. **Lokale plannen blijven waar ze zijn.** Aanmelden verplaatst niets automatisch naar de cloud. Openen en exporteren blijft altijd mogelijk (ADR-0005). "Bewaren in OneDrive" voor een bestaand plan hoort bij de connectors (#22) en valt buiten deze spec.
-2. **Risico op verlies:** legt de licentie na het aanmelden `deviceMode: "shared"` op, dan wist de app meteen alles op het toestel (ADR-0007, bestaand gedrag in `deviceMode.ts`), dus ook de gratis plannen. Daarom toont de shell **vóór** het aanmelden, als `binnenzak-gezinsplan` (of een andere app-database) bestaat, een waarschuwing met de keuze "Eerst mijn plannen als bestand bewaren" (opent de app) of "Toch aanmelden". Zie open vraag 2 (§11).
+2. **Risico op verlies:** legt de licentie na het aanmelden `deviceMode: "shared"` op, dan wist de app meteen alles op het toestel (ADR-0007, bestaand gedrag: `escalateToShared` in `@binnenzak/core`, sinds #172), dus ook de gratis plannen. Daarom toont de shell **vóór** het aanmelden, als `binnenzak-gezinsplan` (of een andere app-database) bestaat, een waarschuwing met de keuze "Eerst mijn plannen als bestand bewaren" (opent de app) of "Toch aanmelden". Zie open vraag 2 (§11).
 3. **Afmelden** in `personal` (§4.4) zet `binnenzak_gebruik` terug op niet gezet, zodat het kiesscherm terugkomt. Plannen blijven staan. Zo kan een organisatiegebruiker in alleen-lezen verder in de gratis versie (B-40).
 4. Van "organisatie" naar "gratis" overschakelen = afmelden.
 
