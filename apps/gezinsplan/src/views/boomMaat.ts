@@ -12,6 +12,12 @@ import type { ViewModel } from './model'
 
 /** Hoofdonderdelen naast elkaar; daarna een volgende rij (spec §6.1). */
 export const BOOM_MAX_KOLOMMEN = 6
+/**
+ * Minimumbreedte van een hoofdonderdeel op scherm, in px (met de kolomspatie). Passen de kolommen
+ * niet met deze breedte naast elkaar, dan toont de boom zich verticaal (BoomView). Op papier geldt
+ * dit niet: daar zijn de dozen van de A4-maat bewust smaller.
+ */
+export const BOOM_MIN_KOLOM_PX = 170
 /** Tekst van 13 px = 9,75 pt: boven de ondergrens van 9 pt (spec §6.1). */
 export const BOOM_TEKST_PT = 9.75
 const PT_MM = 25.4 / 72

@@ -156,6 +156,7 @@
   "weergaven.leeg": "Dit plan heeft nog geen onderdelen.",
   "weergaven.zonderNaam": "Plan zonder naam",
   "weergaven.boom.lijst": "Boom van het plan van {naam}",
+  "weergaven.boom.vlak": "Scrolbaar gebied met de boom van het plan van {naam}",
   "weergaven.tabel.caption": "Overzicht van het plan van {naam}",
   "weergaven.tabel.onderdeel": "Onderdeel",
   "weergaven.tabel.andere": "Andere notities",

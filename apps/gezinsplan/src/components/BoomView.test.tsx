@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import appCss from '../app.css?raw'
 import { BoomView } from './BoomView'
 import { maakDomRender } from './weergaven.test-hulp'
@@ -59,9 +59,39 @@ describe('BoomView', () => {
     }
   })
 
+  it('zet role="list" op elke ol, zodat list-style: none de lijstsemantiek niet kost (VoiceOver, Safari)', () => {
+    const el = show(voorbeeldPlan())
+    const lijsten = el.querySelectorAll('ol')
+    // Wortel, hoofdonderdelen en minstens één lijst met subonderdelen.
+    expect(lijsten.length).toBeGreaterThan(2)
+    for (const ol of lijsten) expect(ol.getAttribute('role')).toBe('list')
+  })
+
+  describe('scrollvlak', () => {
+    afterEach(() => vi.unstubAllGlobals())
+    const metBreedte = (breed: boolean) =>
+      vi.stubGlobal('matchMedia', (q: string) => ({ matches: breed && q.includes('961'), addEventListener() {}, removeEventListener() {} }))
+
+    it('is boven 960 px een focusbare region met een naam uit i18n', () => {
+      metBreedte(true)
+      const plan = voorbeeldPlan()
+      const pane = show(plan).querySelector('.view-pane')!
+      expect(pane.getAttribute('role')).toBe('region')
+      expect(pane.getAttribute('tabindex')).toBe('0')
+      expect(pane.getAttribute('aria-label')).toBe(t('weergaven.boom.vlak', { naam: plan.familyMember.name }))
+    })
+
+    it('is onder 960 px geen tabstop: de pagina scrolt dan zelf', () => {
+      metBreedte(false)
+      const pane = show(voorbeeldPlan()).querySelector('.view-pane')!
+      expect(pane.hasAttribute('tabindex')).toBe(false)
+      expect(pane.hasAttribute('role')).toBe(false)
+    })
+  })
+
   it('heeft geen bewerkbaar veld en geen bediening', () => {
     const el = show(voorbeeldPlan())
-    expect(el.querySelector('input, textarea, select, [contenteditable], button, [draggable="true"], [tabindex]')).toBeNull()
+    expect(el.querySelector('input, textarea, select, [contenteditable], button, [draggable="true"], [tabindex]:not(.view-pane)')).toBeNull()
   })
 
   it('toont een plan zonder onderdelen met de naam en de melding, zonder lijst van onderdelen', () => {
@@ -92,6 +122,8 @@ describe('BoomView', () => {
     const declaraties = boomCss.split(/[;{}]/).map((d) => d.trim()).filter((d) => d.includes('var(--kleur'))
     expect(declaraties.length).toBeGreaterThan(0)
     for (const d of declaraties) expect(d).toMatch(/^border(-top|-left)?:/)
+    // Geen losse hex als terugval: de terugval is een token.
+    expect(appCss).not.toMatch(/#777777/i)
   })
 })
 
@@ -150,4 +182,13 @@ describe('contrast van tekst in de boom en de tabel', () => {
       expect(thema['sheet-bg']).toBeTruthy()
     })
   }
+})
+
+describe('kleur: terugval', () => {
+  it('valt bij een ongeldige kleur terug op een token en nooit op een losse hex', async () => {
+    const { veiligeKleur } = await import('./kleur')
+    expect(veiligeKleur('#aabbcc')).toBe('#aabbcc')
+    expect(veiligeKleur('rood')).toBe('var(--sheet-line-soft)')
+    expect(Object.values(tokens)[0]).toContain('--sheet-line-soft')
+  })
 })
