@@ -8,6 +8,8 @@ import { CURRENT_KEY, MIGRATED_KEY } from './format/storageMigration'
 import { emptyPlan } from './model'
 import { BACKUP_SINCE_KEY, useBackupReminder } from './backupReminder'
 import { fixture } from '../../../packages/core/src/testkit'
+import { editAuthors } from './pdf/dossierPdf'
+import { t } from './i18n'
 
 type Store = ReturnType<typeof usePlanStore>
 
@@ -1299,7 +1301,7 @@ describe('usePlanStore: de gekozen weergave (#158, B-56, spec weergaven.md §10,
     return m
   }
 
-  it('setView maakt één undo-stap, een geschiedenisregel en een autosave; undo zet "geen weergave" exact terug', async () => {
+  it('setView maakt één undo-stap en een autosave, maar geen geschiedenisregel; undo zet "geen weergave" exact terug', async () => {
     const conn = createMemoryConnector({ data: newData() })
     const { store } = await mountWithPlan(conn)
     await flush()
@@ -1309,11 +1311,14 @@ describe('usePlanStore: de gekozen weergave (#158, B-56, spec weergaven.md §10,
     const updatedBefore = store.current.plan.updatedAt
     expect(store.current.plan).not.toHaveProperty('view')
 
+    const historyBefore = historyOf(metaBefore)
+
     act(() => store.current.setView('tabel'))
     expect(store.current.plan.view).toBe('tabel')
-    // noteEdit liep: een wijziging zoals elke andere (B-56).
-    expect(store.current.documentMeta).not.toBe(metaBefore)
-    expect(historyOf(store.current.documentMeta).length).toBeGreaterThan(0)
+    // Bewaard zoals een wijziging (B-56), maar geen bewerking van de inhoud: geen regel in de
+    // geschiedenis, dus ook geen auteurschap in de dossier-PDF (B-57, weergaven.md §10).
+    expect(store.current.documentMeta).toBe(metaBefore)
+    expect(historyOf(store.current.documentMeta)).toEqual(historyBefore)
     expect(store.current.plan.updatedAt).not.toBe(updatedBefore)
     await flush()
     expect(save.mock.calls.length + saveOne.mock.calls.length).toBeGreaterThan(0)
@@ -1323,6 +1328,37 @@ describe('usePlanStore: de gekozen weergave (#158, B-56, spec weergaven.md §10,
     expect(store.current.plan).not.toHaveProperty('view')
     act(() => store.current.redo())
     expect(store.current.plan.view).toBe('tabel')
+  })
+
+  it('wie alleen van weergave wisselde, staat niet als auteur in de dossier-PDF (B-57)', async () => {
+    const { store } = await mountWithPlan()
+    const before = historyOf(store.current.documentMeta).length
+    act(() => store.current.setAuthor('Alleen Kijker'))
+    act(() => store.current.setView('tabel'))
+    act(() => store.current.setView('boom'))
+    act(() => store.current.setView('mindmap'))
+    expect(store.current.fileHistory).toHaveLength(before)
+    expect(editAuthors(store.current.fileHistory, t('geschiedenis.bewerkt'))).not.toContain('Alleen Kijker')
+    // Ook niet via het bewaarde bestand (de PDF kan uit een geopend bestand komen).
+    expect(store.current.fileText()).not.toContain('Alleen Kijker')
+
+    // Ter controle: een echte bewerking maakt de gebruiker wel auteur.
+    act(() => store.current.update((d) => { d.aspects[0].title = 'Ander domein' }))
+    expect(editAuthors(store.current.fileHistory, t('geschiedenis.bewerkt'))).toContain('Alleen Kijker')
+  })
+
+  it('een weergavewissel tussen twee bewerkingen verlengt de regel "Plan bewerkt" niet en maakt er geen nieuwe', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.setAuthor('An'))
+    act(() => store.current.update((d) => { d.aspects[0].title = 'Eerste' }))
+    const afterEdit = store.current.fileHistory
+    await flush(60_000)
+    act(() => store.current.setView('kaarten'))
+    expect(store.current.fileHistory).toEqual(afterEdit)
+    // De wissel blijft wel één eigen undo-stap: undo neemt alleen de weergave terug.
+    act(() => store.current.undo())
+    expect(store.current.plan).not.toHaveProperty('view')
+    expect(store.current.plan.aspects[0].title).toBe('Eerste')
   })
 
   it('setView met de huidige waarde maakt geen stap en geen autosave', async () => {
@@ -1401,10 +1437,13 @@ describe('usePlanStore: de gekozen weergave (#158, B-56, spec weergaven.md §10,
   it('overleeft een herlading: autosave, de store opnieuw aanmaken, en de weergave is dezelfde', async () => {
     const conn = createMemoryConnector({ data: newData() })
     const { store } = await mountWithPlan(conn)
+    const historyBefore = store.current.fileHistory
     act(() => store.current.setView('levenswiel'))
     await flush()
     const second = await mount(conn)
     expect(second.store.current.plan.view).toBe('levenswiel')
+    // Bewaard zonder geschiedenisregel (weergaven.md §10, B-57).
+    expect(second.store.current.fileHistory).toEqual(historyBefore)
     expect(openText(second.store.current.fileText()).plan.view).toBe('levenswiel')
   })
 

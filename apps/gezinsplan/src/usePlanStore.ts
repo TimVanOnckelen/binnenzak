@@ -349,8 +349,13 @@ export function usePlanStore(
    * in de actie: de recipe ziet zo de echte huidige toestand, ook na een vorige actie in dezelfde
    * render. Waarom een aparte functie naast `update`: een bestaande recipe als
    * `(d) => (d.startNewRow = false)` geeft per ongeluk `false` terug en mag nooit stil wegvallen.
+   *
+   * `opts.authored === false`: de wijziging wordt bewaard en is een undo-stap, maar is geen
+   * bewerking van de inhoud, dus geen geschiedenisregel (zie `setView`). Waarom een uitzondering
+   * die je expliciet moet vragen en geen standaard: elke inhoudswijziging moet in de geschiedenis
+   * komen, een vergeten vlag mag nooit stil auteurschap of een regel wegnemen.
    */
-  const change = useCallback((recipe: (draft: FamilyPlan) => boolean, key?: string) => {
+  const change = useCallback((recipe: (draft: FamilyPlan) => boolean, key?: string, opts?: { authored?: false }) => {
     // Read-only means read-only: also when an editor would still send a change (spec §4, #19).
     if (editBlocked()) return
     setHistory((h) => {
@@ -365,7 +370,11 @@ export function usePlanStore(
         // Een aangepast voorbeeld blijft een voorbeeld: het wordt nooit bewaard (#104). En
         // fromEncryptedFile blijft staan: een plan uit een versleuteld bestand wordt door bewerken
         // geen gewoon plan (#12 §4.1, geen stille klare kopie). Daarom de spread van h.present.
-        present: { ...h.present, plan: draft, meta: noteEdit(h.present.meta, authorRef.current, draft.updatedAt) },
+        present: {
+          ...h.present,
+          plan: draft,
+          meta: opts?.authored === false ? h.present.meta : noteEdit(h.present.meta, authorRef.current, draft.updatedAt),
+        },
         future: [],
       }
     })
@@ -409,17 +418,25 @@ export function usePlanStore(
   /**
    * Kiest de weergave van het plan (#158, B-56, spec weergaven.md §10). Waarom via `change` en
    * niet als eigen state: de keuze hoort bij het plan, dus ze volgt hetzelfde pad als elke
-   * wijziging (editBlocked, één undo-stap, noteEdit, autosave). Zo komt ze nooit in een eigen
+   * wijziging (editBlocked, één undo-stap, `updatedAt`, autosave). Zo komt ze nooit in een eigen
    * sleutel op het toestel, en in de modus `shared` blijft ze in het geheugen (ADR-0007).
+   * Waarom zonder noteEdit (`authored: false`): kijken is geen bewerken. Een regel "Plan bewerkt"
+   * zou wie alleen van weergave wisselde als auteur in de dossier-PDF zetten (B-57,
+   * pdf-export.md §1), met een naam die daar niet hoort. Geen `key`: elke wissel is een eigen
+   * undo-stap en breekt een lopende samenvoeging van een andere actie af.
    * Dezelfde waarde of een waarde buiten de allowlist maakt geen stap.
    */
   const setView = useCallback(
     (key: ViewKey) =>
-      change((draft) => {
-        if (!isViewKey(key) || draft.view === key) return false
-        draft.view = key
-        return true
-      }),
+      change(
+        (draft) => {
+          if (!isViewKey(key) || draft.view === key) return false
+          draft.view = key
+          return true
+        },
+        undefined,
+        { authored: false },
+      ),
     [change],
   )
 

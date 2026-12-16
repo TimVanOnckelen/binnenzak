@@ -370,8 +370,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
   /*
    * De weergave (#158, B-56, spec weergaven.md §10). De keuze staat in het plan (`plan.view`) en
-   * wisselen gaat via store.setView: één undo-stap, bewaard zoals elke wijziging, en nooit in een
-   * eigen sleutel op het toestel (ADR-0001, ADR-0007).
+   * wisselen gaat via store.setView: één undo-stap, bewaard zoals elke wijziging, maar zonder
+   * geschiedenisregel (geen auteurschap in de dossier-PDF, B-57), en nooit in een eigen sleutel
+   * op het toestel (ADR-0001, ADR-0007).
    * Waar bewerken geblokkeerd is (alleen-lezen door een nieuwere versie of door de licentie, B-15,
    * of tijdens het laden), werkt de keuze alleen op het scherm: `viewOverride` leeft in het geheugen
    * van dit tabblad en komt nooit in opslag. Waarom ze wegvalt bij een ander document of zodra
