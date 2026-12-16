@@ -65,7 +65,7 @@ function expectNaturalTabOrder(el: HTMLElement) {
 const SECRET = 'Fictief kind Sam'
 
 describe('UnlockScreenView', () => {
-  const texts = dummy<UnlockScreenTexts>(['title', 'intro', 'button', 'busy', 'lost', 'lostIntro', 'startOver', 'startOverConfirm'])
+  const texts = dummy<UnlockScreenTexts>(['title', 'intro', 'button', 'busy', 'lost', 'lostIntro', 'startOver', 'startOverConfirm', 'startOverFailed'])
 
   it('focus op de knop; een foutcode wordt een tekst via errorText; onErrorCode krijgt alleen de code', async () => {
     const watched = watchIndexedDb()
@@ -123,6 +123,39 @@ describe('UnlockScreenView', () => {
     act(() => el.querySelector<HTMLButtonElement>('.btn-danger')!.click())
     expect(confirm).toHaveBeenCalledWith('[startOverConfirm]')
     expect(onStartOver).not.toHaveBeenCalled()
+  })
+
+  it('"Opnieuw beginnen" mislukt: eigen melding (geen passkeytekst, geen foutmelding) en de focus keert terug naar de knop', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const onErrorCode = vi.fn()
+    const el = mount(
+      <UnlockScreenView
+        texts={texts}
+        errorText={errorText}
+        onErrorCode={onErrorCode}
+        onUnlock={async () => {}}
+        onStartOver={async () => {
+          throw new Error(SECRET)
+        }}
+      />,
+    )
+    act(() => el.querySelector<HTMLButtonElement>('button[aria-controls="unlock-lost"]')!.click())
+    const danger = el.querySelector<HTMLButtonElement>('.btn-danger')!
+    act(() => danger.focus())
+    act(() => danger.click())
+    expect(danger.disabled).toBe(true)
+    await flush()
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(undefined)))
+    })
+    const alerts = el.querySelectorAll('[role=alert]')
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0].textContent).toBe('[startOverFailed]')
+    expect(el.textContent).not.toContain('passkey-geannuleerd')
+    expect(el.textContent).not.toContain('Sam')
+    expect(onErrorCode).not.toHaveBeenCalled()
+    expect(danger.disabled).toBe(false)
+    expect(document.activeElement).toBe(danger)
   })
 })
 

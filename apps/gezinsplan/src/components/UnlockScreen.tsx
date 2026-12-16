@@ -15,6 +15,7 @@ import {
   textUnlockLostIntro,
   textUnlockStartOver,
   textUnlockStartOverConfirm,
+  textUnlockStartOverFailed,
   textUnlockTitle,
 } from './texts'
 
@@ -35,6 +36,7 @@ export function UnlockScreen({ onUnlock, onStartOver }: UnlockScreenProps) {
         lostIntro: textUnlockLostIntro(),
         startOver: textUnlockStartOver(),
         startOverConfirm: textUnlockStartOverConfirm(),
+        startOverFailed: textUnlockStartOverFailed(),
       }}
       errorText={cryptoErrorText}
       onErrorCode={(code) => logErrorCode('Ontgrendelen mislukt', code)}

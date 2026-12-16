@@ -23,6 +23,11 @@ export interface UnlockScreenTexts {
   startOver: string
   /** De bevestiging vóór "Opnieuw beginnen": zegt dat alles op dit toestel weggaat. */
   startOverConfirm: string
+  /**
+   * De melding als "Opnieuw beginnen" mislukt. Waarom een eigen tekst en geen foutcode van het
+   * ontgrendelen: er was geen passkey in het spel, dus een passkeymelding zou misleiden (WCAG 3.3.1).
+   */
+  startOverFailed: string
 }
 
 export interface UnlockScreenViewProps {
@@ -37,9 +42,11 @@ export interface UnlockScreenViewProps {
 
 export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onStartOver }: UnlockScreenViewProps) {
   const button = useRef<HTMLButtonElement>(null)
+  const startOverButton = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<CryptoErrorCode | 'onbekend' | null>(null)
   const [lost, setLost] = useState(false)
+  const [startOverFailed, setStartOverFailed] = useState(false)
 
   useEffect(() => {
     button.current?.focus()
@@ -49,6 +56,7 @@ export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onSt
     if (busy) return
     setBusy(true)
     setError(null)
+    setStartOverFailed(false)
     // Geen await vóór onUnlock: WebAuthn vraagt een gebruikersgebaar (deze klik).
     onUnlock().then(
       () => setBusy(false),
@@ -66,11 +74,17 @@ export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onSt
   const startOver = () => {
     if (!window.confirm(texts.startOverConfirm)) return
     setBusy(true)
+    setError(null)
+    setStartOverFailed(false)
     onStartOver().then(
       () => window.location.reload(),
       () => {
         setBusy(false)
-        setError('onbekend')
+        // Geen foutcode en geen melding van de fout: die kan namen uit de opslag bevatten (ADR-0001).
+        setStartOverFailed(true)
+        // De knop was tijdens het wissen disabled en verloor zo de focus. Zet ze terug, zodat
+        // toetsenbord- en schermlezergebruikers niet op de body belanden (WCAG 2.4.3).
+        requestAnimationFrame(() => startOverButton.current?.focus())
       },
     )
   }
@@ -95,9 +109,14 @@ export function UnlockScreenView({ texts, errorText, onErrorCode, onUnlock, onSt
       </h2>
       <div id="unlock-lost" hidden={!lost}>
         <p>{texts.lostIntro}</p>
-        <button type="button" className="btn btn-danger" onClick={startOver} disabled={busy}>
+        <button ref={startOverButton} type="button" className="btn btn-danger" onClick={startOver} disabled={busy}>
           {texts.startOver}
         </button>
+        {startOverFailed && (
+          <p role="alert" className="passphrase-error">
+            {texts.startOverFailed}
+          </p>
+        )}
       </div>
     </main>
   )

@@ -467,6 +467,7 @@
   "versleuteling.unlockLostIntro": "Zonder de passkey kan niemand het plan op dit toestel nog openen, ook wij niet. Heb je een bestand van je plan, dan kun je opnieuw beginnen en dat bestand openen.",
   "versleuteling.unlockStartOver": "Opnieuw beginnen",
   "versleuteling.unlockStartOverConfirm": "Opnieuw beginnen? Het plan en de kopieën op dit toestel worden gewist. Dit kan niet ongedaan gemaakt worden. Ook ontgrendelen met een passkey gaat uit: een nieuw plan opent daarna zonder Windows Hello, Touch ID of Face ID, en is alleen met de sleutel van dit toestel beschermd, tot je de passkey opnieuw aanzet.",
+  "versleuteling.unlockStartOverFailed": "Opnieuw beginnen is niet gelukt: niet alles op dit toestel kon gewist worden. Sluit de andere tabbladen van Gezinsplan en probeer opnieuw.",
   "versleuteling.passkeyTitle": "Ontgrendelen met een passkey",
   "versleuteling.passkeyExplain": "Je plan staat altijd versleuteld op dit toestel. Met een passkey opent Gezinsplan het pas na Windows Hello, Touch ID, Face ID of de pincode van je toestel. Zo kan iemand anders op dit toestel het niet zomaar openen.",
   "versleuteling.passkeyNoRecovery": "Er is geen herstel. Verdwijnt de passkey (een nieuw toestel, een gewiste sleutelhanger), dan kan niemand het plan op dit toestel nog openen, ook wij niet. Bewaar daarom eerst een back-up als bestand.",

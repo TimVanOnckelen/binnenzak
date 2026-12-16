@@ -92,6 +92,7 @@ export const textUnlockLost = () => t('versleuteling.unlockLost')
 export const textUnlockLostIntro = () => t('versleuteling.unlockLostIntro')
 export const textUnlockStartOver = () => t('versleuteling.unlockStartOver')
 export const textUnlockStartOverConfirm = () => t('versleuteling.unlockStartOverConfirm')
+export const textUnlockStartOverFailed = () => t('versleuteling.unlockStartOverFailed')
 export const textPasskeyTitle = () => t('versleuteling.passkeyTitle')
 export const textPasskeyExplain = () => t('versleuteling.passkeyExplain')
 /** Verplichte melding van §3.3 stap 1. */
