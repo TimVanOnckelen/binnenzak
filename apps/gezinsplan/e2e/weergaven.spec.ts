@@ -18,9 +18,9 @@ async function laadVoorbeeld(page: Page) {
   await expect(page.locator('.pv-card').first()).toBeVisible()
 }
 
-const kies = async (page: Page, weergave: 'Boom' | 'Tabel') => {
+const kies = async (page: Page, weergave: 'Boom' | 'Tabel' | 'Kaarten' | 'Levenswiel') => {
   await page.getByRole('group', { name: 'Toon het plan als' }).getByRole('button', { name: weergave, exact: true }).click()
-  await expect(page.locator(weergave === 'Boom' ? '.boom' : '.tabel')).toBeVisible()
+  await expect(page.locator({ Boom: '.boom', Tabel: '.tabel', Kaarten: '.kaarten', Levenswiel: '.wiel-svg' }[weergave])).toBeVisible()
 }
 
 const axeOvertredingen = async (page: Page) => {
@@ -30,7 +30,7 @@ const axeOvertredingen = async (page: Page) => {
 
 const paginaBreedte = (page: Page) => page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, venster: window.innerWidth }))
 
-for (const weergave of ['Boom', 'Tabel'] as const) {
+for (const weergave of ['Boom', 'Tabel', 'Kaarten', 'Levenswiel'] as const) {
   test.describe(`${weergave} op desktop`, () => {
     for (const kleur of ['light', 'dark'] as const) {
       test(`axe: geen overtredingen in het ${kleur === 'light' ? 'lichte' : 'donkere'} thema`, async ({ page }) => {

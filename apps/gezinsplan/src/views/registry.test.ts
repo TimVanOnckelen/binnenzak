@@ -22,7 +22,7 @@ describe('allowlist van weergaven', () => {
   })
 
   it('het register bevat sinds #159 de mindmap, de boom en de tabel, en elke sleutel staat in de allowlist', () => {
-    expect(VIEWS.map((v) => v.key)).toEqual(['mindmap', 'boom', 'tabel'])
+    expect(VIEWS.map((v) => v.key)).toEqual(['mindmap', 'boom', 'tabel', 'kaarten', 'levenswiel'])
     expect(VIEWS.filter((v) => v.key !== 'mindmap').every((v) => v.Component !== undefined)).toBe(true)
     for (const v of VIEWS) expect(isViewKey(v.key)).toBe(true)
   })
@@ -38,8 +38,9 @@ describe('resolveView: wat er op het scherm komt (T6)', () => {
     },
   )
 
-  it("'kaarten' staat in de allowlist maar (nog) niet in het register: de mindmap, en de waarde blijft onaangeroerd", () => {
-    expect(resolveView('kaarten', VIEWS)).toBe('mindmap')
+  it("'kaarten' staat in de allowlist maar niet in een register zonder die weergave: de mindmap, en de waarde blijft onaangeroerd", () => {
+    expect(resolveView('kaarten', withBoom)).toBe('mindmap')
+    expect(resolveView('kaarten', VIEWS)).toBe('kaarten')
     expect(resolveView('tabel', withBoom)).toBe('mindmap')
   })
 
