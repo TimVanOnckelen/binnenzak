@@ -7,6 +7,7 @@ import { getKeyring } from './keyring'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
 import { clearAllPositionsIn, clearPositionIn, setPositionIn } from './positions'
+import { isViewKey, type ViewKey } from './views/registry'
 import { planBytes } from './planSize'
 import { BACKUP_SINCE_KEY } from './backupReminder'
 import {
@@ -404,6 +405,23 @@ export function usePlanStore(
 
   /** "Automatisch schikken": wist alle posities, als één undo-stap. */
   const clearAllPositions = useCallback(() => change((draft) => clearAllPositionsIn(draft)), [change])
+
+  /**
+   * Kiest de weergave van het plan (#158, B-56, spec weergaven.md §10). Waarom via `change` en
+   * niet als eigen state: de keuze hoort bij het plan, dus ze volgt hetzelfde pad als elke
+   * wijziging (editBlocked, één undo-stap, noteEdit, autosave). Zo komt ze nooit in een eigen
+   * sleutel op het toestel, en in de modus `shared` blijft ze in het geheugen (ADR-0007).
+   * Dezelfde waarde of een waarde buiten de allowlist maakt geen stap.
+   */
+  const setView = useCallback(
+    (key: ViewKey) =>
+      change((draft) => {
+        if (!isViewKey(key) || draft.view === key) return false
+        draft.view = key
+        return true
+      }),
+    [change],
+  )
 
   /** Past opmerkingen en geschiedenis aan, als één (ongedaan te maken) stap. Niet tijdens laden of alleen-lezen. */
   const changeCollaboration = useCallback((recipe: (meta: DocumentMeta, now: Date) => DocumentMeta) => {
@@ -820,6 +838,8 @@ export function usePlanStore(
     setPosition,
     clearPosition,
     clearAllPositions,
+    /** De gekozen weergave in het plan (#158): één undo-stap, niets in eigen opslag. */
+    setView,
     /** Opmerkingen en geschiedenis van het eigen document (#24). */
     /** Envelopvelden van het eigen document (voor tests en samenvoegen). */
     documentMeta: history.present.meta,

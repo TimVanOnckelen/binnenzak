@@ -222,6 +222,31 @@ describe('usePlanStore in de modus shared', () => {
     expect(idb.deleteDatabase).not.toHaveBeenCalled()
   })
 
+  it('de weergavekeuze (#158, B-56) schrijft niets naar localStorage, sessionStorage of IndexedDB: ze zit alleen in het plan in het geheugen', async () => {
+    const idb = { open: vi.fn(), deleteDatabase: vi.fn(), databases: vi.fn() }
+    vi.stubGlobal('indexedDB', idb)
+    const spies = (['getItem', 'setItem', 'removeItem', 'clear', 'key'] as const).map((m) => vi.spyOn(Storage.prototype, m))
+
+    const stores = storesFor('shared')
+    const ref: { current?: Store } = {}
+    root = createRoot(document.createElement('div'))
+    await act(async () => root!.render(<Probe stores={stores} onStore={(s) => { ref.current = s }} />))
+    await act(async () => {})
+    act(() => ref.current!.setView('tabel'))
+    act(() => ref.current!.setView('boom'))
+    act(() => ref.current!.undo())
+    expect(ref.current!.plan.view).toBe('tabel')
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    // De autosave liep, maar alleen naar de geheugenopslag.
+    expect(ref.current!.savedAt).not.toBeNull()
+
+    for (const s of spies) expect(s).not.toHaveBeenCalled()
+    expect(idb.open).not.toHaveBeenCalled()
+    expect(idb.deleteDatabase).not.toHaveBeenCalled()
+    expect(localStorage.length).toBe(0)
+    expect(sessionStorage.length).toBe(0)
+  })
+
   it('personal houdt de gewone opslag', () => {
     const s = storesFor('personal')
     expect(s.store).toBeUndefined()

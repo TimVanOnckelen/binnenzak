@@ -1285,3 +1285,137 @@ describe('usePlanStore: posities van bubbles (#130, spec mindmap-bewerken.md §6
     expect(store.current.fileText()).not.toMatch(/"x":|"y":/)
   })
 })
+
+describe('usePlanStore: de gekozen weergave (#158, B-56, spec weergaven.md §10, T10)', () => {
+  const PLAN_V4 = fixture('geldig/plan-v4-zonder-weergave.binnenzak').text
+
+  async function mountWithPlan(conn?: LocalStore, licenseReadOnly?: boolean) {
+    const m = conn ? await mount(conn) : await mount()
+    const opened = openText(PLAN_V4)
+    act(() => m.store.current.replace(opened.plan, opened.meta))
+    if (licenseReadOnly) {
+      await act(async () => root!.render(<Probe conn={m.conn} licenseReadOnly onStore={(s) => { m.store.current = s }} />))
+    }
+    return m
+  }
+
+  it('setView maakt één undo-stap, een geschiedenisregel en een autosave; undo zet "geen weergave" exact terug', async () => {
+    const conn = createMemoryConnector({ data: newData() })
+    const { store } = await mountWithPlan(conn)
+    await flush()
+    const save = vi.spyOn(conn, 'saveAtomic')
+    const saveOne = vi.spyOn(conn, 'save')
+    const metaBefore = store.current.documentMeta
+    const updatedBefore = store.current.plan.updatedAt
+    expect(store.current.plan).not.toHaveProperty('view')
+
+    act(() => store.current.setView('tabel'))
+    expect(store.current.plan.view).toBe('tabel')
+    // noteEdit liep: een wijziging zoals elke andere (B-56).
+    expect(store.current.documentMeta).not.toBe(metaBefore)
+    expect(historyOf(store.current.documentMeta).length).toBeGreaterThan(0)
+    expect(store.current.plan.updatedAt).not.toBe(updatedBefore)
+    await flush()
+    expect(save.mock.calls.length + saveOne.mock.calls.length).toBeGreaterThan(0)
+    expect(JSON.parse((await storedText(conn))!).payload.view).toBe('tabel')
+
+    act(() => store.current.undo())
+    expect(store.current.plan).not.toHaveProperty('view')
+    act(() => store.current.redo())
+    expect(store.current.plan.view).toBe('tabel')
+  })
+
+  it('setView met de huidige waarde maakt geen stap en geen autosave', async () => {
+    const conn = createMemoryConnector({ data: newData() })
+    const { store } = await mountWithPlan(conn)
+    act(() => store.current.setView('kaarten'))
+    await flush()
+    const plan = store.current.plan
+    const meta = store.current.documentMeta
+    const save = vi.spyOn(conn, 'saveAtomic')
+    const saveOne = vi.spyOn(conn, 'save')
+    act(() => store.current.setView('kaarten'))
+    await flush()
+    expect(store.current.plan).toBe(plan)
+    expect(store.current.documentMeta).toBe(meta)
+    expect(save).not.toHaveBeenCalled()
+    expect(saveOne).not.toHaveBeenCalled()
+    // Eén undo brengt "geen weergave" terug: er zat geen lege stap tussen.
+    act(() => store.current.undo())
+    expect(store.current.plan).not.toHaveProperty('view')
+  })
+
+  it('terug naar Mindmap zet de waarde expliciet; undo zet de vorige keuze terug', async () => {
+    const { store } = await mountWithPlan()
+    act(() => store.current.setView('boom'))
+    act(() => store.current.setView('mindmap'))
+    expect(store.current.plan.view).toBe('mindmap')
+    act(() => store.current.undo())
+    expect(store.current.plan.view).toBe('boom')
+  })
+
+  it('een sleutel buiten de allowlist verandert niets', async () => {
+    const { store } = await mountWithPlan()
+    const plan = store.current.plan
+    for (const v of ['tijdlijn', '__proto__', '', null, 42]) act(() => store.current.setView(v as never))
+    expect(store.current.plan).toBe(plan)
+  })
+
+  it('in alleen-lezen (nieuwere versie) verandert er niets aan het eigen plan', async () => {
+    const { store } = await mountWithPlan()
+    const own = store.current.documentPlan
+    act(() => store.current.openReadOnly(openText(fixture('toekomst/schema-99.binnenzak').text).plan))
+    act(() => store.current.setView('tabel'))
+    expect(store.current.documentPlan).toBe(own)
+    expect(store.current.plan).not.toHaveProperty('view')
+    act(() => store.current.closeReadOnly())
+    expect(store.current.plan).not.toHaveProperty('view')
+  })
+
+  it('met een licentie in alleen-lezen verandert er niets', async () => {
+    const { store } = await mountWithPlan(undefined, true)
+    expect(store.current.licenseReadOnly).toBe(true)
+    const own = store.current.documentPlan
+    act(() => store.current.setView('tabel'))
+    expect(store.current.documentPlan).toBe(own)
+  })
+
+  it('tijdens het laden verandert er niets', async () => {
+    let release: () => void = () => {}
+    const conn = createMemoryConnector({ data: newData() })
+    const gate = new Promise<void>((r) => { release = r })
+    const getMeta = conn.getMeta.bind(conn)
+    vi.spyOn(conn, 'getMeta').mockImplementation(async (k) => { await gate; return getMeta(k) })
+    const ref: { current?: Store } = {}
+    root = createRoot(document.createElement('div'))
+    await act(async () => root!.render(<Probe conn={conn} onStore={(s) => { ref.current = s }} />))
+    expect(ref.current!.status).toBe('loading')
+    const plan = ref.current!.plan
+    act(() => ref.current!.setView('tabel'))
+    expect(ref.current!.plan).toBe(plan)
+    await act(async () => { release(); await vi.advanceTimersByTimeAsync(0) })
+    await act(async () => {})
+    expect(ref.current!.plan).not.toHaveProperty('view')
+  })
+
+  it('overleeft een herlading: autosave, de store opnieuw aanmaken, en de weergave is dezelfde', async () => {
+    const conn = createMemoryConnector({ data: newData() })
+    const { store } = await mountWithPlan(conn)
+    act(() => store.current.setView('levenswiel'))
+    await flush()
+    const second = await mount(conn)
+    expect(second.store.current.plan.view).toBe('levenswiel')
+    expect(openText(second.store.current.fileText()).plan.view).toBe('levenswiel')
+  })
+
+  it('T7: geen nieuwe sleutel per toestel: localStorage en IndexedDB-namen zijn exact die van vóór #158', async () => {
+    expect(LOCAL_STORAGE_KEYS).toEqual(['gezinsplan_page_size', 'gezinsplan_page_orientation', 'gezinsplan_backup_since', 'binnenzak_license_token'])
+    expect(IDB_DATABASES).toEqual(['binnenzak-gezinsplan', 'binnenzak-gezinsplan-sleutels', 'binnenzak-recent'])
+    const { store } = await mountWithPlan()
+    const before = Object.keys(localStorage).sort()
+    act(() => store.current.setView('tabel'))
+    await flush()
+    expect(Object.keys(localStorage).sort()).toEqual(before)
+    expect(JSON.stringify({ ...localStorage })).not.toMatch(/tabel|view|weergave/)
+  })
+})
