@@ -62,6 +62,37 @@ for (const weergave of ['Boom', 'Tabel', 'Kaarten', 'Levenswiel'] as const) {
   })
 }
 
+test('de weergavegroep toont Mindmap, Boom, Tabel, Kaarten en Levenswiel', async ({ page }) => {
+  await laadVoorbeeld(page)
+  const groep = page.getByRole('group', { name: 'Toon het plan als' })
+  for (const naam of ['Mindmap', 'Boom', 'Tabel', 'Kaarten', 'Levenswiel']) await expect(groep.getByRole('button', { name: naam, exact: true })).toBeVisible()
+})
+
+test.describe('Levenswiel: tekstalternatief', () => {
+  test('op 360 px staan nummers in het wiel en de lijst altijd zichtbaar', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 })
+    await laadVoorbeeld(page)
+    await kies(page, 'Levenswiel')
+    await expect(page.locator('.wiel-alt')).toBeVisible()
+    await expect(page.locator('button[aria-expanded]', { hasText: 'Levenswiel als tekst' })).toHaveCount(0)
+  })
+
+  test('op een breed scherm heeft de knop een vaste naam met aria-expanded', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 860 })
+    await laadVoorbeeld(page)
+    await kies(page, 'Levenswiel')
+    const knop = page.getByRole('button', { name: 'Levenswiel als tekst', exact: true })
+    if (await knop.count()) {
+      const voor = await knop.getAttribute('aria-expanded')
+      await knop.click()
+      expect(await knop.getAttribute('aria-expanded')).not.toBe(voor)
+      await expect(knop).toHaveText('Levenswiel als tekst')
+    } else {
+      await expect(page.locator('.wiel-alt')).toBeVisible()
+    }
+  })
+})
+
 test.describe('Tabel: scrollvlak op 360 px', () => {
   test.use(telefoon)
 

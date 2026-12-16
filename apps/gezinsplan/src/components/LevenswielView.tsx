@@ -4,27 +4,47 @@
  * taartpunt met titel en doel. De SVG heeft role="img" en een naam; het volledige tekstalternatief
  * (titels, volledige doelen, subonderdelen) staat in een lijst in de pagina. Tekst komt in de SVG
  * alleen als tekstknooppunt, nooit als HTML. De tekstkleur is zwart of wit naar de vulkleur (4,5:1).
+ * In het wiel staat alleen een nummer, of de titel als die zeker in de taartpunt past (smal scherm of
+ * 5 of meer onderdelen: altijd nummers). Titel en doel staan altijd volledig in de lijst.
  */
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState, useSyncExternalStore } from 'react'
 import { Button } from '@binnenzak/ui'
 import { t } from '../i18n'
 import { useIsPhone } from '../useIsPhone'
 import { deriveViewModel, type ViewNode } from '../views/model'
 import type { ViewProps } from '../views/registry'
-import { WIEL_DOEL_REGELS, WIEL_MAX, WIEL_TITEL_REGELS, regels, taartpunten, tekstKleur } from '../views/wielMaat'
+import {
+  R_BINNEN,
+  R_BUITEN,
+  WIEL_MAAT as MAAT,
+  WIEL_MAX,
+  WIEL_MID as MID,
+  WIEL_SMAL_QUERY,
+  WIEL_TITEL_MAX_ONDERDELEN,
+  WIEL_VEILIG,
+  nummerGrootte,
+  regels,
+  taartpunten,
+  tekstKleur,
+  tekstMidden,
+  titelInPunt,
+  type TitelInPunt,
+  wielPunt as punt,
+} from '../views/wielMaat'
 import { useScrollvlakProps } from './useScrollvlak'
 import { SafeHtml } from './PlanPreview'
-import { veiligeKleur } from './kleur'
 
-const MAAT = 640
-const MID = MAAT / 2
-const R_BINNEN = 78
-const R_BUITEN = 310
+/** Vulling van een taartpunt: de kleur van het onderdeel, of bij een ongeldige waarde een vaste veilige grijs. */
+const vulling = (c: string): string => (/^#[0-9a-f]{6}$/i.test(c) ? c : WIEL_VEILIG)
 
-const punt = (r: number, graden: number) => {
-  const a = ((graden - 90) * Math.PI) / 180
-  return [MID + r * Math.cos(a), MID + r * Math.sin(a)] as const
+const subscribeSmal = (cb: () => void) => {
+  if (typeof window === 'undefined' || !window.matchMedia) return () => {}
+  const mq = window.matchMedia(WIEL_SMAL_QUERY)
+  mq.addEventListener('change', cb)
+  return () => mq.removeEventListener('change', cb)
 }
+const smalSnapshot = () => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(WIEL_SMAL_QUERY).matches
+const useIsSmal = (): boolean => useSyncExternalStore(subscribeSmal, smalSnapshot, () => false)
 const f = (x: number) => Math.round(x * 100) / 100
 
 function pad(begin: number, eind: number): string {
@@ -41,39 +61,27 @@ function pad(begin: number, eind: number): string {
   return `M${f(x1)} ${f(y1)}A${R_BUITEN} ${R_BUITEN} 0 ${groot} 1 ${f(x2)} ${f(y2)}L${f(x3)} ${f(y3)}A${R_BINNEN} ${R_BINNEN} 0 ${groot} 0 ${f(x4)} ${f(y4)}z`
 }
 
-function Tekst({ node, begin, eind, n, nummer }: { node: ViewNode; begin: number; eind: number; n: number; nummer?: number }) {
-  const fill = tekstKleur(veiligeKleur(node.color))
-  // Eén onderdeel of twee: het midden van de ring ligt bovenaan, zodat de tekst in de ring past.
-  const midden = n === 1 ? 0 : (begin + eind) / 2
-  const r = (R_BINNEN + R_BUITEN) / 2
-  const [x, y] = punt(r, midden)
-  if (nummer !== undefined) {
-    // Smal scherm met veel onderdelen: alleen een groot nummer; titel en volledig doel staan in de lijst.
+function Tekst({ node, begin, eind, n, titel, nummer }: { node: ViewNode; begin: number; eind: number; n: number; titel?: TitelInPunt; nummer: number }) {
+  const fill = tekstKleur(vulling(node.color))
+  const [x, y] = tekstMidden(begin, eind, n)
+  if (titel) {
+    const hoogte = titel.grootte * 1.25
+    const start = y - (titel.regels.length * hoogte) / 2 + hoogte * 0.8
     return (
-      <text x={f(x)} y={f(y + 15)} textAnchor="middle" fill={fill} fontSize={44} fontWeight={700} fontFamily="inherit">
-        {nummer}
+      <text textAnchor="middle" fill={fill} fontSize={titel.grootte} fontWeight={700} fontFamily="inherit">
+        {titel.regels.map((r, i) => (
+          <tspan key={i} x={f(x)} y={f(start + i * hoogte)}>
+            {r}
+          </tspan>
+        ))}
       </text>
     )
   }
-  const grootte = n <= 4 ? 17 : n <= 8 ? 14 : 11.5
-  const breedte = n <= 2 ? 26 : n <= 4 ? 20 : n <= 8 ? 15 : 11
-  const titel = regels(node.title || t('reading.naamloos'), breedte, WIEL_TITEL_REGELS)
-  const doel = node.goal ? regels(node.goal.text, Math.round(breedte * 1.15), WIEL_DOEL_REGELS) : []
-  const hoogte = grootte * 1.25
-  const totaal = (titel.length + doel.length) * hoogte
-  const start = y - totaal / 2 + hoogte * 0.8
+  // Alleen het nummer; titel en volledig doel staan met hetzelfde nummer in de lijst.
+  const grootte = nummerGrootte(n)
   return (
-    <text textAnchor="middle" fill={fill} fontSize={grootte} fontFamily="inherit">
-      {titel.map((r, i) => (
-        <tspan key={`t${i}`} x={f(x)} y={f(start + i * hoogte)} fontWeight={700}>
-          {r}
-        </tspan>
-      ))}
-      {doel.map((r, i) => (
-        <tspan key={`d${i}`} x={f(x)} y={f(start + (titel.length + i) * hoogte)} fontSize={grootte * 0.9}>
-          {r}
-        </tspan>
-      ))}
+    <text x={f(x)} y={f(y + grootte * 0.35)} textAnchor="middle" fill={fill} fontSize={grootte} fontWeight={700} fontFamily="inherit">
+      {nummer}
     </text>
   )
 }
@@ -107,6 +115,7 @@ function Alternatief({ node, nummer }: { node: ViewNode; nummer?: number }) {
 export function LevenswielView({ plan }: ViewProps) {
   const model = useMemo(() => deriveViewModel(plan), [plan])
   const telefoon = useIsPhone()
+  const smal = useIsSmal()
   const [keuze, setKeuze] = useState<boolean | null>(null)
   const lijstId = useId()
   const naam = model.person.name || t('weergaven.zonderNaam')
@@ -123,18 +132,22 @@ export function LevenswielView({ plan }: ViewProps) {
   }
 
   const teVeel = n > WIEL_MAX
-  const compact = telefoon && n > 4 && !teVeel
-  const open = teVeel || compact || (keuze ?? telefoon)
   const punten = taartpunten(n)
+  // Titels in het wiel alleen op een breed scherm met weinig onderdelen, en alleen als elke titel zeker past.
+  const titels = !teVeel && !smal && n <= WIEL_TITEL_MAX_ONDERDELEN ? model.nodes.map((node, i) => titelInPunt(node.title || t('reading.naamloos'), punten[i].begin, punten[i].eind, n)) : []
+  const metTitels = titels.length === n && titels.every((x) => x !== null)
+  // Toont het wiel nummers, dan staat de lijst er altijd bij: dat is het tekstalternatief.
+  const nummers = !teVeel && !metTitels
+  const open = teVeel || nummers || (keuze ?? telefoon)
   const fotoR = R_BINNEN - 8
   const naamRegels = regels(naam, 12, 2)
 
   return (
     <div className="view-pane" {...vlak}>
-      {compact && <p className="wiel-melding">{t('weergaven.wiel.compact')}</p>}
-      {!teVeel && !compact && (
+      {nummers && <p className="wiel-melding">{t('weergaven.wiel.compact')}</p>}
+      {metTitels && (
         <Button className="wiel-knop" aria-expanded={open} aria-controls={lijstId} onClick={() => setKeuze(!open)}>
-          {open ? t('weergaven.wiel.tekstVerberg') : t('weergaven.wiel.tekstToon')}
+          {t('weergaven.wiel.tekstKnop')}
         </Button>
       )}
       <div className="wiel">
@@ -149,13 +162,13 @@ export function LevenswielView({ plan }: ViewProps) {
                 key={node.id}
                 d={pad(punten[i].begin, punten[i].eind)}
                 fillRule="evenodd"
-                fill={veiligeKleur(node.color)}
-                stroke="#ffffff"
+                fill={vulling(node.color)}
+                style={{ stroke: 'var(--sheet-bg)' }}
                 strokeWidth={3}
               />
             ))}
             {model.nodes.map((node, i) => (
-              <Tekst key={`x${node.id}`} node={node} begin={punten[i].begin} eind={punten[i].eind} n={n} nummer={compact ? i + 1 : undefined} />
+              <Tekst key={`x${node.id}`} node={node} begin={punten[i].begin} eind={punten[i].eind} n={n} titel={metTitels ? (titels[i] ?? undefined) : undefined} nummer={i + 1} />
             ))}
             {model.person.photo ? (
               <>
@@ -165,7 +178,7 @@ export function LevenswielView({ plan }: ViewProps) {
                 <image href={model.person.photo} x={MID - fotoR} y={MID - fotoR} width={2 * fotoR} height={2 * fotoR} clipPath={`url(#${lijstId}-foto)`} preserveAspectRatio="xMidYMid slice" />
               </>
             ) : (
-              <text textAnchor="middle" fill="#222222" fontSize={15} fontWeight={700}>
+              <text textAnchor="middle" fontSize={15} fontWeight={700} style={{ fill: 'var(--sheet-ink)' }}>
                 {naamRegels.map((r, i) => (
                   <tspan key={i} x={MID} y={MID + (i - (naamRegels.length - 1) / 2) * 19 + 5}>
                     {r}
@@ -177,7 +190,7 @@ export function LevenswielView({ plan }: ViewProps) {
         )}
         <ul id={lijstId} role="list" className="wiel-alt" hidden={!open} aria-label={t('weergaven.wiel.tekst')}>
           {model.nodes.map((node, i) => (
-            <Alternatief key={node.id} node={node} nummer={compact ? i + 1 : undefined} />
+            <Alternatief key={node.id} node={node} nummer={nummers ? i + 1 : undefined} />
           ))}
         </ul>
       </div>
