@@ -18,6 +18,8 @@ Een `.binnenzak`-bestand is **één JSON-document in UTF-8** (zonder ZIP, B-19),
 | Opmaak | `JSON.stringify(envelop, null, 2)`, gevolgd door één `\n`. Leesbaar en diffbaar (ADR-0003). |
 | Welke app opent het? | Het veld `app`, niet de bestandsnaam. |
 
+De payload van elke app staat in haar eigen spec, onder dezelfde licentie (CC BY 4.0): Gezinsplan in §3 hieronder, Signaleringsplan (`app: "signaleringsplan"`) in [`signaleringsplan.md`](signaleringsplan.md) §2 en §3 ([#175](https://github.com/TimVanOnckelen/binnenzak/issues/175), B-67).
+
 ## 2. De envelop (`formatVersion` 1)
 
 ```jsonc
@@ -85,7 +87,7 @@ Daarna telt `history` precies 200 regels. Een samenvatting bevat nooit inhoud ui
 
 ### 2.4 Sjablonen (B-18)
 
-Een bestand met `kind: "template"` wordt niet als zichzelf bewerkt. Bij openen maakt de app er een nieuw document van: een nieuwe `id`, `kind: "document"`, `createdAt` en `updatedAt` op nu, en `lock: null`, `history: []`, `comments: []`. De payload en onbekende velden blijven. Sjablonen beheren hoort bij [#27](https://github.com/TimVanOnckelen/binnenzak/issues/27).
+Een bestand met `kind: "template"` wordt niet als zichzelf bewerkt. Bij openen maakt de app er een nieuw document van: een nieuwe `id`, `kind: "document"`, `createdAt` en `updatedAt` op nu, en `lock: null`, `history: []`, `comments: []`. De payload en onbekende velden blijven. Sjablonen beheren hoort bij [#27](https://github.com/TimVanOnckelen/binnenzak/issues/27). Signaleringsplan wijkt hiervan af: daar krijgen alle payload-id's een nieuwe waarde, worden de persoonsvelden leeg en gaan onbekende velden niet mee ([`signaleringsplan.md`](signaleringsplan.md) §3.8 S2).
 
 ## 3. De payload van Gezinsplan
 
@@ -256,6 +258,7 @@ Een lezer geeft een fout met een **code**. De melding in de UI komt uit een vast
 | `packages/core/schema/gezinsplan/payload.v2.schema.json` | Gezinsplan versie 2 (§3.2). Ongewijzigd. |
 | `packages/core/schema/gezinsplan/payload.v3.schema.json` | Gezinsplan versie 3 (§3.1.1): als versie 2, met `x`/`y` als `integer` van -5000 tot 5000 en `dependentRequired` voor het paar. Ongewijzigd. |
 | `packages/core/schema/gezinsplan/payload.v4.schema.json` | Gezinsplan versie 4 (§3.1): als versie 3, met het optionele `view` als `string` met `enum`. |
+| `packages/core/schema/signaleringsplan/payload.v1.schema.json` | Signaleringsplan versie 1 ([`signaleringsplan.md`](signaleringsplan.md) §3.3, #175). `$id` `urn:binnenzak:schema:signaleringsplan:payload:v1`. De schemalimieten (1 tot 12 fasen, 0 tot 40 items per lijst, 0 tot 40 contactpersonen), lengtes in codepunten, geen besturingstekens, de kalenderdatum als patroon (geen `format`), `toon` en `view` als `enum`. Dubbele id's kan JSON Schema niet uitdrukken: die weigert de lezer. |
 
 Dialect JSON Schema 2020-12. Elk schema vermeldt in `$comment` de licentie `CC-BY-4.0` (SPDX-ID, zonder URL).
 
@@ -272,6 +275,16 @@ In `packages/core/fixtures/`, met **fictieve** gegevens (zoals het voorbeeldplan
 | `ongeldig/` | ontbrekende `id`; `id` geen UUID; foute datum; `kind` onbekend; `history` met 201 regels (schema faalt, lezer opent wel); `encryption` gezet met object-payload; externe URL in `photo`; `__proto__`-sleutels; v3-posities buiten de grenzen, als string, half, `null` en met decimalen (schema faalt, lezer opent wel na normalisatie); v4 met `view` onbekend (`"tijdlijn"`), `null` of een getal (schema faalt, lezer opent wel zonder `view`, dus met de mindmap) | Schema: ongeldig |
 
 De bestaande v2- en v3-fixtures blijven ongewijzigd: ze zijn vanaf versie 3 en 4 ook migratiefixtures.
+
+### 10.1 Fixtures van Signaleringsplan
+
+In `packages/core/fixtures/signaleringsplan/`, met de submappen `geldig/`, `ongeldig/`, `toekomst/` en `andere-app/`. De inhoud en de verwachting per map staan in [`signaleringsplan.md`](signaleringsplan.md) §11.1. Fictieve gegevens, telefoonnummers uit de reeks `+32 470 00 00 0x`, markeerteksten (`MARKEER-…`) waar een test moet bewijzen dat iets niet lekt. Aanvullingen op §11.1:
+
+- De dubbele id's (`ongeldig/dubbele-id*`) zijn geldig volgens het schema en ongeldig voor de lezer: JSON Schema kan uniciteit over het hele bestand niet uitdrukken.
+- `geldig/opmaak-buiten-subset.verwacht.json` legt de verwachte uitvoer van de sanitizer per item vast.
+- `geldig/markeerteksten.binnenzak` is de onversleutelde bron van `geldig/versleuteld.binnenzak`; `geldig/versleuteld-onbekend-naast-ciphertext.binnenzak` is daar een kopie van met een onbekend veld naast de ciphertext (ADR-0016).
+- `toekomst/schema-2.binnenzak` opent alleen-lezen; `toekomst/schema-2-andere-vorm.binnenzak` past niet in het schema van versie 1 en geeft `nieuwere-payload` zonder plan; `toekomst/sjabloon-schema-2.binnenzak` geeft `nieuwere-payload`.
+- `geldig/lang.binnenzak` en `geldig/twaalf-fasen.binnenzak` komen uit `scripts/maak-signaleringsplan-fixtures.mjs`, de versleutelde uit `scripts/maak-versleutelde-fixture.mjs --app signaleringsplan`. Beide scripts maken een fixture eenmalig en overschrijven nooit.
 
 ## 11. Testgevallen
 
