@@ -88,6 +88,11 @@ jobs:
         # opslag: ook hier is de tweede laag verplicht.
         run: npm run headers:build:shell
 
+      - name: Meta-CSP in de build van Signaleringsplan (#177)
+        # Signaleringsplan bouwt tot #108 naar apps/signaleringsplan/dist, zoals de shell. Dezelfde
+        # origin en dus dezelfde opslag: ook hier is de tweede laag verplicht (ADR-0001).
+        run: npm run headers:build:signaleringsplan
+
       - name: Site-guard (bron, build en headers van binnenzak.be, #110)
         # Geen JavaScript, formulieren, inline stijlen, opslag, analytics of externe bronnen in
         # apps/site en apps/site/dist, en hosting/site-security-headers.json niet ruimer dan
@@ -154,16 +159,17 @@ jobs:
         # Bewijst alleen reproduceerbaarheid op dezelfde runner, niet tussen machines.
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          # De app (dist/), de shell (apps/shell/dist/, #106, tot #108) en de publieke website
-          # (apps/site/dist/, #110).
+          # De app (dist/), de shell (apps/shell/dist/, #106, tot #108), Signaleringsplan
+          # (apps/signaleringsplan/dist/, #177, tot #108) en de publieke website (apps/site/dist/, #110).
           manifest() {
             (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
             (cd apps/shell/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  shell/#')
+            (cd apps/signaleringsplan/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  signaleringsplan/#')
             (cd apps/site/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  site/#')
           }
           npm run build
           manifest > "$RUNNER_TEMP/build-1.sha256"
-          rm -rf dist apps/shell/dist apps/site/dist
+          rm -rf dist apps/shell/dist apps/signaleringsplan/dist apps/site/dist
           npm run build
           manifest > "$RUNNER_TEMP/build-2.sha256"
           if ! diff -u "$RUNNER_TEMP/build-1.sha256" "$RUNNER_TEMP/build-2.sha256"; then

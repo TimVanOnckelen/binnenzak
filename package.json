@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "npm run dev -w @binnenzak/gezinsplan",
     "dev:shell": "npm run dev -w @binnenzak/shell",
+    "dev:signaleringsplan": "npm run dev -w @binnenzak/signaleringsplan",
     "build": "npm run build --workspaces --if-present",
     "lint": "eslint .",
     "preview": "npm run preview -w @binnenzak/gezinsplan",
@@ -21,7 +22,8 @@
     "guard:site": "node scripts/site-guard.mjs",
     "headers:controleer": "node scripts/security-headers.mjs --controleer",
     "headers:build": "node scripts/security-headers.mjs --build dist/index.html",
-    "headers:build:shell": "node scripts/security-headers.mjs --build apps/shell/dist/index.html"
+    "headers:build:shell": "node scripts/security-headers.mjs --build apps/shell/dist/index.html",
+    "headers:build:signaleringsplan": "node scripts/security-headers.mjs --build apps/signaleringsplan/dist/index.html"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
