@@ -46,7 +46,7 @@ import {
 import { visibleText } from '@binnenzak/richtext'
 import { CONTACT_KEYS, FASE_KEYS, ITEM_KEYS, KOP_KEYS, PAYLOAD_KEYS, normalizePayloadView, sanitizeItems, type PlanMeta } from './signaleringsplan'
 import { hasUniqueIds, isValidPayloadV1 } from './validate'
-import { LIJSTEN, type Contact, type Fase, type Item, type Lijst, type SignaleringsplanPayload } from './types'
+import { LIJSTEN, SCHEMA_LIMITS, type Contact, type Fase, type Item, type Lijst, type SignaleringsplanPayload } from './types'
 
 export type { Keuze }
 
@@ -56,10 +56,14 @@ export type { Keuze }
  * - `ongeldig`: een versie haalt het schema niet, of het resultaat zou het schema niet halen.
  * - `open-conflict`: een conflict zonder voorselectie heeft nog geen keuze (§4.3 punt 3).
  * - `ongeldige-keuze`: een keuze past niet bij het soort conflict (bv. `behouden` voor een tekst).
- * - `geen-fasen`: na samenvoegen blijft er geen enkele fase over (beide kanten verwijderden elk een
- *   andere fase). De spec regelt dat niet; zie de open punten in de PR.
+ * - `geen-fasen`: de keuzes laten geen enkele fase over (bv. "Fase verwijderen" of "Weglaten" voor
+ *   elke fase die nog kon blijven). Als beide kanten elk een andere fase verwijderden (F2), vraagt
+ *   het conflict `laatsteFase` welke fase blijft (B-68); daar is deze code alleen verdediging.
+ * - `boven-limiet`: het resultaat komt boven een schemalimiet van §3.3 (meer dan 12 fasen, 40
+ *   items in een lijst of 40 contactpersonen). Kan alleen als minstens één versie al boven de
+ *   editorlimiet zat. Een eigen code, zodat #23 kan zeggen wat er mis is in plaats van "beschadigd".
  */
-export type MergeErrorCode = 'ongeldig' | 'open-conflict' | 'ongeldige-keuze' | 'geen-fasen'
+export type MergeErrorCode = 'ongeldig' | 'open-conflict' | 'ongeldige-keuze' | 'geen-fasen' | 'boven-limiet'
 
 /** Fout bij samenvoegen. De boodschap is alleen de code (ADR-0001, B-16). */
 export class MergeError extends Error {
@@ -81,7 +85,7 @@ export interface MergeInput {
   anderUpdatedAt: string
 }
 
-export type ConflictSoort = 'scalair' | 'bestaan' | 'volgorde' | 'plaats' | 'geenBasis'
+export type ConflictSoort = 'scalair' | 'bestaan' | 'volgorde' | 'plaats' | 'geenBasis' | 'laatsteFase'
 export type Onderdeel = 'kop' | 'fase' | 'item' | 'contact'
 
 /** De plaats van een item: het paar (fase-id, lijst) (§4.2). */
@@ -99,6 +103,9 @@ export interface Plaats {
  *   Keuze `behouden` of `weglaten`.
  * - `volgorde`: V2. `mijn`/`ander` zijn de volledige volgorde van id's bij elke keuze.
  * - `plaats`: een item naar verschillende plaatsen. `mijn`/`ander` zijn een Plaats.
+ * - `laatsteFase`: elke kant verwijderde een andere fase zonder de fase die hij hield te raken (F2
+ *   aan beide kanten), zodat er geen fase zou overblijven (B-68). `mijn`/`ander` zijn de fasen die
+ *   elke kant hield, met hun items. Keuze `mijn` of `ander`: die fasen blijven. Id `laatsteFase`.
  * `voorselectie` en `bulk` zijn alleen voor de plankop gezet (§4.3 punt 4).
  */
 export interface PlanConflict {
@@ -143,6 +150,11 @@ export interface MergeResult {
   readonly voorstel: SignaleringsplanPayload
   readonly conflicten: readonly PlanConflict[]
   readonly automatisch: readonly AutoWijziging[]
+  /**
+   * Het voorstel komt boven een schemalimiet (§3.3). resolveMerge geeft dan `boven-limiet`, tenzij
+   * de keuzes (weglaten, een plaats) het aantal laten zakken. Zo kan #23 het vóór het kiezen melden.
+   */
+  readonly bovenLimiet: boolean
 }
 
 /* ---------- invoer lezen ---------- */
@@ -253,6 +265,7 @@ interface Ctx {
 type NieuwConflict = Pick<PlanConflict, 'soort' | 'onderdeel' | 'onderdeelId' | 'faseId' | 'veld' | 'mijn' | 'ander'> & { alleenOpmaak?: boolean }
 
 function conflictId(c: NieuwConflict): string {
+  if (c.soort === 'laatsteFase') return 'laatsteFase'
   if (c.soort === 'volgorde') return c.faseId === null ? `volgorde:${c.onderdeel === 'contact' ? 'contacten' : 'fasen'}` : `volgorde:${c.faseId}:${c.veld}`
   return [c.soort, c.onderdeel, c.onderdeelId, ...(c.veld === null ? [] : [c.veld])].join(':')
 }
@@ -280,6 +293,32 @@ function conflict(ctx: Ctx, c: NieuwConflict): Keuze {
 
 const auto = (ctx: Ctx, w: AutoWijziging) => void ctx.automatisch.push(w)
 
+/**
+ * De standaardwaarde van een optioneel veld (§3.3 "nee (standaard …)"). Waarom: een bestand dat het
+ * veld weglaat en een dat de standaard uitschrijft, zeggen hetzelfde. Zonder dit gaf een andere
+ * versie van de app een schijnwijziging of zelfs een conflict waar niemand iets wijzigde. Alleen
+ * voor het vergelijken: de waarde zelf (ontbrekend of uitgeschreven) blijft zoals de winnaar ze had,
+ * zodat merge(b, A, A) byte-gelijk A blijft.
+ */
+const STANDAARD = new Map<string, unknown>([
+  ['kop.achternaam', ''],
+  ['kop.foto', null],
+  ['kop.opgesteldOp', null],
+  ['kop.evaluatieOp', null],
+  ['kop.opgesteldDoor', ''],
+  ['fase.omschrijving', ''],
+  ['contact.naam', ''],
+  ['contact.telefoon', ''],
+  ['contact.wanneer', ''],
+])
+
+function gelijkMetStandaard(onderdeel: Onderdeel, veldNaam: string): (x: unknown, y: unknown) => boolean {
+  const sleutel = `${onderdeel}.${veldNaam}`
+  if (!STANDAARD.has(sleutel)) return Object.is
+  const std = STANDAARD.get(sleutel)
+  return (x, y) => Object.is(x === undefined ? std : x, y === undefined ? std : y)
+}
+
 /** Eén veld: A1 tot A4 via core. Een eenzijdige wijziging komt in het overzicht. */
 function scalair<T>(
   ctx: Ctx,
@@ -289,7 +328,7 @@ function scalair<T>(
   ander: T,
   extra?: () => { alleenOpmaak: boolean },
 ): T {
-  const r = mergeScalar(basis, mijn, ander)
+  const r = mergeScalar(basis, mijn, ander, gelijkMetStandaard(plaats.onderdeel, plaats.veld))
   if (!r.conflict) {
     if (r.kant === 'mijn' || r.kant === 'ander') auto(ctx, { soort: 'veld', ...plaats, kant: r.kant })
     return r.waarde
@@ -397,7 +436,34 @@ function bouw(inv: Invoer, kies: Kiezer): Bouwsel {
   /* --- fasen: bestaan (F1 tot F3, A4) --- */
   const faseUnie = uniek([...mijn.fasen.keys(), ...ander.fasen.keys()])
   const fasenIn = new Set<string>()
-  for (const fid of faseUnie) {
+
+  // B-68 punt 2 (PO, 2026-12-17): geen enkele fase staat aan beide kanten, en elke fase is een F2
+  // (in de basis, door de ene kant verwijderd, door de andere niet geraakt). Dan zou F2 elke fase
+  // verwijderen en blijft er geen over. In plaats van een fout vraagt één conflict welke fasen
+  // blijven: die van mijn of die van de ander. Zonder voorselectie en zonder bulk, zoals elk
+  // faseconflict (B-66). Waarom per kant en niet per fase: zo kan de keuze nooit alles weglaten.
+  // Waarom deze test los van de keuzes: de lijst conflicten mag niet van de keuzes afhangen.
+  const eigenKant = (fid: string) => (mijn.fasen.has(fid) ? mijn : ander)
+  const laatsteFase =
+    heeftBasis &&
+    faseUnie.every((fid) => !(mijn.fasen.has(fid) && ander.fasen.has(fid)) && basis.fasen.has(fid) && !faseGewijzigd(basis, eigenKant(fid), fid))
+  if (laatsteFase) {
+    const keuze = conflict(ctx, {
+      soort: 'laatsteFase',
+      onderdeel: 'fase',
+      onderdeelId: null,
+      faseId: null,
+      veld: null,
+      mijn: mijn.plan.fasen,
+      ander: ander.plan.fasen,
+    })
+    // De fasen van de andere kant vallen weg (F2). Niet in het overzicht "automatisch": dat hangt
+    // dan van de keuze af, en het conflict toont ze al.
+    const blijft = keuze === 'ander' ? ander : mijn
+    for (const fid of faseUnie) if (blijft.fasen.has(fid)) fasenIn.add(fid)
+  }
+
+  for (const fid of laatsteFase ? [] : faseUnie) {
     const m = mijn.fasen.get(fid)
     const a = ander.fasen.get(fid)
     if (m && a) {
@@ -475,19 +541,27 @@ function bouw(inv: Invoer, kies: Kiezer): Bouwsel {
     // is): het volgt die fase. Zo geeft F3 op de fase één keuze voor de fase met haar items, en geen
     // tweede, tegenstrijdig conflict per item.
     const volgtFase = !tegenover(kant).fasen.has(faseId) && (b === undefined || b.plaats.faseId === faseId)
-    const blijft = volgtFase
-      ? true
-      : bestaat(ctx, {
-          onderdeel: 'item',
-          onderdeelId: iid,
-          faseId,
-          kant,
-          heeftBasis,
-          inBasis: b !== undefined,
-          // "Wijzigen = html gewijzigd, ook alleen de opmaak, of verplaatst" (§4.2).
-          gewijzigd: () => b !== undefined && (b.item.html !== eigen.item.html || !zelfdePlaats(b.plaats, eigen.plaats)),
-          waarde: eigen.item,
-        })
+    // B-68 punt 1 (PO, 2026-12-17): de andere kant mist het item alleen omdat ze de fase verwijderde
+    // waar het in de basis stond, en deze kant verplaatste het naar een andere fase. Dan verwijderde
+    // niemand het item zelf: het blijft waar deze kant het zette, wat de keuze over die fase ook
+    // wordt. Waarom geen eigen F3-vraag: "Fase verwijderen" gaat over de fase, niet over een item dat
+    // er niet meer in staat; een tweede vraag zou het item stil kunnen laten verdwijnen.
+    const faseWeg = b !== undefined && !tegenover(kant).fasen.has(b.plaats.faseId) && !zelfdePlaats(b.plaats, eigen.plaats)
+    if (faseWeg) auto(ctx, { soort: 'plaats', onderdeel: 'item', onderdeelId: iid, faseId, veld: null, kant })
+    const blijft =
+      volgtFase ||
+      faseWeg ||
+      bestaat(ctx, {
+        onderdeel: 'item',
+        onderdeelId: iid,
+        faseId,
+        kant,
+        heeftBasis,
+        inBasis: b !== undefined,
+        // "Wijzigen = html gewijzigd, ook alleen de opmaak, of verplaatst" (§4.2).
+        gewijzigd: () => b !== undefined && (b.item.html !== eigen.item.html || !zelfdePlaats(b.plaats, eigen.plaats)),
+        waarde: eigen.item,
+      })
     if (blijft && fasenIn.has(faseId)) geplaatst.set(iid, { item: metOnbekend([], eigen.item, null, []), plaats: eigen.plaats })
   }
 
@@ -600,6 +674,21 @@ function zonderInhoudInFout<T>(f: () => T): T {
   }
 }
 
+/**
+ * Komt een plan boven een aantal-limiet van het schema (§3.3)? Alleen aantallen: elke tekst komt
+ * ongewijzigd uit een geldige versie (samenvoegen plakt nooit teksten aan elkaar), en `faseIds`
+ * verwijst na C3 alleen naar bestaande fasen, dus haalt de limiet zodra de fasen ze halen.
+ * Waarom apart van isValidPayloadV1: zo krijgt de gebruiker "te veel" in plaats van "beschadigd".
+ */
+function bovenSchemalimiet(p: SignaleringsplanPayload): boolean {
+  return (
+    p.fasen.length > SCHEMA_LIMITS.fasenMax ||
+    p.contacten.length > SCHEMA_LIMITS.contacten ||
+    p.fasen.some((f) => LIJSTEN.some((l) => f[l].length > SCHEMA_LIMITS.itemsPerLijst)) ||
+    p.contacten.some((c) => c.faseIds.length > SCHEMA_LIMITS.faseIdsPerContact)
+  )
+}
+
 /** De invoer achter elk resultaat, zodat resolveMerge niet op een nagemaakt of gewijzigd resultaat steunt. */
 const invoerVan = new WeakMap<MergeResult, Invoer>()
 
@@ -619,6 +708,7 @@ export function mergePlan(input: MergeInput): MergeResult {
       voorstel: kloon(r.payload),
       conflicten: Object.freeze(r.conflicten.map((c) => Object.freeze(c))),
       automatisch: Object.freeze(r.automatisch.map((a) => Object.freeze(a))),
+      bovenLimiet: bovenSchemalimiet(r.payload),
     })
     invoerVan.set(result, inv)
     return result
@@ -649,7 +739,10 @@ export function resolveMerge(result: MergeResult, keuzes: ReadonlyMap<string, Ke
       if (!pastBij(c, k)) throw new MergeError('ongeldige-keuze')
       return k
     })
+    // Verdediging in de diepte: B-68 punt 2 maakt van "aan beide kanten F2" een conflict, maar
+    // keuzes als "Fase verwijderen" of "Weglaten" voor elke overgebleven fase kunnen nog alles weghalen.
     if (r.payload.fasen.length === 0) throw new MergeError('geen-fasen')
+    if (bovenSchemalimiet(r.payload)) throw new MergeError('boven-limiet')
     const plan = sanitizeItems(r.payload)
     if (!isValidPayloadV1(plan) || !hasUniqueIds(plan)) throw new MergeError('ongeldig')
     return kloon(plan)

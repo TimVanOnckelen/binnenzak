@@ -201,6 +201,34 @@ describe('algemene regels A1 tot A5', () => {
     expect(merge(null, basisPlan(), basisPlan()).conflicten).toEqual([])
   })
 
+  it('een ontbrekend optioneel veld en zijn standaardwaarde (§3.3) zijn dezelfde waarde: geen schijnconflict', () => {
+    const b = wijzig(basisPlan(), (p) => {
+      delete (fase(p, G) as { omschrijving?: string }).omschrijving
+      delete (p.kop as { foto?: unknown }).foto
+      p.contacten.push({ id: c(1), rol: 'Wacht', faseIds: [] })
+    })
+    // Mijn schrijft de standaardwaarden uit (een andere versie van de app), de ander wijzigt echt.
+    const mijn = wijzig(b, (p) => {
+      fase(p, G).omschrijving = ''
+      p.kop.foto = null
+      Object.assign(p.contacten[0], { naam: '', telefoon: '', wanneer: '' })
+    })
+    const ander = wijzig(b, (p) => {
+      fase(p, G).omschrijving = 'Rustig'
+      p.contacten[0].telefoon = '+32 000 11 11 11'
+    })
+    const r = merge(b, mijn, ander)
+    expect(r.conflicten).toEqual([])
+    expect(fase(r.voorstel, G).omschrijving).toBe('Rustig')
+    expect(r.voorstel.contacten[0].telefoon).toBe('+32 000 11 11 11')
+    // Alleen de echte wijzigingen staan in het overzicht, niet het uitschrijven van de standaard.
+    const velden = r.automatisch.filter((a) => a.soort === 'veld').map((a) => [a.kant, a.veld])
+    expect(velden).toEqual([
+      ['ander', 'omschrijving'],
+      ['ander', 'telefoon'],
+    ])
+  })
+
   it('A5: tekst aan de ene kant en verplaatsing aan de andere is geen conflict', () => {
     const b = wijzig(basisPlan(), (p) => lijst(p, G, 'doen').push({ id: i(1), html: '<p>a</p>' }))
     const r = merge(b, wijzig(b, (p) => zetHtml(p, i(1), '<p>b</p>')), wijzig(b, (p) => verplaats(p, i(1), O, 'signalen')))
@@ -284,7 +312,7 @@ describe('fasen: F1 tot F3 (ook de PO-beslissing van 16/12)', () => {
     expect(JSON.stringify(weg)).not.toContain(i(1))
   })
 
-  it('F3: een item van een andere fase in de verwijderde fase geplaatst', () => {
+  it('F3: een item van een andere fase in de verwijderde fase geplaatst (B-68 punt 1)', () => {
     const b = wijzig(basisPlan(), (p) => lijst(p, G, 'doen').push({ id: i(1), html: '<p>a</p>' }))
     const r = merge(b, wijzig(b, (p) => verplaats(p, i(1), R, 'doen')), wijzig(b, (p) => zonderFase(p, R)))
     expect(kort(r.conflicten)).toEqual([{ soort: 'bestaan', onderdeel: 'fase', onderdeelId: R, voorselectie: null }])
@@ -292,6 +320,129 @@ describe('fasen: F1 tot F3 (ook de PO-beslissing van 16/12)', () => {
     const weg = resolveMerge(r, kies(r, 'weglaten', 'mijn'))
     expect(ids(lijst(weg, G, 'doen'))).toEqual([i(1)])
     expect(ids(lijst(resolveMerge(r, kies(r, 'behouden', 'mijn')), R, 'doen'))).toEqual([i(1)])
+  })
+
+  it.each([
+    ['mijn verwijdert O', false],
+    ['de ander verwijdert O', true],
+  ] as const)('F3, B-68 punt 1: %s, de andere kant verplaatste een item uit O naar R; het item blijft in R', (_n, gespiegeld) => {
+    // Het scenario van de PO-vraag: A verwijdert Oranje, B verplaatst een item uit Oranje naar Rood.
+    const b = wijzig(basisPlan(), (p) => lijst(p, O, 'doen').push({ id: i(1), html: '<p>a</p>' }, { id: i(2), html: '<p>b</p>' }))
+    const verwijdert = wijzig(b, (p) => zonderFase(p, O))
+    const verplaatst = wijzig(b, (p) => verplaats(p, i(1), R, 'signalen'))
+    const r = gespiegeld ? merge(b, verplaatst, verwijdert) : merge(b, verwijdert, verplaatst)
+    // Eén conflict, op de fase (die verloor een item aan de verplaatsende kant). Geen tweede vraag voor het item.
+    expect(kort(r.conflicten)).toEqual([{ soort: 'bestaan', onderdeel: 'fase', onderdeelId: O, voorselectie: null }])
+    expect(r.automatisch).toContainEqual({ soort: 'plaats', onderdeel: 'item', onderdeelId: i(1), faseId: R, veld: null, kant: gespiegeld ? 'mijn' : 'ander' })
+
+    const weg = resolveMerge(r, kies(r, 'weglaten', 'mijn'))
+    expect(ids(weg.fasen)).toEqual([G, R])
+    expect(ids(lijst(weg, R, 'signalen'))).toEqual([i(1)])
+    // i2 bleef in O en gaat mee met de fase.
+    expect(JSON.stringify(weg)).not.toContain(i(2))
+
+    const behouden = resolveMerge(r, kies(r, 'behouden', 'mijn'))
+    expect(ids(lijst(behouden, R, 'signalen'))).toEqual([i(1)])
+    // De fase zoals de bewarende kant ze had: zonder i1.
+    expect(ids(lijst(behouden, O, 'doen'))).toEqual([i(2)])
+  })
+
+  it('F3, B-68 punt 1: zelfs verplaatst én gewijzigd blijft het item zonder eigen vraag waar de andere kant het zette', () => {
+    const b = wijzig(basisPlan(), (p) => lijst(p, O, 'doen').push({ id: i(1), html: '<p>a</p>' }))
+    const r = merge(b, wijzig(b, (p) => zonderFase(p, O)), wijzig(b, (p) => (verplaats(p, i(1), G, 'doen'), zetHtml(p, i(1), '<p>a2</p>'))))
+    expect(kort(r.conflicten)).toEqual([{ soort: 'bestaan', onderdeel: 'fase', onderdeelId: O, voorselectie: null }])
+    expect(lijst(resolveMerge(r, kies(r, 'weglaten', 'mijn')), G, 'doen')).toEqual([{ id: i(1), html: '<p>a2</p>' }])
+  })
+
+  it('F3, B-68 punt 1: het item zonder eigen fase blijft een eigen F3 als de andere kant het los verwijderde', () => {
+    // De andere kant houdt O, maar haalde het item eruit: dat is een gewone itemverwijdering, geen fase.
+    const b = wijzig(basisPlan(), (p) => lijst(p, O, 'doen').push({ id: i(1), html: '<p>a</p>' }))
+    const r = merge(b, wijzig(b, (p) => (lijst(p, O, 'doen').length = 0)), wijzig(b, (p) => verplaats(p, i(1), R, 'doen')))
+    expect(kort(r.conflicten)).toEqual([{ soort: 'bestaan', onderdeel: 'item', onderdeelId: i(1), voorselectie: null }])
+  })
+
+  describe('F2 aan beide kanten, zodat er geen fase overblijft (B-68 punt 2)', () => {
+    const b = wijzig(basisPlan(), (p) => {
+      p.fasen = [fase(p, G), fase(p, O)]
+      lijst(p, G, 'doen').push({ id: i(1), html: '<p>groen</p>' })
+      lijst(p, O, 'signalen').push({ id: i(2), html: '<p>oranje</p>' })
+      p.contacten.push({ id: c(1), rol: 'Wacht', faseIds: [G, O] })
+    })
+    // Mijn verwijdert G, de ander O; geen van beide raakte de fase die hij hield.
+    const mijn = wijzig(b, (p) => zonderFase(p, G))
+    const ander = wijzig(b, (p) => zonderFase(p, O))
+
+    it('geeft één conflict "welke fase blijft", zonder voorselectie en zonder bulk', () => {
+      const r = merge(b, mijn, ander)
+      expect(r.conflicten).toHaveLength(1)
+      const k = r.conflicten[0]
+      expect(k).toMatchObject({ id: 'laatsteFase', soort: 'laatsteFase', onderdeel: 'fase', onderdeelId: null, faseId: null, veld: null, voorselectie: null, bulk: false })
+      expect(ids(k.mijn as { id: string }[])).toEqual([O])
+      expect(ids(k.ander as { id: string }[])).toEqual([G])
+      expect(fout(() => resolveMerge(r, new Map()))).toBe('open-conflict')
+      expect(fout(() => resolveMerge(r, new Map([['laatsteFase', 'behouden']])))).toBe('ongeldige-keuze')
+    })
+
+    it('de gekozen fase blijft met haar items zoals de bewarende kant ze had; C3 ruimt de andere op', () => {
+      const r = merge(b, mijn, ander)
+      const vanMij = resolveMerge(r, new Map([['laatsteFase', 'mijn']]))
+      expect(ids(vanMij.fasen)).toEqual([O])
+      expect(ids(lijst(vanMij, O, 'signalen'))).toEqual([i(2)])
+      expect(vanMij.contacten[0].faseIds).toEqual([O])
+      expect(JSON.stringify(vanMij)).not.toContain(i(1))
+      const vanAnder = resolveMerge(r, new Map([['laatsteFase', 'ander']]))
+      expect(ids(vanAnder.fasen)).toEqual([G])
+      expect(ids(lijst(vanAnder, G, 'doen'))).toEqual([i(1)])
+      expect(vanAnder.contacten[0].faseIds).toEqual([G])
+      expect(isValidPayloadV1(vanAnder) && hasUniqueIds(vanAnder)).toBe(true)
+    })
+
+    it('meer fasen aan één kant: de keuze houdt alle fasen van die kant', () => {
+      const b3 = basisPlan()
+      const r = merge(b3, wijzig(b3, (p) => (zonderFase(p, G), zonderFase(p, O))), wijzig(b3, (p) => zonderFase(p, R)))
+      expect(kort(r.conflicten)).toEqual([{ soort: 'laatsteFase', onderdeel: 'fase', onderdeelId: null, voorselectie: null }])
+      expect(ids(resolveMerge(r, new Map([['laatsteFase', 'ander']])).fasen)).toEqual([G, O])
+      expect(ids(resolveMerge(r, new Map([['laatsteFase', 'mijn']])).fasen)).toEqual([R])
+    })
+
+    it('gespiegeld: hetzelfde conflict met mijn en ander omgewisseld', () => {
+      const heen = merge(b, mijn, ander).conflicten[0]
+      const terug = merge(b, ander, mijn).conflicten[0]
+      expect(terug.id).toBe(heen.id)
+      expect(terug.mijn).toEqual(heen.ander)
+      expect(terug.ander).toEqual(heen.mijn)
+    })
+
+    it('raakte één kant zijn fase wel, dan is het geen laatsteFase maar F3', () => {
+      const r = merge(b, wijzig(mijn, (p) => (fase(p, O).naam = 'Let op')), ander)
+      expect(kort(r.conflicten)).toEqual([{ soort: 'bestaan', onderdeel: 'fase', onderdeelId: O, voorselectie: null }])
+    })
+  })
+
+  describe('F2 alleen als de andere kant niets aan de fase raakte (B-68 punt 3)', () => {
+    const b = wijzig(basisPlan(), (p) => {
+      lijst(p, R, 'doen').push({ id: i(1), html: '<p>1</p>' }, { id: i(2), html: '<p>2</p>' })
+      p.contacten.push({ id: c(1), rol: 'Wacht', faseIds: [R] })
+    })
+    const gevallen: [string, (p: SignaleringsplanPayload) => void][] = [
+      ['de volgorde van de items', (p) => lijst(p, R, 'doen').reverse()],
+      ['een item eruit gehaald', (p) => verplaats(p, i(1), G, 'doen')],
+      ['een item verwijderd', (p) => (lijst(p, R, 'doen').length = 1)],
+      ['een onbekend veld op de fase', (p) => (fase(p, R).extra = 1)],
+      ['een onbekend veld op een item', (p) => (lijst(p, R, 'doen')[0].extra = 1)],
+      ['de toon', (p) => (fase(p, R).toon = 'paars')],
+      ['een verwijzende contactpersoon gewijzigd', (p) => (p.contacten[0].telefoon = '+32 000 33 33 33')],
+      ['een nieuwe verwijzende contactpersoon', (p) => p.contacten.push({ id: c(2), rol: 'Buur', faseIds: [R] })],
+    ]
+    it.each(gevallen)('%s: F3, geen F2', (_n, f) => {
+      const r = merge(b, wijzig(b, (p) => zonderFase(p, R)), wijzig(b, f))
+      expect(r.conflicten.map((k) => [k.soort, k.onderdeelId])).toContainEqual(['bestaan', R])
+    })
+    it('niets geraakt: F2, automatisch verwijderd', () => {
+      const r = merge(b, wijzig(b, (p) => zonderFase(p, R)), wijzig(b, (p) => (fase(p, G).naam = 'Rustig')))
+      expect(r.conflicten).toEqual([])
+      expect(ids(r.voorstel.fasen)).toEqual([G, O])
+    })
   })
 
   it('F3: de andere kant voegde de verwijderde fase toe aan een contactpersoon (open punt 2 van het bouwplan)', () => {
@@ -661,11 +812,43 @@ describe('resolveMerge', () => {
     expect(fout(() => merge(dubbel, basisPlan(), basisPlan()))).toBe('ongeldig')
   })
 
-  it('geen fasen meer na samenvoegen: een eigen code (open punt voor de PO)', () => {
+  it('geen-fasen blijft alleen als verdediging: keuzes die elke overgebleven fase weglaten (B-68)', () => {
+    // Mijn verwijdert G en hernoemt O; de ander verwijdert O en laat G ongemoeid. G: F2, O: F3.
+    // "Fase verwijderen" voor O laat dan geen fase over. Dat is geen PO-situatie van B-68 punt 2
+    // (niet aan beide kanten F2), maar een combinatie van keuzes: weigeren met een eigen code.
     const b = wijzig(basisPlan(), (p) => (p.fasen = [fase(p, G), fase(p, O)]))
-    const r = merge(b, wijzig(b, (p) => zonderFase(p, G)), wijzig(b, (p) => zonderFase(p, O)))
+    const r = merge(b, wijzig(b, (p) => (zonderFase(p, G), (fase(p, O).naam = 'Spanning'))), wijzig(b, (p) => zonderFase(p, O)))
+    expect(kort(r.conflicten)).toEqual([{ soort: 'bestaan', onderdeel: 'fase', onderdeelId: O, voorselectie: null }])
+    expect(fout(() => resolveMerge(r, kies(r, 'weglaten', 'mijn')))).toBe('geen-fasen')
+    expect(ids(resolveMerge(r, kies(r, 'behouden', 'mijn')).fasen)).toEqual([O])
+
+    // Zonder basis (A4), elke kant een eigen fase, beide weggelaten.
+    const zonder = merge(null, wijzig(b, (p) => zonderFase(p, G)), wijzig(b, (p) => zonderFase(p, O)))
+    expect(zonder.conflicten.every((k) => k.soort === 'geenBasis')).toBe(true)
+    expect(fout(() => resolveMerge(zonder, kies(zonder, 'weglaten', 'mijn')))).toBe('geen-fasen')
+  })
+
+  it('boven de schemalimiet: een eigen code `boven-limiet`, en het voorstel meldt het al (§4.5)', () => {
+    const b = basisPlan()
+    const zeven = (start: number) => (p: SignaleringsplanPayload) => {
+      p.fasen = Array.from({ length: 7 }, (_, k) => nieuweFase(id(0x500 + start + k), `F${k}`, 'groen'))
+    }
+    // Elk een geldig plan met 7 fasen (boven de editorlimiet, onder de schemalimiet): samen 14.
+    const r = merge(b, wijzig(b, zeven(0)), wijzig(b, zeven(10)))
     expect(r.conflicten).toEqual([])
-    expect(fout(() => resolveMerge(r, new Map()))).toBe('geen-fasen')
+    expect(r.bovenLimiet).toBe(true)
+    expect(fout(() => resolveMerge(r, new Map()))).toBe('boven-limiet')
+
+    // 30 + 30 nieuwe items in dezelfde lijst: 60.
+    const dertig = (start: number) => (p: SignaleringsplanPayload) => {
+      for (let k = 0; k < 30; k++) lijst(p, R, 'doen').push({ id: id(0x700 + start + k), html: '<p>x</p>' })
+    }
+    const r2 = merge(b, wijzig(b, dertig(0)), wijzig(b, dertig(100)))
+    expect(r2.bovenLimiet).toBe(true)
+    expect(fout(() => resolveMerge(r2, new Map()))).toBe('boven-limiet')
+
+    // Aan de editorlimiet blijft het binnen de schemalimiet.
+    expect(merge(b, b, b).bovenLimiet).toBe(false)
   })
 
   it('id\'s die in twee versies voor een ander soort onderdeel staan, geven ongeldig', () => {

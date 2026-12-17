@@ -126,13 +126,38 @@ describe('geen netwerk, geen log', () => {
     zonderInhoud(foutVan(() => mergePlan({ basis: basisPlan(), mijn, ander: basisPlan(), mijnUpdatedAt: '', anderUpdatedAt: '' })))
   })
 
-  it('geen fasen meer: een fout zonder inhoud', () => {
+  it('geen fasen meer (keuzes laten niets over): een fout zonder inhoud', () => {
     const b = wijzig(basisPlan(), (p) => (p.fasen = [p.fasen[0], p.fasen[1]]))
-    const mijn = wijzig(b, (p) => (p.fasen = [p.fasen[1]]))
+    // Mijn verwijdert de eerste fase en hernoemt de tweede (F3); de ander verwijdert de tweede (F2 voor de eerste).
+    const mijn = wijzig(b, (p) => ((p.fasen = [p.fasen[1]]), (p.fasen[0].naam = 'MARKEER-FASE')))
     const ander = wijzig(b, (p) => (p.fasen = [p.fasen[0]]))
     const merk = (p: SignaleringsplanPayload) => wijzig(p, (q) => (q.kop.voornaam = 'MARKEER-VOORNAAM'))
-    const e = foutVan(() => resolveMerge(mergePlan({ basis: merk(b), mijn: merk(mijn), ander: merk(ander), mijnUpdatedAt: '', anderUpdatedAt: '' }), new Map()))
+    const r = mergePlan({ basis: merk(b), mijn: merk(mijn), ander: merk(ander), mijnUpdatedAt: '', anderUpdatedAt: '' })
+    const e = foutVan(() => resolveMerge(r, new Map(r.conflicten.map((k) => [k.id, 'weglaten' as const]))))
     expect((e as MergeError).code).toBe('geen-fasen')
+    zonderInhoud(e)
+  })
+
+  it('welke fase blijft (B-68): open conflict geeft een fout zonder inhoud', () => {
+    const b = wijzig(basisPlan(), (p) => {
+      p.kop.voornaam = 'MARKEER-VOORNAAM'
+      p.fasen = [p.fasen[0], p.fasen[1]]
+      for (const f of p.fasen) f.naam = 'MARKEER-FASE'
+    })
+    const r = mergePlan({ basis: b, mijn: wijzig(b, (p) => (p.fasen = [p.fasen[1]])), ander: wijzig(b, (p) => (p.fasen = [p.fasen[0]])), mijnUpdatedAt: '', anderUpdatedAt: '' })
+    expect(r.conflicten.map((k) => k.soort)).toEqual(['laatsteFase'])
+    zonderInhoud(foutVan(() => resolveMerge(r, new Map())))
+    expect(JSON.stringify(r.automatisch)).not.toMatch(MARKEER)
+  })
+
+  it('boven de schemalimiet: een fout zonder inhoud', () => {
+    const b = basisPlan()
+    const zeven = (start: number) => (p: SignaleringsplanPayload) => {
+      p.kop.voornaam = 'MARKEER-VOORNAAM'
+      p.fasen = Array.from({ length: 7 }, (_, k) => ({ ...p.fasen[0], id: `00000000-0000-4000-8000-${(0x900 + start + k).toString(16).padStart(12, '0')}`, naam: 'MARKEER-FASE' }))
+    }
+    const e = foutVan(() => resolveMerge(mergePlan({ basis: b, mijn: wijzig(b, zeven(0)), ander: wijzig(b, zeven(10)), mijnUpdatedAt: '', anderUpdatedAt: '' }), new Map()))
+    expect((e as MergeError).code).toBe('boven-limiet')
     zonderInhoud(e)
   })
 })
