@@ -3,6 +3,8 @@
 export * from './envelope'
 export * from './migrate'
 export * from './collaboration'
+// Drieweg-bouwstenen voor het samenvoegen van de payload (#176, ADR-0006).
+export * from './merge3'
 // Toestelmodus `shared` (#13, ADR-0007, B-01).
 export * from './devicePolicy'
 export * from './idleTimer'
