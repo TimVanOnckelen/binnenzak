@@ -1,0 +1,24 @@
+{
+  "name": "@binnenzak/richtext",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@binnenzak/core": "*",
+    "@tiptap/extension-image": "^3.35.2",
+    "@tiptap/extension-table": "^3.35.2",
+    "@tiptap/extension-table-cell": "^3.35.2",
+    "@tiptap/extension-table-header": "^3.35.2",
+    "@tiptap/extension-table-row": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
+    "dompurify": "~3.5.1"
+  }
+}

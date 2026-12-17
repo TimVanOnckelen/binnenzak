@@ -435,7 +435,7 @@ export function distPaden(root = REPO_ROOT) {
  * navigatie via `location` (de app navigeert zelf naar haar eindscherm), en DOM-API's zoals
  * `el.setAttribute('src', u)`. De CSP blijft daarvoor de grens.
  */
-export const NETWERK_PAKKETTEN = ['packages/core/src/', 'packages/connectors/src/', 'packages/ui/src/', 'packages/export/src/']
+export const NETWERK_PAKKETTEN = ['packages/core/src/', 'packages/connectors/src/', 'packages/ui/src/', 'packages/export/src/', 'packages/richtext/src/']
 export const NETWERK_NAMEN = new Set([
   'fetch',
   'fetchLater',

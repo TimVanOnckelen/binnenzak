@@ -134,7 +134,7 @@ export default defineConfig([
     // controle `netwerkcode` van de privacy-guard; de CSP blijft de echte grens. @binnenzak/license
     // valt er bewust buiten (die haalt een token op, ADR-0005). Krijgt connectors echte
     // netwerkcode (M365, #21), dan krijgt dat ene bestand hier een uitzondering, met een eigen review.
-    files: ['packages/{core,connectors,ui,export}/src/**/*.{ts,tsx}'],
+    files: ['packages/{core,connectors,ui,export,richtext}/src/**/*.{ts,tsx}'],
     // Dezelfde twee exacte paden als NETWERK_UITZONDERINGEN in scripts/privacy-guard.mjs, met
     // dezelfde reden: testcode die ESLint hierboven uit productiecode weert.
     ignores: ['**/*.test.{ts,tsx}', 'packages/core/src/testkit.ts', 'packages/connectors/src/contract.ts'],
