@@ -215,7 +215,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
 
   // Op feature-detectie van de connector, nooit op de user-agent (B-06): `native` betekent dat elke
   // save via de File System Access API naar een gekozen bestand gaat, nooit via <a download>.
-  const canSaveToFile = () => deps.allowDownloads !== false || files.capabilities().native
+  const canSaveToFile = () => deps.allowDownloads !== false || files.capabilities().native === true
 
   async function writeFile(text: string, encrypted: boolean, asNew = false): Promise<SaveOutcome & { kind: 'bewaard' }> {
     // Vangnet onder de UI, die de knoppen al verbergt: één plek waarlangs elk bestand naar buiten
