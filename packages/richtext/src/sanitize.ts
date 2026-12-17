@@ -156,6 +156,8 @@ export function sanitizeHtmlReport(html: unknown, profile: SanitizeProfile = 'ge
   if (typeof html !== 'string' || html === '') return { html: '', removedImages: 0 }
   if (profile === 'beperkt') {
     const fragment = purifyBeperkt.sanitize(html, CONFIG_BEPERKT)
+    // Waarom: DOMPurify geeft null als er geen DOM is; dan blijft er niets veilig over.
+    if (!fragment) return { html: '', removedImages: 0 }
     return { html: normalizeBeperkt(fragment), removedImages: 0 }
   }
   removedImages = 0

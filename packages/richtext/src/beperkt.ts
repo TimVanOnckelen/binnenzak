@@ -17,8 +17,11 @@ const hasBlock = (n: Element): boolean => n.querySelector('p, ul, li') !== null
 class Builder {
   readonly blocks: HTMLElement[] = []
   private run: Node[] = []
+  private readonly doc: Document
 
-  constructor(private readonly doc: Document) {}
+  constructor(doc: Document) {
+    this.doc = doc
+  }
 
   private flushRun(): void {
     const run = this.run
