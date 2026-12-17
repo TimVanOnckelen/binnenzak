@@ -131,11 +131,12 @@ const metaOf = (env: Envelope, readOnly: boolean): PlanMeta => ({
   readOnly,
 })
 
-const PAYLOAD_KEYS = ['kop', 'view', 'fasen', 'contacten']
-const KOP_KEYS = ['id', 'voornaam', 'achternaam', 'foto', 'opgesteldOp', 'evaluatieOp', 'opgesteldDoor']
-const FASE_KEYS = ['id', 'naam', 'toon', 'omschrijving', ...LIJSTEN]
-const ITEM_KEYS = ['id', 'html']
-const CONTACT_KEYS = ['id', 'rol', 'naam', 'telefoon', 'wanneer', 'faseIds']
+/** De bekende velden per niveau (§3.3). Al de rest is een onbekend veld (§3.5); ook samenvoegen (merge.ts) gebruikt ze. */
+export const PAYLOAD_KEYS = ['kop', 'view', 'fasen', 'contacten']
+export const KOP_KEYS = ['id', 'voornaam', 'achternaam', 'foto', 'opgesteldOp', 'evaluatieOp', 'opgesteldDoor']
+export const FASE_KEYS = ['id', 'naam', 'toon', 'omschrijving', ...LIJSTEN]
+export const ITEM_KEYS = ['id', 'html']
+export const CONTACT_KEYS = ['id', 'rol', 'naam', 'telefoon', 'wanneer', 'faseIds']
 
 const orderFase = (f: unknown) => {
   if (!isObject(f)) return f
