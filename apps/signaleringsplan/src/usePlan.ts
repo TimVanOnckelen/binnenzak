@@ -23,6 +23,7 @@ import {
   CURRENT_KEY,
   ConflictError,
   NotFoundError,
+  NotSupportedError,
   createDocumentPersistence,
   safeErrorCode,
   type DocumentRef,
@@ -98,11 +99,24 @@ export interface PlanSessionDeps {
   newPlanTexts: { fasen: readonly { naam: string; omschrijving: string }[] }
   now?: () => Date
   newId?: () => string
+  /**
+   * Mag "Bewaren als bestand" een download maken (de terugval met <a download> van B-06 in Safari,
+   * iPad en Firefox)? Standaard ja. In de modus `shared` nee (ADR-0007, spec §5.4): een download
+   * blijft in de map Downloads staan, die de app niet kan wissen, en de waarschuwing daarvoor komt
+   * pas met #188. De File System Access API schrijft rechtstreeks naar een bestand dat de gebruiker
+   * zelf kiest en blijft dus toegestaan.
+   */
+  allowDownloads?: boolean
 }
 
 export interface PlanSession {
   snapshot(): PlanSnapshot
   subscribe(listener: () => void): () => void
+  /**
+   * Kan "Bewaren als bestand" (ook versleuteld) hier gebeuren? Nee als downloads niet mogen en de
+   * browser alleen de terugval met een download kent. De UI verbergt de knoppen dan.
+   */
+  canSaveToFile(): boolean
   /** Opent het plan dat lokaal bewaard is, of null als er geen is. */
   start(): Promise<PlanDoc | null>
   /** Staat er lokaal een plan (ook als het nu niet open is)? */
@@ -199,7 +213,15 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
     groot: utf8Length(text) >= GROOT_BYTES,
   })
 
+  // Op feature-detectie van de connector, nooit op de user-agent (B-06): `native` betekent dat elke
+  // save via de File System Access API naar een gekozen bestand gaat, nooit via <a download>.
+  const canSaveToFile = () => deps.allowDownloads !== false || files.capabilities().native
+
   async function writeFile(text: string, encrypted: boolean, asNew = false): Promise<SaveOutcome & { kind: 'bewaard' }> {
+    // Vangnet onder de UI, die de knoppen al verbergt: één plek waarlangs elk bestand naar buiten
+    // gaat, zodat ook een latere knop of een melding met 'Bewaar als nieuw bestand' in `shared`
+    // geen download kan maken. Fail-closed, vóór er iets naar de connector gaat.
+    if (!canSaveToFile()) throw new NotSupportedError()
     const doc = state.doc
     const target = doc && !encrypted && !asNew ? activeLink(link, docId(doc), files) : null
     // Terugschrijven alleen met de etag van de laatste keer (geen blind overschrijven). Een
@@ -221,6 +243,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
 
   const session: PlanSession = {
     snapshot: () => state,
+    canSaveToFile,
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -334,6 +357,8 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
     writeEncryptedFile: (text) => writeFile(text, true),
 
     async saveToFile(opts = {}) {
+      // Al vóór het versleutelen: anders draait PBKDF2 voor een bestand dat er nooit komt.
+      if (!canSaveToFile()) throw new NotSupportedError()
       if (opts.passphrase !== undefined) return writeFile(await session.encryptForFile(opts.passphrase), true)
       const doc = state.doc
       // Geen stille klare kopie (versleuteling.md §4.1): eerst een bevestiging.

@@ -78,6 +78,10 @@ function PlanApp({ policy, services }: { policy: DevicePolicy; services: AppServ
       files: services.files ?? createFiles(),
       log: (op, code) => logCode(op, code),
       newPlanTexts: newPlanTexts(),
+      // Waarom geen downloads in `shared`: een bestand in de map Downloads blijft na afmelden staan
+      // en de app kan het niet wissen (ADR-0007, spec §5.4). De waarschuwing die een download daar
+      // toch toelaat, komt met #188; tot dan alleen de File System Access API (een gekozen bestand).
+      allowDownloads: !shared,
     }),
   )
   const [gate, setGate] = useState<Gate>(keyring ? 'controleren' : 'open')
@@ -141,6 +145,8 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
   const leegTitel = useRef<HTMLHeadingElement>(null)
   const planTitel = useRef<HTMLHeadingElement>(null)
   const escalating = useDeviceSession(policy, snap.doc !== null && snap.doc !== fileSavedDoc, leaving)
+  /** Mag deze browser in deze modus als bestand bewaren? Zie allowDownloads in createPlanSession. */
+  const canSaveFile = session.canSaveToFile()
 
   const showError = useCallback(
     (error: unknown, op: FileOp | 'starten') => {
@@ -160,7 +166,8 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
       (error: unknown) => {
         if (cancelled) return
         setStarted(true)
-        if (snapLocalBlock(session) === 'onleesbaar') notify({ tone: 'error', text: t('opslag.onleesbaar'), focus: true })
+        // Id 'lokaal': dezelfde melding die warnNotStoredLocally later vervangt, niet verdubbelt.
+        if (snapLocalBlock(session) === 'onleesbaar') notify({ id: 'lokaal', tone: 'error', text: t('opslag.onleesbaar'), focus: true })
         else showError(error, 'starten')
       },
     )
@@ -178,7 +185,22 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
   /** Een plan vervangen dat lokaal bewaard is, alleen na een bevestiging: anders is het weg. */
   const mayReplace = () => !(snap.local === 'bewaard' || snap.doc) || window.confirm(t('app.vervangBevestiging'))
 
+  /**
+   * Een nieuw of geopend plan wordt na een conflict of een onleesbaar bewaard plan niet lokaal
+   * bewaard (persist in usePlan.ts). Waarom telkens opnieuw zeggen: de eerste melding kan al
+   * gesloten zijn, en anders denkt de gebruiker dat dit nieuwe plan veilig op het toestel staat.
+   */
+  const warnNotStoredLocally = () => {
+    const block = session.snapshot().localBlock
+    if (block === 'conflict') notify({ id: 'lokaal', tone: 'error', text: t('opslag.conflict'), focus: true })
+    else if (block === 'onleesbaar') notify({ id: 'lokaal', tone: 'error', text: t('opslag.onleesbaar'), focus: true })
+  }
+
   const opened = (o: OpenOutcome & { kind: 'geopend' }) => {
+    // Net geopend en nog niet gewijzigd: dat staat al in een bestand, dus geen niet-bewaard werk
+    // (anders vraagt `shared` onterecht een bevestiging vóór het sluiten).
+    setFileSavedDoc(o.doc)
+    warnNotStoredLocally()
     if (o.doc.readOnly) notify({ tone: 'warning', text: t('app.alleenLezen') })
     if (o.templateHadPersonalData) notify({ tone: 'info', text: t('app.sjabloonPersoonsgegevens') })
     if (o.templateHadUnknownFields) notify({ tone: 'info', text: t('app.sjabloonOnbekend') })
@@ -188,6 +210,7 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
   const newPlan = () => {
     if (!mayReplace()) return
     session.newPlan()
+    warnNotStoredLocally()
   }
 
   const open = () => {
@@ -211,6 +234,7 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
   }
 
   const saveFile = (opts: { plainConfirmed?: boolean; asNew?: boolean } = {}) => {
+    if (!canSaveFile) return
     // Geen await vóór saveToFile: de bestandskiezer vraagt een gebruikersgebaar.
     session.saveToFile(opts).then(
       (r) => {
@@ -296,7 +320,7 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
               {t('app.bewaardPlanOpenen')}
             </button>
           )}
-          {doc && !doc.readOnly && (
+          {doc && !doc.readOnly && canSaveFile && (
             <>
               <button type="button" className="btn btn-ink" onClick={() => saveFile()}>{t('app.bewarenAlsBestand')}</button>
               <button type="button" className="btn" onClick={() => setDialog({ kind: 'zin', request: { mode: 'export' } })}>
@@ -403,7 +427,7 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
           }}
           onBackup={() => {
             setDialog(null)
-            if (snap.doc) saveFile()
+            if (snap.doc && canSaveFile) saveFile()
           }}
           onChanged={(on) => notify({ tone: 'info', text: on ? t('app.passkeyAan') : t('app.passkeyUit') })}
           onClose={() => setDialog(null)}
