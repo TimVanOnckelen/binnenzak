@@ -74,6 +74,26 @@ function geenNetwerkcode(wie) {
 const JSX_URL_SELECTOR =
   'JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name=/^(?:src|srcSet|href|xlinkHref|action|formAction|poster)$/] > JSXExpressionContainer > :not(Literal, TemplateLiteral[expressions.length=0])'
 
+/**
+ * De strenge variant voor de packages en Signaleringsplan: ook geen dynamische URL in JSX en geen
+ * netwerknaam als vaste string in eender welke aanroep, zoals de privacy-guard.
+ */
+function strengGeenNetwerkcode(wie) {
+  const regels = geenNetwerkcode(wie)
+  const [niveau, ...selectors] = regels['no-restricted-syntax']
+  const message = `Geen netwerkcode in ${wie}.`
+  return {
+    ...regels,
+    'no-restricted-syntax': [
+      niveau,
+      ...selectors,
+      { selector: JSX_URL_SELECTOR, message: `Geen dynamische URL in JSX in ${wie}.` },
+      { selector: `CallExpression > Literal.arguments[value=${NAMEN_REGEX}]`, message },
+      { selector: `CallExpression > TemplateLiteral.arguments[expressions.length=0] > TemplateElement[value.cooked=${NAMEN_REGEX}]`, message },
+    ],
+  }
+}
+
 export default defineConfig([
   globalIgnores(['dist', 'apps/*/dist', '.claude']),
   {
@@ -138,24 +158,16 @@ export default defineConfig([
     // Dezelfde twee exacte paden als NETWERK_UITZONDERINGEN in scripts/privacy-guard.mjs, met
     // dezelfde reden: testcode die ESLint hierboven uit productiecode weert.
     ignores: ['**/*.test.{ts,tsx}', 'packages/core/src/testkit.ts', 'packages/connectors/src/contract.ts'],
-    rules: (() => {
-      const regels = geenNetwerkcode('de gedeelde packages (#172, ADR-0001)')
-      const [niveau, ...selectors] = regels['no-restricted-syntax']
-      return {
-        ...regels,
-        'no-restricted-syntax': [
-          niveau,
-          ...selectors,
-          { selector: JSX_URL_SELECTOR, message: 'Geen dynamische URL in JSX in de gedeelde packages (#172, ADR-0001).' },
-          // Een netwerknaam als vaste string in eender welke aanroep, zoals de privacy-guard.
-          { selector: `CallExpression > Literal.arguments[value=${NAMEN_REGEX}]`, message: 'Geen netwerkcode in de gedeelde packages (#172, ADR-0001).' },
-          {
-            selector: `CallExpression > TemplateLiteral.arguments[expressions.length=0] > TemplateElement[value.cooked=${NAMEN_REGEX}]`,
-            message: 'Geen netwerkcode in de gedeelde packages (#172, ADR-0001).',
-          },
-        ],
-      }
-    })(),
+    rules: strengGeenNetwerkcode('de gedeelde packages (#172, ADR-0001)'),
+  },
+  {
+    // Signaleringsplan (#177) heeft geen eigen netwerkcode, zoals NETWERK_PAKKETTEN in de
+    // privacy-guard: de app stelt haar opslag samen uit core en connectors (ADR-0002) en heeft zelf
+    // geen reden voor een verzoek. De connectors naar Microsoft (#22, #23) komen in
+    // packages/connectors, niet in de app. Tests vallen erbuiten, zoals bij de packages.
+    files: ['apps/signaleringsplan/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.test.{ts,tsx}'],
+    rules: strengGeenNetwerkcode('Signaleringsplan (#177, ADR-0001)'),
   },
   {
     // CI-scripts (privacy-guard) draaien in Node, niet in de browser.

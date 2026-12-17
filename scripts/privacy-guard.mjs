@@ -7,10 +7,10 @@
 // de CSP in de hosting-headers (#2, B-05).
 //
 //   node scripts/privacy-guard.mjs          bronbestanden (apps/, packages/, services/, docs/*.html)
-//   node scripts/privacy-guard.mjs --dist   build-output (dist/ en apps/shell/dist/), na `npm run build`
+//   node scripts/privacy-guard.mjs --dist   build-output (dist/, apps/shell/dist/ en apps/signaleringsplan/dist/), na `npm run build`
 //
-// In de bronmodus controleert de guard ook dat de gedeelde packages geen netwerkcode bevatten
-// (#172, zie NETWERK_PAKKETTEN).
+// In de bronmodus controleert de guard ook dat de gedeelde packages en Signaleringsplan geen
+// netwerkcode bevatten (#172, #177, zie NETWERK_PAKKETTEN).
 //
 // Exitcodes: 0 = geen overtredingen, 1 = overtreding(en), 2 = configuratiefout of niets gescand.
 //
@@ -386,10 +386,10 @@ function walk(dir, root, uit) {
 
 /**
  * Workspaces die (nog) naar een eigen dist/ bouwen in plaats van naar dist/ in de root. De shell
- * (#106) bouwt naar apps/shell/dist tot #108 de deploy samenvoegt; dan verhuist ze naar dist/ en
- * valt deze regel weg.
+ * (#106) en Signaleringsplan (#177) bouwen naar hun eigen dist tot #108 de deploy samenvoegt; dan
+ * verhuizen ze naar dist/ en valt deze regel weg.
  */
-export const EIGEN_DISTS = ['apps/shell']
+export const EIGEN_DISTS = ['apps/shell', 'apps/signaleringsplan']
 
 const isMap = (p) => existsSync(p) && statSync(p).isDirectory()
 
@@ -435,7 +435,21 @@ export function distPaden(root = REPO_ROOT) {
  * navigatie via `location` (de app navigeert zelf naar haar eindscherm), en DOM-API's zoals
  * `el.setAttribute('src', u)`. De CSP blijft daarvoor de grens.
  */
-export const NETWERK_PAKKETTEN = ['packages/core/src/', 'packages/connectors/src/', 'packages/ui/src/', 'packages/export/src/', 'packages/richtext/src/']
+/*
+ * Signaleringsplan (#177) valt er ook onder: de app stelt haar opslag samen uit core en connectors
+ * en heeft zelf geen enkele reden voor een verzoek. Zo kan een verzoek met inhoud er niet stil
+ * bijkomen. Komen de connectors naar Microsoft (#22, #23), dan zitten die in packages/connectors,
+ * niet in de app. Gezinsplan valt er (nog) niet onder: die app heeft eigen code die eerst nagekeken
+ * moet worden.
+ */
+export const NETWERK_PAKKETTEN = [
+  'packages/core/src/',
+  'packages/connectors/src/',
+  'packages/ui/src/',
+  'packages/export/src/',
+  'packages/richtext/src/',
+  'apps/signaleringsplan/src/',
+]
 export const NETWERK_NAMEN = new Set([
   'fetch',
   'fetchLater',
@@ -606,7 +620,7 @@ export function run({
       )
       return 1
     }
-    log(`privacy-guard: ${netwerk.bestanden.length} bestanden van de packages gescand, geen netwerkcode.`)
+    log(`privacy-guard: ${netwerk.bestanden.length} bestanden van de packages en Signaleringsplan gescand, geen netwerkcode.`)
     return 0
   } catch (e) {
     if (e instanceof ConfigFout) {

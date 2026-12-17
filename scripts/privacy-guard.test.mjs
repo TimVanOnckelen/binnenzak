@@ -357,6 +357,24 @@ describe('run: exitcodes en uitvoer', () => {
     expect(r.uit).toContain('2 bestanden')
   })
 
+  // #177: Signaleringsplan bouwt tot #108 naar apps/signaleringsplan/dist, zoals de shell.
+  it('faalt op een extern domein in apps/signaleringsplan/dist', () => {
+    const repo = tijdelijkeRepo(
+      { domeinen: [] },
+      { 'dist/a.js': 'x', 'apps/signaleringsplan/package.json': '{}', 'apps/signaleringsplan/dist/assets/i.js': "fetch('https://evil.org/c')" },
+    )
+    const r = draai({ ...repo, modus: 'dist' })
+    expect(r.code).toBe(1)
+    expect(r.fout).toMatch(/^apps\/signaleringsplan\/dist\/assets\/i\.js:1\s+evil\.org$/m)
+  })
+
+  it('geeft 2 als apps/signaleringsplan bestaat maar haar dist niet (vergeten build)', () => {
+    const repo = tijdelijkeRepo({ domeinen: [] }, { 'dist/a.js': 'x', 'apps/signaleringsplan/package.json': '{}' })
+    const r = draai({ ...repo, modus: 'dist' })
+    expect(r.code).toBe(2)
+    expect(r.fout).toContain('apps/signaleringsplan/dist/')
+  })
+
   it('scant ook tekstbestanden met een andere extensie in dist, maar slaat binaire over', () => {
     const repo = tijdelijkeRepo(
       { domeinen: [] },
@@ -463,6 +481,31 @@ describe('netwerkcode in de gedeelde packages (#172, ADR-0001)', () => {
     expect(isNetwerkPad('apps/gezinsplan/src/App.tsx')).toBe(false)
   })
 
+  // #177: de app Signaleringsplan heeft geen eigen netwerkcode; alle opslag loopt via de packages.
+  it('isNetwerkPad: ook de bron van Signaleringsplan, zonder tests en zonder config', () => {
+    expect(isNetwerkPad('apps/signaleringsplan/src/App.tsx')).toBe(true)
+    expect(isNetwerkPad('apps/signaleringsplan/src/usePlan.ts')).toBe(true)
+    expect(isNetwerkPad('apps/signaleringsplan/src/usePlan.test.tsx')).toBe(false)
+    expect(isNetwerkPad('apps/signaleringsplan/vite.config.ts')).toBe(false)
+  })
+
+  it('een fetch in apps/signaleringsplan/src/ wordt gevonden', () => {
+    const root = mkdtempSync(join(tmpdir(), 'guard-netwerk-'))
+    try {
+      mkdirSync(join(root, 'apps/signaleringsplan/src'), { recursive: true })
+      writeFileSync(join(root, 'apps/signaleringsplan/src/lek.ts'), "export const lek = (plan: string) => fetch('/x', { method: 'POST', body: plan })\n")
+      writeFileSync(join(root, 'apps/signaleringsplan/src/Lek.tsx'), 'export const Lek = ({ u }: { u: string }) => <img src={u} />\n')
+      const { bestanden, overtredingen } = scanNetwerkBronnen(root, ['apps/signaleringsplan/src/lek.ts', 'apps/signaleringsplan/src/Lek.tsx'])
+      expect(bestanden).toEqual(['apps/signaleringsplan/src/lek.ts', 'apps/signaleringsplan/src/Lek.tsx'])
+      expect(overtredingen).toEqual([
+        { pad: 'apps/signaleringsplan/src/lek.ts', regel: 1, wat: 'fetch' },
+        { pad: 'apps/signaleringsplan/src/Lek.tsx', regel: 1, wat: 'dynamische src' },
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   // Aangepast na de review van #172: de brede regex voor elk bestand met de naam testkit.ts of
   // contract.ts is vervangen door deze twee exacte paden, elk met een reden. Netwerkcode in
   // productiecode krijgt nog altijd geen uitzondering.
@@ -539,6 +582,8 @@ describe('netwerkcode in de gedeelde packages (#172, ADR-0001)', () => {
     expect(bestanden).toContain('packages/core/src/devicePolicy.ts')
     expect(bestanden).toContain('packages/connectors/src/encrypted.ts')
     expect(bestanden).toContain('packages/ui/src/index.ts')
+    expect(bestanden).toContain('apps/signaleringsplan/src/App.tsx')
+    expect(bestanden).toContain('apps/signaleringsplan/src/storage.ts')
     expect(bestanden.some((p) => /\.test\./.test(p))).toBe(false)
     expect(overtredingen).toEqual([])
   })
