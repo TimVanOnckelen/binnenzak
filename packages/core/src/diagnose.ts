@@ -153,8 +153,8 @@ export type DiagnoseExtraField = keyof typeof DIAGNOSE_EXTRA_FIELDS
 export type DiagnoseExtra = { [K in DiagnoseExtraField]?: (typeof DIAGNOSE_EXTRA_FIELDS)[K]['values'][number] }
 
 export interface DiagnoseInput {
-  /** Naam van de app in de kop, een vaste tekst van de app (nooit data). Alleen letters, cijfers en spaties. */
-  appName: string
+  /** Naam van de app in de kop, uit DIAGNOSE_APP_NAMES; een andere naam wordt `binnenzak`. */
+  appName: DiagnoseAppName
   version: string
   build: string
   userAgent: string
@@ -172,14 +172,48 @@ export interface DiagnoseInput {
 
 const yn = (v: boolean | null) => (v === null ? 'onbekend' : v ? 'ja' : 'nee')
 
+/*
+ * Waarom elk veld hieronder opnieuw gecontroleerd wordt, ook al legt het type het al vast: het
+ * pakket wordt door andere apps gebruikt, en een cast of een JS-aanroeper omzeilt het type. Het
+ * rapport mag nooit inhoud bevatten "ook niet als een app dat probeert" (#174, B-16, ADR-0001).
+ * Daarom komt elk veld uit een vaste lijst of door een strikte vorm-regex, en anders `onbekend`.
+ */
+
+/**
+ * De namen van de binnenzak-apps die in de kop mogen staan. Een vaste lijst, geen tekenfilter:
+ * een filter op letters en spaties laat ook een volledige naam ("Jarne Peeters") door.
+ */
+export const DIAGNOSE_APP_NAMES = ['Gezinsplan', 'binnenzak'] as const
+export type DiagnoseAppName = (typeof DIAGNOSE_APP_NAMES)[number]
+const APP_NAMES: ReadonlySet<string> = new Set(DIAGNOSE_APP_NAMES)
+const CONNECTORS: ReadonlySet<string> = new Set(['indexeddb', 'indexeddb+bestand', 'geheugen'])
+const DEVICE_MODES: ReadonlySet<string> = new Set(['personal', 'shared'])
+const oneOf = (set: ReadonlySet<string>, v: unknown, fallback = 'onbekend'): string =>
+  typeof v === 'string' && set.has(v) ? v : fallback
+/** Strikt ISO 8601 in UTC zonder milliseconden, de vorm die recordErrorCode schrijft; al het andere wordt `onbekend`. */
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
+const safeAt = (v: unknown): string => (typeof v === 'string' && ISO_UTC.test(v) ? v : 'onbekend')
+/**
+ * Een semver-versie (package.json), met hoogstens een vaste pre-release-term. Geen tekenfilter: een
+ * filter op letters en cijfers laat ook een naam door.
+ */
+const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}(-(alpha|beta|rc)(\.\d{1,4})?)?$/
+const safeVersion = (v: unknown): string => (typeof v === 'string' && VERSION.test(v) ? v : 'onbekend')
+/** Een git-hash: alleen hexadecimale tekens, dus nooit een naam. */
+const safeBuild = (v: unknown): string => (typeof v === 'string' && /^[0-9a-f]{7,40}$/i.test(v) ? v : 'onbekend')
+const LICENSE_KINDS: ReadonlySet<string> = new Set(['gratis', 'organisatie'])
+const safeBool = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null)
+
 /** Het rapport als gewone tekst, compact en leesbaar. Past altijd binnen MAX_REPORT_BYTES. */
 export function buildDiagnose(i: DiagnoseInput): string {
-  const { browser, os } = describeBrowser(i.userAgent)
+  const { browser, os } = describeBrowser(typeof i.userAgent === 'string' ? i.userAgent : '')
+  const license = (i.license ?? {}) as { kind?: unknown; state?: unknown; reason?: unknown }
+  const kind = oneOf(LICENSE_KINDS, license.kind)
   const lic =
-    i.license.kind === 'gratis'
-      ? 'gratis'
-      : `organisatie, ${licenseTerm(i.license.state)}${i.license.reason ? ` (${licenseTerm(i.license.reason)})` : ''}`
-  const errs = i.errors.slice(-MAX_ERROR_CODES)
+    kind === 'organisatie'
+      ? `organisatie, ${licenseTerm(license.state)}${license.reason ? ` (${licenseTerm(license.reason)})` : ''}`
+      : kind
+  const errs = (Array.isArray(i.errors) ? i.errors : []).slice(-MAX_ERROR_CODES)
   const extra = (Object.keys(DIAGNOSE_EXTRA_FIELDS) as DiagnoseExtraField[]).flatMap((k) => {
     const given = (i.extra as Record<string, unknown> | undefined)?.[k]
     if (given === undefined) return []
@@ -187,19 +221,19 @@ export function buildDiagnose(i: DiagnoseInput): string {
     return [`${label}: ${typeof given === 'string' && (values as readonly string[]).includes(given) ? given : 'onbekend'}`]
   })
   const lines = [
-    `${i.appName.replace(/[^0-9A-Za-z ]/g, '?').slice(0, 32)} diagnose (zonder inhoud)`,
-    `Gemaakt: ${(i.now ?? new Date()).toISOString().slice(0, 19)}Z`,
-    `App: ${i.version.replace(/[^0-9A-Za-z.+-]/g, '?').slice(0, 32)}, build ${/^[0-9a-f]{7,40}$/i.test(i.build) ? i.build : 'onbekend'}`,
+    `${oneOf(APP_NAMES, i.appName, 'binnenzak')} diagnose (zonder inhoud)`,
+    `Gemaakt: ${(i.now instanceof Date && !isNaN(i.now.getTime()) ? i.now : new Date()).toISOString().slice(0, 19)}Z`,
+    `App: ${safeVersion(i.version)}, build ${safeBuild(i.build)}`,
     `Browser: ${browser}`,
     `Besturingssysteem: ${os}`,
-    `Connector: ${i.connector}`,
+    `Connector: ${oneOf(CONNECTORS, i.connector)}`,
     `Licentie: ${lic}`,
-    `Toestelmodus: ${i.deviceMode}`,
-    `Passkey-PRF: ${yn(i.prf)}`,
-    `File System Access: ${yn(i.fileSystemAccess)}`,
+    `Toestelmodus: ${oneOf(DEVICE_MODES, i.deviceMode)}`,
+    `Passkey-PRF: ${yn(safeBool(i.prf))}`,
+    `File System Access: ${yn(safeBool(i.fileSystemAccess))}`,
     ...extra,
     `Laatste fouten (${errs.length}):`,
-    ...(errs.length ? errs.map((e) => `  ${e.at} ${safeCode(e.code)}`) : ['  geen']),
+    ...(errs.length ? errs.map((e) => `  ${safeAt(e?.at)} ${safeCode(e?.code)}`) : ['  geen']),
   ]
   return lines.join('\n')
 }

@@ -4,8 +4,8 @@
  *
  * Een `main` met een `h1`; de keuzes zijn echte knoppen in de volgorde van de spec, de regels over
  * waar het plan staat zijn gewone tekst in een lijst. "Verder met je laatste plan" bestaat alleen
- * als de app een bruikbare verwijzing meegeeft (`last`), en nooit op een gedeeld toestel (de app
- * geeft dan null: niet verborgen, niet in de DOM). De titel staat alleen als zichtbare tekst in de
+ * als de app een bruikbare verwijzing meegeeft (`last`), en nooit op een gedeeld toestel: dat dwingt
+ * dit onderdeel zelf af, niet verborgen maar niet in de DOM (ADR-0007, spec startscherm §2). De titel staat alleen als zichtbare tekst in de
  * knop: nooit in `title`, `aria-describedby` of `document.title` (spec §2).
  */
 import { useEffect, useLayoutEffect, useRef } from 'react'
@@ -48,7 +48,10 @@ export interface StartScreenViewProps {
   /** Gedeeld toestel: andere badge en de regels in plaats van de opslagzin. */
   shared: boolean
   texts: StartScreenTexts
-  /** De verwijzing naar het laatste plan, met de uitleg die in de knop staat; null als er geen is. */
+  /**
+   * De verwijzing naar het laatste plan, met de uitleg die in de knop staat; null als er geen is.
+   * Wordt genegeerd als `shared` true is.
+   */
   last: { detail: string } | null
   /** Een niet-bruikbare verwijzing werd net weggehaald: zeg dat. */
   lastPlanGone?: boolean
@@ -75,7 +78,7 @@ export interface StartScreenViewProps {
 export function StartScreenView({
   shared,
   texts,
-  last,
+  last: lastProp,
   lastPlanGone = false,
   handoffGone,
   onForgetHandoff,
@@ -88,6 +91,11 @@ export function StartScreenView({
   onClearList,
   onPrivacy = () => {},
 }: StartScreenViewProps) {
+  // Waarom hier en niet (alleen) in de app: op een gedeeld toestel mag de titel van het plan van
+  // een vorige gebruiker (vaak een gezinsnaam) nooit in de DOM komen (ADR-0007, spec startscherm
+  // §2). Dit onderdeel wordt door andere apps hergebruikt; een app die `last` vergeet te filteren,
+  // mag dat lek niet kunnen veroorzaken.
+  const last = shared ? null : lastProp
   const heading = useRef<HTMLHeadingElement>(null)
   // WCAG 2.4.3: opent het scherm na een handeling (Bestand > Start, `onBack` bestaat dan), dan gaat
   // de focus naar de titel van de keuzes. Bij het laden van de pagina niet: de schermlezer leest
