@@ -11,6 +11,7 @@
   "app.bewarenAlsBestand": "Bewaren als bestand",
   "app.bewarenVersleuteld": "Bewaren als versleuteld bestand",
   "app.sluiten": "Sluiten",
+  "app.gesloten": "Het plan is gesloten.",
   "app.passkey": "Ontgrendelen met passkey…",
   "app.naamloos": "Plan zonder naam",
   "app.fasen_one": "{n} fase",

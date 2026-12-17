@@ -127,13 +127,19 @@ type Dialog = null | { kind: 'zin'; request: PassphraseRequest } | { kind: 'pass
 
 function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; session: PlanSession; keyring: AppKeyring | null }) {
   const shared = policy.mode !== 'personal'
-  const { notify } = useNotice()
+  const { notify, dismiss, close: closeNotice } = useNotice()
   const snap = usePlan(session)
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
   const [fileSavedDoc, setFileSavedDoc] = useState<PlanSnapshot['doc']>(null)
   const leaving = useRef(false)
+  // Waarom: 'Sluiten' en 'Plan van dit toestel openen' verdwijnen uit de DOM zodra ze hun werk
+  // gedaan hebben. Zonder doel valt de focus op <body> en moet een toetsenbordgebruiker van boven
+  // opnieuw beginnen (WCAG 2.4.3). We zetten de focus daarom op de kop die na de render verschijnt.
+  const [focusHeading, setFocusHeading] = useState<null | 'leeg' | 'plan'>(null)
+  const leegTitel = useRef<HTMLHeadingElement>(null)
+  const planTitel = useRef<HTMLHeadingElement>(null)
   const escalating = useDeviceSession(policy, snap.doc !== null && snap.doc !== fileSavedDoc, leaving)
 
   const showError = useCallback(
@@ -195,6 +201,9 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
 
   const saved = (native: boolean, encrypted: boolean) => {
     setFileSavedDoc(session.snapshot().doc)
+    // Een eerdere foutmelding met 'Bewaar als nieuw bestand' is nu afgehandeld: via `close`, niet
+    // `dismiss`, zodat de focus niet op <body> valt als ze in die melding stond (WCAG 2.4.3).
+    closeNotice('bewaren')
     const text = encrypted
       ? native ? t('app.versleuteldBewaard') : t('app.versleuteldBewaardDownloads')
       : native ? t('app.bewaard') : t('app.bewaardDownloads')
@@ -229,8 +238,27 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
   }
 
   const close = () => {
-    void session.close().then(() => setFileSavedDoc(null))
+    void session.close().then(() => {
+      setFileSavedDoc(null)
+      // De knop 'Sluiten' bestaat nu niet meer: focus naar de lege kop en een korte melding, zodat
+      // ook een schermlezer weet wat er gebeurd is (WCAG 2.4.3, 3.2.2, 4.1.3). Vaste tekst, geen naam.
+      setFocusHeading('leeg')
+      notify({ id: 'gesloten', tone: 'info', text: t('app.gesloten') })
+    })
   }
+
+  // Een melding 'plan gesloten' klopt niet meer zodra er weer een plan open is.
+  useEffect(() => {
+    if (snap.doc) dismiss('gesloten')
+  }, [snap.doc, dismiss])
+
+  useEffect(() => {
+    if (!focusHeading) return
+    const target = focusHeading === 'leeg' ? leegTitel.current : planTitel.current
+    if (!target) return
+    setFocusHeading(null)
+    target.focus()
+  }, [focusHeading, snap.doc])
 
   if (escalating) return <p role="status">{t('app.escalatie')}</p>
   if (!started) return <p role="status">{t('app.laden')}</p>
@@ -255,7 +283,16 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
           <button type="button" className="btn" onClick={newPlan}>{t('app.nieuwPlan')}</button>
           <button type="button" className="btn" onClick={open}>{t('app.openen')}</button>
           {!doc && snap.local === 'bewaard' && (
-            <button type="button" className="btn" onClick={() => void session.start().catch((e: unknown) => showError(e, 'starten'))}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                void session.start().then(
+                  () => setFocusHeading(session.snapshot().doc ? 'plan' : 'leeg'),
+                  (e: unknown) => showError(e, 'starten'),
+                )
+              }
+            >
               {t('app.bewaardPlanOpenen')}
             </button>
           )}
@@ -275,12 +312,12 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
         {doc ? (
           <section className="plan-kop" aria-labelledby="plan-titel">
             {/* De voornaam als React-tekst, nooit als HTML (spec §10 punt 1); niet in document.title (§11.4). */}
-            <h1 id="plan-titel">{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
+            <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
             <p>{t('app.fasen', { n: doc.plan.fasen.length })}</p>
           </section>
         ) : (
           <section className="plan-leeg" aria-labelledby="leeg-titel">
-            <h1 id="leeg-titel">{t('app.geenPlanTitel')}</h1>
+            <h1 id="leeg-titel" ref={leegTitel} tabIndex={-1}>{t('app.geenPlanTitel')}</h1>
             <p>{shared ? t('opslag.uitlegGedeeld') : t('app.geenPlanUitleg')}</p>
           </section>
         )}
