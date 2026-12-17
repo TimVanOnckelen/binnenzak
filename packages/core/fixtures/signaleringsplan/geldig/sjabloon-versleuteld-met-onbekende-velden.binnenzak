@@ -1,0 +1,23 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "template",
+  "id": "5a00000e-0000-4000-8000-0000000000e1",
+  "createdAt": "2026-12-14T10:00:00.000Z",
+  "updatedAt": "2026-12-14T11:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": {
+    "alg": "AES-GCM-256",
+    "kdf": "PBKDF2-SHA256",
+    "params": {
+      "iterations": 600000,
+      "salt": "At/MIkOHubQuka4qtx8n5g=="
+    },
+    "iv": "9L5XpnPlYCN/bJy4",
+    "keyRef": null
+  },
+  "payload": "p8En1cFU15O4YdXKgaXsqI2P5q82xGoGbkdMKtD/W5ZClvp90stturA4q4u8HaNTdYSJJi05qHMKVjMhZQ2Km/f7hhWsBqsViBn7C4D+nz1QEV1rTmroIQdz9jWfPnyIDtNFqQTsjIY1Wbte27AMEr+ynTUxBwmK05XgayTJ0pjuNrsh30AbyYYrh3HOtzLNYp3PKZwiuZGweAie2Za7Je2xjHhulc5En7q8Kq6mLXaP3KrYoIYPZaLquMK55a8IFaAn9sP9TITrdBJQj0nhfBfZg1GAyvoA/36liEwjYedUnwIuJyLDbqCWPOYxmYPbrZwEEf9q6ue/yHBF+2jLAbIVgJR+yFP/W2DE7WECnKDQJ1O36V0Y2PWunVERSFm51mHf8eq87/0SnoMoa13Q9vW3po9GIxLaXiZzvjeHASI31qlJdrB8PiW2WUjs08tflbSb/ONuo92ulDQxSnRvEO5FemV/iXhP29t5ccGSiZX78cv/NEw+Uz5/VJ3uohGTcoyE1a0h5iIHDuIlKpEWzuw2BeNID8+s3ecwMfSUJeYUO7B55z1BfdX0oPF+uD0CfAm0V8DqMrBmV/5TwcVglR3Grbhah+y3Kte41XDQXBN7ptlYgxyXfsGmdyIr31qEdlQwQbhO4IHsohZsXouEPTAd/3a++KEKE6ohOVNgakrJeMN0y1NSn1mfW1CFzoanLLoZtevX8wmYUtDtWLHuKuc41eftnUtnu+HSO6A1fzjBfUAi21ioowbu+2IhlRKCkfVwzSgostaynYTEqaKfUEJNsNzPwtQ1uWLNcqewSfHTh9sP9BOy/43DQf3yjiDmmi9rL8E52vQsA/lOCaVdmfzu/xbSt+tOOsQQojV1pbYqilCWwMfIHMYGJEYG9Jhpe8sYYEQgzvT1otCN/Ars6u880QQyt279HIivrlbWdQZS1CEluLj89VnTaKoAYTehhMk0NX1imDX/PsRNF/8meEsiLPu4CqeDJHb98Tyer0I5yAKQn2TQSmeIySfQ4tv1Z0jAhUAXIliwJIGZ2vsG1TByQzYp9hMmiE3sn1F2+brCG9zpEDfJGBE30FQQobO4enhDLoaDheV26OinyNlbq5sntQKwI2e/ItnNyraHa10FVGowY1jpzNDNIOEyIZFVXw4mBws/B2jJxpZhjfPw1K+hsj7SGTHubh2JGlclzN3sOPTwRhyaeRQyNpyphJu2ntRd8KzavEodcveHfIJIEcIUBC5kZZos9o3ExoP5cas4TNQNnruH77lbeN1CdDh5BlJJo7OJyPHPK1Iq7krI46WlEWe+6AikrL1100Lhef1Nl5dZvqBHXp2tBjU3yGbcLRQ="
+}

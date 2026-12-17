@@ -1,0 +1,23 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 2,
+  "kind": "document",
+  "id": "5a000014-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a000014-0000-4000-8000-000000000002",
+      "voornaam": "MARKEER-TOEKOMST"
+    },
+    "fasen": {
+      "nieuweVorm": true
+    },
+    "contacten": []
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "$comment": "Verwachte uitvoer van de sanitizer (profiel beperkt, spec signaleringsplan.md par. 3.3.1) voor elk item van opmaak-buiten-subset.binnenzak, in dezelfde volgorde. Items 14 en 15 zijn mXSS-patronen: hun tekst staat in een style-element, waarvan de inhoud helemaal wegvalt (FORBID_CONTENTS). Fictieve gegevens, CC-BY-4.0.",
+  "items": [
+    {
+      "id": "5a000011-0000-4000-8000-000000000002",
+      "html": "<p>tekst1</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000003",
+      "html": "<p>tekst2 </p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000004",
+      "html": "<p>tekst3</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000005",
+      "html": "<p>tekst4</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000006",
+      "html": "<p>tekst5 schuin onder</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000007",
+      "html": "<p>tekst6</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000008",
+      "html": "<p>tekst7</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000009",
+      "html": "<p>tekst8</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-00000000000a",
+      "html": "<ul><li><p>tekst9</p><p>genest</p></li></ul>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-00000000000b",
+      "html": "<p>tekst10 zonder p</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-00000000000c",
+      "html": "<p>tekst11 buiten ul</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-00000000000d",
+      "html": "<p>tekst12</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-00000000000e",
+      "html": "<p>tekst13</p>"
+    },
+    {
+      "id": "5a000011-0000-4000-8000-00000000000f",
+      "html": ""
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000010",
+      "html": ""
+    },
+    {
+      "id": "5a000011-0000-4000-8000-000000000011",
+      "html": "<p>tekst16 al in de subset</p><ul><li><p>a</p></li></ul>"
+    }
+  ]
+}

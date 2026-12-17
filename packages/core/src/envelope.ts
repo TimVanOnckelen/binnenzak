@@ -143,8 +143,12 @@ export const isDate = (v: unknown): v is string => isString(v) && DATE_PATTERN.t
 const isNullableString = (v: unknown) => v === null || isString(v)
 const isInteger = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v)
 
-/** Lengte zoals JSON Schema ze telt (`maxLength`): in Unicode-codepunten, niet in UTF-16-eenheden. */
-const codePoints = (s: string) => Array.from(s).length
+/**
+ * Lengte zoals JSON Schema ze telt (`maxLength`): in Unicode-codepunten, niet in UTF-16-eenheden.
+ * Geëxporteerd voor de payloadvalidatie van de apps (#175), zodat elke spiegel van een schema op
+ * dezelfde manier telt als Ajv.
+ */
+export const codePoints = (s: string) => Array.from(s).length
 
 /** Controleert alleen velden die er zijn, zoals `properties` in JSON Schema. */
 const optional = (o: JsonObject, key: string, check: (v: unknown) => boolean) => !hasOwn(o, key) || check(o[key])

@@ -1,0 +1,52 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "template",
+  "id": "5a00000d-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a00000d-0000-4000-8000-000000000003",
+      "voornaam": "MARKEER-SJ-VOORNAAM",
+      "achternaam": "MARKEER-SJ-ACHTERNAAM",
+      "foto": "data:image/png;base64,TUFSS0VFUi1TSi1GT1RP",
+      "opgesteldOp": "2026-01-01",
+      "evaluatieOp": "2026-07-01",
+      "opgesteldDoor": "MARKEER-SJ-OPGESTELD-DOOR"
+    },
+    "fasen": [
+      {
+        "id": "5a00000d-0000-4000-8000-000000000002",
+        "naam": "Rood",
+        "toon": "rood",
+        "signalen": [],
+        "doen": [
+          {
+            "id": "5a00000d-0000-4000-8000-000000000004",
+            "html": "<p>Bel de coördinator</p>"
+          }
+        ],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": [
+      {
+        "id": "5a00000d-0000-4000-8000-000000000005",
+        "rol": "Coördinator van wacht",
+        "naam": "MARKEER-SJ-CONTACTNAAM",
+        "telefoon": "+32 000 00 00 09",
+        "wanneer": "Bij rood",
+        "faseIds": [
+          "5a00000d-0000-4000-8000-000000000002"
+        ]
+      }
+    ]
+  }
+}

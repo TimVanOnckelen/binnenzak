@@ -1,0 +1,60 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a00000a-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a00000a-0000-4000-8000-000000000003",
+      "voornaam": "Robin",
+      "toekomstKop": {
+        "genest": [
+          1,
+          "twee",
+          null
+        ]
+      }
+    },
+    "view": "leesversie",
+    "fasen": [
+      {
+        "id": "5a00000a-0000-4000-8000-000000000002",
+        "naam": "Groen",
+        "toon": "groen",
+        "signalen": [
+          {
+            "id": "5a00000a-0000-4000-8000-000000000004",
+            "html": "<p>Neuriet</p>",
+            "toekomstItem": true
+          }
+        ],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": [],
+        "toekomstFase": "x"
+      }
+    ],
+    "contacten": [
+      {
+        "id": "5a00000a-0000-4000-8000-000000000005",
+        "rol": "Mama",
+        "faseIds": [
+          "5a00000a-0000-4000-8000-000000000002"
+        ],
+        "toekomstContact": 3
+      }
+    ],
+    "toekomstPayload": {
+      "a": 1
+    }
+  },
+  "toekomstEnvelop": "ongewijzigd terug",
+  "reviewer": null
+}

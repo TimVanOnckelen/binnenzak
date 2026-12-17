@@ -20,9 +20,14 @@ const rawSchemas = import.meta.glob('../schema/**/*.schema.json', { query: '?raw
 >
 
 export interface Fixture {
-  /** Pad vanaf fixtures/, bv. `geldig/plan-v2.binnenzak`. */
+  /** Pad vanaf fixtures/, bv. `geldig/plan-v2.binnenzak` of `signaleringsplan/geldig/volledig.binnenzak`. */
   name: string
-  group: 'geldig' | 'oud' | 'import' | 'toekomst' | 'ongeldig'
+  /**
+   * De eerste map. De fixtures van Gezinsplan staan rechtstreeks in de groepen; die van
+   * Signaleringsplan (#175) samen onder `signaleringsplan/`, zodat de lussen van Gezinsplan over
+   * `fixturesIn('geldig')` ze niet oppikken. Zie signaleringsplanFixturesIn.
+   */
+  group: 'geldig' | 'oud' | 'import' | 'toekomst' | 'ongeldig' | 'signaleringsplan'
   text: string
 }
 
@@ -34,6 +39,13 @@ export const fixtures: Fixture[] = Object.entries(rawFixtures)
   .sort((a, b) => a.name.localeCompare(b.name))
 
 export const fixturesIn = (group: Fixture['group']) => fixtures.filter((f) => f.group === group)
+/** Groepen van Signaleringsplan (spec signaleringsplan.md §11.1). */
+export type SignaleringsplanGroup = 'geldig' | 'ongeldig' | 'toekomst' | 'andere-app'
+
+/** Fixtures in `signaleringsplan/<sub>/`, alleen `.binnenzak` (geen vastgelegde verwachtingen). */
+export const signaleringsplanFixturesIn = (sub: SignaleringsplanGroup) =>
+  fixtures.filter((f) => f.name.startsWith(`signaleringsplan/${sub}/`) && f.name.endsWith('.binnenzak'))
+
 export const fixture = (name: string): Fixture => {
   const f = fixtures.find((x) => x.name === name)
   if (!f) throw new Error(`fixture ontbreekt: ${name}`)
@@ -52,6 +64,7 @@ export const schemas = {
   gezinsplanV2: schema('gezinsplan/payload.v2.schema.json'),
   gezinsplanV3: schema('gezinsplan/payload.v3.schema.json'),
   gezinsplanV4: schema('gezinsplan/payload.v4.schema.json'),
+  signaleringsplanV1: schema('signaleringsplan/payload.v1.schema.json'),
 }
 
 // strict: een tikfout in een schema (onbekend sleutelwoord) moet de test laten falen.
@@ -63,13 +76,16 @@ export const ajvValidate = {
   gezinsplanV2: ajv.compile(schemas.gezinsplanV2),
   gezinsplanV3: ajv.compile(schemas.gezinsplanV3),
   gezinsplanV4: ajv.compile(schemas.gezinsplanV4),
+  signaleringsplanV1: ajv.compile(schemas.signaleringsplanV1),
 }
 
 /** Ajv-oordeel over de payload van een envelop, of null als er geen schema voor is. */
 export function ajvPayloadValid(env: unknown): boolean | null {
   if (typeof env !== 'object' || env === null) return null
   const e = env as Record<string, unknown>
-  if (e.app !== 'gezinsplan' || e.encryption) return null
+  if (e.encryption) return null
+  if (e.app === 'signaleringsplan') return e.schemaVersion === 1 ? ajvValidate.signaleringsplanV1(e.payload) : null
+  if (e.app !== 'gezinsplan') return null
   if (e.schemaVersion === 1) return ajvValidate.gezinsplanV1(e.payload)
   if (e.schemaVersion === 2) return ajvValidate.gezinsplanV2(e.payload)
   if (e.schemaVersion === 3) return ajvValidate.gezinsplanV3(e.payload)

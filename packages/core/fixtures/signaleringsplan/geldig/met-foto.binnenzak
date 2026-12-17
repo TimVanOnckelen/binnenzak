@@ -1,0 +1,36 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a000008-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a000008-0000-4000-8000-000000000002",
+      "voornaam": "Robin",
+      "achternaam": "",
+      "foto": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "opgesteldOp": "2024-02-29",
+      "evaluatieOp": null,
+      "opgesteldDoor": ""
+    },
+    "fasen": [
+      {
+        "id": "5a000008-0000-4000-8000-000000000003",
+        "naam": "Groen",
+        "toon": "groen",
+        "signalen": [],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": []
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "template",
+  "id": "5a00000e-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a00000e-0000-4000-8000-000000000003",
+      "voornaam": "",
+      "notitie": "MARKEER-ONBEKEND-KOP"
+    },
+    "fasen": [
+      {
+        "id": "5a00000e-0000-4000-8000-000000000002",
+        "naam": "Rood",
+        "toon": "rood",
+        "omschrijving": "Crisis",
+        "signalen": [
+          {
+            "id": "5a00000e-0000-4000-8000-000000000004",
+            "html": "<p>Roept</p>",
+            "notitie": "MARKEER-ONBEKEND-ITEM"
+          }
+        ],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": [],
+        "notitie": "MARKEER-ONBEKEND-FASE"
+      }
+    ],
+    "contacten": [
+      {
+        "id": "5a00000e-0000-4000-8000-000000000005",
+        "rol": "Coördinator van wacht",
+        "faseIds": [
+          "5a00000e-0000-4000-8000-000000000002"
+        ],
+        "notitie": "MARKEER-ONBEKEND-CONTACT"
+      }
+    ],
+    "notitie": "MARKEER-ONBEKEND-PAYLOAD"
+  },
+  "notitie": "MARKEER-ONBEKEND-ENVELOP"
+}

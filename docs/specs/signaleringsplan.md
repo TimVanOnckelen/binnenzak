@@ -136,7 +136,7 @@ Fictieve gegevens.
   "contacten": [
     {
       "id": "6f1d2c3a-0000-4000-8000-000000000020",
-      "rol": "Coördinator van wacht", "naam": "", "telefoon": "+32 470 00 00 00",
+      "rol": "Coördinator van wacht", "naam": "", "telefoon": "+32 000 00 00 00",
       "wanneer": "Als de time-out niet helpt", "faseIds": ["…id van rood…"]
     }
   ]
@@ -341,7 +341,7 @@ De basis heeft telkens fasen G (groen), O (oranje), R (rood). "A" is mijn versie
 | 1 | R.doen = [i1 "Geef ruimte"] | i1 → "Geef ruimte, blijf in de buurt" | R.doen + i2 "Bel de coördinator" | Automatisch: R.doen = [i1 "Geef ruimte, blijf in de buurt", i2 "Bel de coördinator"]. Verschillende onderdelen (A1, F1). |
 | 2 | R.doen = [i1 "Geef ruimte"] | i1 → "Geef ruimte (2 m)" | i1 → "Laat niet alleen" | **Conflict** op i1.tekst, zonder voorselectie (§4.3). Samenvoegen wacht op een keuze. |
 | 3 | O.signalen = [i3 "Wordt stil"] | i3 verwijderd | i3 → "Wordt stil en trekt zich terug" | **Conflict** F3 op i3: "Behouden met wijziging" of "Verwijderen", zonder voorselectie. |
-| 4 | contact c1: telefoon "+32 470 11 11 11", rol "Mama" | c1.telefoon → "+32 470 22 22 22" | c1.rol → "Moeder" | Automatisch: c1 = rol "Moeder", telefoon "+32 470 22 22 22" (A5). |
+| 4 | contact c1: telefoon "+32 000 11 11 11", rol "Mama" | c1.telefoon → "+32 000 22 22 22" | c1.rol → "Moeder" | Automatisch: c1 = rol "Moeder", telefoon "+32 000 22 22 22" (A5). |
 | 5 | fasen [G, O, R] | fase R hernoemd naar "Crisis" | fase R verwijderd | **Conflict** F3 op R: "Fase behouden met de wijzigingen" of "Fase verwijderen". |
 | 6 | fasen [G, O, R], c1.faseIds = [R] | nieuwe fase P (paars) "Herstel" na R; c1.faseIds = [R, P] | O en R van plaats gewisseld: [G, R, O] | Automatisch: fasen [G, R, P, O] en c1.faseIds = [R, P]. Uitleg onder de tabel. |
 | 7 | G.naam "Groen" | G.naam → "Goed" | G.naam → "Goed" | Geen conflict (A2). |
@@ -400,7 +400,7 @@ Toelichting:
   - De **organisatie** kan dat wijzigen met één instelling, op dezelfde plaats als de toestelmodus (ADR-0007 punt 2: `config.json` of het beleid in de licentietoken): `telLinks: "touch"` (standaard), `"altijd"` of `"nooit"`. De gebruiker zelf kan het niet wijzigen. Een ontbrekende of onbekende waarde geldt als `"touch"`. De instelling bevat geen inhoud.
   - Hoe de app de instelling leest, hoort bij #181 en #188. Komt er geen instelling, dan blijft het bij de standaard.
 - **Opbouw van de `tel:`-link:** waar een link getoond wordt (leesversie en bord **op het scherm**, volgens de regel hierboven), wordt een niet-leeg telefoonnummer een link `tel:<nummer>`, met alleen `+` en cijfers in de `href`. De `href` wordt zo gebouwd, in deze volgorde:
-  1. Begint het nummer (na weglaten van spaties vooraan) met `+`, dan wordt elke reeks `(0)` (een `0` tussen haakjes, met eventueel spaties binnen de haakjes) **weggelaten**. Waarom: in de schrijfwijze `+32 (0)470 …` is die nul alleen voor wie binnen het land belt; met de landcode erbij mag ze niet gekozen worden. Blijft ze staan, dan geeft `+32 (0)470 00 00 00` de link `tel:+320470000000`, een ongeldig nummer, en belt de begeleider in een crisis niet door.
+  1. Begint het nummer (na weglaten van spaties vooraan) met `+`, dan wordt elke reeks `(0)` (een `0` tussen haakjes, met eventueel spaties binnen de haakjes) **weggelaten**. Waarom: in de schrijfwijze `+32 (0)000 …` is die nul alleen voor wie binnen het land belt; met de landcode erbij mag ze niet gekozen worden. Blijft ze staan, dan geeft `+32 (0)000 00 00 00` de link `tel:+320000000000`, een ongeldig nummer, en belt de begeleider in een crisis niet door.
   2. Daarna worden alle andere tekens behalve `+` en cijfers weggelaten (spaties, `(`, `)`, `/`, `.`, `-`). Haakjes rond iets anders dan een losse `0`, en een nationaal nummer zonder `+` (bv. `(03) 123 45 67` → `tel:031234567`), houden hun cijfers.
   3. Een `+` die niet het eerste teken is, wordt weggelaten. Blijven er geen cijfers over, dan komt er geen link (gewone tekst).
 
@@ -631,7 +631,7 @@ Een fout heeft een code; de melding komt uit i18n; geen inhoud, namen, nummers o
 
 ### 11.1 Fixtures (#175)
 
-In `packages/core/fixtures/signaleringsplan/`, met fictieve gegevens (geen echte namen; telefoonnummers uit een duidelijk fictieve reeks zoals `+32 470 00 00 00`).
+In `packages/core/fixtures/signaleringsplan/`, met fictieve gegevens (geen echte namen; telefoonnummers uit de reeks `+32 000 …`, die niet kan bestaan: zie [`bestandsformaat.md`](bestandsformaat.md) §10.1).
 
 | Map | Inhoud | Verwachting |
 |---|---|---|
@@ -679,13 +679,13 @@ In `packages/core/fixtures/signaleringsplan/`, met fictieve gegevens (geen echte
 5. Afdruk en poster: zonder vinkjes geen achternaam, foto, naam of nummer van een contactpersoon in de afdrukweergave, wel rol en "wanneer bellen"; met vinkje wel; na sluiten staan de vinkjes weer uit en is niets bewaard (`localStorage`, IndexedDB). **Dossier-PDF:** zonder iets aan te raken staan achternaam en naam en nummer van de contactpersonen in de PDF (tekstlaag van de PDF), de foto niet; uitvinken haalt ze weg; bij de volgende dossier-PDF staan de vinkjes weer op de standaard (achternaam en contacten aan, foto uit) en niets is bewaard. Bij een plan uit een versleuteld bestand vraagt de dossier-PDF eerst de bevestiging (punt 12).
 6. Word-export: `docProps/core.xml` en `app.xml` bevatten geen markeertekst; geen externe relaties; standaard geen naam of nummer van een contactpersoon (§5.3). **Opmaak:** een item `<p><strong>Niet</strong> <em>aanraken</em></p><ul><li><p>a</p></li></ul>` geeft in `word/document.xml` een run met `w:b`, een run met `w:i` en een lijstpunt op niveau 1; een markeertekst `<script>` in de tekst komt als tekst in `w:t`, niet als element (ge-escaped door de XML-schrijver).
 7. `tel:`-link: alleen `tel:`, een `+` vooraan en cijfers in de `href`; geen link in afdruk, PDF en Word. Tabeltest (§5.2):
-   - `+32 470 00 00 00` → `tel:+32470000000`
-   - `+32 (0)470 00 00 00` → `tel:+32470000000` (de `(0)` valt weg)
-   - `+32 ( 0 ) 470/00.00.00` → `tel:+32470000000`
-   - `0470 00 00 00` → `tel:0470000000`
+   - `+32 000 00 00 00` → `tel:+32000000000`
+   - `+32 (0)000 00 00 00` → `tel:+32000000000` (de `(0)` valt weg)
+   - `+32 ( 0 ) 000/00.00.00` → `tel:+32000000000`
+   - `0000 00 00 00` → `tel:0000000000`
    - `(03) 123 45 67` → `tel:031234567` (geen `+`, dus de haakjes vallen weg maar de cijfers blijven)
    - `+31 (0)20 000 0000` → `tel:+31200000000`
-   - `00 32 (0)470 00 00 00` → `tel:00320470000000` (zonder `+` wordt `(0)` niet herkend; een bekende beperking, in de hulptekst raadt de editor `+32` aan)
+   - `00 32 (0)000 00 00 00` → `tel:00320000000000` (zonder `+` wordt `(0)` niet herkend; een bekende beperking, in de hulptekst raadt de editor `+32` aan)
    - `+` of `()` → geen link
 8. **Versleutelde bestandsnaam (P1):** een plan met voornaam `Robinmarker` versleuteld exporteren, en "Bewaren als" van een plan met `encryption` ≠ `null`, stellen `signaleringsplan-versleuteld.binnenzak` voor; de voorgestelde naam bevat de markeernaam nooit. Onversleuteld bewaren buiten de modus `shared` stelt `Robinmarker-signaleringsplan.binnenzak` voor, en een PDF en Word-export `Robinmarker-signaleringsplan.pdf` en `.docx` (§13.1 vraag 5). Een lege voornaam geeft `signaleringsplan.binnenzak`; een voornaam met `/`, `\` of `..` geeft geen pad (opschoning van §5.1).
 9. **SharePoint-metadata (P2):** met metadata aan schrijft de connector bij een versleuteld bestand geen titel (leeg, ook als er een oude waarde stond) en nooit de markeernaam; bij een onversleuteld bestand de voornaam. Test op de aanvraag die de connector naar Graph stuurt (gemockt), niet alleen op de UI.

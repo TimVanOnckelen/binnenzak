@@ -19,18 +19,44 @@
  *   node scripts/maak-versleutelde-fixture.mjs <bron> <doel> <id>
  *     (bron en doel relatief aan packages/core/fixtures/geldig/, bv.
  *      plan-v4.binnenzak versleuteld-v4.binnenzak 00000000-0000-4000-8000-000000000172)
+ *   node scripts/maak-versleutelde-fixture.mjs --app signaleringsplan <bron> <doel> <id>
+ *     (#175: bron en doel relatief aan packages/core/fixtures/signaleringsplan/geldig/)
+ *
+ * Wat elke versleutelde fixture meekrijgt (#175):
+ * - `kind` komt uit de bron (een versleuteld sjabloon blijft een sjabloon). Zonder `kind` in de
+ *   bron: `document`, zoals vroeger.
+ * - Onbekende envelopvelden van de bron gaan in `extra` in de ciphertext (ADR-0016), nooit
+ *   leesbaar ernaast. Een bron zonder onbekende velden (zoals plan-v2 en plan-v4) geeft dus
+ *   hetzelfde bestand als vroeger: het pad van Gezinsplan verandert niet.
+ * - De opmerking hangt aan het onderdeel van de persoon: `familyMember.id` (Gezinsplan) of
+ *   `kop.id` (Signaleringsplan).
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const ZIN = 'binnenzak fixture zin één'
 const ITERATIES = 600_000
-const [bronNaam = 'plan-v2.binnenzak', doelNaam = 'versleuteld-pbkdf2.binnenzak', id = '00000000-0000-4000-8000-000000000090'] =
-  process.argv.slice(2)
-// Alleen een bestandsnaam in geldig/, geen pad: het script schrijft nooit buiten de fixtures.
+// Een vaste lijst apps met hun vaste map: het script schrijft nooit buiten de fixtures.
+const APPS = new Map([
+  ['gezinsplan', '../packages/core/fixtures/geldig/'],
+  ['signaleringsplan', '../packages/core/fixtures/signaleringsplan/geldig/'],
+])
+let args = process.argv.slice(2)
+let app = 'gezinsplan'
+if (args[0] === '--app') {
+  app = args[1]
+  args = args.slice(2)
+}
+if (!APPS.has(app)) {
+  console.error(`Onbekende app. Kies uit: ${[...APPS.keys()].join(', ')}.`)
+  process.exit(1)
+}
+const map = APPS.get(app)
+const [bronNaam = 'plan-v2.binnenzak', doelNaam = 'versleuteld-pbkdf2.binnenzak', id = '00000000-0000-4000-8000-000000000090'] = args
+// Alleen een bestandsnaam in de map van de app, geen pad.
 for (const naam of [bronNaam, doelNaam]) {
   if (!/^[a-z0-9-]+\.binnenzak$/.test(naam)) {
-    console.error('Bron en doel zijn bestandsnamen in packages/core/fixtures/geldig/ die eindigen op .binnenzak.')
+    console.error(`Bron en doel zijn bestandsnamen in ${map.slice(3)} die eindigen op .binnenzak.`)
     process.exit(1)
   }
 }
@@ -38,8 +64,8 @@ if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.tes
   console.error('Het id moet een UUID v4 zijn.')
   process.exit(1)
 }
-const bron = fileURLToPath(new URL(`../packages/core/fixtures/geldig/${bronNaam}`, import.meta.url))
-const doel = fileURLToPath(new URL(`../packages/core/fixtures/geldig/${doelNaam}`, import.meta.url))
+const bron = fileURLToPath(new URL(`${map}${bronNaam}`, import.meta.url))
+const doel = fileURLToPath(new URL(`${map}${doelNaam}`, import.meta.url))
 
 if (existsSync(doel)) {
   console.error('De fixture bestaat al en wordt nooit opnieuw gemaakt (spec versleuteling.md §8.1 test 19).')
@@ -47,14 +73,28 @@ if (existsSync(doel)) {
 }
 
 const plan = JSON.parse(readFileSync(bron, 'utf8'))
+if (plan.app !== app) {
+  console.error('De bron hoort bij een andere app.')
+  process.exit(1)
+}
+if (plan.encryption) {
+  console.error('De bron is al versleuteld.')
+  process.exit(1)
+}
 const b64 = (bytes) => Buffer.from(bytes).toString('base64')
 const utf8 = (s) => new TextEncoder().encode(s)
 
+const BEKEND = new Set(['formatVersion', 'app', 'schemaVersion', 'kind', 'id', 'createdAt', 'updatedAt', 'lock', 'history', 'comments', 'encryption', 'payload'])
+// Onbekende envelopvelden in de ciphertext (ADR-0016). Object.entries geeft ook een eigen sleutel
+// `__proto__`; die laten we weg, zoals fileCrypto.ts.
+const extra = Object.fromEntries(Object.entries(plan).filter(([k]) => !BEKEND.has(k) && k !== '__proto__'))
+const nodeId = app === 'signaleringsplan' ? plan.payload.kop.id : plan.payload.familyMember.id
+
 const env = {
   formatVersion: 1,
-  app: 'gezinsplan',
+  app,
   schemaVersion: plan.schemaVersion,
-  kind: 'document',
+  kind: plan.kind ?? 'document',
   id,
   createdAt: '2026-12-14T10:00:00.000Z',
   updatedAt: '2026-12-14T11:30:00.000Z',
@@ -64,13 +104,14 @@ const binnen = {
   history: [{ by: 'Fictieve begeleider', at: '2026-12-14T11:30:00.000Z', summary: 'Plan aangemaakt' }],
   comments: [{
     id: '00000000-0000-4000-8000-000000000091',
-    nodeId: plan.payload.familyMember.id,
+    nodeId,
     by: 'Fictieve begeleider',
     at: '2026-12-14T11:30:00.000Z',
     text: 'Fictieve opmerking',
     resolved: false,
   }],
   lock: null,
+  ...(Object.keys(extra).length ? { extra } : {}),
 }
 
 const salt = crypto.getRandomValues(new Uint8Array(16))

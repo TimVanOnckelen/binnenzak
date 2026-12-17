@@ -1,0 +1,41 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a000007-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a000007-0000-4000-8000-000000000003",
+      "voornaam": "Robin"
+    },
+    "fasen": [
+      {
+        "id": "5a000007-0000-4000-8000-000000000002",
+        "naam": "Rood",
+        "toon": "rood",
+        "signalen": [],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": [
+      {
+        "id": "5a000007-0000-4000-8000-000000000004",
+        "rol": "Coördinator van wacht",
+        "telefoon": "+32 000 00 00 00",
+        "faseIds": [
+          "5a000007-0000-4000-8000-000000000002",
+          "5a000007-0000-4000-8000-0000000000ff"
+        ]
+      }
+    ]
+  }
+}

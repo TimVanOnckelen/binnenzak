@@ -1,0 +1,13 @@
+{
+  // Minimale workspace (#175): alleen het bestandsformaat in src/format/. Het skelet met Vite,
+  // React, i18n en de CSP komt in #177 en bouwt hierop verder. DOM-libs, want de sanitizer
+  // (DOMPurify) draait op de DOM; vite/client voor import.meta.glob in de testkit, zoals core.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "types": ["vite/client"]
+  },
+  "include": ["src"]
+}
