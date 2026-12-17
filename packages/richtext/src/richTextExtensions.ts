@@ -6,6 +6,7 @@ import { mergeAttributes } from '@tiptap/react'
 import { TableRow } from '@tiptap/extension-table-row'
 import { TableHeader } from '@tiptap/extension-table-header'
 import { TableCell } from '@tiptap/extension-table-cell'
+import { ListItem } from '@tiptap/extension-list'
 import { Image } from '@tiptap/extension-image'
 import { isSafeImageDataUrl, sanitizeHtmlReport, type SanitizeProfile } from './sanitize'
 import { utf8Length } from '@binnenzak/core'
@@ -85,6 +86,37 @@ export const richTextExtensions = [
   SafeImage,
 ]
 
+/*
+ * Schema voor het profiel `beperkt` (signaleringsplan §3.3.1): alleen Document, Paragraph, Text,
+ * HardBreak, Bold, Italic, BulletList, ListItem en Undo/Redo. Verdediging in de diepte voor
+ * ADR-0001 en ADR-0003 punt 6: wat niet in het schema zit, kan niet ontstaan, ook niet door
+ * typen. Geen Link (dus geen autolink: een getypte URL blijft tekst), Heading, Code, CodeBlock,
+ * Blockquote, Strike, Image of Table. De rest van StarterKit gaat uit via `configure`, zodat er
+ * geen extra tiptap-subpakket nodig is.
+ */
+// Een li bevat alleen alinea's: geen geneste lijst, want het profiel kent één niveau (§3.3.1).
+const FlatListItem = ListItem.extend({ content: 'paragraph+' })
+
+export const beperkteExtensies = [
+  StarterKit.configure({
+    blockquote: false,
+    code: false,
+    codeBlock: false,
+    dropcursor: false,
+    gapcursor: false,
+    heading: false,
+    horizontalRule: false,
+    link: false,
+    listItem: false,
+    listKeymap: false,
+    orderedList: false,
+    strike: false,
+    trailingNode: false,
+    underline: false,
+  }),
+  FlatListItem,
+]
+
 export type ImageRefusal = 'external' | 'tooLarge'
 
 export interface RichTextEditorOptions {
@@ -115,6 +147,10 @@ function withoutImages(html: string): { html: string; count: number } {
  * Pasted and dropped HTML is untrusted (web pages, mails). ProseMirror runs this hook for
  * both, on the raw string, before parsing it in a detached document, so nothing in it
  * is rendered or fetched first. Same allowlist as import and rendering.
+ */
+/*
+ * Met `profile: 'beperkt'` hoort `beperkteExtensies` als schema; het filter hier vangt dan de
+ * rest af voor het parsen. De weergave van opgeslagen HTML gaat altijd nog door `sanitizeHtml(…, 'beperkt')`.
  */
 export function createRichTextEditorProps({ onImagesRefused, remainingBytes, profile = 'gezinsplan' }: RichTextEditorOptions = {}): EditorProps {
   return {

@@ -2,6 +2,7 @@ export { sanitizeHtml, sanitizeHtmlReport, isSafeImageDataUrl, type SanitizeProf
 export { visibleText, visibleLength, ITEM_VISIBLE_LIMIT } from './visibleText'
 export {
   richTextExtensions,
+  beperkteExtensies,
   createRichTextEditorProps,
   shrinkNewImages,
   type ImageRefusal,
