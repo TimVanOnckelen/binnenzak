@@ -49,14 +49,19 @@ export function mergeScalar<T>(basis: Basis<T>, mijn: T, ander: T, eq: (a: T, b:
 /** Eerste voorkomen van elke id, in volgorde. Defensief: een geldige invoer heeft geen dubbels. */
 const uniek = (ids: readonly string[]): string[] => [...new Set(ids)]
 
+const gelijk = (x: readonly string[], y: readonly string[]) => x.length === y.length && x.every((v, i) => v === y[i])
+
 /**
  * Een verzameling ids per element drieweg samenvoegen: toegevoegd aan één kant → erbij,
  * weggehaald aan één kant → weg. Nooit een conflict (spec §4.2 `contact.faseIds`).
  * Zonder basis is er niets om weg te halen: dan de unie. Waarom geen conflict zonder basis: de
  * spec belooft "nooit een conflict", en een extra verwijzing is onschuldig (C3 ruimt verweesde op).
- * Volgorde: die van mijn, daarna wat alleen ander heeft, in de volgorde van ander.
+ * Volgorde: wijzigde maar één kant de lijst, dan die lijst zoals ze is (zo is samenvoegen met een
+ * ongewijzigde kant de identiteit). Anders die van mijn, daarna wat alleen ander heeft.
  */
 export function mergeIdSet(basis: readonly string[] | null, mijn: readonly string[], ander: readonly string[]): string[] {
+  if (basis !== null && gelijk(uniek(basis), uniek(mijn))) return uniek(ander)
+  if (basis !== null && gelijk(uniek(basis), uniek(ander))) return uniek(mijn)
   const b = new Set(basis ?? [])
   const m = new Set(mijn)
   const a = new Set(ander)
@@ -65,8 +70,6 @@ export function mergeIdSet(basis: readonly string[] | null, mijn: readonly strin
 }
 
 export type VolgordeUitkomst = { conflict: false; volgorde: string[]; kant: Kant } | { conflict: true; mijn: string[]; ander: string[] }
-
-const gelijk = (x: readonly string[], y: readonly string[]) => x.length === y.length && x.every((v, i) => v === y[i])
 
 /**
  * De volgorde van één lijst drieweg samenvoegen (V1 tot V3).

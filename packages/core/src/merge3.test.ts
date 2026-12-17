@@ -60,6 +60,11 @@ describe('mergeIdSet (contact.faseIds)', () => {
     expect(mergeIdSet(basis, mijn, ander)).toEqual(verwacht)
   })
 
+  it('wijzigde maar één kant, dan haar lijst zoals ze is (ook de volgorde)', () => {
+    expect(mergeIdSet(['R'], ['R'], ['G', 'R'])).toEqual(['G', 'R'])
+    expect(mergeIdSet(['O', 'R'], ['R', 'O'], ['O', 'R'])).toEqual(['R', 'O'])
+  })
+
   it('zonder basis: de unie (nooit een conflict), mijn volgorde eerst', () => {
     expect(mergeIdSet(null, ['R', 'O'], ['G', 'R'])).toEqual(['R', 'O', 'G'])
   })
