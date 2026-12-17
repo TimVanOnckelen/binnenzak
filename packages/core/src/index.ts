@@ -79,3 +79,7 @@ export * from './recentLast'
 // Gedeelde instellingen en de overdracht shell → app (#106, shell.md §2.2, §2.3, §6).
 export * from './settings'
 export * from './handoff'
+// Back-upherinnering (pure logica), diagnoserapport en overdracht, verhuisd uit Gezinsplan (#174).
+export * from './backupReminder'
+export * from './diagnose'
+export * from './handoffConsumer'

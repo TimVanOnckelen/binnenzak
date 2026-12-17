@@ -1,14 +1,12 @@
-import { Button } from '@binnenzak/ui'
+import { Button, InfoDialogFrame, StorageTable, type StorageRow } from '@binnenzak/ui'
 import { HANDOFF_KEY, SETTING_KEYS } from '@binnenzak/core'
 import { t, formatDate } from '../i18n'
 import { Rich } from '../i18n/Rich'
-import { useEffect, useRef } from 'react'
 import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
 import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
 import { textSharedLogout } from './texts'
 import { LICENSE_SHARED_KEY } from '../deviceMode'
 import { PASSKEY_OFF_FLAG } from '../keyring'
-import { NoticeSlot } from './Notice'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
 type SharedInfo = { idleMinutes: number } | null
@@ -27,57 +25,48 @@ const PUBLISHER = {
 }
 const LAST_UPDATED = new Date(2026, 11, 14)
 
+/**
+ * Wat de app in de browser bewaart, voor de cookieverklaring: de databases en de sleutels als
+ * parameter, zodat het kader ook voor andere apps werkt. De standaard is wat Gezinsplan zelf schrijft.
+ */
+export interface InfoStorage {
+  databases: readonly string[]
+  localKeys: readonly string[]
+}
+const GEZINSPLAN_STORAGE: InfoStorage = { databases: IDB_DATABASES, localKeys: LOCAL_STORAGE_KEYS }
+
 export function InfoDialog({
   tab,
   onTab,
   onClose,
   onWipe,
   shared = null,
+  storage = GEZINSPLAN_STORAGE,
 }: {
   tab: InfoTab | null
   onTab: (tab: InfoTab) => void
   onClose: () => void
   onWipe: () => void
   shared?: SharedInfo
+  storage?: InfoStorage
 }) {
-  const ref = useRef<HTMLDialogElement>(null)
-
-  useEffect(() => {
-    const d = ref.current
-    if (!d) return
-    if (tab && !d.open) d.showModal()
-    if (!tab && d.open) d.close()
-  }, [tab])
-
   return (
-    <dialog ref={ref} className="info" onClose={onClose} aria-labelledby="info-title">
-      <div className="info-head">
-        <div role="tablist" aria-label={t('infoDialog.t01')}>
-          {(
-            [
-              ['over', t('infoDialog.tabOver')],
-              ['privacy', t('infoDialog.tabPrivacy')],
-              ['cookies', t('infoDialog.tabCookies')],
-            ] as const
-          ).map(([key, label]) => (
-            <Button variant="bare" key={key} role="tab" aria-selected={tab === key} onClick={() => onTab(key)}>
-              {label}
-            </Button>
-          ))}
-        </div>
-        <Button variant="icon" aria-label={t('infoDialog.t02')} onClick={onClose}>
-          ×
-        </Button>
-      </div>
-      {/* Een modaal venster maakt de rest van de pagina inert, ook de meldingen: zolang het open is,
-          staan ze hier (WCAG 4.1.3, 2.4.3). Bij sluiten verhuizen ze terug naar de pagina. */}
-      {tab && <NoticeSlot />}
-      <div className="info-body">
-        {tab === 'over' && <About />}
-        {tab === 'privacy' && <Privacy onWipe={onWipe} shared={shared} />}
-        {tab === 'cookies' && <Cookies onWipe={onWipe} shared={shared} />}
-      </div>
-    </dialog>
+    <InfoDialogFrame
+      tab={tab}
+      tabs={[
+        ['over', t('infoDialog.tabOver')],
+        ['privacy', t('infoDialog.tabPrivacy')],
+        ['cookies', t('infoDialog.tabCookies')],
+      ]}
+      tablistLabel={t('infoDialog.t01')}
+      closeLabel={t('infoDialog.t02')}
+      onTab={onTab}
+      onClose={onClose}
+    >
+      {tab === 'over' && <About />}
+      {tab === 'privacy' && <Privacy onWipe={onWipe} shared={shared} />}
+      {tab === 'cookies' && <Cookies onWipe={onWipe} shared={shared} storage={storage} />}
+    </InfoDialogFrame>
   )
 }
 
@@ -230,7 +219,29 @@ function EncryptionLimits() {
   )
 }
 
-function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo }) {
+/** De rijen van de tabel: de databases en sleutels uit `storage`, daarna de gedeelde instellingen en sessiesleutels. */
+function storageRows({ databases: db, localKeys: ls }: InfoStorage): StorageRow[] {
+  const idb = t('techniek.indexedDB')
+  const local = t('techniek.localStorage')
+  const session = t('techniek.sessionStorage')
+  return [
+    { name: db[0], kind: idb, purpose: t('infoDialog.t38'), duration: t('infoDialog.t39') },
+    { name: db[1], kind: idb, purpose: t('versleuteling.info.sleutelDoel'), duration: t('versleuteling.info.sleutelDuur') },
+    { name: db[2], kind: idb, purpose: t('infoDialog.recentDoel'), duration: t('infoDialog.recentDuur') },
+    { name: ls[0], kind: local, purpose: t('infoDialog.t40'), duration: t('infoDialog.t43') },
+    { name: ls[1], kind: local, purpose: t('infoDialog.t44'), duration: t('infoDialog.t43') },
+    { name: ls[2], kind: local, purpose: t('infoDialog.t41'), duration: t('infoDialog.t42') },
+    { name: ls[3], kind: local, purpose: t('licentie.cookieDoel'), duration: t('licentie.cookieDuur') },
+    { name: SETTING_KEYS.thema, kind: local, purpose: t('infoDialog.themaDoel'), duration: t('infoDialog.instellingDuur') },
+    { name: SETTING_KEYS.opslag, kind: local, purpose: t('infoDialog.opslagDoel'), duration: t('infoDialog.instellingDuur') },
+    { name: SETTING_KEYS.gebruik, kind: local, purpose: t('infoDialog.gebruikDoel'), duration: t('infoDialog.instellingDuur') },
+    { name: HANDOFF_KEY, kind: session, purpose: t('infoDialog.overdrachtDoel'), duration: t('infoDialog.overdrachtDuur') },
+    { name: LICENSE_SHARED_KEY, kind: session, purpose: t('licentie.gedeeldDoel'), duration: t('licentie.gedeeldDuur') },
+    { name: PASSKEY_OFF_FLAG, kind: session, purpose: t('versleuteling.passkeyUitVlagDoel'), duration: t('versleuteling.passkeyUitVlagDuur') },
+  ]
+}
+
+function Cookies({ onWipe, shared, storage }: { onWipe: () => void; shared: SharedInfo; storage: InfoStorage }) {
   return (
     <article>
       <h1 id="info-title">{t('infoDialog.t31')}</h1>
@@ -246,99 +257,7 @@ function Cookies({ onWipe, shared }: { onWipe: () => void; shared: SharedInfo })
       )}
       <p>
         {t('infoDialog.t33')}</p>
-      <div className="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>{t('infoDialog.t34')}</th>
-              <th>{t('infoDialog.t35')}</th>
-              <th>{t('infoDialog.t36')}</th>
-              <th>{t('infoDialog.t37')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>{IDB_DATABASES[0]}</code></td>
-              <td>{t('techniek.indexedDB')}</td>
-              <td>
-                {t('infoDialog.t38')}</td>
-              <td>{t('infoDialog.t39')}</td>
-            </tr>
-            <tr>
-              <td><code>{IDB_DATABASES[1]}</code></td>
-              <td>{t('techniek.indexedDB')}</td>
-              <td>{t('versleuteling.info.sleutelDoel')}</td>
-              <td>{t('versleuteling.info.sleutelDuur')}</td>
-            </tr>
-            <tr>
-              <td><code>{IDB_DATABASES[2]}</code></td>
-              <td>{t('techniek.indexedDB')}</td>
-              <td>{t('infoDialog.recentDoel')}</td>
-              <td>{t('infoDialog.recentDuur')}</td>
-            </tr>
-            <tr>
-              <td><code>{LOCAL_STORAGE_KEYS[0]}</code></td>
-              <td>{t('techniek.localStorage')}</td>
-              <td>{t('infoDialog.t40')}</td>
-              <td>{t('infoDialog.t43')}</td>
-            </tr>
-            <tr>
-              <td><code>{LOCAL_STORAGE_KEYS[1]}</code></td>
-              <td>{t('techniek.localStorage')}</td>
-              <td>{t('infoDialog.t44')}</td>
-              <td>{t('infoDialog.t43')}</td>
-            </tr>
-            <tr>
-              <td><code>{LOCAL_STORAGE_KEYS[2]}</code></td>
-              <td>{t('techniek.localStorage')}</td>
-              <td>{t('infoDialog.t41')}</td>
-              <td>{t('infoDialog.t42')}</td>
-            </tr>
-            <tr>
-              <td><code>{LOCAL_STORAGE_KEYS[3]}</code></td>
-              <td>{t('techniek.localStorage')}</td>
-              <td>{t('licentie.cookieDoel')}</td>
-              <td>{t('licentie.cookieDuur')}</td>
-            </tr>
-            <tr>
-              <td><code>{SETTING_KEYS.thema}</code></td>
-              <td>{t('techniek.localStorage')}</td>
-              <td>{t('infoDialog.themaDoel')}</td>
-              <td>{t('infoDialog.instellingDuur')}</td>
-            </tr>
-            <tr>
-              <td><code>{SETTING_KEYS.opslag}</code></td>
-              <td>{t('techniek.localStorage')}</td>
-              <td>{t('infoDialog.opslagDoel')}</td>
-              <td>{t('infoDialog.instellingDuur')}</td>
-            </tr>
-            <tr>
-              <td><code>{SETTING_KEYS.gebruik}</code></td>
-              <td>{t('techniek.localStorage')}</td>
-              <td>{t('infoDialog.gebruikDoel')}</td>
-              <td>{t('infoDialog.instellingDuur')}</td>
-            </tr>
-            <tr>
-              <td><code>{HANDOFF_KEY}</code></td>
-              <td>{t('techniek.sessionStorage')}</td>
-              <td>{t('infoDialog.overdrachtDoel')}</td>
-              <td>{t('infoDialog.overdrachtDuur')}</td>
-            </tr>
-            <tr>
-              <td><code>{LICENSE_SHARED_KEY}</code></td>
-              <td>{t('techniek.sessionStorage')}</td>
-              <td>{t('licentie.gedeeldDoel')}</td>
-              <td>{t('licentie.gedeeldDuur')}</td>
-            </tr>
-            <tr>
-              <td><code>{PASSKEY_OFF_FLAG}</code></td>
-              <td>{t('techniek.sessionStorage')}</td>
-              <td>{t('versleuteling.passkeyUitVlagDoel')}</td>
-              <td>{t('versleuteling.passkeyUitVlagDuur')}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <StorageTable rows={storageRows(storage)} texts={{ name: t('infoDialog.t34'), kind: t('infoDialog.t35'), purpose: t('infoDialog.t36'), duration: t('infoDialog.t37') }} />
 
       <p>
         <Rich
