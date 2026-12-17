@@ -2,10 +2,10 @@ import { Button, InfoDialogFrame, StorageTable, type StorageRow } from '@binnenz
 import { HANDOFF_KEY, SETTING_KEYS } from '@binnenzak/core'
 import { t, formatDate } from '../i18n'
 import { Rich } from '../i18n/Rich'
-import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
 import { DOCUMENT_KEY, LEGACY_KEY } from '../format/storageMigration'
 import { textSharedLogout } from './texts'
 import { LICENSE_SHARED_KEY } from '../deviceMode'
+import { gezinsplanStorage, type InfoStorage } from './infoStorage'
 import { PASSKEY_OFF_FLAG } from '../keyring'
 
 /** Modus "gedeeld toestel" (#13): null in de gewone modus. */
@@ -25,23 +25,13 @@ const PUBLISHER = {
 }
 const LAST_UPDATED = new Date(2026, 11, 14)
 
-/**
- * Wat de app in de browser bewaart, voor de cookieverklaring: de databases en de sleutels als
- * parameter, zodat het kader ook voor andere apps werkt. De standaard is wat Gezinsplan zelf schrijft.
- */
-export interface InfoStorage {
-  databases: readonly string[]
-  localKeys: readonly string[]
-}
-const GEZINSPLAN_STORAGE: InfoStorage = { databases: IDB_DATABASES, localKeys: LOCAL_STORAGE_KEYS }
-
 export function InfoDialog({
   tab,
   onTab,
   onClose,
   onWipe,
   shared = null,
-  storage = GEZINSPLAN_STORAGE,
+  storage = gezinsplanStorage(),
 }: {
   tab: InfoTab | null
   onTab: (tab: InfoTab) => void
@@ -225,13 +215,8 @@ function storageRows({ databases: db, localKeys: ls }: InfoStorage): StorageRow[
   const local = t('techniek.localStorage')
   const session = t('techniek.sessionStorage')
   return [
-    { name: db[0], kind: idb, purpose: t('infoDialog.t38'), duration: t('infoDialog.t39') },
-    { name: db[1], kind: idb, purpose: t('versleuteling.info.sleutelDoel'), duration: t('versleuteling.info.sleutelDuur') },
-    { name: db[2], kind: idb, purpose: t('infoDialog.recentDoel'), duration: t('infoDialog.recentDuur') },
-    { name: ls[0], kind: local, purpose: t('infoDialog.t40'), duration: t('infoDialog.t43') },
-    { name: ls[1], kind: local, purpose: t('infoDialog.t44'), duration: t('infoDialog.t43') },
-    { name: ls[2], kind: local, purpose: t('infoDialog.t41'), duration: t('infoDialog.t42') },
-    { name: ls[3], kind: local, purpose: t('licentie.cookieDoel'), duration: t('licentie.cookieDuur') },
+    ...db.map((e) => ({ ...e, kind: idb })),
+    ...ls.map((e) => ({ ...e, kind: local })),
     { name: SETTING_KEYS.thema, kind: local, purpose: t('infoDialog.themaDoel'), duration: t('infoDialog.instellingDuur') },
     { name: SETTING_KEYS.opslag, kind: local, purpose: t('infoDialog.opslagDoel'), duration: t('infoDialog.instellingDuur') },
     { name: SETTING_KEYS.gebruik, kind: local, purpose: t('infoDialog.gebruikDoel'), duration: t('infoDialog.instellingDuur') },
