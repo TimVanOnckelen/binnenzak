@@ -69,7 +69,7 @@ function lang() {
     id: id(),
     rol: vul(80, c),
     naam: vul(80, c + 100),
-    telefoon: '+32 470 00 00 00',
+    telefoon: '+32 000 00 00 00',
     wanneer: vul(200, c),
     faseIds: fasen.slice(0, 1 + (c % 6)).map((f) => f.id),
   }))
@@ -93,7 +93,7 @@ function twaalf() {
     id: id(),
     rol: vul(80, c),
     naam: vul(80, c + 100),
-    telefoon: '+32 470 00 00 00 00 00 00 0000',
+    telefoon: '+32 000 00 00 00 00 00 00 0000',
     wanneer: vul(200, c),
     faseIds: fasen.map((f) => f.id),
   }))

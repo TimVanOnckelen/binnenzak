@@ -312,7 +312,7 @@ describe('versleuteld bestand en onbekende velden (ADR-0012, ADR-0016, §3.5, §
       'MARKEER-ROL', 'MARKEER-CONTACTNAAM', 'MARKEER-WANNEER', 'MARKEER-ENVELOP',
     ]))
     for (const m of merk) expect(t).not.toContain(m)
-    for (const veld of ['"voornaam"', '"achternaam"', '"telefoon"', '"rol"', '"naam"', '"reviewer"', '+32 470']) expect(t).not.toContain(veld)
+    for (const veld of ['"voornaam"', '"achternaam"', '"telefoon"', '"rol"', '"naam"', '"reviewer"', '+32 000']) expect(t).not.toContain(veld)
   })
 
   it('een onbekend veld naast de ciphertext valt weg bij het openen', async () => {
@@ -511,7 +511,7 @@ describe('plan uit een sjabloon (§3.8 S2)', () => {
     expect(opened.plan.contacten[0]).toMatchObject({ naam: '', telefoon: '', rol: 'Coördinator van wacht', wanneer: 'Bij rood' })
     const uit = serializePlan(opened.plan, opened.meta)
     expect(uit).not.toMatch(/MARKEER/)
-    expect(uit).not.toContain('+32 470')
+    expect(uit).not.toContain('+32 000')
     expect(JSON.stringify(opened)).not.toMatch(/MARKEER/)
     for (const s of consoleSpies) expect(s).not.toHaveBeenCalled()
   })

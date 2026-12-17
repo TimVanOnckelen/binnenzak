@@ -122,7 +122,7 @@
         "id": "5a000033-0000-4000-8000-000000000013",
         "rol": "Coördinator van wacht",
         "naam": "MARKEER-ONGELDIG-CONTACT",
-        "telefoon": "+32 470 00 00 00",
+        "telefoon": "+32 000 00 00 00",
         "wanneer": "Als de time-out niet helpt",
         "faseIds": [
           "5a000033-0000-4000-8000-00000000000e"
@@ -132,7 +132,7 @@
         "id": "5a000033-0000-4000-8000-000000000014",
         "rol": "Mama",
         "naam": "Fictieve Mama",
-        "telefoon": "+32 (0)470 00 00 01",
+        "telefoon": "+32 (0)000 00 00 01",
         "wanneer": "Na elke crisis\nliefst na 17 uur",
         "faseIds": [
           "5a000033-0000-4000-8000-00000000000e",

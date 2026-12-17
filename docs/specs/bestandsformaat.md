@@ -278,8 +278,9 @@ De bestaande v2- en v3-fixtures blijven ongewijzigd: ze zijn vanaf versie 3 en 4
 
 ### 10.1 Fixtures van Signaleringsplan
 
-In `packages/core/fixtures/signaleringsplan/`, met de submappen `geldig/`, `ongeldig/`, `toekomst/` en `andere-app/`. De inhoud en de verwachting per map staan in [`signaleringsplan.md`](signaleringsplan.md) §11.1. Fictieve gegevens, telefoonnummers uit de reeks `+32 470 00 00 0x`, markeerteksten (`MARKEER-…`) waar een test moet bewijzen dat iets niet lekt. Aanvullingen op §11.1:
+In `packages/core/fixtures/signaleringsplan/`, met de submappen `geldig/`, `ongeldig/`, `toekomst/` en `andere-app/`. De inhoud en de verwachting per map staan in [`signaleringsplan.md`](signaleringsplan.md) §11.1. Fictieve gegevens, telefoonnummers uit de reeks `+32 000 00 00 0x`, markeerteksten (`MARKEER-…`) waar een test moet bewijzen dat iets niet lekt. Aanvullingen op §11.1:
 
+- Waarom `+32 000`: een nummer uit een gewone reeks (bv. de gsm-reeks `+32 470`) kan bij een echte persoon horen. Dan staat het nummer van iemand die er niets mee te maken heeft in een open spec (B-21), in de repo en in de uitvoer van tests en CI (ADR-0001). Na de landcode `+32` volgt het nationale nummer zonder de `0` die je binnen België vooraan kiest (ITU-T E.164); dat nationale nummer begint in het Belgische nummerplan nooit met `0`. Een nummer dat begint met `+32 000` of `+32 (0)000` kan dus niet bestaan, en het haalt toch het patroon van het veld `telefoon` (alleen `+`, cijfers, spatie, `(`, `)`, `.`, `/` en `-`). Gebruik in fixtures, tests en voorbeelden in de docs alleen die reeks.
 - De dubbele id's (`ongeldig/dubbele-id*`) zijn geldig volgens het schema en ongeldig voor de lezer: JSON Schema kan uniciteit over het hele bestand niet uitdrukken.
 - `geldig/opmaak-buiten-subset.verwacht.json` legt de verwachte uitvoer van de sanitizer per item vast.
 - `geldig/markeerteksten.binnenzak` is de onversleutelde bron van `geldig/versleuteld.binnenzak`; `geldig/versleuteld-onbekend-naast-ciphertext.binnenzak` is daar een kopie van met een onbekend veld naast de ciphertext (ADR-0016).
