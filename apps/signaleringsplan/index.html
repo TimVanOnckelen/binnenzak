@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="nl-BE">
+  <head>
+    <meta charset="UTF-8" />
+    <!--
+      Zoals Gezinsplan (#2, #4, ADR-0001): de build zet meteen na <meta charset> de volledige CSP uit
+      hosting/security-headers.json als meta-tag (cspMeta in scripts/vite-csp-meta.mjs), als tweede
+      laag naast de HTTP-header van Bunny. Deze smalle regel geldt ook in de dev-server, die geen
+      volledige CSP verdraagt (HMR): een externe afbeelding zou het IP-adres en het tijdstip van
+      openen lekken naar een derde. Ze moet gelijk zijn aan die van Gezinsplan
+      (src/securityHeaders.test.ts).
+    -->
+    <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: blob:" />
+    <!-- Favicon en app-icoon komen uit public/ (eigen build, geen extern domein). -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Maak een signaleringsplan per fase. Alles blijft op je eigen toestel." />
+    <title>Signaleringsplan</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
