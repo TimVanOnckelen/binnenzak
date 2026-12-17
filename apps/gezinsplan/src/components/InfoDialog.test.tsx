@@ -2,6 +2,8 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { InfoDialog } from './InfoDialog'
+import { gezinsplanStorage } from './infoStorage'
+import { IDB_DATABASES, LOCAL_STORAGE_KEYS } from '../usePlanStore'
 import { NoticeProvider, NoticeSlot } from './Notice'
 import { useNotice, type NoticeApi } from './useNotice'
 
@@ -57,5 +59,37 @@ describe('InfoDialog', () => {
     render(null)
     expect(host.querySelector('dialog')!.querySelector('.notice')).toBeNull()
     expect(host.querySelector('.notice')?.textContent).toContain('Mislukt')
+  })
+})
+
+describe('gezinsplanStorage (cookieverklaring)', () => {
+  it('geeft elke sleutel en database van de app een rij met doel en bewaartermijn', () => {
+    const { databases, localKeys } = gezinsplanStorage()
+    expect(databases.map((e) => e.name)).toEqual([...IDB_DATABASES])
+    expect(localKeys.map((e) => e.name)).toEqual([...LOCAL_STORAGE_KEYS])
+    for (const e of [...databases, ...localKeys]) {
+      expect(e.purpose, e.name).toBeTruthy()
+      expect(e.duration, e.name).toBeTruthy()
+    }
+  })
+
+  it('weigert een naam zonder doel in plaats van een lege of verkeerde rij te tonen', () => {
+    expect(() => gezinsplanStorage(IDB_DATABASES, [...LOCAL_STORAGE_KEYS, 'nieuwe_sleutel'])).toThrow(/nieuwe_sleutel/)
+    expect(() => gezinsplanStorage([...IDB_DATABASES, 'nieuwe-db'], LOCAL_STORAGE_KEYS)).toThrow(/nieuwe-db/)
+  })
+
+  it('toont in de cookieverklaring elke sleutel, ook voorbij index 4', () => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    const storage = gezinsplanStorage()
+    const extra = { name: 'extra_sleutel', purpose: 'Een extra doel', duration: 'Een extra termijn' }
+    act(() =>
+      root!.render(
+        <InfoDialog tab="cookies" onTab={() => {}} onClose={() => {}} onWipe={() => {}} storage={{ ...storage, localKeys: [...storage.localKeys, extra, extra, extra] }} />,
+      ),
+    )
+    for (const e of [...storage.databases, ...storage.localKeys, extra]) expect(host.textContent).toContain(e.name)
+    expect(host.textContent).toContain('Een extra doel')
   })
 })

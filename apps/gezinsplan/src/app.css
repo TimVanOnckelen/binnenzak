@@ -358,43 +358,7 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 
 /* ---------- Dialog & meldingen ---------- */
 
-/* Notice (#4): blijft staan tot ze gesloten wordt. De weergave van één melding staat in
-   @binnenzak/ui; hier alleen de plaatsing.
-   Bewust in de paginaflow boven de app, niet position:fixed: een vaste laag lag over de werkbalk
-   en de inhoud en kon een element met focus volledig verbergen (WCAG 2.4.11, 1.4.10). */
-.notice-shell { height: 100%; display: flex; flex-direction: column; }
-.notice-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.notice-main > .app { flex: 1; min-height: 0; height: auto; }
-/* De houder en de plek zijn onzichtbare omhulsels: sticky moet tegen .app werken (#134). */
-.notices-host, .notice-slot, .notice-home { display: contents; }
-.notices { flex: none; background: var(--ground); border-bottom: 1px solid var(--line); }
-.notices:not(:has(.notice)) { border-bottom: 0; }
-.notices-live { display: flex; flex-direction: column; gap: 8px; }
-.notices-live:not(:empty) { padding: 8px 16px; }
-.notices-live:not(:empty) + .notices-live:not(:empty) { padding-top: 0; }
-/* Alleen een terugvalplek voor de focus na het sluiten van een melding, geen bedienbaar element. */
-.notice-main:focus { outline: none; }
 
-dialog.info { position: fixed; inset: 0; margin: auto; height: fit-content; border: 1px solid var(--line-2); border-radius: 6px; padding: 0; width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 48px); color: var(--ink); background: var(--paper); }
-dialog.info::backdrop { background: var(--backdrop); }
-.info-head { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 0 8px 0 16px; position: sticky; top: 0; background: var(--paper); }
-.info-head [role='tablist'] { display: flex; overflow-x: auto; }
-.info-head [role='tab'] { border: 0; background: none; padding: 14px 10px; cursor: pointer; font-size: 14px; color: var(--ink-2); border-bottom: 2px solid transparent; white-space: nowrap; }
-.info-head [role='tab'][aria-selected='true'] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
-.info-body { padding: 8px 28px 28px; }
-.info-body h1 { font-size: 22px; margin: 16px 0 4px; }
-.info-body h1, .info-body h2 { font-weight: 700; }
-.info-body h2 { font-size: 16px; margin: 22px 0 6px; }
-.info-body p, .info-body li { font-size: 15px; }
-.info-body .lead { font-size: 16px; margin: 14px 0; padding: 12px 14px; background: var(--sunken); border-radius: 4px; }
-.info-body ul { padding-left: 20px; list-style: disc; }
-.info-body li { margin-bottom: 6px; }
-.info-body code { font-size: 13px; background: var(--hover); padding: 1px 4px; border-radius: 3px; }
-.info-body .publisher { font-style: normal; font-size: 15px; line-height: 1.6; margin: 6px 0 10px; }
-.info-body .publisher a { color: var(--accent); }
-.table-wrap { overflow-x: auto; }
-.info-body table { border-collapse: collapse; width: 100%; font-size: 14px; }
-.info-body th, .info-body td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 
 /* ---------- Print ---------- */
 .print-area { display: none; }
@@ -531,52 +495,6 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 .unlock-screen h1 { font-size: 22px; font-weight: 700; }
 .unlock-screen h2 { font-size: 15px; margin-top: 28px; }
 
-/* Startscherm (#104, #135): links een vlak in --merk met de jas en de belofte, rechts de keuzes.
-   Vanaf 961 px twee kolommen (links ongeveer 45%); smaller staat het vlak bovenaan en lager, met de
-   keuzes eronder. Geen horizontale scroll, ook op 360 px. */
-.start { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: var(--paper); overflow-y: auto; }
-.start-panel { position: relative; overflow: hidden; background: var(--merk); color: #ffffff; min-height: 260px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; padding: 40px 24px 32px; flex: none; }
-.start-art { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* Het tekstblok heeft zelf het vlak van het paneel: wit op --merk, ook boven de illustratie. */
-.start-pitch { position: relative; display: flex; flex-direction: column; gap: 10px; max-width: 420px; background: var(--merk); padding: 20px; margin: -20px; border-radius: var(--radius-xl); }
-.start-pitch p, .start-pitch h1 { margin: 0; }
-.start-label { font-size: 14px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.start-pitch h1 { font-size: 28px; line-height: 1.15; font-weight: 800; letter-spacing: -0.02em; }
-.start-body { font-size: 16px; line-height: 1.45; }
-.start-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; padding: 28px 20px 40px; box-sizing: border-box; }
-.start-title { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700; }
-/* Een titel met tabindex -1 is een focusdoel, geen bedienbaar element: alleen bij toetsenbordfocus een kader. */
-.start-title:focus { outline: none; }
-.start-title:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
-.start-choices { display: flex; flex-direction: column; gap: 10px; }
-.start-primary { display: flex; }
-.start-more { display: flex; flex-wrap: wrap; gap: 10px; }
-.start-choice { min-height: 36px; min-width: 24px; white-space: normal; text-align: left; overflow-wrap: anywhere; }
-.start-primary .start-choice { display: inline-flex; flex-direction: column; align-items: flex-start; max-width: 100%; }
-.start-detail { font-size: 12px; line-height: 1.3; font-weight: 400; color: var(--on-jas); }
-.start-recent { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
-.start-recent h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--ink-3); text-transform: uppercase; letter-spacing: .05em; }
-.start-opslag { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-/* De kop verbergt .saved op smalle schermen; op het startscherm hoort de badge er wel te staan. */
-.start-opslag .storage-badge { display: inline-flex; padding-left: 0; }
-.start-opslag-zin { margin: 0; font-size: 13px; color: var(--ink-3); }
-.start-rules h3 { margin: 0 0 6px; font-size: 14px; }
-.start-rules ul { margin: 0; padding-left: 20px; color: var(--ink-2); font-size: 14px; }
-.start-rules li + li { margin-top: 4px; }
-.start-gone { margin: 0; color: var(--ink-2); }
-/* Een lege live region blijft in de DOM maar telt niet mee in de tussenruimte. */
-.start-gone:empty { margin: -12px 0; }
-@media (min-width: 961px) {
-  .start { flex-direction: row; overflow: hidden; }
-  .start-panel { flex: 0 0 45%; min-height: 0; padding: 48px; }
-  .start-pitch { padding: 24px; margin: -24px; }
-  .start-pitch h1 { font-size: 40px; line-height: 46px; }
-  .start-main { flex: 1; overflow-y: auto; padding: 56px 48px; max-width: 760px; }
-}
-@media (min-width: 641px) and (max-width: 960px) {
-  .start-panel { min-height: 280px; padding: 40px 40px 32px; }
-  .start-main { padding: 32px 40px 48px; }
-}
 
 /* ---------- Weergaven Boom en Tabel (#159, weergaven.md §4 en §6.1) ----------
    Alleen lezen. Het vlak is het lichte blad (--sheet-bg, --sheet-ink), ook in het donkere thema, zoals de
@@ -706,25 +624,6 @@ dialog.passphrase-dialog { width: min(520px, calc(100vw - 32px)); }
 .weergave-exporteren .tabel caption { position: static; }
 .weergave-exporteren :is(.boom, .wiel) { box-shadow: none; }
 
-/* Presentatiemodus (#35): rustig, groot, volledig scherm. Lettergrootte via klassen (CSP: geen style-attributen). */
-.presentatie { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); outline: none; font-size: 28px; }
-.presentatie.pres-size-1 { font-size: 22px; }
-.presentatie.pres-size-3 { font-size: 36px; }
-.presentatie.pres-size-4 { font-size: 46px; }
-.pres-bar, .pres-nav { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 24px; font-size: 16px; border-color: var(--line); }
-.pres-bar { border-bottom: 1px solid var(--line); }
-.pres-nav { border-top: 1px solid var(--line); justify-content: center; }
-.pres-kop { margin: 0 auto 0 0; font-weight: 700; }
-.pres-main { flex: 1; overflow-y: auto; padding: 32px max(24px, 8vw); }
-/* Focusbaar om te scrollen (WCAG 2.1.1): de ring binnen de rand, zodat de balken hem niet afdekken. */
-.pres-main:focus-visible { outline-offset: -4px; }
 /* Achter de presentatie: inert (App.tsx) en niet getekend. visibility en geen display:none, zodat de
    scrollpositie van editor en voorbeeld na het stoppen behouden blijft. */
 .app.app-presenteert { visibility: hidden; }
-.pres-title { font-size: 1.5em; margin: 0 0 0.6em; }
-.pres-sub { margin-top: 1.2em; }
-.pres-sub .pres-title { font-size: 1.15em; }
-.pres-point { margin: 0 0 0.8em; line-height: 1.5; }
-.pres-leeg { color: var(--ink-2); }
-.pres-stap { margin: 0 12px; }
-.pres-hint { flex-basis: 100%; margin: 0; text-align: center; color: var(--ink-2); font-size: 16px; }

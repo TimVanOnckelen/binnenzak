@@ -26,3 +26,28 @@ export { IdleWarning, type IdleWarningTexts } from './IdleWarning'
 export { SessionEndedView, type SessionEndedTexts } from './SessionEndedView'
 export { SharedDeviceBadgeView, type SharedDeviceBadgeTexts } from './SharedDeviceBadgeView'
 export * from './sessie'
+// Back-upherinnering, verhuisd uit Gezinsplan (#174); de logica staat in @binnenzak/core.
+export { useBackupReminder, type BackupReminderOptions } from './useBackupReminder'
+// Meldingen met live-regio's, verhuisd uit Gezinsplan (#174). De zonetekst komt van de app (regionLabel).
+export { Notice, NoticeProvider, NoticeSlot } from './NoticeProvider'
+export {
+  NoticeContext,
+  NoticeHostContext,
+  useNotice,
+  type NoticeAction,
+  type NoticeApi,
+  type NoticeHost,
+  type NoticeInput,
+} from './useNotice'
+// Presentatiekader, verhuisd uit Gezinsplan (#174).
+export { PresentationFrame, type PresentationFrameProps, type PresentationFrameTexts } from './PresentationFrame'
+// Startscherm, verhuisd uit Gezinsplan (#174); alle teksten komen van de app.
+export { StartScreenView, type StartScreenTexts, type StartScreenViewProps } from './StartScreenView'
+// Kader van de infodialoog en de opslagtabel, verhuisd uit Gezinsplan (#174).
+export {
+  InfoDialogFrame,
+  StorageTable,
+  type InfoDialogFrameProps,
+  type StorageRow,
+  type StorageTableTexts,
+} from './InfoDialogFrame'
