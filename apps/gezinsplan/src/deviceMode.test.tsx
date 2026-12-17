@@ -324,6 +324,32 @@ describe('endSharedSession', () => {
     expect(navigate).toHaveBeenCalled()
   })
 
+  // Reviewbevinding #172 (ADR-0007, B-58): zonder `indexedDB.databases()` (Firefox < 126) moet
+  // ook de opslag van een andere app op deze origin weg, niet alleen die van Gezinsplan.
+  it('wist zonder databases() ook de databases van de andere apps', async () => {
+    const deleted: string[] = []
+    const zonderLijst = {
+      deleteDatabase: (name: string) => {
+        deleted.push(name)
+        const req = {} as IDBOpenDBRequest
+        queueMicrotask(() => req.onsuccess?.call(req, new Event('success')))
+        return req
+      },
+    }
+    vi.stubGlobal('indexedDB', zonderLijst)
+    const result = await endSharedSession({ announce: false, navigate: vi.fn(), openChannel: () => undefined })
+    expect(result.ok).toBe(true)
+    expect(deleted).toEqual(
+      expect.arrayContaining([
+        'binnenzak-gezinsplan',
+        'binnenzak-gezinsplan-sleutels',
+        'binnenzak-signaleringsplan',
+        'binnenzak-signaleringsplan-sleutels',
+        'binnenzak-recent',
+      ]),
+    )
+  })
+
   it('het kanaal heet gezinsplan-sessie (app-specifiek)', () => {
     expect(SESSION_CHANNEL).toBe('gezinsplan-sessie')
   })

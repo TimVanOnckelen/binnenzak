@@ -7,6 +7,8 @@
  * als het toch in de bundle zou belanden.
  */
 import Ajv2020 from 'ajv/dist/2020'
+import { IDBFactory } from 'fake-indexeddb'
+import { expect, vi } from 'vitest'
 
 const rawFixtures = import.meta.glob('../fixtures/**/*', { query: '?raw', import: 'default', eager: true }) as Record<
   string,
@@ -73,4 +75,37 @@ export function ajvPayloadValid(env: unknown): boolean | null {
   if (e.schemaVersion === 3) return ajvValidate.gezinsplanV3(e.payload)
   if (e.schemaVersion === 4) return ajvValidate.gezinsplanV4(e.payload)
   return null
+}
+
+/*
+ * "De modus `shared` bewaart niets" (#172, ADR-0007), voor de tests van elke verhuisde module.
+ * Een nep-IndexedDB als `globalThis.indexedDB` die elke `open` noteert: niet alleen of er na
+ * afloop een database staat, maar ook of de code er ooit een probeerde te openen.
+ */
+export interface WatchedIndexedDb {
+  factory: IDBFactory
+  /** Namen van elke `indexedDB.open`, in volgorde. */
+  opened: string[]
+}
+
+export function watchIndexedDb(): WatchedIndexedDb {
+  const factory = new IDBFactory()
+  const opened: string[] = []
+  const open = factory.open.bind(factory)
+  factory.open = ((name: string, version?: number) => {
+    opened.push(name)
+    return open(name, version)
+  }) as IDBFactory['open']
+  vi.stubGlobal('indexedDB', factory)
+  return { factory, opened }
+}
+
+/** Geen `indexedDB.open`, geen database, en de gegeven Web Storage (standaard localStorage) leeg. */
+export async function expectNothingStored(
+  watched: WatchedIndexedDb,
+  storages: Pick<Storage, 'length'>[] = [globalThis.localStorage],
+): Promise<void> {
+  expect(watched.opened).toEqual([])
+  expect(await watched.factory.databases()).toEqual([])
+  for (const s of storages) expect(s.length).toBe(0)
 }

@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { RECENT_DATABASE, SETTING_KEYS, appendHistory, isFormatError, keyDatabaseName, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { NO_STORAGE, SETTING_KEYS, getLocalStorage, appendHistory, isFormatError, newComment, randomId, removeComment, setCommentResolved, visibleComments, type FormatErrorCode } from '@binnenzak/core'
 import { t } from './i18n'
 import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
-import { ConflictError, NotFoundError, databaseName, type DocumentRef, type LocalStore } from '@binnenzak/connectors'
+import { ConflictError, ENCRYPTED_ORIGIN_KEY, NotFoundError, appDatabases, createDocumentPersistence, type LocalStore } from '@binnenzak/connectors'
 import { getKeyring } from './keyring'
 import type { FamilyPlan } from './types'
 import { emptyPlan, normalizePlan } from './model'
@@ -23,7 +23,6 @@ import {
   type OpenedPlan,
 } from './format/gezinsplan'
 import {
-  CURRENT_KEY,
   DOCUMENT_KEY,
   LEGACY_KEY,
   RECORD_NAME,
@@ -33,7 +32,7 @@ import {
   type StartState,
   type StorageLike,
 } from './format/storageMigration'
-import { logError } from './diagnose'
+import { logError, logErrorCode } from './diagnose'
 
 const HISTORY_LIMIT = 100
 // Consecutive updates with the same key within this window form one undo step
@@ -121,9 +120,9 @@ export const LOCAL_STORAGE_KEYS = ['gezinsplan_page_size', 'gezinsplan_page_orie
  * IndexedDB databases of this app: the plan itself, (#12) the device key that encrypts it, and
  * (#104, spec startscherm §5.3) the list of recent plans. Waarom alle drie hier: browsers zonder
  * `indexedDB.databases()` wissen enkel wat we kennen. Listed in the cookie statement, and wiped in
- * the shared-device mode.
+ * the shared-device mode. Sinds #172 bepaalt @binnenzak/connectors (appDatabases) de namen per app-ID.
  */
-export const IDB_DATABASES = [databaseName(APP_ID), keyDatabaseName(APP_ID), RECENT_DATABASE]
+export const IDB_DATABASES = appDatabases(APP_ID)
 
 /**
  * The default store: encrypted IndexedDB (#12, keyring.ts). Created on first use, not at import:
@@ -135,30 +134,18 @@ export const IDB_DATABASES = [databaseName(APP_ID), keyDatabaseName(APP_ID), REC
  */
 const getDefaultStore = (): LocalStore => getKeyring().store
 
-/**
- * Meta-sleutel: het id van het document dat uit een versleuteld bestand kwam (#12, §4.1).
- * Waarom bewaard en niet alleen in het geheugen: na herladen, in een nieuw tabblad of na een
- * herstart staat het plan nog in de opslag. Zonder deze vlag zou "Bewaren als bestand" het dan
- * zonder waarschuwing als klare tekst wegschrijven. De waarde is alleen het document-id, dat al
- * zichtbare metadata is (meta `current`, §1.2 punt 7): geen inhoud.
- * Waarom het id en geen boolean: zo hoort de vlag aantoonbaar bij één document en kan ze nooit
- * op een ander plan blijven hangen.
+/*
+ * Meta-sleutel `encryptedOrigin`: het id van het document dat uit een versleuteld bestand kwam
+ * (#12, §4.1). Sinds #172 in @binnenzak/connectors (documentPersistence.ts), met de uitleg waarom
+ * het id en niet een boolean.
  */
-export const ENCRYPTED_ORIGIN_KEY = 'encryptedOrigin'
+export { ENCRYPTED_ORIGIN_KEY }
 
-/**
- * Opslag die niets bewaart. Ook voor de modus `shared` (#13): geen migratie uit localStorage en
- * geen pagina-instellingen op het toestel.
+/*
+ * NO_STORAGE (niets bewaren, ook in de modus `shared`) en getLocalStorage (localStorage of
+ * NO_STORAGE als die gooit) staan sinds #172 in @binnenzak/core (storage.ts).
  */
-export const NO_STORAGE: StorageLike = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
-/** localStorage can itself throw (blocked cookies in some browsers); then there is nothing to migrate. */
-export function getLocalStorage(): StorageLike {
-  try {
-    return window.localStorage
-  } catch {
-    return NO_STORAGE
-  }
-}
+export { NO_STORAGE, getLocalStorage }
 
 /** Size of a doc as it would be stored, for the size warning right after loading. */
 function measure(doc: Doc): number {
@@ -229,16 +216,22 @@ export function usePlanStore(
     setAuthorState(authorRef.current)
   }, [])
 
-  /** The stored record of the current document (with the etag of the last open or save). */
-  const currentRef = useRef<DocumentRef | null>(null)
+  /**
+   * Bewaren in de lokale opslag (#172, @binnenzak/connectors): het record van het huidige document
+   * met zijn etag, de herkomstvlag, één bewerking tegelijk en conflictdetectie. Eén per opslag.
+   * Alleen een vaste tekst en een code naar de log, nooit inhoud (ADR-0001).
+   */
+  const persistence = useMemo(
+    () =>
+      createDocumentPersistence({
+        store,
+        recordName: RECORD_NAME,
+        log: (_op, code) => logErrorCode('Herkomst lezen mislukt', code),
+      }),
+    [store],
+  )
   /** The Doc that is in storage now: no autosave until the present differs (opvolgpunt #10). */
   const persisted = useRef<Doc | null>(null)
-  /** One storage operation at a time: a second save waits and uses the new etag. */
-  const queue = useRef<Promise<void>>(Promise.resolve())
-  const pending = useRef<Doc | null>(null)
-  const stopped = useRef(false)
-  /** What the meta ENCRYPTED_ORIGIN_KEY holds now, so a save only rewrites it when it changes. */
-  const persistedOrigin = useRef<string | undefined>(undefined)
 
   // Mirrors `readOnly` synchronously, so a change sent right after opening is already refused.
   const readOnlyRef = useRef<ReadOnlyDoc | null>(null)
@@ -260,21 +253,10 @@ export function usePlanStore(
   )
 
   /**
-   * Leest de herkomstvlag (#12 §4.1) voor het plan met id `planId`.
-   * Waarom fail-closed (bij een leesfout geldt het plan als versleuteld): niet weten of het plan
-   * uit een versleuteld bestand kwam, mag nooit een stille klare kopie geven. In het slechtste
-   * geval vraagt de app eens te veel om bevestiging; de gebruiker kan dan nog bewust een klare
-   * kopie maken. Alleen de foutnaam gaat naar de log, nooit de melding (ADR-0001).
+   * Leest de herkomstvlag (#12 §4.1) voor het plan met id `planId`. Fail-closed (bij een leesfout
+   * geldt het plan als versleuteld): zie readOrigin in @binnenzak/connectors.
    */
-  const readOriginFor = useCallback(async (planId: string): Promise<string | undefined> => {
-    try {
-      const v = await store.getMeta(ENCRYPTED_ORIGIN_KEY)
-      return typeof v === 'string' ? v : undefined
-    } catch (error) {
-      logError('Herkomst lezen mislukt', error)
-      return planId
-    }
-  }, [store])
+  const readOriginFor = useCallback((planId: string) => persistence.readOrigin(planId), [persistence])
 
   // Asynchronous start: migrate from localStorage once, then open the current document.
   useEffect(() => {
@@ -285,18 +267,17 @@ export function usePlanStore(
     const apply = (state: StartState, origin?: string) => {
       if (cancelled) return
       let doc = freshDoc()
-      currentRef.current = null
-      persistedOrigin.current = origin
+      persistence.adopt(null, origin)
       switch (state.kind) {
         case 'loaded':
           doc = { plan: state.opened.plan, meta: state.opened.meta, fromEncryptedFile: origin === state.opened.plan.id }
-          currentRef.current = state.ref
+          persistence.adopt(state.ref, origin)
           setStoredId(state.ref.id)
           setRemovedImages(state.opened.removedImages)
           setSavedAt(state.ref.updatedAt ? new Date(state.ref.updatedAt) : null)
           break
         case 'blocked':
-          currentRef.current = state.ref ?? null
+          persistence.adopt(state.ref ?? null, origin)
           setBlocked(state.code)
           // Ook een alleen-lezen plan (nieuwer schema) kan uit een versleuteld bestand komen: na
           // herladen mogen PNG, SVG en afdrukken het dan niet stil als klare tekst wegschrijven.
@@ -340,7 +321,7 @@ export function usePlanStore(
       cancelled = true
       stopTrimListener()
     }
-  }, [store, storage, setReadOnlyBoth, readOriginFor])
+  }, [store, storage, setReadOnlyBoth, readOriginFor, persistence])
 
   /**
    * Applies `recipe` to a deep copy of the plan. Never mutates the current state. No-op while read-only or loading.
@@ -593,7 +574,7 @@ export function usePlanStore(
   const openStored = useCallback(async (id: string): Promise<'ok' | 'niet-gevonden' | 'mislukt'> => {
     if (statusRef.current !== 'ready') return 'mislukt'
     try {
-      const { ref, text } = await store.open({ connector: 'indexeddb', id, name: RECORD_NAME, etag: '' })
+      const { ref, text } = await persistence.openStored(id)
       const opened = openText(text)
       // De herkomstvlag (#12 §4.1) opnieuw lezen, zoals bij de start: een plan uit een versleuteld
       // bestand dat via "Verder met je laatste plan" (#104) terugkomt, mag "Bewaren als bestand"
@@ -605,10 +586,9 @@ export function usePlanStore(
         return 'ok'
       }
       const doc: Doc = { plan: opened.plan, meta: opened.meta, fromEncryptedFile: origin === opened.plan.id }
-      persistedOrigin.current = origin
+      persistence.adopt(ref, origin)
       lastKey.current = null
       setReadOnlyBoth(null)
-      currentRef.current = ref
       persisted.current = doc
       setStoredId(ref.id)
       setSavedAt(ref.updatedAt ? new Date(ref.updatedAt) : null)
@@ -618,7 +598,7 @@ export function usePlanStore(
       logError('Opnieuw openen mislukt', error)
       return error instanceof NotFoundError ? 'niet-gevonden' : 'mislukt'
     }
-  }, [store, openReadOnly, setReadOnlyBoth, readOriginFor])
+  }, [persistence, openReadOnly, setReadOnlyBoth, readOriginFor])
 
   /** One autosave. Runs inside the queue, so never two at the same time. */
   const saveOne = useCallback(async (doc: Doc) => {
@@ -633,40 +613,12 @@ export function usePlanStore(
       return
     }
     setBytes(planBytes(json))
-    const cur = currentRef.current
-    // De herkomstvlag gaat in dezelfde transactie als het plan: er is nooit een bewaard plan uit
-    // een versleuteld bestand zonder vlag (#12, §4.1).
+    // De herkomstvlag gaat in dezelfde transactie als het plan (#12, §4.1): zie save in
+    // @binnenzak/connectors, net als `current`, de etag en het verwijderen van het vorige record.
     const origin = doc.fromEncryptedFile ? doc.plan.id : undefined
     try {
-      let ref: DocumentRef
-      if (cur && cur.id === doc.plan.id) {
-        ref = origin === persistedOrigin.current
-          ? await store.save(json, { ref: cur, ifMatch: cur.etag })
-          : await store.saveAtomic(json, { ref: cur, ifMatch: cur.etag }, { meta: { [ENCRYPTED_ORIGIN_KEY]: origin } })
-      } else {
-        // Een ander document (bestand geopend, nieuw plan, voorbeeld, of de eerste save): het
-        // nieuwe record aanmaken, `current` verzetten en het vorige verwijderen, in één
-        // transactie. Zo blijven er geen verborgen kopieën van persoonsgegevens achter, en is er
-        // nooit een moment zonder bewaard plan.
-        // Waarom `metaEquals` op `current`: alleen verzetten als `current` nog wijst naar wat dit
-        // tabblad het laatst zag (of nog afwezig is). Anders zou een tweede tabblad stil zijn
-        // plan als `current` zetten en het plan van het eerste als onbereikbaar wees-record
-        // achterlaten. Het vorige record alleen verwijderen als het er nog onveranderd staat
-        // (etag; een verdwenen record is ook een conflict). Bij een conflict beslist de
-        // gebruiker na herladen (ADR-0006).
-        ref = await store.saveAtomic(
-          json,
-          { id: doc.plan.id, name: RECORD_NAME },
-          {
-            meta: { [CURRENT_KEY]: doc.plan.id, [ENCRYPTED_ORIGIN_KEY]: origin },
-            metaEquals: { [CURRENT_KEY]: cur?.id },
-            remove: cur ? [{ id: cur.id, etag: cur.etag }] : [],
-          },
-        )
-      }
-      currentRef.current = ref
+      const ref = await persistence.save(json, { id: doc.plan.id, origin })
       persisted.current = doc
-      persistedOrigin.current = origin
       setStoredId(ref.id)
       setSavedAt(new Date())
       setSaveError(null)
@@ -677,10 +629,8 @@ export function usePlanStore(
       if (error instanceof ConflictError) {
         // Een ander tabblad bewaarde dit plan (of verving het). Overschrijven zou zijn werk
         // wissen; zelf samenvoegen doen we niet (ADR-0006). Herladen beslist de gebruiker.
-        // Ook de opmerkingen en de geschiedenis worden hier dus niet samengevoegd: dat hoort bij
-        // het samenvoegscherm (#23, zie #93).
-        stopped.current = true
-        pending.current = null
+        // De wachtrij staat al stil (persistence.save). Ook de opmerkingen en de geschiedenis
+        // worden hier dus niet samengevoegd: dat hoort bij het samenvoegscherm (#23, zie #93).
         setConflict(true)
       } else {
         // Usually QuotaExceededError. The UI shows a Notice, and no longer claims the plan is stored.
@@ -688,19 +638,10 @@ export function usePlanStore(
       }
       setSavedAt(null)
     }
-  }, [store])
+  }, [persistence])
 
-  const scheduleSave = useCallback((doc: Doc) => {
-    const queued = pending.current !== null
-    pending.current = doc
-    // A task that has not started yet will pick up the newest doc.
-    if (queued) return
-    queue.current = queue.current.then(async () => {
-      const next = pending.current
-      pending.current = null
-      if (next && !stopped.current) await saveOne(next)
-    })
-  }, [saveOne])
+  /** One storage operation at a time: a save that has not started yet takes the newest doc. */
+  const scheduleSave = useCallback((doc: Doc) => persistence.schedule(() => saveOne(doc)), [persistence, saveOne])
 
   /** Forgets everything: IndexedDB, localStorage leftovers, undo history and the current plan. */
   const wipe = useCallback(async (): Promise<void> => {
@@ -717,11 +658,8 @@ export function usePlanStore(
     }
     const fresh = freshDoc()
     lastKey.current = null
-    pending.current = null
     persisted.current = fresh
-    currentRef.current = null
-    persistedOrigin.current = undefined
-    stopped.current = false
+    persistence.reset()
     setHistory({ past: [], present: fresh, future: [] })
     setReadOnlyBoth(null)
     setStoredId(null)
@@ -735,23 +673,18 @@ export function usePlanStore(
     setRecovered([])
     setBackupTrimmed(false)
     setRemovedImages(0)
-    // After a save that may still be running: otherwise it would write the plan back.
-    const run = queue.current.then(() => store.clear())
-    queue.current = run.catch(() => {})
-    // Waarom alleen NotSupportedError ingeslikt wordt (#76, ADR-0007): dan heeft deze browser
-    // helemaal geen IndexedDB, dus er kan daar ook niets staan. De toestand `unavailable` zegt
-    // dat niet: die volgt ook uit een tijdelijke fout (geblokkeerde upgrade, UnknownError na een
-    // crash, een mislukte readback) terwijl een plan en back-ups nog in IndexedDB staan. Elke
+    // Na een bewaring die nog loopt (anders schreef die het plan terug). Waarom alleen
+    // NotSupportedError ingeslikt wordt (#76, ADR-0007): dan heeft deze browser helemaal geen
+    // IndexedDB, dus er kan daar ook niets staan. De toestand `unavailable` zegt dat niet: die
+    // volgt ook uit een tijdelijke fout terwijl een plan en back-ups nog in IndexedDB staan. Elke
     // andere fout gaat dus door naar de aanroeper, die "wissen mislukt" meldt in plaats van een
     // vals "alles gewist" op een gedeeld toestel. localStorage is hierboven al gewist.
-    await run.catch((error: unknown) => {
-      if (errorName(error) !== 'NotSupportedError') throw error
-    })
+    await persistence.clear()
     // Alles is gewist (localStorage en IndexedDB, of IndexedDB bestaat niet): de melding
     // 'opslag niet beschikbaar' mag niet meer naar 'Gegevens wissen' verwijzen (ADR-0007). Pas na
     // het slagen: faalde het wissen, dan gooide `await` hierboven en blijft de verwijzing staan.
     setDeviceContent(false)
-  }, [store, storage, setReadOnlyBoth])
+  }, [persistence, storage, setReadOnlyBoth])
 
   const undo = useCallback(() => {
     if (editBlocked()) return
@@ -813,8 +746,8 @@ export function usePlanStore(
     const { history: h, status: st, blocked: bl, conflict: co, unavailable: un } = latest.current
     if (st !== 'ready' || bl || co || un || h.present.example || h.present === persisted.current) return
     scheduleSave(h.present)
-    await queue.current
-  }, [scheduleSave])
+    await persistence.flush()
+  }, [scheduleSave, persistence])
 
   return {
     flushSave,

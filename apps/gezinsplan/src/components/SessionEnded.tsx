@@ -1,24 +1,23 @@
-import { Button } from '@binnenzak/ui'
 /*
  * Scherm na afmelden of inactiviteit in de modus `shared` (#13), of nadat de licentie die modus
- * oplegde (#19). Het plan is gewist en de
- * pagina herladen, dus dit scherm heeft geen toegang tot iets van de vorige sessie.
+ * oplegde (#19). Het scherm zelf staat sinds #172 in @binnenzak/ui; hier geeft Gezinsplan zijn
+ * teksten mee.
  */
-import { useEffect, useRef } from 'react'
+import { SessionEndedView } from '@binnenzak/ui'
 import type { SessionEndReason } from '../deviceMode'
 import { textSessionEnded, textSessionEndedShared, textSessionEndedTab, textSessionEndedTitle, textSessionRestart, textSharedWipeIncomplete } from './texts'
 
 export function SessionEnded({ reason, wipeIncomplete }: { reason: SessionEndReason; wipeIncomplete: boolean }) {
-  const title = useRef<HTMLHeadingElement>(null)
-  useEffect(() => title.current?.focus(), [])
   return (
-    <main className="session-ended">
-      <h1 ref={title} tabIndex={-1}>{textSessionEndedTitle()}</h1>
-      <p>{reason === 'afgemeld' ? textSessionEnded() : reason === 'gedeeld' ? textSessionEndedShared() : textSessionEndedTab()}</p>
-      {wipeIncomplete && <p role="alert" className="session-ended-error">{textSharedWipeIncomplete()}</p>}
-      <Button variant="primary" onClick={() => window.location.replace('./')}>
-        {textSessionRestart()}
-      </Button>
-    </main>
+    <SessionEndedView
+      reason={reason}
+      wipeIncomplete={wipeIncomplete}
+      texts={{
+        title: textSessionEndedTitle(),
+        reason: { afgemeld: textSessionEnded(), gedeeld: textSessionEndedShared(), tabblad: textSessionEndedTab() },
+        wipeIncomplete: textSharedWipeIncomplete(),
+        restart: textSessionRestart(),
+      }}
+    />
   )
 }

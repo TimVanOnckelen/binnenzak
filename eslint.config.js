@@ -6,35 +6,73 @@ import tseslint from 'typescript-eslint'
 import geenHardeTeksten from './eslint-rules/geen-harde-teksten.js'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
-// Netwerkverbod (#106, #173, ADR-0001), gedeeld zodat shell en export niet uit elkaar groeien.
-const NETWERK_GLOBALS = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource']
-function geenNetwerkRegels(waar, issue) {
+/*
+ * Geen netwerkcode: dezelfde regels voor de shell (#106) en voor de gedeelde packages (#172).
+ * `wie` staat in de melding, zodat duidelijk is welke beslissing een overtreding raakt.
+ * Dezelfde lijst als NETWERK_NAMEN in scripts/privacy-guard.mjs (reviewbevinding #172): twee
+ * vangnetten met verschillende lijsten geven een vals gevoel van dubbele dekking. Waarom elk:
+ * elk van deze API's stuurt een verzoek naar een vrij te kiezen URL (Worker en importScripts laden
+ * code die zelf weer verzoeken kan doen; RTCPeerConnection lekt via STUN/TURN).
+ */
+const NETWERK_NAMEN = [
+  'fetch',
+  'fetchLater',
+  'XMLHttpRequest',
+  'WebSocket',
+  'WebTransport',
+  'EventSource',
+  'RTCPeerConnection',
+  'webkitRTCPeerConnection',
+  'Worker',
+  'SharedWorker',
+  'importScripts',
+]
+const NAMEN_REGEX = `/^(?:${[...NETWERK_NAMEN, 'sendBeacon', 'serviceWorker'].join('|')})$/`
+function geenNetwerkcode(wie) {
+  const message = `Geen netwerkcode in ${wie}.`
   return {
-    'no-restricted-globals': [
-      'error',
-      ...NETWERK_GLOBALS.map((name) => ({ name, message: `Geen netwerkcode ${waar} (${issue}, ADR-0001).` })),
-    ],
+    'no-restricted-globals': ['error', ...NETWERK_NAMEN.map((name) => ({ name, message }))],
     'no-restricted-properties': [
       'error',
-      ...['window', 'globalThis', 'self'].flatMap((object) =>
-        NETWERK_GLOBALS.map((property) => ({
-          object,
-          property,
-          message: `Geen netwerkcode ${waar} (${issue}, ADR-0001).`,
-        })),
-      ),
+      // Ook `window['fetch']`: deze regel leest een vaste string als index als eigenschap.
+      ...['window', 'globalThis', 'self'].flatMap((object) => [...NETWERK_NAMEN, 'open', 'Image'].map((property) => ({ object, property, message }))),
     ],
     'no-restricted-syntax': [
       'error',
-      { selector: "MemberExpression[property.name='sendBeacon']", message: `Geen sendBeacon ${waar} (${issue}, ADR-0001).` },
+      { selector: "MemberExpression[property.name='sendBeacon']", message: `Geen sendBeacon in ${wie}.` },
+      // navigator.serviceWorker.register en co.: elke toegang, want registreren is het enige doel.
+      { selector: "MemberExpression[property.name='serviceWorker']", message: `Geen service worker in ${wie}.` },
+      // new Image() laadt een URL, met de inhoud in de query. Alleen als constructor: een type of
+      // variabele met de naam Image is geen verzoek.
+      { selector: "NewExpression[callee.name='Image']", message: `Geen new Image() in ${wie}.` },
+      // Een netwerknaam als vaste index op een willekeurig object (`x['fetch']`), of als vaste
+      // string in een aanroep op Reflect of Object (`Reflect.get(globalThis, 'fetch')`). Waarom
+      // alleen die twee hier: de tests van de shell vallen onder deze regel en doen bewust
+      // `vi.stubGlobal('fetch', spy)` om te bewijzen dat er geen verzoek is. De packages krijgen
+      // hieronder de strengere variant (elke aanroep), zoals de privacy-guard.
+      { selector: `MemberExpression[computed=true] > Literal.property[value=${NAMEN_REGEX}]`, message },
+      { selector: `CallExpression[callee.object.name=/^(?:Reflect|Object)$/] > Literal.arguments[value=${NAMEN_REGEX}]`, message },
+      {
+        selector: `CallExpression[callee.object.name=/^(?:Reflect|Object)$/] > TemplateLiteral.arguments[expressions.length=0] > TemplateElement[value.cooked=${NAMEN_REGEX}]`,
+        message,
+      },
       {
         selector: 'ImportExpression > Literal[value=/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i]',
-        message: `Geen import() van een URL ${waar} (${issue}, ADR-0001).`,
+        message: `Geen import() van een URL in ${wie}.`,
       },
-      { selector: 'ImportExpression > :not(Literal)', message: `Alleen import() met een vaste, relatieve module ${waar} (${issue}).` },
+      { selector: 'ImportExpression > :not(Literal)', message: `Alleen import() met een vaste, relatieve module in ${wie}.` },
     ],
   }
 }
+
+/*
+ * In de packages ook geen dynamische URL in JSX van een HTML-element (src, href, action...):
+ * <img src={x}> lekt net zo goed als fetch(x). Niet in de shell: die linkt bewust naar de paden van
+ * de apps (Tiles, RecentList), en die komen uit de vaste registry. Zelfde regel als de
+ * privacy-guard. Een vaste tekst mag; een eigen component (hoofdletter) telt niet.
+ */
+const JSX_URL_SELECTOR =
+  'JSXOpeningElement[name.name=/^[a-z]/] > JSXAttribute[name.name=/^(?:src|srcSet|href|xlinkHref|action|formAction|poster)$/] > JSXExpressionContainer > :not(Literal, TemplateLiteral[expressions.length=0])'
 
 export default defineConfig([
   globalIgnores(['dist', 'apps/*/dist', '.claude']),
@@ -87,15 +125,37 @@ export default defineConfig([
     // (#107 deel 3 leest alleen de gecachete token). Deel 2 (na #21) geeft één bestand in
     // src/session/ een uitzondering, met een eigen review.
     files: ['apps/shell/src/**/*.{ts,tsx}'],
-    rules: geenNetwerkRegels('in de shell', '#106'),
+    rules: geenNetwerkcode('de shell (#106, ADR-0001)'),
   },
   {
-    // @binnenzak/export krijgt de volledige plan-inhoud (sheetOps, buildDossierPdf) en mag die
-    // nergens heen sturen (#173, ADR-0001). De privacy-guard ziet alleen externe hostnamen, geen
-    // fetch naar dezelfde origin of naar een dynamische URL; daarom hetzelfde verbod als de shell,
-    // naast packages/export/src/geenNetwerk.test.ts. De CSP blijft de echte grens.
-    files: ['packages/export/src/**/*.{ts,tsx}'],
-    rules: geenNetwerkRegels('in @binnenzak/export', '#173'),
+    // De gedeelde packages hebben geen netwerkcode (#172, ADR-0001). Sinds #172 staan opslag,
+    // versleuteling en ontgrendelen hier: een verzoek vanuit deze code kan inhoud of sleutels
+    // lekken, en dat zie je niet in de review van een app. Vangnet bij het schrijven, naast de
+    // controle `netwerkcode` van de privacy-guard; de CSP blijft de echte grens. @binnenzak/license
+    // valt er bewust buiten (die haalt een token op, ADR-0005). Krijgt connectors echte
+    // netwerkcode (M365, #21), dan krijgt dat ene bestand hier een uitzondering, met een eigen review.
+    files: ['packages/{core,connectors,ui,export}/src/**/*.{ts,tsx}'],
+    // Dezelfde twee exacte paden als NETWERK_UITZONDERINGEN in scripts/privacy-guard.mjs, met
+    // dezelfde reden: testcode die ESLint hierboven uit productiecode weert.
+    ignores: ['**/*.test.{ts,tsx}', 'packages/core/src/testkit.ts', 'packages/connectors/src/contract.ts'],
+    rules: (() => {
+      const regels = geenNetwerkcode('de gedeelde packages (#172, ADR-0001)')
+      const [niveau, ...selectors] = regels['no-restricted-syntax']
+      return {
+        ...regels,
+        'no-restricted-syntax': [
+          niveau,
+          ...selectors,
+          { selector: JSX_URL_SELECTOR, message: 'Geen dynamische URL in JSX in de gedeelde packages (#172, ADR-0001).' },
+          // Een netwerknaam als vaste string in eender welke aanroep, zoals de privacy-guard.
+          { selector: `CallExpression > Literal.arguments[value=${NAMEN_REGEX}]`, message: 'Geen netwerkcode in de gedeelde packages (#172, ADR-0001).' },
+          {
+            selector: `CallExpression > TemplateLiteral.arguments[expressions.length=0] > TemplateElement[value.cooked=${NAMEN_REGEX}]`,
+            message: 'Geen netwerkcode in de gedeelde packages (#172, ADR-0001).',
+          },
+        ],
+      }
+    })(),
   },
   {
     // CI-scripts (privacy-guard) draaien in Node, niet in de browser.

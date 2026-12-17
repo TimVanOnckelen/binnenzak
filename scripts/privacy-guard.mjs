@@ -9,11 +9,18 @@
 //   node scripts/privacy-guard.mjs          bronbestanden (apps/, packages/, services/, docs/*.html)
 //   node scripts/privacy-guard.mjs --dist   build-output (dist/ en apps/shell/dist/), na `npm run build`
 //
+// In de bronmodus controleert de guard ook dat de gedeelde packages geen netwerkcode bevatten
+// (#172, zie NETWERK_PAKKETTEN).
+//
 // Exitcodes: 0 = geen overtredingen, 1 = overtreding(en), 2 = configuratiefout of niets gescand.
 //
-// Bewust zonder dependencies: de guard moet zelf niet afhangen van code die hij bewaakt.
+// De domeinscan is bewust zonder dependencies: de guard moet zelf niet afhangen van code die hij
+// bewaakt. Alleen de netwerkcheck laadt `typescript` (een devDependency die nooit in de bundle
+// komt), en pas wanneer hij draait: met een parser in plaats van een regex geeft commentaar
+// zoals in packages/core/src/devicePolicy.ts geen vals alarm, en een identifier in code wel.
 
 import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -404,6 +411,148 @@ export function distPaden(root = REPO_ROOT) {
   return paden.sort()
 }
 
+/*
+ * Netwerkcode in de gedeelde packages (#172, ADR-0001).
+ *
+ * Waarom: sinds #172 staan opslag, versleuteling en ontgrendelen in packages/core, connectors en
+ * ui. Die code leest en schrijft de inhoud van plannen en de sleutels. Een verzoek vanuit die
+ * code kan dus inhoud lekken, en dat zie je in een review van een app niet. De CSP blijft de echte
+ * grens; dit is een vangnet in CI, naast de ESLint-regel in eslint.config.js.
+ *
+ * Geweigerd in code (niet in commentaar of strings):
+ * - de identifiers in NETWERK_NAMEN, ook als eigenschap (`navigator.sendBeacon`, `window.fetch`,
+ *   `navigator.serviceWorker.register`), als letterlijke index (`globalThis['fetch']`) of als vaste
+ *   string in een aanroep (`Reflect.get(globalThis, 'fetch')`);
+ * - `new Image()`: een afbeelding laden is een GET naar een vrij te kiezen URL, met de inhoud in
+ *   de query. Alleen als constructor, zodat een type of variabele met die naam niet telt;
+ * - `window.open` (ook via globalThis of self): opent een URL, met de inhoud in de query;
+ * - in JSX van een gewoon HTML-element een dynamische URL in src, srcSet, href, xlinkHref,
+ *   action, formAction of poster. Een vaste tekst (`href="#inhoud"`) mag. Een eigen component
+ *   (hoofdletter) telt niet: die rendert zelf weer HTML, en daar kijkt deze check;
+ * - `import()` met een URL, of met iets anders dan een vaste string (dan kunnen we het niet
+ *   beoordelen, dus laten we het niet door).
+ * Bewust geaccepteerde blinde vlekken: een naam die pas in runtime ontstaat (`g['fe' + 'tch']`),
+ * navigatie via `location` (de app navigeert zelf naar haar eindscherm), en DOM-API's zoals
+ * `el.setAttribute('src', u)`. De CSP blijft daarvoor de grens.
+ */
+export const NETWERK_PAKKETTEN = ['packages/core/src/', 'packages/connectors/src/', 'packages/ui/src/', 'packages/export/src/']
+export const NETWERK_NAMEN = new Set([
+  'fetch',
+  'fetchLater',
+  'XMLHttpRequest',
+  'WebSocket',
+  'WebTransport',
+  'EventSource',
+  'sendBeacon',
+  'RTCPeerConnection',
+  'webkitRTCPeerConnection',
+  'Worker',
+  'SharedWorker',
+  'importScripts',
+  'serviceWorker',
+])
+/** Objecten waarop `open` een URL opent (window.open). `dialog.open` of `store.open` tellen niet. */
+const VENSTER_OBJECTEN = new Set(['window', 'globalThis', 'self'])
+/** JSX-attributen van een HTML-element die een URL laden of ernaartoe sturen. */
+const URL_ATTRIBUTEN = new Set(['src', 'srcSet', 'href', 'xlinkHref', 'action', 'formAction', 'poster'])
+/**
+ * Uitzonderingen per exact pad (pad -> reden), alleen met een eigen review. Waarom exacte paden en
+ * geen regex op de bestandsnaam: een nieuw `contract.ts` of `testkit.ts` elders in een package zou
+ * anders stil overgeslagen worden (reviewbevinding #172). ESLint (eslint.config.js) sluit dezelfde
+ * twee paden uit, zodat beide vangnetten dezelfde bestanden controleren. Wanneer connectors echte
+ * netwerkcode krijgt (M365, #21), komt dat ene bestand hier, met de reden.
+ */
+export const NETWERK_UITZONDERINGEN = new Map([
+  [
+    'packages/core/src/testkit.ts',
+    'Testhulp (Ajv, fake-indexeddb): alleen in tests, ESLint verbiedt de import in productiecode en het zit niet in de publieke export.',
+  ],
+  [
+    'packages/connectors/src/contract.ts',
+    'Contractsuite van de connectors (vitest): alleen in tests, ESLint verbiedt de import in productiecode en het zit niet in de publieke export.',
+  ],
+])
+
+/** Valt dit pad (relatief t.o.v. de repo) onder de netwerkcheck? */
+export function isNetwerkPad(p) {
+  if (!NETWERK_PAKKETTEN.some((map) => p.startsWith(map))) return false
+  if (!/\.(?:[cm]?[jt]s|tsx|jsx)$/.test(p)) return false
+  // Tests komen nooit in de bundle (eslint.config.js, vite): `*.test.*` op elk pad.
+  if (/(^|\/)[^/]*\.test\.[^/]+$/.test(p)) return false
+  return !NETWERK_UITZONDERINGEN.has(p)
+}
+
+let ts
+function laadTypescript() {
+  if (ts) return ts
+  try {
+    ts = createRequire(import.meta.url)('typescript')
+  } catch {
+    throw new ConfigFout('typescript ontbreekt; draai eerst `npm ci`')
+  }
+  return ts
+}
+
+const URL_SPECIFIER = /^(?:[a-z][a-z0-9+.-]*:|[/\\]{2})/i
+
+/** Netwerkcode in één bronbestand: [{regel, wat}]. Pure functie (op de parser na). */
+export function vindNetwerkcode(tekst, pad = 'bron.tsx') {
+  const t = laadTypescript()
+  const kind = /\.tsx$|\.jsx$/.test(pad) ? t.ScriptKind.TSX : /\.[cm]?js$/.test(pad) ? t.ScriptKind.JS : t.ScriptKind.TS
+  const bron = t.createSourceFile(pad, tekst, t.ScriptTarget.Latest, true, kind)
+  const treffers = []
+  const meld = (node, wat) => treffers.push({ regel: bron.getLineAndCharacterOfPosition(node.getStart(bron)).line + 1, wat })
+  const isVasteString = (n) => t.isStringLiteral(n) || t.isNoSubstitutionTemplateLiteral(n)
+  /** De naam die een eigenschapstoegang leest: `a.b` of `a['b']`, anders null. */
+  const eigenschap = (n) =>
+    t.isPropertyAccessExpression(n) ? n.name.text : t.isElementAccessExpression(n) && isVasteString(n.argumentExpression) ? n.argumentExpression.text : null
+  const isVenster = (n) => t.isIdentifier(n) && VENSTER_OBJECTEN.has(n.text)
+  const bezoek = (node) => {
+    if ((t.isIdentifier(node) || t.isPrivateIdentifier(node)) && NETWERK_NAMEN.has(node.text)) meld(node, node.text)
+    else if (t.isElementAccessExpression(node) && isVasteString(node.argumentExpression) && NETWERK_NAMEN.has(node.argumentExpression.text)) {
+      meld(node, node.argumentExpression.text)
+    } else if (t.isCallExpression(node) && node.expression.kind === t.SyntaxKind.ImportKeyword) {
+      const [arg] = node.arguments
+      if (!arg || !isVasteString(arg)) meld(node, 'import() zonder vaste module')
+      else if (URL_SPECIFIER.test(arg.text.trim())) meld(node, 'import() van een URL')
+    } else if (t.isNewExpression(node) && (t.isIdentifier(node.expression) ? node.expression.text : eigenschap(node.expression)) === 'Image') {
+      meld(node, 'new Image()')
+    } else if ((t.isPropertyAccessExpression(node) || t.isElementAccessExpression(node)) && isVenster(node.expression) && eigenschap(node) === 'open') {
+      meld(node, 'window.open')
+    } else if (t.isJsxAttribute(node) && t.isIdentifier(node.name) && URL_ATTRIBUTEN.has(node.name.text)) {
+      const element = node.parent.parent
+      const tag = t.isIdentifier(element.tagName) ? element.tagName.text : ''
+      const waarde = node.initializer
+      const vast = !waarde || t.isStringLiteral(waarde) || (t.isJsxExpression(waarde) && waarde.expression && isVasteString(waarde.expression))
+      if (/^[a-z]/.test(tag) && !vast) meld(node, `dynamische ${node.name.text}`)
+    }
+    // Een netwerknaam als vaste string in een aanroep: `Reflect.get(globalThis, 'fetch')`,
+    // `Object.getOwnPropertyDescriptor(window, 'fetch')`. Los van de takken hierboven: het kan
+    // samen met een andere treffer voorkomen.
+    if (t.isCallExpression(node)) {
+      for (const arg of node.arguments) if (isVasteString(arg) && NETWERK_NAMEN.has(arg.text)) meld(arg, arg.text)
+    }
+    t.forEachChild(node, bezoek)
+  }
+  bezoek(bron)
+  return treffers
+}
+
+/** Scant bestanden in het geheugen op netwerkcode: [{pad, inhoud}] -> [{pad, regel, wat}]. */
+export function scanNetwerkcode(bestanden) {
+  const overtredingen = []
+  for (const { pad, inhoud } of bestanden) {
+    for (const { regel, wat } of vindNetwerkcode(inhoud, pad)) overtredingen.push({ pad, regel, wat })
+  }
+  return overtredingen
+}
+
+/** De netwerkcheck op de echte bron: de packages uit NETWERK_PAKKETTEN. */
+export function scanNetwerkBronnen(root = REPO_ROOT, paden = bronPaden(root)) {
+  const bestanden = leesTekstbestanden(root, paden.filter(isNetwerkPad))
+  return { bestanden: bestanden.map((b) => b.pad), overtredingen: scanNetwerkcode(bestanden) }
+}
+
 function scan(paden, root, allowlist) {
   const bestanden = leesTekstbestanden(root, paden)
   return { bestanden: bestanden.map((b) => b.pad), overtredingen: scanBestanden(bestanden, allowlist) }
@@ -442,6 +591,22 @@ export function run({
       return 1
     }
     log(`privacy-guard: ${bestanden.length} bestanden gescand (${modus}), geen externe domeinen buiten de allowlist.`)
+    if (modus === 'dist') return 0
+    const netwerk = scanNetwerkBronnen(root)
+    // Ook hier: nul bestanden is een configuratiefout (verkeerde map), geen groen licht.
+    if (netwerk.bestanden.length === 0) {
+      fout('privacy-guard: nul bestanden gescand (netwerkcode); dat is een configuratiefout')
+      return 2
+    }
+    if (netwerk.overtredingen.length > 0) {
+      for (const o of netwerk.overtredingen) fout(`${o.pad}:${o.regel}  ${o.wat}`)
+      fout(
+        `privacy-guard: ${netwerk.overtredingen.length} keer netwerkcode in de gedeelde packages (${netwerk.bestanden.length} bestanden).\n` +
+          'De packages bewaren en versleutelen inhoud en hebben geen netwerkcode (#172, ADR-0001). Een uitzondering vraagt een eigen review (NETWERK_UITZONDERINGEN).',
+      )
+      return 1
+    }
+    log(`privacy-guard: ${netwerk.bestanden.length} bestanden van de packages gescand, geen netwerkcode.`)
     return 0
   } catch (e) {
     if (e instanceof ConfigFout) {
