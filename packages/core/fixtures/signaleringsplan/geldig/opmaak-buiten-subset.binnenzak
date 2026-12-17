@@ -1,0 +1,96 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a000011-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a000011-0000-4000-8000-000000000012",
+      "voornaam": "Robin"
+    },
+    "fasen": [
+      {
+        "id": "5a000011-0000-4000-8000-000000000013",
+        "naam": "Groen",
+        "toon": "groen",
+        "signalen": [
+          {
+            "id": "5a000011-0000-4000-8000-000000000002",
+            "html": "<p>tekst1</p><script>alert(1)</script>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000003",
+            "html": "<p>tekst2 <img src=\"https://tracker.example/pixel.png\"></p>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000004",
+            "html": "<p><a href=\"javascript:alert(1)\">tekst3</a></p>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000005",
+            "html": "<p style=\"color:red\" onclick=\"alert(1)\" class=\"x\">tekst4</p>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000006",
+            "html": "<p><b>tekst5</b> <i>schuin</i> <u>onder</u></p>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000007",
+            "html": "<ol><li>tekst6</li></ol>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000008",
+            "html": "<h1>tekst7</h1>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000009",
+            "html": "<table><tr><td>tekst8</td></tr></table>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-00000000000a",
+            "html": "<ul><li><p>tekst9</p><ul><li><p>genest</p></li></ul></li></ul>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-00000000000b",
+            "html": "tekst10 zonder p"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-00000000000c",
+            "html": "<li>tekst11 buiten ul</li>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-00000000000d",
+            "html": "<svg><image href=\"https://tracker.example/svg.png\"></image></svg><p>tekst12</p>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-00000000000e",
+            "html": "<p>tekst13</p><noscript><p title=\"</noscript><img src=x onerror=alert(1)>\"></p></noscript>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-00000000000f",
+            "html": "<math><mtext><table><mglyph><style><img src=x onerror=alert(1)>tekst14</style></mglyph></table></mtext></math>"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000010",
+            "html": "<form><math><mtext></form><form><mglyph><style></math><img src onerror=alert(1)>tekst15"
+          },
+          {
+            "id": "5a000011-0000-4000-8000-000000000011",
+            "html": "<p>tekst16 al in de subset</p><ul><li><p>a</p></li></ul>"
+          }
+        ],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": []
+  }
+}

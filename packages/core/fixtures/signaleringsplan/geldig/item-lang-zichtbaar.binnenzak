@@ -1,0 +1,36 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a00000b-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a00000b-0000-4000-8000-000000000002",
+      "voornaam": "Robin"
+    },
+    "fasen": [
+      {
+        "id": "5a00000b-0000-4000-8000-000000000003",
+        "naam": "Groen",
+        "toon": "groen",
+        "signalen": [
+          {
+            "id": "5a00000b-0000-4000-8000-000000000004",
+            "html": "<p>Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. Fictieve zin van buiten de app. </p>"
+          }
+        ],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": []
+  }
+}

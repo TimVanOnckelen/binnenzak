@@ -1,0 +1,32 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a0000c1-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a0000c1-0000-4000-8000-000000000002",
+      "voornaam": "Robin"
+    },
+    "view": "Bord",
+    "fasen": [
+      {
+        "id": "5a0000c1-0000-4000-8000-000000000003",
+        "naam": "Groen",
+        "toon": "groen",
+        "signalen": [],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": []
+  }
+}

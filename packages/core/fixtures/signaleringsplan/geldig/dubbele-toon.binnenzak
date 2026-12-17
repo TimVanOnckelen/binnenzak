@@ -1,0 +1,40 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a000005-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a000005-0000-4000-8000-000000000002",
+      "voornaam": "Robin"
+    },
+    "fasen": [
+      {
+        "id": "5a000005-0000-4000-8000-000000000003",
+        "naam": "Rood",
+        "toon": "rood",
+        "signalen": [],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      },
+      {
+        "id": "5a000005-0000-4000-8000-000000000004",
+        "naam": "Ook rood",
+        "toon": "rood",
+        "signalen": [],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": []
+  }
+}

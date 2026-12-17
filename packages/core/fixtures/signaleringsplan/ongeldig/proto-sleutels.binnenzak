@@ -1,0 +1,32 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a0000ff-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "__proto__": { "polluted": "envelop" },
+  "constructor": { "prototype": { "polluted": "constructor" } },
+  "payload": {
+    "__proto__": { "kop": { "id": "5a0000ff-0000-4000-8000-000000000002", "voornaam": "MARKEER-ONGELDIG-PROTO" }, "polluted": "payload" },
+    "constructor": { "prototype": { "polluted": "payload-constructor" } },
+    "fasen": [
+      {
+        "id": "5a0000ff-0000-4000-8000-000000000003",
+        "naam": "Groen",
+        "toon": "groen",
+        "__proto__": { "polluted": "fase" },
+        "signalen": [{ "id": "5a0000ff-0000-4000-8000-000000000004", "html": "<p>MARKEER-ONGELDIG-PROTO-ITEM</p>", "__proto__": { "polluted": "item" } }],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": [{ "id": "5a0000ff-0000-4000-8000-000000000005", "rol": "", "faseIds": [], "__proto__": { "polluted": "contact" }, "constructor": { "prototype": { "polluted": "c" } } }]
+  }
+}

@@ -1,0 +1,68 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "template",
+  "id": "5a000009-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a000009-0000-4000-8000-000000000003",
+      "voornaam": "",
+      "achternaam": "",
+      "foto": null,
+      "opgesteldOp": null,
+      "evaluatieOp": null,
+      "opgesteldDoor": ""
+    },
+    "fasen": [
+      {
+        "id": "5a000009-0000-4000-8000-000000000004",
+        "naam": "Groen",
+        "toon": "groen",
+        "omschrijving": "Rustig",
+        "signalen": [
+          {
+            "id": "5a000009-0000-4000-8000-000000000005",
+            "html": "<p>Voorbeeldsignaal</p>"
+          }
+        ],
+        "doen": [],
+        "nietDoen": [],
+        "triggers": []
+      },
+      {
+        "id": "5a000009-0000-4000-8000-000000000002",
+        "naam": "Rood",
+        "toon": "rood",
+        "omschrijving": "Crisis",
+        "signalen": [],
+        "doen": [
+          {
+            "id": "5a000009-0000-4000-8000-000000000006",
+            "html": "<p>Bel de <strong>coördinator</strong></p>"
+          }
+        ],
+        "nietDoen": [],
+        "triggers": []
+      }
+    ],
+    "contacten": [
+      {
+        "id": "5a000009-0000-4000-8000-000000000007",
+        "rol": "Coördinator van wacht",
+        "naam": "",
+        "telefoon": "",
+        "wanneer": "Bij rood",
+        "faseIds": [
+          "5a000009-0000-4000-8000-000000000002"
+        ]
+      }
+    ]
+  }
+}

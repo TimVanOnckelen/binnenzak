@@ -1,0 +1,54 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a00003e-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a00003e-0000-4000-8000-000000000002",
+      "voornaam": "MARKEER-ONGELDIG-VOORNAAM",
+      "achternaam": "Fictief",
+      "foto": null,
+      "opgesteldOp": "2026-12-16",
+      "evaluatieOp": "2027-06-16",
+      "opgesteldDoor": "MARKEER-ONGELDIG-OPGESTELD"
+    },
+    "view": "bord",
+    "fasen": "MARKEER-ONGELDIG-FASEN",
+    "contacten": [
+      {
+        "id": "5a00003e-0000-4000-8000-000000000013",
+        "rol": "Coördinator van wacht",
+        "naam": "MARKEER-ONGELDIG-CONTACT",
+        "telefoon": "+32 470 00 00 00",
+        "wanneer": "Als de time-out niet helpt",
+        "faseIds": [
+          "5a00003e-0000-4000-8000-00000000000e"
+        ]
+      },
+      {
+        "id": "5a00003e-0000-4000-8000-000000000014",
+        "rol": "Mama",
+        "naam": "Fictieve Mama",
+        "telefoon": "+32 (0)470 00 00 01",
+        "wanneer": "Na elke crisis\nliefst na 17 uur",
+        "faseIds": [
+          "5a00003e-0000-4000-8000-000000000009",
+          "5a00003e-0000-4000-8000-00000000000e"
+        ]
+      },
+      {
+        "id": "5a00003e-0000-4000-8000-000000000015",
+        "rol": "Nachtdienst",
+        "faseIds": []
+      }
+    ]
+  }
+}

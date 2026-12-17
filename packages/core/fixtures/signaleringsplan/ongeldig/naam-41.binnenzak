@@ -1,0 +1,149 @@
+{
+  "formatVersion": 1,
+  "app": "signaleringsplan",
+  "schemaVersion": 1,
+  "kind": "document",
+  "id": "5a00002b-0000-4000-8000-000000000001",
+  "createdAt": "2026-12-17T09:00:00.000Z",
+  "updatedAt": "2026-12-17T10:30:00.000Z",
+  "lock": null,
+  "history": [],
+  "comments": [],
+  "encryption": null,
+  "payload": {
+    "kop": {
+      "id": "5a00002b-0000-4000-8000-000000000002",
+      "voornaam": "MARKEER-ONGELDIG-VOORNAAM",
+      "achternaam": "Fictief",
+      "foto": null,
+      "opgesteldOp": "2026-12-16",
+      "evaluatieOp": "2027-06-16",
+      "opgesteldDoor": "MARKEER-ONGELDIG-OPGESTELD"
+    },
+    "view": "bord",
+    "fasen": [
+      {
+        "id": "5a00002b-0000-4000-8000-000000000003",
+        "naam": "MARKEER-ONGELDIG-NAAM-MARKEER-ONGELDIG-NA",
+        "toon": "groen",
+        "omschrijving": "Rustig",
+        "signalen": [
+          {
+            "id": "5a00002b-0000-4000-8000-000000000004",
+            "html": "<p>MARKEER-ONGELDIG-ITEM</p>"
+          },
+          {
+            "id": "5a00002b-0000-4000-8000-000000000005",
+            "html": "<p>Zoekt <em>zelf</em> contact</p>"
+          }
+        ],
+        "doen": [
+          {
+            "id": "5a00002b-0000-4000-8000-000000000006",
+            "html": "<p>Laat Robin <strong>zelf</strong> kiezen:</p><ul><li><p>wandelen</p></li><li><p>muziek</p></li></ul>"
+          }
+        ],
+        "nietDoen": [
+          {
+            "id": "5a00002b-0000-4000-8000-000000000007",
+            "html": "<p>Plannen <strong><em>niet</em></strong> last-minute wijzigen</p>"
+          }
+        ],
+        "triggers": [
+          {
+            "id": "5a00002b-0000-4000-8000-000000000008",
+            "html": "<p>Drukte aan tafel</p>"
+          }
+        ]
+      },
+      {
+        "id": "5a00002b-0000-4000-8000-000000000009",
+        "naam": "Oranje",
+        "toon": "oranje",
+        "omschrijving": "Spanning\nTrekt zich terug",
+        "signalen": [
+          {
+            "id": "5a00002b-0000-4000-8000-00000000000a",
+            "html": "<p>Wordt stil<br>en kijkt weg</p>"
+          }
+        ],
+        "doen": [
+          {
+            "id": "5a00002b-0000-4000-8000-00000000000b",
+            "html": "<p>Bied een rustige plek aan</p><p>Geef tijd</p>"
+          }
+        ],
+        "nietDoen": [
+          {
+            "id": "5a00002b-0000-4000-8000-00000000000c",
+            "html": "<p><strong>Niet</strong> aanraken</p>"
+          }
+        ],
+        "triggers": [
+          {
+            "id": "5a00002b-0000-4000-8000-00000000000d",
+            "html": "<p>Onverwacht bezoek</p>"
+          }
+        ]
+      },
+      {
+        "id": "5a00002b-0000-4000-8000-00000000000e",
+        "naam": "Rood",
+        "toon": "rood",
+        "omschrijving": "Crisis",
+        "signalen": [
+          {
+            "id": "5a00002b-0000-4000-8000-00000000000f",
+            "html": "<p>Roept en gooit met spullen</p>"
+          }
+        ],
+        "doen": [
+          {
+            "id": "5a00002b-0000-4000-8000-000000000010",
+            "html": "<p>Zorg voor veiligheid:</p><ul><li><p>andere cliënten weg</p></li><li><p>afstand van <strong>2 m</strong></p></li><li><p>rustige stem</p></li></ul>"
+          }
+        ],
+        "nietDoen": [
+          {
+            "id": "5a00002b-0000-4000-8000-000000000011",
+            "html": "<p>Geen discussie</p>"
+          }
+        ],
+        "triggers": [
+          {
+            "id": "5a00002b-0000-4000-8000-000000000012",
+            "html": "<p>Een <em>nee</em> zonder uitleg</p>"
+          }
+        ]
+      }
+    ],
+    "contacten": [
+      {
+        "id": "5a00002b-0000-4000-8000-000000000013",
+        "rol": "Coördinator van wacht",
+        "naam": "MARKEER-ONGELDIG-CONTACT",
+        "telefoon": "+32 470 00 00 00",
+        "wanneer": "Als de time-out niet helpt",
+        "faseIds": [
+          "5a00002b-0000-4000-8000-00000000000e"
+        ]
+      },
+      {
+        "id": "5a00002b-0000-4000-8000-000000000014",
+        "rol": "Mama",
+        "naam": "Fictieve Mama",
+        "telefoon": "+32 (0)470 00 00 01",
+        "wanneer": "Na elke crisis\nliefst na 17 uur",
+        "faseIds": [
+          "5a00002b-0000-4000-8000-000000000009",
+          "5a00002b-0000-4000-8000-00000000000e"
+        ]
+      },
+      {
+        "id": "5a00002b-0000-4000-8000-000000000015",
+        "rol": "Nachtdienst",
+        "faseIds": []
+      }
+    ]
+  }
+}
