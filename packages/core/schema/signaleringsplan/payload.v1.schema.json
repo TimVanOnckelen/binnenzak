@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:binnenzak:schema:signaleringsplan:payload:v1",
+  "$comment": "Licentie: CC-BY-4.0 (ADR-0003 punt 8, B-21). Spec: docs/specs/signaleringsplan.md par. 2 en 3 (B-67). Payload van Signaleringsplan, schemaVersion 1 (envelop met app signaleringsplan). Dit zijn de schemalimieten (1 tot 12 fasen, 0 tot 40 items per lijst, 0 tot 40 contactpersonen): ruim genoeg voor de unie van twee versies aan de editorlimiet na samenvoegen. Lengtes in Unicode-codepunten op de ruwe string. Geen enkel object zet additionalProperties op false: onbekende velden blijven behouden (ADR-0003 punt 5). Wat JSON Schema niet kan uitdrukken en de lezer wel weigert: dubbele id's in het hele bestand (kop, fasen, items, contactpersonen). Een geldig bestand is niet per se veilig: item.html gaat altijd door de sanitizer met het profiel beperkt (par. 3.3.1). Een onbekende view laat de lezer weg voor de controle (par. 3.3).",
+  "title": "Signaleringsplan-payload, schemaVersion 1",
+  "type": "object",
+  "required": ["kop", "fasen", "contacten"],
+  "properties": {
+    "kop": { "$ref": "#/$defs/kop" },
+    "view": { "type": "string", "enum": ["bord", "leesversie"] },
+    "fasen": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/fase" } },
+    "contacten": { "type": "array", "maxItems": 40, "items": { "$ref": "#/$defs/contact" } }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "regel": {
+      "$comment": "Tekst op één regel: geen besturingstekens (U+0000 tot U+001F en U+007F).",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+    },
+    "tekst": {
+      "$comment": "Tekst met regelbreuken: zoals regel, maar \\n (U+000A) mag.",
+      "type": "string",
+      "pattern": "^[^\\u0000-\\u0009\\u000B-\\u001F\\u007F]*$"
+    },
+    "datum": {
+      "$comment": "Een bestaande kalenderdatum JJJJ-MM-DD (gregoriaans, met schrikkeljaren), zonder tijd of tijdzone, of null. Een patroon en geen format: date, zodat elke validator zonder uitbreiding hetzelfde oordeel geeft (B-21).",
+      "type": ["string", "null"],
+      "pattern": "^(?:[0-9]{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12][0-9]|3[01])|(?:0[469]|11)-(?:0[1-9]|[12][0-9]|30)|02-(?:0[1-9]|1[0-9]|2[0-8]))|(?:[0-9]{2}(?:0[48]|[2468][048]|[13579][26])|(?:[02468][048]|[13579][26])00)-02-29)$"
+    },
+    "kop": {
+      "type": "object",
+      "required": ["id", "voornaam"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "voornaam": { "type": "string", "$ref": "#/$defs/regel", "maxLength": 60 },
+        "achternaam": { "type": "string", "$ref": "#/$defs/regel", "maxLength": 80 },
+        "foto": {
+          "$comment": "Eén ingebedde afbeelding: png, jpeg of webp als base64-data-URL (ADR-0003 punt 6). Geen URL, geen SVG, geen gif. Het patroon is bewust lineair (geen geneste herhaling).",
+          "type": ["string", "null"],
+          "pattern": "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]*={0,2}$"
+        },
+        "opgesteldOp": { "$ref": "#/$defs/datum" },
+        "evaluatieOp": { "$ref": "#/$defs/datum" },
+        "opgesteldDoor": { "type": "string", "$ref": "#/$defs/regel", "maxLength": 120 }
+      }
+    },
+    "fase": {
+      "type": "object",
+      "required": ["id", "naam", "toon", "signalen", "doen", "nietDoen", "triggers"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "naam": { "type": "string", "$ref": "#/$defs/regel", "maxLength": 40 },
+        "toon": { "type": "string", "enum": ["groen", "oranje", "rood", "blauw", "paars", "grijs"] },
+        "omschrijving": { "type": "string", "$ref": "#/$defs/tekst", "maxLength": 200 },
+        "signalen": { "$ref": "#/$defs/lijst" },
+        "doen": { "$ref": "#/$defs/lijst" },
+        "nietDoen": { "$ref": "#/$defs/lijst" },
+        "triggers": { "$ref": "#/$defs/lijst" }
+      }
+    },
+    "lijst": { "type": "array", "maxItems": 40, "items": { "$ref": "#/$defs/item" } },
+    "item": {
+      "type": "object",
+      "required": ["id", "html"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "html": {
+          "$comment": "HTML uit de subset van par. 3.3.1, hoogstens 600 tekens in totaal. Ook geen \\n: een regelbreuk is <br> of een nieuwe <p>. De 300 zichtbare tekens zijn alleen een editorlimiet.",
+          "type": "string",
+          "$ref": "#/$defs/regel",
+          "maxLength": 600
+        }
+      }
+    },
+    "contact": {
+      "type": "object",
+      "required": ["id", "rol", "faseIds"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "rol": { "type": "string", "$ref": "#/$defs/regel", "maxLength": 80 },
+        "naam": { "type": "string", "$ref": "#/$defs/regel", "maxLength": 80 },
+        "telefoon": {
+          "$comment": "Geen letters, dus ook geen javascript: of tel:.",
+          "type": "string",
+          "maxLength": 30,
+          "pattern": "^[+0-9 ()./-]*$"
+        },
+        "wanneer": { "type": "string", "$ref": "#/$defs/tekst", "maxLength": 200 },
+        "faseIds": {
+          "$comment": "Een id die naar geen fase verwijst (verweesd) is geldig (par. 3.3, par. 4.2 C3).",
+          "type": "array",
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/uuid" }
+        }
+      }
+    }
+  }
+}
