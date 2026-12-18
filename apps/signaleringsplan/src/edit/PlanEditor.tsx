@@ -15,6 +15,7 @@ import { randomId } from '@binnenzak/core'
 import { sanitizeHtml } from '@binnenzak/richtext'
 import { LIJSTEN, SCHEMA_LIMITS, TONEN, type Fase, type Toon, type Item, type Lijst, type SignaleringsplanPayload } from '../format/types'
 import { t } from '../i18n'
+import { ContactenEditor } from './ContactenEditor'
 import { ItemEditor } from './ItemEditor'
 import { ToonIcoon } from './toon'
 import { toonNaam, toonVorm } from './toonTeksten'
@@ -148,6 +149,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
         </Button>
         {!kanBij && <p id="fase-toevoegen-vol" className="editor-hint">{t('editor.faseToevoegenVol')}</p>}
       </div>
+      <ContactenEditor plan={plan} readOnly={readOnly} onChange={onChange} />
     </div>
   )
 }

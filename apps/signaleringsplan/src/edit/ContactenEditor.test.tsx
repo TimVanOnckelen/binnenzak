@@ -1,0 +1,160 @@
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, useState } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { NoticeProvider, NoticeSlot } from '@binnenzak/ui'
+import { PlanEditor } from './PlanEditor'
+import { t } from '../i18n'
+import { isValidPayloadV1 } from '../format/validate'
+import type { SignaleringsplanPayload } from '../format/types'
+import css from '../app.css?raw'
+
+/* #181: contactpersonen per fase. "Zonder muis": alleen focus() en toetsgebeurtenissen. */
+
+let root: Root | undefined
+let host: HTMLElement
+let laatste: SignaleringsplanPayload
+const NAAM = 'GEHEIME-NAAM-Pietersen'
+const NUMMER = '+32 470 12 34 56'
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const nieuwPlan = (): SignaleringsplanPayload => ({
+  kop: { id: uuid(1), voornaam: '' },
+  fasen: ['groen', 'oranje', 'rood'].map((toon, i) => ({ id: uuid(10 + i), naam: toon, toon: toon as 'groen', signalen: [], doen: [], nietDoen: [], triggers: [] })),
+  contacten: [],
+})
+
+beforeAll(() => {
+  ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+})
+beforeEach(() => {
+  host = document.createElement('div')
+  document.body.append(host)
+})
+afterEach(() => {
+  act(() => root?.unmount())
+  root = undefined
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+function Houder({ start }: { start: SignaleringsplanPayload }) {
+  const [plan, setPlan] = useState(start)
+  return (
+    <NoticeProvider regionLabel="Meldingen">
+      <NoticeSlot />
+      <PlanEditor plan={plan} readOnly={false} onChange={(p) => { laatste = p; setPlan(p) }} vandaag="2026-12-18" />
+    </NoticeProvider>
+  )
+}
+async function render(start = nieuwPlan()) {
+  laatste = start
+  root = createRoot(host)
+  await act(async () => root!.render(<Houder start={start} />))
+}
+async function toets(el: Element, key: string) {
+  ;(el as HTMLElement).focus()
+  await act(async () => {
+    const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    el.dispatchEvent(e)
+    if (!e.defaultPrevented && (key === 'Enter' || key === ' ') && el instanceof HTMLButtonElement && !el.disabled) el.click()
+  })
+}
+async function typ(el: HTMLInputElement, waarde: string) {
+  el.focus()
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, waarde)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const sectie = () => host.querySelector('.contacten-kaart') as HTMLElement
+const knop = (naam: string) => [...sectie().querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === naam || b.textContent?.trim() === naam)!
+const veld = (label: string, n = 0) => [...sectie().querySelectorAll('label')].filter((l) => l.textContent === label)[n]!.control as HTMLInputElement
+const tik = async (el: HTMLElement) => act(async () => el.click())
+const meldingen = () => document.querySelector('.notices')?.textContent ?? ''
+const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
+
+describe('contactpersonen zonder muis', () => {
+  it('toevoegen, bewerken, herordenen, verwijderen en terugzetten', async () => {
+    await render()
+    await toets(knop(t('contacten.toevoegen')), 'Enter')
+    await wacht()
+    expect(document.activeElement).toBe(veld(t('contacten.rol')))
+    await typ(veld(t('contacten.rol')), 'Mama')
+    await typ(veld(t('contacten.persoonsnaam')), NAAM)
+    await typ(veld(t('contacten.telefoon')), NUMMER)
+    await typ(veld(t('contacten.wanneer')), 'Bij rood')
+    await tik(sectie().querySelectorAll<HTMLInputElement>('input[type=checkbox]')[2]!)
+    expect(laatste.contacten[0]).toMatchObject({ rol: 'Mama', naam: NAAM, telefoon: NUMMER, wanneer: 'Bij rood', faseIds: [uuid(12)] })
+
+    await toets(knop(t('contacten.toevoegen')), ' ')
+    await typ(veld(t('contacten.rol'), 1), 'Nachtdienst')
+    expect(laatste.contacten.map((c) => c.rol)).toEqual(['Mama', 'Nachtdienst'])
+    await toets(knop(`${t('editor.omhoog')}: ${t('contacten.naam', { n: 2 })}`), 'Enter')
+    expect(laatste.contacten.map((c) => c.rol)).toEqual(['Nachtdienst', 'Mama'])
+    await wacht()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omhoog')}: ${t('contacten.naam', { n: 1 })}`)
+
+    await toets(knop(`${t('contacten.verwijderen')}: ${t('contacten.naam', { n: 1 })}`), 'Enter')
+    expect(laatste.contacten.map((c) => c.rol)).toEqual(['Mama'])
+    await wacht()
+    expect(document.activeElement).toBe(knop(t('contacten.terugzetten')))
+    await toets(knop(t('contacten.terugzetten')), 'Enter')
+    expect(laatste.contacten.map((c) => c.rol)).toEqual(['Nachtdienst', 'Mama'])
+    expect(isValidPayloadV1(laatste)).toBe(true)
+    // Alles is met het toetsenbord te bedienen: geen slepen.
+    expect(host.querySelector('[draggable]')).toBeNull()
+  })
+
+  it('een ongeldig nummer komt niet in het plan en de fout noemt het nummer niet', async () => {
+    await render()
+    await toets(knop(t('contacten.toevoegen')), 'Enter')
+    await typ(veld(t('contacten.telefoon')), '0470 12 34 56')
+    const slecht = '0470abc789'
+    await typ(veld(t('contacten.telefoon')), slecht)
+    const input = veld(t('contacten.telefoon'))
+    expect(laatste.contacten[0]!.telefoon).toBe('0470 12 34 56')
+    expect(input.getAttribute('aria-invalid')).toBe('true')
+    const fout = document.getElementById(input.getAttribute('aria-describedby')!.split(' ').find((i) => i.endsWith('-error'))!)!
+    expect(fout.textContent).toBe(t('contacten.telefoonFout'))
+    expect(fout.textContent).not.toContain('0470')
+    expect(fout.textContent).not.toContain(slecht)
+  })
+
+  it('geen naam of nummer in meldingen of aria-labels, en geen netwerkverzoek', async () => {
+    const fetchMock = vi.fn()
+    const xhr = vi.fn()
+    const beacon = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('XMLHttpRequest', xhr)
+    Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true })
+    await render()
+    await toets(knop(t('contacten.toevoegen')), 'Enter')
+    await typ(veld(t('contacten.persoonsnaam')), NAAM)
+    await typ(veld(t('contacten.telefoon')), NUMMER)
+    await toets(knop(`${t('contacten.verwijderen')}: ${t('contacten.naam', { n: 1 })}`), 'Enter')
+    await toets(knop(t('contacten.terugzetten')), 'Enter')
+    const labels = [...host.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join(' ')
+    for (const tekst of [meldingen(), labels]) {
+      expect(tekst).not.toContain(NAAM)
+      expect(tekst).not.toContain('470')
+    }
+    for (const input of host.querySelectorAll<HTMLInputElement>('input:not([type=checkbox])')) expect(input.autocomplete).toBe('off')
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(xhr).not.toHaveBeenCalled()
+    expect(beacon).not.toHaveBeenCalled()
+  })
+
+  it('de editor stopt bij 20 contactpersonen', async () => {
+    await render()
+    for (let i = 0; i < 21; i++) await toets(knop(t('contacten.toevoegen')), 'Enter')
+    expect(laatste.contacten).toHaveLength(20)
+    expect(knop(t('contacten.toevoegen')).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('tikdoelen zijn minstens 44 px en de velden passen vanaf 360 px', () => {
+    expect(css).toMatch(/\.editor-velden \.field-input, \.editor-kaart input \{ min-height: 44px/)
+    expect(css).toMatch(/\.btn-klein \{ min-height: 44px; min-width: 44px/)
+    expect(css).toMatch(/\.contact-fasen \.check \{ min-height: 44px/)
+    expect(css).toMatch(/minmax\(min\(100%, 220px\), 1fr\)/)
+  })
+})
