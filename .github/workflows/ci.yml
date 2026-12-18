@@ -1,6 +1,6 @@
 name: CI
 
-# Controle bij elke PR en elke push naar main (#6).
+# Controle bij elke PR die klaar is voor review (#6, B-69).
 # - controle: lint, tests, privacy-guard op de bron en op de build (ADR-0001, architectuur §8.6),
 #   en de site-guard op de publieke website (ADR-0014, #110).
 # - audit: bekende kwetsbaarheden in dependencies (architectuur §8.4). Praat alleen met het
@@ -19,10 +19,20 @@ name: CI
 # waarom de deploys erop steunen: docs/werkwijze.md, "Branch protection op main". Hernoem je een
 # job, pas dan ook de verplichte checks aan.
 
+# Kosten (B-69, 2026-12-18): Actions kost per minuut zolang de repo privé is. Daarom:
+# - geen CI op een draft-PR: tijdens het werken controleert de bouwer lokaal; CI draait één keer
+#   als de PR "ready for review" wordt, en daarna bij elke nieuwe push op een niet-draft PR;
+# - geen tweede CI-run op main na de merge: dezelfde code was in de PR al groen, en deploy.yml
+#   draait vóór elke upload zelf de blokkerende controles;
+# - geen CI voor een PR die alleen documentatie raakt (docs/, .ideeen/, Markdown).
 on:
   pull_request:
-  push:
-    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore:
+      - "docs/**"
+      - ".ideeen/**"
+      - "**/*.md"
+  workflow_dispatch:
 
 # Minimale rechten: CI leest alleen code. Een gecompromitteerde dependency in een PR krijgt
 # zo geen schrijfrechten op de repo.
@@ -40,6 +50,7 @@ env:
 
 jobs:
   controle:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -106,6 +117,7 @@ jobs:
         run: node services/license-api/scripts/controleer-bundel.mjs services/license-api/dist/license-api.mjs
 
   audit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -140,6 +152,7 @@ jobs:
         run: npm audit --audit-level=critical
 
   reproduceerbaar:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -179,6 +192,7 @@ jobs:
           echo "Reproduceerbaar: $(wc -l < "$RUNNER_TEMP/build-1.sha256") bestanden identiek."
 
   e2e:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

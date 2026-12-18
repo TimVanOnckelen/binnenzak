@@ -61,6 +61,16 @@ Een agent beslist nooit over deze vier zaken:
 3. **`tier:kritiek`.** De PR vraagt expliciet een menselijke review van de privacy- en securitykeuzes.
 4. **`tier:mens`-issues** worden niet door agents opgepakt.
 
+## CI en kosten (B-69)
+
+Zolang de repo privé is, kost GitHub Actions per minuut. Daarom:
+
+- **Draft-PR's krijgen geen CI.** Controleer tijdens het werken lokaal met `scripts/lokale-ci.sh <branch>`. Dat draait dezelfde stappen als `ci.yml` (lint, tests, privacy-guard, build, headers, audit, reproduceerbare build en e2e) in een schone worktree.
+- **Zet een PR pas op "ready for review" als de lokale run groen is.** Dan draait CI één keer. Push daarna alleen nog wat nodig is.
+- **Na de merge draait er geen CI op `main`.** `deploy.yml` doet vóór de upload zijn eigen controles, en deployt alleen als de app of haar afhankelijkheden veranderen.
+- **Een PR die alleen documentatie raakt** (`docs/`, `.ideeen/`, Markdown), start geen CI.
+- **Is het Actions-budget op,** dan mag een PR gemerged worden na een volledig groene lokale run. Vermeld dat in de PR.
+
 ## Branch protection op main
 
 Een mens stelt dit in (repo → Settings → Rules → Rulesets, of Branches → Branch protection rule), nooit een agent: een agent wijzigt geen repo-instellingen. Op `main`:

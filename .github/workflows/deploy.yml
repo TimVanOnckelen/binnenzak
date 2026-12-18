@@ -18,6 +18,19 @@ on:
   push:
     branches:
       - main
+    # Alleen als iets van de app verandert (B-69): een wijziging aan docs of aan de site
+    # uploadt de app niet opnieuw. Bij twijfel staat een map erbij: een overbodige deploy
+    # kost minuten, een gemiste deploy laat productie achter.
+    paths:
+      - "apps/gezinsplan/**"
+      - "packages/**"
+      - "hosting/**"
+      - "scripts/**"
+      - "tsconfig*.json"
+      - "package.json"
+      - "package-lock.json"
+      - ".nvmrc"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch:
 
 # Alleen lezen: de upload gebruikt het wachtwoord van de Storage Zone, niet GITHUB_TOKEN.
