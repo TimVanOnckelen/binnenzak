@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { LICENSE_ISSUER, base64urlDecode, licenseState, parseJwks, verifyLicenseToken } from '@binnenzak/license'
+import { LICENSE_ISSUER, base64urlDecode, base64urlEncode, licenseState, parseJwks, verifyLicenseToken } from '@binnenzak/license'
 import { DAY, bounds, subscriptionStatus, tokenTerms } from './token'
 import { createSigner } from './sign'
+import { BUNDEL_APPS } from './bundel'
 import { DAY_MS, OID_1, T0, TID_A, createSigningKey, createTestEnv, responseValidator } from './testkit'
 
 // Spec licentie-API §10.4 (L1–L9), spec licentietoken §2 en §4.4, B-15.
@@ -212,3 +213,63 @@ describe('createSigner', () => {
     }
   })
 })
+
+/*
+ * #187, B-60: één bundel. `apps` komt uit `subscriptions.apps` (geen nieuwe kolom, B-41), en de
+ * staffel telt per (tenant, gebruiker), ongeacht de app (B-11, B-28, B-29).
+ */
+describe('de bundel en de staffel over de apps heen (#187)', () => {
+  const SERVICE_KEY = base64urlEncode(new Uint8Array(32).fill(9))
+
+  it('BUNDEL_APPS bevat beide apps, in het formaat van de claim', () => {
+    expect(BUNDEL_APPS).toEqual(['gezinsplan', 'signaleringsplan'])
+    for (const app of BUNDEL_APPS) expect(app).toMatch(/^[a-z0-9-]{1,32}$/)
+    expect(Object.isFrozen(BUNDEL_APPS)).toBe(true)
+  })
+
+  it('round trip: een abonnement met de bundel geeft een token met beide apps; active in elke app', async () => {
+    const env = await createTestEnv({ apps: [...BUNDEL_APPS] })
+    const { res, body } = await issue(env)
+    expect(res.status).toBe(200)
+    const claims = await verifyLicenseToken(body.token, { jwks: parseJwks(JSON.parse(env.signing.jwksText)), now: () => env.clock.now, expected: { sub: OID_1, tid: TID_A } })
+    expect(claims.apps).toEqual(['gezinsplan', 'signaleringsplan'])
+    for (const app of BUNDEL_APPS) expect(licenseState(claims, { app, now: () => env.clock.now }).state).toBe('active')
+  })
+
+  it('round trip: een abonnement met alleen gezinsplan geeft in het Signaleringsplan readonly (app-niet-in-licentie)', async () => {
+    const env = await createTestEnv({ apps: ['gezinsplan'] })
+    const { body } = await issue(env)
+    const claims = await verifyLicenseToken(body.token, { jwks: parseJwks(JSON.parse(env.signing.jwksText)), now: () => env.clock.now })
+    expect(licenseState(claims, { app: 'signaleringsplan', now: () => env.clock.now })).toMatchObject({ state: 'readonly', reason: 'app-niet-in-licentie' })
+    expect(licenseState(claims, { app: 'gezinsplan', now: () => env.clock.now }).state).toBe('active')
+  })
+
+  it('staffel: dezelfde gebruiker via Gezinsplan en via het Signaleringsplan bezet één seat', async () => {
+    const env = await createTestEnv({ apps: [...BUNDEL_APPS], env: { MELDINGEN_DIENSTSLEUTEL: SERVICE_KEY } })
+    // Het verzoek van beide apps is hetzelfde (createAppLicenseSession in @binnenzak/ui): POST, geen
+    // body, geen query, alleen Authorization. Hetzelfde Entra-token (zelfde oid en azp), want beide
+    // apps staan op dezelfde origin met dezelfde app-registratie.
+    const gezinsplan = await env.request('POST', '/v1/token', { token: await env.token() })
+    env.clock.now += 60 * 60 * 1000
+    const signaleringsplan = await env.request('POST', '/v1/token', { token: await env.token(), ip: '198.51.100.11' })
+    expect([gezinsplan.status, signaleringsplan.status]).toEqual([200, 200])
+    expect(env.driver.raw.prepare('SELECT count(*) AS n FROM seats WHERE tenant_id = ?').get(env.tenantA)).toEqual({ n: 1 })
+    expect(env.driver.raw.prepare("SELECT count(*) AS n FROM audit_log WHERE tenant_id = ? AND action = 'seat-bezet'").get(env.tenantA)).toEqual({ n: 1 })
+    const res = await env.request('GET', '/v1/intern/staffels', { token: SERVICE_KEY, ip: '198.51.100.12' })
+    expect(res.status).toBe(200)
+    const tenants = (JSON.parse(await res.text()) as { tenants: { tenantRef: string; active: number }[] }).tenants
+    expect(tenants.find((t) => t.tenantRef === env.tenantA)?.active).toBe(1)
+  })
+
+  it.each([
+    ['een body met de app', { body: '{"app":"signaleringsplan"}' }, '/v1/token'],
+    ['een queryparameter met de app', {}, '/v1/token?app=signaleringsplan'],
+  ])('%s wordt geweigerd (400): de API kan niet per app tellen', async (_naam, extra, pad) => {
+    const env = await createTestEnv({ apps: [...BUNDEL_APPS] })
+    const res = await env.request('POST', pad, { token: await env.token(), ...extra })
+    expect(res.status).toBe(400)
+    expect(JSON.parse(await res.text())).toEqual({ code: 'ongeldig-verzoek' })
+    expect(env.driver.raw.prepare('SELECT count(*) AS n FROM seats').get()).toEqual({ n: 0 })
+  })
+})
+

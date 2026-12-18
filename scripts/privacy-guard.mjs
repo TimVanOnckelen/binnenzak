@@ -449,7 +449,9 @@ export function distPaden(root = REPO_ROOT) {
  */
 /*
  * Signaleringsplan (#177) valt er ook onder: de app stelt haar opslag samen uit core en connectors
- * en heeft zelf geen enkele reden voor een verzoek. Zo kan een verzoek met inhoud er niet stil
+ * en doet zelf geen verzoek. Het enige verzoek van de app is het token-verzoek naar de licentie-API
+ * (POST zonder body, alleen het SSO-token), en dat staat in @binnenzak/license (fetchLicenseToken,
+ * via @binnenzak/ui; ADR-0005, #187), niet in de app. Zo kan een verzoek met inhoud er niet stil
  * bijkomen. Komen de connectors naar Microsoft (#22, #23), dan zitten die in packages/connectors,
  * niet in de app. Gezinsplan valt er (nog) niet onder: die app heeft eigen code die eerst nagekeken
  * moet worden.

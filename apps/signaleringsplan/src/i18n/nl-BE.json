@@ -529,5 +529,10 @@
   "info.allesWissen": "Alles wissen op dit toestel",
   "info.allesWissenBevestig": "Alles van alle binnenzak-apps op dit toestel wissen, ook van andere apps dan Signaleringsplan? Bewaar je plannen eerst als bestand als je ze nog nodig hebt. Dit kan niet ongedaan gemaakt worden.",
   "info.allesWissenMetPasskey": "Alles van alle binnenzak-apps op dit toestel wissen, ook van andere apps dan Signaleringsplan? Bewaar je plannen eerst als bestand als je ze nog nodig hebt. Dit kan niet ongedaan gemaakt worden. Ook ontgrendelen met een passkey gaat uit: een nieuw plan opent daarna zonder Windows Hello, Touch ID of Face ID, tot je de passkey opnieuw aanzet.",
-  "info.allesWissenMislukt": "Niet alles kon gewist worden. Sluit de andere tabbladen van binnenzak en probeer het opnieuw."
+  "info.allesWissenMislukt": "Niet alles kon gewist worden. Sluit de andere tabbladen van binnenzak en probeer het opnieuw.",
+  "licentie.paneelTitel": "Alleen lezen",
+  "licentie.gratie": "Je licentie kon niet vernieuwd worden. Je kan gewoon verder werken tot {datum}. Maak verbinding met het internet, of vraag je beheerder om hulp.",
+  "licentie.alleenLezen": "Alleen lezen: er is geen geldige licentie. Je kan plannen openen, afdrukken en exporteren. Vraag je beheerder om hulp.",
+  "licentie.nietInLicentie": "Alleen lezen: het Signaleringsplan zit niet in de licentie van je organisatie. Je kan plannen openen, afdrukken en exporteren.",
+  "licentie.herladen": "Er is een nieuwe versie. Herlaad de app om bij te werken."
 }

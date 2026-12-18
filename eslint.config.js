@@ -162,9 +162,11 @@ export default defineConfig([
   },
   {
     // Signaleringsplan (#177) heeft geen eigen netwerkcode, zoals NETWERK_PAKKETTEN in de
-    // privacy-guard: de app stelt haar opslag samen uit core en connectors (ADR-0002) en heeft zelf
-    // geen reden voor een verzoek. De connectors naar Microsoft (#22, #23) komen in
-    // packages/connectors, niet in de app. Tests vallen erbuiten, zoals bij de packages.
+    // privacy-guard: de app stelt haar opslag samen uit core en connectors (ADR-0002) en doet zelf
+    // geen verzoek. Het enige verzoek van de app is het token-verzoek naar de licentie-API, en dat
+    // zit in @binnenzak/license (fetchLicenseToken, via @binnenzak/ui; ADR-0005, #187), niet in de
+    // app. De connectors naar Microsoft (#22, #23) komen in packages/connectors, niet in de app.
+    // Tests vallen erbuiten, zoals bij de packages.
     files: ['apps/signaleringsplan/src/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}'],
     rules: strengGeenNetwerkcode('Signaleringsplan (#177, ADR-0001)'),

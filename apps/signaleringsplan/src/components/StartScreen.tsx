@@ -26,6 +26,8 @@ export interface StartScreenProps {
   onContinue: () => void
   onClearList: () => void
   onPrivacy: () => void
+  /** Nieuw plan en voorbeeld kunnen (standaard ja). Nee in licentie-readonly (#187, B-15); openen blijft. */
+  canCreate?: boolean
   /** Extra acties onder de keuzes (passkey, diagnose, het plan van dit tabblad). */
   children?: ReactNode
 }
