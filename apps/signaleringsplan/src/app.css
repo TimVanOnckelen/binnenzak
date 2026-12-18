@@ -212,3 +212,16 @@ body:has(.app-presenteert) .notices { position: fixed; z-index: 60; top: 0; left
 .pres-tegel { display: flex; align-items: center; gap: 0.4em; padding: 0.6em 0.8em; border: var(--fase-randstijl, 2px solid) var(--fase-kleur); background: var(--fase-vlak); color: var(--sheet-ink, var(--ink)); font-weight: 700; overflow-wrap: anywhere; }
 .pres-tegel::before { content: ''; flex: none; align-self: stretch; width: 0.5em; background-color: var(--fase-kleur); background-image: var(--fase-patroon, none); }
 .pres-tegel .toon-icoon { width: 1em; height: 1em; }
+
+/* Import uit Word (#193): het voorstel naast de originele tekst. */
+dialog.import-dialog { width: min(1100px, calc(100vw - 32px)); max-width: none; }
+.import-kolommen { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22em), 1fr)); gap: 16px; margin-top: 16px; }
+.import-kolom { border: 1px solid var(--line-2); border-radius: 6px; padding: 12px 16px; max-height: 50vh; overflow: auto; }
+.import-kolom:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.import-kolom h3, .import-kolom h4 { margin: 0 0 6px; }
+.import-kolom p, .import-kolom ul { margin: 0 0 8px; overflow-wrap: anywhere; }
+.import-kolom ul { padding-left: 1.2em; }
+.import-fase { border-left: 6px solid var(--line-2); padding-left: 10px; margin-bottom: 14px; }
+.import-keuze { display: flex; gap: 8px; align-items: flex-start; margin-top: 16px; }
+.import-keuze input { inline-size: 24px; block-size: 24px; flex: none; }
+.import-melding { margin: 12px 0 0; padding: 10px 14px; border: 2px solid var(--line-2); border-radius: 6px; background: var(--sunken); }

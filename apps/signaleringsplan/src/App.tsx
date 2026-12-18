@@ -47,6 +47,10 @@ import { PlanEditor } from './edit/PlanEditor'
 import { AfdrukPaneel } from './afdruk/AfdrukPaneel'
 import { Presentatie } from './presentatie/Presentatie'
 import { PdfPaneel } from './pdf/PdfPaneel'
+import type { SignaleringsplanPayload } from './format/types'
+import { ImportPaneel } from './import/ImportPaneel'
+import { ImportFout, leesDocx, type ImportCode } from './import/docx'
+import { maakVoorstel, type Voorstel } from './import/voorstel'
 import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
 import { commentsOf, historyOf, nodePlaces } from './collab'
 import { StartScreen } from './components/StartScreen'
@@ -66,7 +70,7 @@ export interface AppServices {
 }
 
 /** Vaste context voor de log: nooit data (ADR-0001). De code is altijd `safeErrorCode`. */
-const LOG_CONTEXT: Record<PlanLogOp | FileOp | 'ontgrendelen' | 'passkey' | 'diagnose', string> = {
+const LOG_CONTEXT: Record<PlanLogOp | FileOp | 'ontgrendelen' | 'passkey' | 'diagnose' | 'importeren', string> = {
   starten: 'Starten mislukt',
   'lokaal-bewaren': 'Lokaal bewaren mislukt',
   'herkomst-lezen': 'Herkomst lezen mislukt',
@@ -75,8 +79,19 @@ const LOG_CONTEXT: Record<PlanLogOp | FileOp | 'ontgrendelen' | 'passkey' | 'dia
   ontgrendelen: 'Ontgrendelen mislukt',
   passkey: 'Passkey mislukt',
   diagnose: 'Diagnose kopiëren mislukt',
+  importeren: 'Importeren uit Word mislukt',
 }
 const logCode = (op: keyof typeof LOG_CONTEXT, code: string) => void logErrorCode(LOG_CONTEXT[op], code)
+
+/** Elke importfout heeft een vaste tekst; nooit iets uit het bestand (ADR-0001, B-16). */
+const importFoutTekst = (code: ImportCode | 'onbekend'): string =>
+  ({
+    teGroot: t('import.fout.teGroot'),
+    versleuteld: t('import.fout.versleuteld'),
+    beschadigd: t('import.fout.beschadigd'),
+    leeg: t('import.fout.leeg'),
+    onbekend: t('import.fout.onbekend'),
+  })[code]
 
 const newPlanTexts = () => ({
   fasen: [
@@ -189,6 +204,10 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   // Presentatiemodus (#183): alleen in het geheugen, nooit bewaard.
   const [presenting, setPresenting] = useState(false)
   const [pdfOpen, setPdfOpen] = useState(false)
+  // Import uit Word (#193): het voorstel leeft alleen in het geheugen, tot bevestigen of annuleren.
+  const [importVoorstel, setImportVoorstel] = useState<Voorstel | null>(null)
+  const importInvoer = useRef<HTMLInputElement>(null)
+  const importKnop = useRef<HTMLButtonElement>(null)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
   const [bewaardTeller, setBewaardTeller] = useState(0)
   const [fileSavedDoc, setFileSavedDoc] = useState<PlanSnapshot['doc']>(null)
@@ -327,6 +346,40 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
       if (o.kind === 'wachtwoordzin') setDialog({ kind: 'zin', request: { mode: 'open' } })
       else opened(o)
     }, (error: unknown) => showError(error, 'openen'))
+  }
+
+  const importKiezen = () => importInvoer.current?.click()
+
+  const importGekozen = (file: File | undefined) => {
+    if (!file) return
+    notify({ id: 'import', tone: 'info', text: t('import.bezig') })
+    leesDocx(file).then(
+      (blokken) => {
+        dismiss('import')
+        setImportVoorstel(maakVoorstel(blokken))
+      },
+      (error: unknown) => {
+        // Alleen een vaste code naar de log, alleen een vaste tekst op het scherm.
+        const code = error instanceof ImportFout ? error.code : 'onbekend'
+        logCode('importeren', code)
+        notify({ id: 'import', tone: 'error', text: importFoutTekst(code), focus: true })
+      },
+    )
+  }
+
+  const importAnnuleren = () => {
+    setImportVoorstel(null)
+    // De dialoog verdwijnt eerst; daarna terug naar de knop waarmee de import begon (WCAG 2.4.3).
+    setTimeout(() => importKnop.current?.focus(), 0)
+  }
+
+  const importOvernemen = (plan: SignaleringsplanPayload) => {
+    if (!mayReplace()) return
+    session.openImport(plan)
+    setImportVoorstel(null)
+    setFocusHeading('plan')
+    warnNotStoredLocally()
+    notify({ id: 'import', tone: 'info', text: t('import.klaar') })
   }
 
   const saved = (native: boolean, encrypted: boolean, snapshotAt: number) => {
@@ -564,8 +617,26 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     </div>
   )
 
+  const importKnopEl = (
+    <button ref={importKnop} type="button" className="btn" onClick={importKiezen}>{t('import.knop')}</button>
+  )
   const dialogs = (
     <>
+      {/* Het bestand wordt gelezen in de browser: nergens een upload, geen bestandsnaam op het scherm. */}
+      <input
+        ref={importInvoer}
+        type="file"
+        hidden
+        tabIndex={-1}
+        accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        onChange={(e) => {
+          const file = e.currentTarget.files?.[0]
+          // Leeg maken, zodat hetzelfde bestand opnieuw gekozen kan worden.
+          e.currentTarget.value = ''
+          importGekozen(file)
+        }}
+      />
+      {importVoorstel && <ImportPaneel voorstel={importVoorstel} onOvernemen={importOvernemen} onAnnuleren={importAnnuleren} />}
       {dialog?.kind === 'zin' && (
         <PassphraseDialogView
           texts={{
@@ -688,6 +759,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
                 {t('app.bewaardPlanOpenen')}
               </button>
             )}
+            {importKnopEl}
             {passkeyButton}
             {diagnoseButton}
           </div>
@@ -713,6 +785,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
           <div className="plan-acties" role="group" aria-label={t('app.acties')}>
             <button type="button" className="btn" onClick={newPlan}>{t('app.nieuwPlan')}</button>
             <button type="button" className="btn" onClick={open}>{t('app.openen')}</button>
+            {importKnopEl}
             {editable && (
               <>
                 {/* aria-disabled en niet disabled: na de laatste stap heeft de knop nog de focus, en een
