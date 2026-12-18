@@ -191,3 +191,20 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
   .afdruk-wortel { position: static; visibility: visible; }
   .afdruk-wortel, .afdruk-wortel * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* Presentatie (#183, spec §6.5): groot en rustig. De lettergrootte komt van het kader (.presentatie, minstens 22px);
+   hier nooit kleiner dan 1em. De fasekleur zit in rand en pictogram, de naam staat als tekst (WCAG 1.4.1). */
+.app-presenteert { visibility: hidden; }
+.pres-fase { border-left: 0.35em var(--fase-randstijl, solid) var(--fase-kleur); padding-left: 0.8em; }
+.pres-fasekop { display: flex; align-items: center; gap: 0.4em; overflow-wrap: anywhere; }
+.pres-fasekop .toon-icoon { width: 1em; height: 1em; }
+.pres-omschrijving { margin: 0 0 0.8em; color: var(--ink-2); }
+.pres-lijst { margin: 0 0 1em; }
+.pres-lijstkop { font-size: 1em; font-weight: 700; margin: 0 0 0.3em; }
+.pres-items { margin: 0; padding: 0 0 0 1.2em; }
+.pres-item, .pres-contact { margin: 0 0 0.6em; line-height: 1.5; overflow-wrap: anywhere; }
+.pres-item p { margin: 0 0 0.25em; }
+.pres-item ul { margin: 0.25em 0 0; padding-left: 1em; list-style-type: '– '; }
+.pres-overzicht { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: 0.6em; }
+.pres-tegel { display: flex; align-items: center; gap: 0.4em; padding: 0.6em 0.8em; border: var(--fase-randstijl, 2px solid) var(--fase-kleur); background: var(--fase-vlak); color: var(--sheet-ink, var(--ink)); font-weight: 700; overflow-wrap: anywhere; }
+.pres-tegel .toon-icoon { width: 1em; height: 1em; }

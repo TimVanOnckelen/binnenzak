@@ -45,6 +45,7 @@ import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNoti
 import { useDeviceSession } from './deviceMode'
 import { PlanEditor } from './edit/PlanEditor'
 import { AfdrukPaneel } from './afdruk/AfdrukPaneel'
+import { Presentatie } from './presentatie/Presentatie'
 import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
 import { commentsOf, historyOf, nodePlaces } from './collab'
 import { StartScreen } from './components/StartScreen'
@@ -184,6 +185,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [afdrukOpen, setAfdrukOpen] = useState(false)
+  // Presentatiemodus (#183): alleen in het geheugen, nooit bewaard.
+  const [presenting, setPresenting] = useState(false)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
   const [bewaardTeller, setBewaardTeller] = useState(0)
   const [fileSavedDoc, setFileSavedDoc] = useState<PlanSnapshot['doc']>(null)
@@ -697,7 +700,9 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const editable = !doc.readOnly
   const comments = visibleComments(commentsOf(doc.meta))
   return (
-    <div className="app">
+    <>
+    {/* Tijdens de presentatie is de app eronder inert en onzichtbaar: geen Tab of virtuele cursor erin. */}
+    <div className={presenting ? 'app app-presenteert' : 'app'} inert={presenting}>
       {header}
       <NoticeSlot />
       <div className={panelOpen ? 'plan-werkvlak met-paneel' : 'plan-werkvlak'}>
@@ -731,6 +736,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             >
               {t('app.opmerkingen')}
             </button>
+            <button type="button" className="btn" onClick={() => setPresenting(true)}>{t('presentatie.start')}</button>
             <button type="button" className="btn" aria-expanded={afdrukOpen} onClick={() => setAfdrukOpen((o) => !o)}>{t('app.afdrukken')}</button>
             <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>
             {passkeyButton}
@@ -778,6 +784,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
       </div>
       {dialogs}
     </div>
+    {presenting && <Presentatie plan={doc.plan} onClose={() => setPresenting(false)} />}
+    </>
   )
 }
 

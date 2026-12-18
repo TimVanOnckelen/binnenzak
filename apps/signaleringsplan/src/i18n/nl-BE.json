@@ -349,5 +349,22 @@
   "afdruk.opgesteldOp": "Opgesteld op {datum}",
   "afdruk.evaluatieOp": "Volgende evaluatie {datum}",
   "afdruk.opgesteldDoor": "Opgesteld door {naam}",
-  "afdruk.voet": "Afgedrukt op {datum}"
+  "afdruk.voet": "Afgedrukt op {datum}",
+  "presentatie.start": "Presenteren",
+  "presentatie.titel": "Presentatie signaleringsplan",
+  "presentatie.toonGevoelig": "Toon voornaam, namen en telefoonnummers",
+  "presentatie.kleinerLabel": "A− kleiner lettertype",
+  "presentatie.groterLabel": "A+ groter lettertype",
+  "presentatie.stoppen": "Presentatie stoppen",
+  "presentatie.navigatie": "Door het plan bladeren",
+  "presentatie.vorige": "Vorige",
+  "presentatie.volgende": "Volgende",
+  "presentatie.inhoud": "Inhoud van de slide",
+  "presentatie.geenFasen": "Dit plan heeft nog geen fasen.",
+  "presentatie.toetsen": "Blader met de pijltjestoetsen of met de knoppen van je presenter, of veeg. Is een fase lang, dan scrolt de tekst eerst. Druk op Escape om te stoppen.",
+  "presentatie.overzicht": "Overzicht van de fasen",
+  "presentatie.stapOverzicht": "Overzicht van {totaal} fasen",
+  "presentatie.stapFase": "Fase {nu} van {totaal}: {naam}",
+  "presentatie.faseLeeg": "In deze fase staat nog niets.",
+  "presentatie.fasen": "Fasen"
 }
