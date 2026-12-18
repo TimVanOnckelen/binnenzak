@@ -71,7 +71,9 @@ describe('import uit Word', { timeout: 20_000 }, () => {
     // De naam en uitleg voor een schermlezer, en de focus op de titel.
     expect(dialog.getAttribute('aria-labelledby')).toBeTruthy()
     expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe(t('import.titel'))
-    expect(document.activeElement?.textContent).toBe(t('import.titel'))
+    // Wachten: de focus volgt in een effect na de render waarin de dialoog verschijnt; onder last
+    // (de volledige suite in parallel) kwam deze controle soms te vroeg (wankel, ook op main).
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(t('import.titel')))
     // Beide kolommen hebben een naam en zijn met Tab te bereiken, in leesvolgorde, vóór de knoppen.
     const kolommen = [...dialog.querySelectorAll<HTMLElement>('div.import-kolom')]
     expect(kolommen).toHaveLength(2)

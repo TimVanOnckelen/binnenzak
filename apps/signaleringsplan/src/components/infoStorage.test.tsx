@@ -172,14 +172,13 @@ describe('(c) en (d) dynamisch: wat de app echt gebruikt, en "Alles wissen"', ()
     await click(t('app.nieuwPlan'))
     await click(t('sjabloon.leeg.titel'))
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
-    const voornaam = [...host.querySelectorAll('label')].find((l) => l.textContent?.includes(t('editor.voornaam')))?.querySelector('input')
-    if (voornaam) {
-      await act(async () => {
-        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-        set.call(voornaam, 'Fictief')
-        voornaam.dispatchEvent(new Event('input', { bubbles: true }))
-      })
-    }
+    const voornaam = [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(t('editor.voornaam')))?.control as HTMLInputElement | undefined
+    expect(voornaam).toBeTruthy()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(voornaam, 'Fictief')
+      voornaam!.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(host.querySelector('#plan-titel')?.textContent).toBe('Fictief')
     await settle()
     await click(t('app.bewarenAlsBestand'))
     await settle()
@@ -191,7 +190,9 @@ describe('(c) en (d) dynamisch: wat de app echt gebruikt, en "Alles wissen"', ()
     const databases = [...new Set(watched.opened)]
     expect(databases.length).toBeGreaterThan(0)
     expect(databases.filter((d) => !inv.has(d))).toEqual([])
-    expect(geschreven.length).toBeGreaterThan(0)
+    // De back-upherinnering schreef haar tijdstip, en de sleutelring opende de eigen databases.
+    expect(geschreven).toContain('signaleringsplan_backup_since')
+    expect(databases).toEqual(expect.arrayContaining(['binnenzak-signaleringsplan', 'binnenzak-signaleringsplan-sleutels']))
     expect([...new Set(geschreven)].filter((k) => !inv.has(k))).toEqual([])
     expect(Object.keys(localStorage).filter((k) => !inv.has(k))).toEqual([])
     expect(Object.keys(sessionStorage).filter((k) => !inv.has(k))).toEqual([])
