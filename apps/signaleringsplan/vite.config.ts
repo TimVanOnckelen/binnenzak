@@ -1,6 +1,8 @@
 import { defineConfig, configDefaults } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
+import { execSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { laadSecurityHeaders } from '../../scripts/security-headers.mjs'
 import { cspMeta } from '../../scripts/vite-csp-meta.mjs'
@@ -16,6 +18,17 @@ const appDist = resolve(repoRoot, 'dist', 'signaleringsplan')
 const deviceConfig = loadDeviceConfig({ repoRoot, env: process.env })
 if (deviceConfig.path) console.info(`Toestelmodus: ${deviceConfig.policy.mode} (uit ${deviceConfig.path})`)
 
+// Appversie en build-hash voor het diagnoserapport (#178, zoals Gezinsplan #30). Geen inhoud en geen
+// persoonsgegevens: alleen het versienummer en de korte commit-hash. Zonder git wordt het 'onbekend'.
+const appVersion = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string
+const buildHash = (() => {
+  try {
+    return execSync('git rev-parse --short=8 HEAD', { cwd: repoRoot, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+  } catch {
+    return 'onbekend'
+  }
+})()
+
 // https://vite.dev/config/
 export default defineConfig({
   // Dezelfde meta-CSP als Gezinsplan en de shell (scripts/vite-csp-meta.mjs): één bron, zodat de
@@ -27,6 +40,8 @@ export default defineConfig({
   appType: 'mpa',
   define: {
     __BINNENZAK_DEVICE_POLICY__: deviceConfig.define,
+    __BINNENZAK_VERSION__: JSON.stringify(appVersion),
+    __BINNENZAK_BUILD__: JSON.stringify(buildHash),
   },
   build: {
     // dist/signaleringsplan/ (#179): deploy.yml uploadt heel dist/, dus de app gaat mee online zodra

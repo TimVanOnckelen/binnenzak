@@ -8,7 +8,7 @@
  * dit onderdeel zelf af, niet verborgen maar niet in de DOM (ADR-0007, spec startscherm §2). De titel staat alleen als zichtbare tekst in de
  * knop: nooit in `title`, `aria-describedby` of `document.title` (spec §2).
  */
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { Button } from './Button'
 import { JasIllustration } from './JasIllustration'
 import { StorageBadge } from './StorageBadgeView'
@@ -73,6 +73,12 @@ export interface StartScreenViewProps {
   onClearList: () => void
   /** Opent de privacyverklaring vanuit de opslagbadge. */
   onPrivacy?: () => void
+  /**
+   * Extra acties van de app onder de keuzes (#178: passkey, diagnose). Waarom hier en niet naast
+   * het scherm: StartScreenView is de `main` van de pagina, en een tweede `main` of losse knoppen
+   * buiten een landmark zijn niet toegankelijk (WCAG 1.3.1).
+   */
+  children?: ReactNode
 }
 
 export function StartScreenView({
@@ -90,6 +96,7 @@ export function StartScreenView({
   onContinue,
   onClearList,
   onPrivacy = () => {},
+  children,
 }: StartScreenViewProps) {
   // Waarom hier en niet (alleen) in de app: op een gedeeld toestel mag de titel van het plan van
   // een vorige gebruiker (vaak een gezinsnaam) nooit in de DOM komen (ADR-0007, spec startscherm
@@ -201,6 +208,7 @@ export function StartScreenView({
             </Button>
           </section>
         )}
+        {children}
         <div className="start-opslag">
           <StorageBadge
             place={shared ? texts.badgeTabOnly : texts.badgeDevice}

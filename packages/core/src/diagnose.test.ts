@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DIAGNOSE_EXTRA_FIELDS, MAX_REPORT_BYTES, buildDiagnose, type DiagnoseInput } from './diagnose'
+import { DIAGNOSE_APP_NAMES, DIAGNOSE_EXTRA_FIELDS, KNOWN_ERROR_CODES, MAX_REPORT_BYTES, buildDiagnose, safeCode, type DiagnoseInput } from './diagnose'
 
 // #174, B-16, ADR-0001: het rapport heeft een vaste set velden zonder inhoud. Een app kan er alleen
 // velden uit de toegelaten lijst aan toevoegen, met waarden uit een vaste lijst. Fictieve gegevens.
@@ -117,5 +117,19 @@ describe('buildDiagnose in @binnenzak/core', () => {
     expect(rapport).toContain('Toestelmodus: shared')
     expect(rapport).toContain('Passkey-PRF: ja')
     expect(rapport).toContain('  2026-12-17T09:59:00Z QuotaExceededError')
+  })
+
+  it('kent de naam Signaleringsplan in de kop (#178), maar geen vrije naam', () => {
+    const rapport = buildDiagnose({ ...basis, appName: 'Signaleringsplan' })
+    expect(rapport.split('\n')[0]).toBe('Signaleringsplan diagnose (zonder inhoud)')
+    expect(DIAGNOSE_APP_NAMES).toEqual(['Gezinsplan', 'Signaleringsplan', 'binnenzak'])
+  })
+
+  it('kent elke foutcode van spec signaleringsplan.md §8 en §9 (#178)', () => {
+    const codes = ['andere-app', 'ongeldig', 'nieuwere-payload', 'te-groot', 'geen-json', 'geen-envelop', 'nieuwere-envelop', 'versleuteld', 'docx-te-groot', 'docx-ongeldig', 'docx-leeg']
+    for (const code of codes) expect(KNOWN_ERROR_CODES.has(code), code).toBe(true)
+    for (const code of codes) expect(safeCode(code)).toBe(code)
+    // Een code met letters en streepjes die niet in de lijst staat, blijft `onbekend`.
+    expect(safeCode('docx-jarne-peeters')).toBe('onbekend')
   })
 })

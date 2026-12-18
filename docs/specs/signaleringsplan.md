@@ -412,7 +412,7 @@ Toelichting:
 - **Diagnoserapport:** dezelfde allowlist als Gezinsplan, met de app-ID en de foutcodes van §9 en §8. Geen aantallen, geen tonen, geen fasenamen.
 - **Geschiedenisregels** gebruiken vaste zinnen uit i18n, zonder inhoud: "Plan bewerkt", "Fase toegevoegd", "Fase verwijderd", "Contactpersoon gewijzigd", "Samengevoegd". Nooit de naam van een fase, een item of een contactpersoon. "Plan bewerkt" is de regel die telt voor de auteurs in de PDF (B-57). Een wijziging van alleen de opmaak van een item is een bewerking ("Plan bewerkt").
 - **Wisselen van weergave** (`view`) is **geen** bewerking van de inhoud, zoals in Gezinsplan (`weergaven.md` §10, PR #164): geen geschiedenisregel, geen verlenging van een bestaande regel "Plan bewerkt", en wie alleen de weergave wisselde, telt niet als auteur in de dossier-PDF (B-57). Wel: één eigen undo-stap, `updatedAt`, de autosave en de eTag. Technisch hetzelfde pad als Gezinsplan (`change` met `{ authored: false }`), via de gedeelde code van #172 waar die er is.
-- **Opmerkingen** verwijzen met `nodeId` naar `kop.id`, een fase-, item- of contact-ID.
+- **Opmerkingen** verwijzen met `nodeId` naar `kop.id`, een fase-, item- of contact-ID. Een opmerking verwijderen is definitief: het is geen stap die je ongedaan kunt maken, en de app vervangt de opmerking ook in de stapels van ongedaan maken en opnieuw doen door de grafsteen zonder tekst of naam, zodat Ctrl+Z ze nooit terugbrengt (ADR-0001).
 
 ### 5.2 Gegevens van derden: contactpersonen
 

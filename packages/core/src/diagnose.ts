@@ -35,6 +35,12 @@ const FORMAT_CODES: Record<FormatErrorCode, true> = {
   'nieuwere-payload': true,
 }
 const OTHER_CODES = [
+  // Word-import en -export van Signaleringsplan (spec signaleringsplan.md §8 en §9, #192, #193).
+  // Waarom nu al: het rapport moet elke code van §9 kennen zodra de app ze logt; een code die
+  // ontbreekt, wordt stil `onbekend` en helpt support dan niet. Het zijn vaste termen, geen inhoud.
+  'docx-te-groot',
+  'docx-ongeldig',
+  'docx-leeg',
   // Eigen codes van de app.
   'klembord-mislukt',
   'onbekend',
@@ -183,7 +189,7 @@ const yn = (v: boolean | null) => (v === null ? 'onbekend' : v ? 'ja' : 'nee')
  * De namen van de binnenzak-apps die in de kop mogen staan. Een vaste lijst, geen tekenfilter:
  * een filter op letters en spaties laat ook een volledige naam ("Jarne Peeters") door.
  */
-export const DIAGNOSE_APP_NAMES = ['Gezinsplan', 'binnenzak'] as const
+export const DIAGNOSE_APP_NAMES = ['Gezinsplan', 'Signaleringsplan', 'binnenzak'] as const
 export type DiagnoseAppName = (typeof DIAGNOSE_APP_NAMES)[number]
 const APP_NAMES: ReadonlySet<string> = new Set(DIAGNOSE_APP_NAMES)
 const CONNECTORS: ReadonlySet<string> = new Set(['indexeddb', 'indexeddb+bestand', 'geheugen'])

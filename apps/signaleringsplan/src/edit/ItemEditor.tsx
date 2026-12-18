@@ -10,7 +10,7 @@
  * - Alles is met het toetsenbord te bedienen: Ctrl/Cmd+B en I, de knoppen, Escape sluit.
  * De teller is voor het oog; schermlezers krijgen alleen een melding bij het overschrijden van 250 en 300.
  */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
 import type { EditorView } from '@tiptap/pm/view'
 import { Button } from '@binnenzak/ui'
@@ -65,6 +65,18 @@ export function ItemEditor({ value, onChange, onDone, onRefused, label }: Props)
     },
     onUpdate: ({ editor: e }) => h.onChange(itemHtml(e)),
   })
+
+  // Ongedaan maken of opnieuw doen in de app (#178) verandert `value` terwijl deze editor open
+  // staat. Zonder dit toont de editor nog de oude tekst, en de volgende toets zou het ongedaan
+  // maken stil terugdraaien. Na gewoon typen is `value` al gelijk aan de editor: dan gebeurt er
+  // niets. De eerste waarde is de beginwaarde van de editor zelf (en zijn cursor aan het einde).
+  const vorige = useRef(value)
+  useEffect(() => {
+    if (vorige.current === value) return
+    vorige.current = value
+    if (!editor || editor.isDestroyed || itemHtml(editor) === value) return
+    editor.commands.setContent(sanitizeHtml(value, 'beperkt'), { emitUpdate: false })
+  }, [editor, value])
 
   const [, force] = useState(0)
   useEffect(() => {
