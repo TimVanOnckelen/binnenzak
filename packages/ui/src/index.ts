@@ -52,3 +52,12 @@ export {
   type StorageRow,
   type StorageTableTexts,
 } from './InfoDialogFrame'
+// Opmerkingen en geschiedenis, verhuisd uit Gezinsplan (#178, B-61); alle teksten komen van de app.
+export {
+  COMMENT_MAX,
+  CommentsPanelView,
+  type CommentsPanelTexts,
+  type CommentsPanelViewProps,
+  type PanelComment,
+  type PanelHistoryEntry,
+} from './CommentsPanelView'
