@@ -6,6 +6,7 @@
 //
 //   node scripts/security-headers.mjs --controleer https://app.binnenzak.be [--pad /assets/x.js]...
 //   node scripts/security-headers.mjs --build dist/index.html
+//   node scripts/security-headers.mjs --controleer https://app.binnenzak.be --niet-gevonden /signaleringsplan/bestaat-niet
 //   node scripts/security-headers.mjs --config hosting/site-security-headers.json --streng --controleer https://binnenzak.be
 //
 // --streng (#110, review): faalt ook op headers die live extra meekomen en die ADR-0014 punt 1
@@ -30,6 +31,18 @@
 // nodig, dus zonder CSP-header kan onze eigen 404.html nog altijd niets van elders laden.
 // --fout-headers zet de eis aan zodra vaststaat dat de Edge Rules daar gelden (bunny.md §10.5).
 // Alleen samen met --streng: zonder denylist zou een foutpad minder controleren dan het lijkt.
+//
+// --niet-gevonden (#179): een pad onder een app dat niet bestaat, bv. /signaleringsplan/bestaat-niet.
+// Eist status 404 en geen header uit de denylist van --streng (verbodenLiveHeaders).
+// Waarom een aparte optie naast --fout-pad: de apps hebben bewust geen SPA-fallback (B-50, shell.md
+// §1.1). Valt Bunny of een Edge Rule terug op index.html, dan krijgt elk getypt of oud pad de app
+// met een 200, en dat verbergt een fout in de hosting. --fout-pad eist een eigen 404.html met hash,
+// die heeft alleen de site; de apps hebben er geen. Waarom de denylist hier altijd geldt, ook zonder
+// --streng: een NEL- of Report-To-header op een 404 laat de browser rapporten buiten de origin
+// sturen (ADR-0001), en de app-controle had tot nu toe geen 404 om dat op te zien.
+// Waarom niet de verwachte headers en niet de body: of Bunny de Edge Rules op een 404 toepast, is
+// nog niet geweten (bunny.md §2), en de body is de foutpagina van Bunny, niet onze build. We lezen
+// hem niet, zodat er ook geen vreemde inhoud in een CI-log kan belanden.
 //
 // --config (#110): de publieke website heeft een eigen headersbestand (ADR-0014). Zonder --config
 // is het altijd hosting/security-headers.json van de app, zoals voorheen.
@@ -339,6 +352,7 @@ export async function controleerLive(
     streng = false,
     foutSha256,
     foutHeaders = false,
+    nietGevonden = [],
   } = {},
 ) {
   let url
@@ -354,10 +368,17 @@ export async function controleerLive(
     throw new ConfigFout('foutpaden vragen foutSha256: de SHA-256 (64 tekens kleine hex) van dist/404.html')
   }
   if (foutHeaders && !foutPaden.length) throw new ConfigFout('foutHeaders zonder foutpaden doet niets')
-  for (const pad of [...paden, ...foutPaden]) {
+  for (const pad of [...paden, ...foutPaden, ...nietGevonden]) {
     if (!pad.startsWith('/')) throw new ConfigFout(`pad moet met / beginnen: ${pad}`)
   }
   const fouten = []
+  for (const pad of nietGevonden) {
+    const res = await f(new URL(pad, url).href, { method: 'GET', redirect: 'manual', cache: 'no-store' })
+    // Alleen pad, status en headernamen in de log: geen Location, geen body, geen headerwaarden.
+    if (res.status !== 404) fouten.push(`${pad} gaf status ${res.status}, verwacht 404 (geen fallback naar index.html, B-50)`)
+    else for (const naam of verbodenLiveHeaders(res.headers, url.hostname)) fouten.push(`${pad} ${naam}: verboden header op het 404-antwoord (ADR-0001), zet de Bunny-functie of Edge Rule uit`)
+    await res.body?.cancel()
+  }
   for (const pad of foutPaden) {
     const res = await f(new URL(pad, url).href, { method: 'GET', redirect: 'manual', cache: 'no-store' })
     if (res.status !== 404) {
@@ -402,7 +423,7 @@ export async function controleerLive(
   return fouten
 }
 
-const MET_WAARDE = new Set(['--controleer', '--build', '--pad', '--fout-pad', '--fout-sha256', '--config'])
+const MET_WAARDE = new Set(['--controleer', '--build', '--pad', '--fout-pad', '--fout-sha256', '--config', '--niet-gevonden'])
 const ZONDER_WAARDE = new Set(['--streng', '--fout-headers'])
 
 /**
@@ -415,6 +436,7 @@ export function leesArgumenten(args, cwd = process.cwd()) {
   const enkel = {}
   const paden = []
   const foutPaden = []
+  const nietGevonden = []
   for (let i = 0; i < args.length; i++) {
     const optie = args[i]
     if (ZONDER_WAARDE.has(optie)) {
@@ -432,6 +454,10 @@ export function leesArgumenten(args, cwd = process.cwd()) {
     }
     if (optie === '--fout-pad') {
       foutPaden.push(waarde)
+      continue
+    }
+    if (optie === '--niet-gevonden') {
+      nietGevonden.push(waarde)
       continue
     }
     if (optie in enkel) throw new ConfigFout(`${optie} staat er twee keer`)
@@ -454,6 +480,7 @@ export function leesArgumenten(args, cwd = process.cwd()) {
     // --streng gaat over live antwoorden; bij --build zou het stil niets doen.
     if (streng) throw new ConfigFout('--streng hoort bij --controleer, niet bij --build')
     if (foutPaden.length) throw new ConfigFout('--fout-pad hoort bij --controleer, niet bij --build')
+    if (nietGevonden.length) throw new ConfigFout('--niet-gevonden hoort bij --controleer, niet bij --build')
     if (enkel['--fout-sha256'] !== undefined || enkel['--fout-headers']) throw new ConfigFout('--fout-sha256 en --fout-headers horen bij --controleer, niet bij --build')
     return { modus: 'build', bestand: build, paden, configPad, bron }
   }
@@ -465,7 +492,7 @@ export function leesArgumenten(args, cwd = process.cwd()) {
   if (foutPaden.length && foutSha256 === undefined) throw new ConfigFout('--fout-pad vraagt --fout-sha256 (de SHA-256 van dist/404.html)')
   if (foutSha256 !== undefined && !SHA256_HEX.test(foutSha256)) throw new ConfigFout('--fout-sha256 verwacht 64 tekens kleine hex')
   if ((foutSha256 !== undefined || foutHeaders) && !foutPaden.length) throw new ConfigFout('--fout-sha256 en --fout-headers vragen --fout-pad')
-  return { modus: 'controleer', basis: controleer, paden, configPad, bron, streng, foutPaden, foutSha256, foutHeaders }
+  return { modus: 'controleer', basis: controleer, paden, configPad, bron, streng, foutPaden, foutSha256, foutHeaders, nietGevonden }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -489,7 +516,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         console.log('security-headers: de build heeft de volledige meta-CSP vóór het eerste script.')
       }
     } else {
-      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], foutPaden: a.foutPaden, foutSha256: a.foutSha256, foutHeaders: a.foutHeaders, bron: a.bron, streng: a.streng })
+      const fouten = await controleerLive(a.basis, { config, paden: ['/', '/index.html', ...a.paden], foutPaden: a.foutPaden, foutSha256: a.foutSha256, foutHeaders: a.foutHeaders, nietGevonden: a.nietGevonden, bron: a.bron, streng: a.streng })
       if (fouten.length) {
         for (const f of fouten) console.error(`security-headers: ${f}`)
         console.error(`security-headers: de live headers wijken af van ${a.bron}. Pas de Edge Rules aan volgens docs/hosting/bunny.md.`)
@@ -497,6 +524,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       } else {
         console.log(
           `security-headers: ${2 + a.paden.length} paden gecontroleerd, alle headers gelijk aan ${a.bron}` +
+            (a.nietGevonden.length ? `; ${a.nietGevonden.length} onbekend(e) pad(en) gaven 404 zonder verboden headers` : '') +
             (a.streng ? `, geen verboden extra headers; ${a.foutPaden.length} foutpad(en) gaven 404 met onze eigen 404.html en zonder verboden headers${a.foutHeaders ? ', met de verwachte headers' : ''}.` : '.'),
         )
       }
