@@ -17,13 +17,14 @@
     "e2e": "npm run e2e -w @binnenzak/gezinsplan",
     "e2e:shell": "npm run e2e -w @binnenzak/shell",
     "e2e:site": "npm run e2e -w @binnenzak/site",
+    "e2e:signaleringsplan": "npm run e2e -w @binnenzak/signaleringsplan",
     "guard": "node scripts/privacy-guard.mjs",
     "guard:dist": "node scripts/privacy-guard.mjs --dist",
     "guard:site": "node scripts/site-guard.mjs",
     "headers:controleer": "node scripts/security-headers.mjs --controleer",
     "headers:build": "node scripts/security-headers.mjs --build dist/index.html",
     "headers:build:shell": "node scripts/security-headers.mjs --build apps/shell/dist/index.html",
-    "headers:build:signaleringsplan": "node scripts/security-headers.mjs --build apps/signaleringsplan/dist/index.html"
+    "headers:build:signaleringsplan": "node scripts/security-headers.mjs --build dist/signaleringsplan/index.html"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",

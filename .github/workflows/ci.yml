@@ -100,8 +100,8 @@ jobs:
         run: npm run headers:build:shell
 
       - name: Meta-CSP in de build van Signaleringsplan (#177)
-        # Signaleringsplan bouwt tot #108 naar apps/signaleringsplan/dist, zoals de shell. Dezelfde
-        # origin en dus dezelfde opslag: ook hier is de tweede laag verplicht (ADR-0001).
+        # Signaleringsplan bouwt naar dist/signaleringsplan/ (#179), het pad op app.binnenzak.be.
+        # Dezelfde origin en dus dezelfde opslag: ook hier is de tweede laag verplicht (ADR-0001).
         run: npm run headers:build:signaleringsplan
 
       - name: Site-guard (bron, build en headers van binnenzak.be, #110)
@@ -172,17 +172,16 @@ jobs:
         # Bewijst alleen reproduceerbaarheid op dezelfde runner, niet tussen machines.
         run: |
           export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
-          # De app (dist/), de shell (apps/shell/dist/, #106, tot #108), Signaleringsplan
-          # (apps/signaleringsplan/dist/, #177, tot #108) en de publieke website (apps/site/dist/, #110).
+          # De apps (dist/, met Signaleringsplan in dist/signaleringsplan/, #179), de shell
+          # (apps/shell/dist/, #106, tot #108) en de publieke website (apps/site/dist/, #110).
           manifest() {
             (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
             (cd apps/shell/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  shell/#')
-            (cd apps/signaleringsplan/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  signaleringsplan/#')
             (cd apps/site/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  site/#')
           }
           npm run build
           manifest > "$RUNNER_TEMP/build-1.sha256"
-          rm -rf dist apps/shell/dist apps/signaleringsplan/dist apps/site/dist
+          rm -rf dist apps/shell/dist apps/site/dist
           npm run build
           manifest > "$RUNNER_TEMP/build-2.sha256"
           if ! diff -u "$RUNNER_TEMP/build-1.sha256" "$RUNNER_TEMP/build-2.sha256"; then
@@ -223,6 +222,11 @@ jobs:
         # Tegels, recente documenten, instellingen en Alles wissen; axe, 360 px en tablet; geen
         # verzoek buiten de origin; een tweede build in de modus gedeeld toestel. WebKit alleen lokaal.
         run: npm run e2e:shell
+
+      - name: Hosting van Signaleringsplan (Playwright, tegen vite preview met de echte headers, #179)
+        # /signaleringsplan/ geeft 200 met exact hosting/security-headers.json, de assets verwijzen
+        # naar /signaleringsplan/, en een onbekend pad eronder geeft 404 (geen SPA-fallback, B-50).
+        run: npm run e2e:signaleringsplan
 
       - name: Website binnenzak.be (Playwright, tegen vite preview met de site-headers, #110)
         # E1 tot E7 uit spec website §12.2: geen consolefouten of CSP-schendingen, alleen verzoeken
