@@ -6,7 +6,7 @@
 html { font-family: var(--font); line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; color: var(--ink); background: var(--ground); }
 
-.plan-main { box-sizing: border-box; max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
+.plan-main { box-sizing: border-box; max-width: 1280px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
 /* Doelen van minstens 44×44 px (WCAG 2.5.5); de knoppen lopen door op 320 px zonder horizontaal scrollen. */
 .plan-acties { display: flex; flex-wrap: wrap; gap: 8px; }
 .plan-acties .btn { min-height: 44px; }
@@ -235,3 +235,61 @@ dialog.import-dialog { width: min(1100px, calc(100vw - 32px)); max-width: none; 
 .import-keuze input { inline-size: 24px; block-size: 24px; flex: none; }
 .import-melding { margin: 12px 0 0; padding: 10px 14px; border: 2px solid var(--line-2); border-radius: 6px; background: var(--sunken); }
 .import-melding-leeg { margin: 0; padding: 0; border: 0; background: none; }
+
+/* ---------- Matrix en menubalk (#222, B-70) ----------
+   Fasen als rijen, lijsten als kolommen. Onder 960 px is elke fase een kaart met de lijsten onder elkaar,
+   zodat er vanaf 360 px geen horizontale scroll is. Doelen zijn minstens 44 px. Kleuren komen uit de tokens. */
+.menubalk { display: flex; flex-wrap: wrap; gap: 2px; flex: 1 1 100%; }
+@media (min-width: 640px) { .menubalk { flex: 0 1 auto; } }
+.menu { position: relative; }
+.menu-knop { min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.menu-knop:hover { background: var(--hover); }
+.menu-knop[aria-expanded="true"] { background: var(--sunken); }
+.menu-paneel { display: none; }
+.menu-paneel.menu-open { display: flex; flex-direction: column; position: absolute; z-index: 20; top: 100%; left: 0; min-width: 240px; max-width: min(360px, calc(100vw - 32px)); padding: 4px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--paper); box-shadow: 0 6px 20px rgba(16, 24, 40, .18); }
+.menu-paneel > .btn, .menu-paneel > button { min-height: 44px; border: 0; border-radius: 4px; background: none; text-align: left; white-space: normal; font-size: 14px; padding: 8px 12px; }
+.menu-paneel > .btn:hover, .menu-paneel > button:hover { background: var(--hover); }
+.menu-paneel > [aria-disabled="true"] { opacity: .45; cursor: default; }
+.menu-paneel .diagnose-uitleg { margin: 0; padding: 0 12px 8px; font-size: 13px; }
+@media (max-width: 639px) {
+  /* Op een smal scherm staan de menu's naast elkaar en loopt het paneel over de volle breedte van de balk. */
+  .menubalk { position: relative; }
+  .menu { position: static; }
+  .menu-paneel.menu-open { left: 0; right: 0; max-width: none; min-width: 0; }
+}
+
+.matrix { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.matrix-kop { display: none; }
+.fase-cellen { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.fase-cellen[hidden] { display: none; }
+.fase-zijde { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.editor-bellen { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.editor-bellen h3 { margin: 0; font-size: 1rem; }
+.bellen-lijst { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.fase-toggle { flex: none; }
+.sleep-handvat { touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.sleep-handvat:active { cursor: grabbing; }
+.sleep-handvat-fase { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; color: var(--ink-3); font-size: 20px; }
+.item-tikbaar { cursor: text; }
+.sleept { opacity: .5; }
+.drop-plek { list-style: none; min-height: 44px; border: 2px dashed var(--focus); border-radius: 4px; background: var(--hover); }
+.cel-doel { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 4px; }
+.fase-drop-boven { box-shadow: 0 -6px 0 0 var(--focus); }
+.fase-drop-onder { box-shadow: 0 6px 0 0 var(--focus); }
+.matrix-slepend { cursor: grabbing; }
+.verplaats-menu { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow-y: auto; padding: 4px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--sunken); }
+.verplaats-doel { white-space: normal; text-align: left; }
+.verplaats-doel[aria-disabled="true"] { opacity: .45; }
+.item-acties { display: flex; flex-wrap: wrap; gap: 4px; }
+
+@media (min-width: 960px) {
+  .matrix-kop { display: grid; grid-template-columns: 240px repeat(5, minmax(0, 1fr)); column-gap: 12px; padding: 0 17px; font-weight: 700; font-size: 14px; color: var(--ink-2); }
+  .fase-kaart { display: grid; grid-template-columns: 240px minmax(0, 1fr); column-gap: 12px; align-items: start; }
+  .fase-kaart > .fase-zijde { grid-column: 1; }
+  .fase-kaart > .fase-cellen { grid-column: 2; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+  .fase-kaart > .fase-cellen[hidden] { display: none; }
+  /* De kolomkop staat bovenaan de matrix; in de cel blijft de kop voor schermlezers. */
+  .fase-cellen .editor-lijst > h3, .fase-cellen .editor-bellen > h3 { position: absolute; clip-path: inset(50%); max-width: 1px; max-height: 1px; overflow: clip; white-space: nowrap; }
+  .fase-band { grid-column: 1 / -1; }
+  .fase-kaart > .fase-zijde > .fase-band { margin-inline: -16px; }
+}

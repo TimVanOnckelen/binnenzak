@@ -7,7 +7,7 @@
 import { codePoints } from '@binnenzak/core'
 import { visibleLength } from '@binnenzak/richtext'
 import { TELEFOON_PATTERN } from '../format/validate'
-import { EDITOR_LIMITS, SCHEMA_LIMITS, TONEN, type Contact, type Fase, type Item, type Lijst, type Toon, type SignaleringsplanPayload } from '../format/types'
+import { EDITOR_LIMITS, LIJSTEN, SCHEMA_LIMITS, TONEN, type Contact, type Fase, type Item, type Lijst, type Toon, type SignaleringsplanPayload } from '../format/types'
 
 /** Zichtbare tekens vanaf waar de teller verschijnt (spec §2.3). */
 export const TELLER_VANAF = 250
@@ -126,6 +126,58 @@ export function moveItem(plan: SignaleringsplanPayload, faseId: string, lijst: L
     ;[kopie[van], kopie[naar]] = [kopie[naar]!, kopie[van]!]
     return kopie
   })
+}
+
+/**
+ * Zet een item op een plek in een (andere) cel van de matrix: het doel van slepen en van het
+ * menu "Verplaatsen naar" (#222, WCAG 2.5.7). `index` is de plek in de lijst van het doel zonder het
+ * item zelf; buiten het bereik wordt achteraan of vooraan. Is de doellijst vol (editor: 20), dan
+ * verandert er niets, behalve bij herordenen in dezelfde lijst. Een onbekend item of doel: hetzelfde object.
+ */
+export function moveItemNaar(plan: SignaleringsplanPayload, itemId: string, naarFaseId: string, naarLijst: Lijst, index: number): SignaleringsplanPayload {
+  let vanFase: Fase | undefined
+  let vanLijst: Lijst | undefined
+  let item: Item | undefined
+  for (const f of plan.fasen) {
+    for (const l of LIJSTEN) {
+      const gevonden = f[l].find((i) => i.id === itemId)
+      if (gevonden) {
+        vanFase = f
+        vanLijst = l
+        item = gevonden
+      }
+    }
+  }
+  const naarFase = plan.fasen.find((f) => f.id === naarFaseId)
+  if (!vanFase || !vanLijst || !item || !naarFase) return plan
+  const zelfde = vanFase.id === naarFase.id && vanLijst === naarLijst
+  if (!zelfde && !kanItemToevoegen(naarFase, naarLijst)) return plan
+  const vanIndex = vanFase[vanLijst].findIndex((i) => i.id === itemId)
+  const doelZonder = naarFase[naarLijst].filter((i) => i.id !== itemId)
+  const plek = Math.max(0, Math.min(index, doelZonder.length))
+  if (zelfde && plek === vanIndex) return plan
+  const doel = [...doelZonder.slice(0, plek), item, ...doelZonder.slice(plek)]
+  return {
+    ...plan,
+    fasen: plan.fasen.map((f) => {
+      let n = f
+      if (f.id === vanFase.id && !zelfde) n = { ...n, [vanLijst]: f[vanLijst].filter((i) => i.id !== itemId) }
+      if (f.id === naarFase.id) n = { ...n, [naarLijst]: doel }
+      return n
+    }),
+  }
+}
+
+/** Zet een fase op een plek in de volgorde (slepen van een rij). Buiten het bereik: aan het einde of begin. */
+export function moveFaseNaar(plan: SignaleringsplanPayload, faseId: string, index: number): SignaleringsplanPayload {
+  const van = plan.fasen.findIndex((f) => f.id === faseId)
+  if (van < 0) return plan
+  const plek = Math.max(0, Math.min(index, plan.fasen.length - 1))
+  if (plek === van) return plan
+  const fasen = plan.fasen.slice()
+  const [fase] = fasen.splice(van, 1)
+  fasen.splice(plek, 0, fase!)
+  return { ...plan, fasen }
 }
 
 /** Mag er nog een fase bij? De editor laat hoogstens 6 fasen toe (spec §2.2). */

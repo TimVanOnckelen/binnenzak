@@ -183,6 +183,7 @@ describe('paneel met opmerkingen en geschiedenis', () => {
     // Escape sluit het paneel en zet de focus terug op de knop die het opende (WCAG 2.4.3).
     act(() => paneel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     expect(host.querySelector('aside.side-panel')).toBeNull()
-    expect(document.activeElement).toBe(button(t('app.opmerkingen')))
+    // Het paneel opent vanuit het menu Bewerken: de focus gaat terug naar die menuknop.
+    expect(document.activeElement).toBe(button(t('menu.bewerken')))
   })
 })

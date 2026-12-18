@@ -232,7 +232,8 @@ describe('alleen-lezen', () => {
     plan.fasen[0]!.signalen.push({ id: uuid(100), html: '<p>Iets</p>' })
     await render(plan, true)
     expect(host.textContent).toContain(t('editor.alleenLezen'))
-    const velden = [...host.querySelectorAll('input, textarea, select, button')]
+    // Uitzondering: in- en uitklappen van een fase wijzigt niets aan het plan.
+    const velden = [...host.querySelectorAll('input, textarea, select, button:not(.fase-toggle)')]
     expect(velden.length).toBeGreaterThan(10)
     for (const v of velden) expect((v as HTMLInputElement).disabled, v.outerHTML).toBe(true)
     expect(host.querySelector('.ProseMirror')).toBeNull()
@@ -632,5 +633,181 @@ describe('wijzigingen voor geschiedenis en ongedaan maken (#178)', () => {
     await inEditor((e) => e.commands.insertContent('!'))
     expect(laatste.fasen[0]!.signalen[0]!.html).not.toContain('tweede')
     expect(laatste.fasen[0]!.signalen[0]!.html).toContain('eerste')
+  })
+})
+
+describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
+  const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
+  const naam = (n: number, lijst = 'signalen') => t('editor.itemNaam', { lijst: t(`editor.lijst.${lijst}`), n })
+  const metItems = () => {
+    const plan = nieuwPlan()
+    for (let i = 0; i < 3; i++) plan.fasen[0]!.signalen.push({ id: uuid(100 + i), html: `<p>Item ${i}</p>` })
+    plan.fasen[1]!.doen.push({ id: uuid(200), html: '<p>Doen</p>' })
+    return plan
+  }
+  const handvat = (n: number, lijst = 'signalen') => knop(`${t('editor.verplaatsen')}: ${naam(n, lijst)}`)
+
+  /** Een pointer-gebeurtenis zoals browsers die sturen; jsdom heeft geen PointerEvent. */
+  const pointer = (el: Element, type: string, x: number, y: number, pointerType = 'mouse') =>
+    act(async () => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 })
+      Object.defineProperties(e, { pointerId: { value: 1 }, pointerType: { value: pointerType } })
+      el.dispatchEvent(e)
+    })
+
+  /** jsdom kent geen layout: elk item is 50 hoog, elke fase 100, en `elementsFromPoint` geeft een cel. */
+  function layout(celOp: () => Element | null) {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const rij = (this as HTMLElement).dataset?.faseRij
+      const item = (this as HTMLElement).dataset?.itemId
+      const i = rij !== undefined ? [...document.querySelectorAll('[data-fase-rij]')].indexOf(this) : item !== undefined ? [...this.parentElement!.children].indexOf(this) : 0
+      const hoogte = rij !== undefined ? 100 : 50
+      return { top: i * hoogte, height: hoogte, bottom: (i + 1) * hoogte, left: 0, right: 100, width: 100, x: 0, y: i * hoogte, toJSON: () => ({}) }
+    })
+    ;(document as unknown as { elementsFromPoint: () => Element[] }).elementsFromPoint = () => {
+      const cel = celOp()
+      return cel ? [cel] : []
+    }
+  }
+  afterEach(() => {
+    delete (document as unknown as { elementsFromPoint?: unknown }).elementsFromPoint
+  })
+  const cel = (fase: number, lijst: string) => host.querySelectorAll<HTMLElement>('[data-cel]')[fase * 4 + LIJSTEN.indexOf(lijst as 'signalen')]!
+
+  it('toont fasen als rijen en lijsten als kolommen: kolomkoppen en een cel per fase en lijst', async () => {
+    await render(metItems())
+    expect([...host.querySelectorAll('.matrix-kop span')].map((s) => s.textContent).filter(Boolean)).toEqual([...LIJSTEN.map((l) => t(`editor.lijst.${l}`)), t('editor.bellen')])
+    expect(host.querySelectorAll('[data-fase-rij]')).toHaveLength(3)
+    expect(host.querySelectorAll('[data-cel]')).toHaveLength(12)
+  })
+
+  it('met het toetsenbord: Verplaatsen opent een menu met elke andere cel; kiezen verhuist het item, meldt het en houdt de focus erop', async () => {
+    await render(metItems())
+    await toets(handvat(2), 'Enter')
+    expect(handvat(2).getAttribute('aria-expanded')).toBe('true')
+    const groep = host.querySelector('.verplaats-menu')!
+    // 3 fasen x 4 lijsten, min de eigen cel.
+    expect(groep.querySelectorAll('button')).toHaveLength(11)
+    const doel = `${t('editor.faseTitel', { n: 2, naam: 'oranje' })}, ${t('editor.lijst.doen')}`
+    await toets(knop(t('editor.verplaatsDoel', { doel })), 'Enter')
+    await wacht()
+    expect(laatste.fasen[0]!.signalen.map((i) => i.id)).toEqual([uuid(100), uuid(102)])
+    expect(laatste.fasen[1]!.doen.map((i) => i.id)).toEqual([uuid(200), uuid(101)])
+    expect(meldingen()).toContain(t('editor.itemGeland', { fase: t('editor.faseTitel', { n: 2, naam: 'oranje' }), lijst: t('editor.lijst.doen'), naar: 2, totaal: 2 }))
+    expect(document.activeElement?.id).toBe(`item-${uuid(101)}`)
+    expect(isValidPayloadV1(laatste)).toBe(true)
+  })
+
+  it('een volle doellijst weigert met een melding en laat het plan staan', async () => {
+    const plan = metItems()
+    for (let i = 0; i < 20; i++) plan.fasen[1]!.doen.push({ id: uuid(300 + i), html: '<p>x</p>' })
+    plan.fasen[1]!.doen.length = 20
+    await render(plan)
+    await toets(handvat(1), 'Enter')
+    const doel = `${t('editor.faseTitel', { n: 2, naam: 'oranje' })}, ${t('editor.lijst.doen')}`
+    const k = knop(t('editor.verplaatsDoelVol', { doel }))
+    expect(k.getAttribute('aria-disabled')).toBe('true')
+    await toets(k, 'Enter')
+    expect(meldingen()).toContain(t('editor.sleepVol', { lijst: t('editor.lijst.doen') }))
+    expect(laatste.fasen[0]!.signalen).toHaveLength(3)
+  })
+
+  it.each(['mouse', 'pen', 'touch'])('slepen met %s: een streep toont waar het item landt, loslaten verhuist het', async (soort) => {
+    await render(metItems())
+    // Het doel is de cel "Wat helpt" van fase 2, onder het bestaande item (y = 80 > midden 25).
+    layout(() => cel(1, 'doen'))
+    const h = handvat(1)
+    await pointer(h, 'pointerdown', 10, 10, soort)
+    await pointer(h, 'pointermove', 12, 11, soort)
+    expect(host.querySelector('.drop-plek')).toBeNull()
+    await pointer(h, 'pointermove', 200, 80, soort)
+    expect(host.querySelectorAll('.drop-plek')).toHaveLength(1)
+    expect(cel(1, 'doen').classList.contains('cel-doel')).toBe(true)
+    expect(host.querySelector('.drop-plek')!.getAttribute('aria-hidden')).toBe('true')
+    await pointer(h, 'pointerup', 200, 80, soort)
+    expect(host.querySelector('.drop-plek')).toBeNull()
+    expect(laatste.fasen[0]!.signalen.map((i) => i.id)).toEqual([uuid(101), uuid(102)])
+    expect(laatste.fasen[1]!.doen.map((i) => i.id)).toEqual([uuid(200), uuid(100)])
+    expect(isValidPayloadV1(laatste)).toBe(true)
+  })
+
+  it('een tik zonder te bewegen opent het menu en sleept niet; Escape breekt een sleep af', async () => {
+    await render(metItems())
+    layout(() => cel(1, 'doen'))
+    const h = handvat(1)
+    await pointer(h, 'pointerdown', 10, 10)
+    await pointer(h, 'pointerup', 10, 10)
+    expect(laatste.fasen[0]!.signalen).toHaveLength(3)
+    await pointer(h, 'pointerdown', 10, 10)
+    await pointer(h, 'pointermove', 200, 80)
+    expect(host.querySelector('.drop-plek')).not.toBeNull()
+    await act(async () => void document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(host.querySelector('.drop-plek')).toBeNull()
+    await pointer(h, 'pointerup', 200, 80)
+    expect(laatste.fasen[0]!.signalen).toHaveLength(3)
+  })
+
+  it('loslaten buiten een cel verandert niets; in alleen-lezen is slepen uit', async () => {
+    await render(metItems())
+    layout(() => null)
+    const h = handvat(1)
+    await pointer(h, 'pointerdown', 10, 10)
+    await pointer(h, 'pointermove', 200, 80)
+    expect(host.querySelector('.drop-plek')).toBeNull()
+    await pointer(h, 'pointerup', 200, 80)
+    expect(laatste.fasen[0]!.signalen).toHaveLength(3)
+  })
+
+  it('een fase slepen herordent de rijen en meldt de plaats', async () => {
+    await render(metItems())
+    layout(() => null)
+    const greep = host.querySelectorAll('.sleep-handvat-fase')[2]!
+    await pointer(greep, 'pointerdown', 5, 250)
+    await pointer(greep, 'pointermove', 5, 20)
+    expect(host.querySelector('.fase-drop-boven')).not.toBeNull()
+    await pointer(greep, 'pointerup', 5, 20)
+    expect(laatste.fasen.map((f) => f.toon)).toEqual(['rood', 'groen', 'oranje'])
+    expect(meldingen()).toContain(t('editor.faseVerplaatst', { van: 3, naar: 1, totaal: 3 }))
+  })
+
+  it('de greep van een fase is voor de aanwijzer; voor het toetsenbord blijven Omhoog en Omlaag', async () => {
+    await render(metItems())
+    for (const greep of host.querySelectorAll('.sleep-handvat-fase')) expect(greep.getAttribute('aria-hidden')).toBe('true')
+    expect(knop(`${t('editor.omhoog')}: ${t('editor.faseTitel', { n: 2, naam: 'oranje' })}`)).toBeTruthy()
+  })
+
+  it('een fase klapt in en uit; het paneel volgt aria-expanded', async () => {
+    await render(metItems())
+    const titel = t('editor.faseTitel', { n: 1, naam: 'groen' })
+    const k = knop(`${t('editor.faseInklappen')}: ${titel}`)
+    expect(k.getAttribute('aria-expanded')).toBe('true')
+    await toets(k, 'Enter')
+    expect(k.getAttribute('aria-expanded')).toBe('false')
+    expect(document.getElementById(k.getAttribute('aria-controls')!)!.hidden).toBe(true)
+    expect(k.getAttribute('aria-label')).toBe(`${t('editor.faseUitklappen')}: ${titel}`)
+  })
+
+  it('"Wie bellen" toont de contactpersonen van de fase als tekst', async () => {
+    const plan = metItems()
+    plan.contacten.push({ id: uuid(400), rol: '<b>Dienst</b>', naam: 'An', telefoon: '0470 12 34 56', faseIds: [uuid(10)] })
+    await render(plan)
+    const bellen = host.querySelectorAll('.editor-bellen')
+    expect(bellen[0]!.textContent).toContain('<b>Dienst</b>')
+    expect(bellen[0]!.querySelector('b')).toBeNull()
+    expect(bellen[1]!.textContent).toContain(t('editor.bellenLeeg'))
+  })
+
+  it('een klik op de tekst van een item opent de editor in de cel', async () => {
+    await render(metItems())
+    await act(async () => host.querySelector<HTMLElement>('.item-tikbaar')!.click())
+    expect(host.querySelector('.ProseMirror')).not.toBeNull()
+  })
+
+  it('het stylesheet: tikdoelen van 44 px voor greep en menu, geen horizontale scroll door vaste breedtes', () => {
+    expect(css).toMatch(/\.sleep-handvat-fase \{[^}]*min-height: 44px/)
+    expect(css).toMatch(/\.menu-knop \{[^}]*min-height: 44px/)
+    expect(css).toMatch(/\.sleep-handvat \{[^}]*touch-action: none/)
+    // De kaartweergave is de basis; de matrix komt pas vanaf 960 px.
+    expect(css).toMatch(/@media \(min-width: 960px\)/)
   })
 })
