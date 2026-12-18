@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isValidPayloadV1 } from '../format/validate'
-import { ImportFout, MAX_DOCX_BYTES, controleerDocx, leesDocx } from './docx'
+import { ImportFout, MAX_DOCX_BYTES, controleerDocx, controleerUitpakken, leesDocx } from './docx'
 import { maakVoorstel, naarPlan, type Voorstel } from './voorstel'
 import { maakZip, metExtraOnderdelen, metKleurvlakken, metKoppen, metTabellen, versleuteldDocx, zonderStructuur } from './fixtures.testkit'
 
@@ -137,6 +137,17 @@ describe('beschermingen', () => {
     const bom = maakZip({ 'word/document.xml': new Uint8Array(60_000_000) })
     expect(bom.length).toBeLessThan(MAX_DOCX_BYTES)
     expect(() => controleerDocx(bom)).toThrowError(expect.objectContaining({ code: 'teGroot' }))
+  })
+  it('weigert een zipbom die een kleine grootte opgeeft maar groot uitpakt', async () => {
+    const bom = maakZip({ 'word/document.xml': new Uint8Array(60_000_000) })
+    // Vervals de opgegeven grootte in de centrale directory naar 1 KB.
+    const v = new DataView(bom.buffer, bom.byteOffset, bom.byteLength)
+    let eocd = bom.length - 22
+    while (v.getUint32(eocd, true) !== 0x06054b50) eocd -= 1
+    v.setUint32(v.getUint32(eocd + 16, true) + 24, 1024, true)
+    expect(() => controleerDocx(bom)).not.toThrow()
+    await expect(controleerUitpakken(bom)).rejects.toMatchObject({ code: 'teGroot' })
+    await expect(leesDocx(new Blob([bom as BlobPart]))).rejects.toMatchObject({ code: 'teGroot' })
   })
   it('de foutmelding bevat geen tekst uit het bestand', async () => {
     const e = (await fout(maakZip({ 'word/document.xml': new TextEncoder().encode('GEHEIM <<<') }))) as Error

@@ -22,7 +22,8 @@ export interface ImportPaneelProps {
 export function ImportPaneel({ voorstel, onOvernemen, onAnnuleren }: ImportPaneelProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titel = useRef<HTMLHeadingElement>(null)
-  const ids = { titel: useId(), uitleg: useId(), origineel: useId(), voorstel: useId() }
+  const meldingRef = useRef<HTMLParagraphElement>(null)
+  const ids = { titel: useId(), uitleg: useId(), origineel: useId(), voorstel: useId(), melding: useId() }
   const [metNiet, setMetNiet] = useState(voorstel.nietIngedeeld.length > 0)
   const uitkomst = useMemo(
     () => naarPlan(voorstel, metNiet, { nietIngedeeldNaam: t('import.nietIngedeeldNaam'), nietIngedeeldOmschrijving: t('import.nietIngedeeldOmschrijving') }, randomId),
@@ -121,15 +122,18 @@ export function ImportPaneel({ voorstel, onOvernemen, onAnnuleren }: ImportPanee
             <span>{t('import.metNiet')}</span>
           </label>
         )}
-        {melding && <p className="import-melding" role="status">{melding}</p>}
+        {/* De container staat er altijd; alleen de tekst verandert, zodat schermlezers de wijziging voorlezen. */}
+        <p id={ids.melding} ref={meldingRef} tabIndex={-1} className="import-melding" role="status" hidden={!melding}>{melding}</p>
         <div className="confirm-acties">
           {/* aria-disabled in plaats van disabled: de focus blijft op de knop, en de melding hierboven legt uit waarom. */}
           <button
             type="button"
             className="btn btn-ink"
             aria-disabled={!mag}
+            aria-describedby={mag ? undefined : ids.melding}
             onClick={() => {
               if (uitkomst.soort === 'plan') onOvernemen(uitkomst.plan)
+              else meldingRef.current?.focus()
             }}
           >
             {t('import.overnemen')}

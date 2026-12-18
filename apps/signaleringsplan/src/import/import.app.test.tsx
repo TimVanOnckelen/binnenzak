@@ -135,8 +135,12 @@ describe('import uit Word', { timeout: 20_000 }, () => {
     await act(async () => host.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!.click())
     expect(host.querySelector('dialog .import-melding')?.textContent).toBe(t('import.teWeinig'))
     expect(host.querySelector('dialog button[aria-disabled="true"]')).not.toBeNull()
-    await act(async () => button(t('import.overnemen'))!.click())
+    const knop = button(t('import.overnemen'))!
+    const melding = host.querySelector<HTMLElement>('dialog .import-melding')!
+    expect(knop.getAttribute('aria-describedby')).toBe(melding.id)
+    await act(async () => knop.click())
     expect(host.querySelector('dialog')).not.toBeNull()
+    expect(document.activeElement).toBe(melding)
   })
 
   it.each([

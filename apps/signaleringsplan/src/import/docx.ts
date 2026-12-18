@@ -36,6 +36,18 @@ const OLE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
  * onderdelen, versleutelde onderdelen en de aanwezigheid van het hoofddocument.
  */
 export function controleerDocx(bytes: Uint8Array): void {
+  leesDirectory(bytes)
+}
+
+interface ZipOnderdeel {
+  naam: string
+  methode: number
+  gecomprimeerd: number
+  opgegeven: number
+  lokaal: number
+}
+
+function leesDirectory(bytes: Uint8Array): ZipOnderdeel[] {
   if (OLE.every((b, i) => bytes[i] === b)) throw new ImportFout('versleuteld')
   if (bytes.length < 22 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) throw new ImportFout('beschadigd')
   try {
@@ -49,6 +61,7 @@ export function controleerDocx(bytes: Uint8Array): void {
     let p = v.getUint32(eocd + 16, true)
     let totaal = 0
     let heeftDocument = false
+    const onderdelen: ZipOnderdeel[] = []
     for (let i = 0; i < aantal; i++) {
       if (v.getUint32(p, true) !== 0x02014b50) throw new ImportFout('beschadigd')
       if (v.getUint16(p + 8, true) & 1) throw new ImportFout('versleuteld')
@@ -56,14 +69,71 @@ export function controleerDocx(bytes: Uint8Array): void {
       const nl = v.getUint16(p + 28, true)
       const naam = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nl))
       if (naam === 'word/document.xml') heeftDocument = true
+      onderdelen.push({ naam, methode: v.getUint16(p + 10, true), gecomprimeerd: v.getUint32(p + 20, true), opgegeven: v.getUint32(p + 24, true), lokaal: v.getUint32(p + 42, true) })
       p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true)
     }
     if (totaal > MAX_UITGEPAKT_BYTES) throw new ImportFout('teGroot')
     // Een versleuteld .docx met een wachtwoord is een OLE-container (hierboven); een zip zonder
     // hoofddocument is geen Word-bestand.
     if (!heeftDocument) throw new ImportFout('beschadigd')
+    return onderdelen
   } catch (e) {
     throw e instanceof ImportFout ? e : new ImportFout('beschadigd')
+  }
+}
+
+/**
+ * De opgegeven groottes in de directory zijn claims van het bestand zelf. Hier pakken we elk
+ * onderdeel begrensd uit (stroom, nooit alles in het geheugen) en eisen dat het precies zo groot
+ * is als opgegeven. Pas daarna mag mammoth het volledig uitpakken: dan is de grens bewezen en kan
+ * een zipbom met een kleine opgegeven grootte niet meer door.
+ */
+export async function controleerUitpakken(bytes: Uint8Array): Promise<void> {
+  const onderdelen = leesDirectory(bytes)
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  let totaal = 0
+  for (const o of onderdelen) {
+    if (o.naam.endsWith('/')) continue
+    if (o.opgegeven > MAX_UITGEPAKT_BYTES) throw new ImportFout('teGroot')
+    let echt: number
+    try {
+      if (v.getUint32(o.lokaal, true) !== 0x04034b50) throw new ImportFout('beschadigd')
+      const start = o.lokaal + 30 + v.getUint16(o.lokaal + 26, true) + v.getUint16(o.lokaal + 28, true)
+      const data = bytes.subarray(start, start + o.gecomprimeerd)
+      if (data.length !== o.gecomprimeerd) throw new ImportFout('beschadigd')
+      const limiet = Math.min(o.opgegeven, MAX_UITGEPAKT_BYTES - totaal)
+      if (o.methode === 0) echt = data.length
+      else if (o.methode === 8) echt = await telUitgepakt(data, limiet)
+      else throw new ImportFout('beschadigd')
+    } catch (e) {
+      throw e instanceof ImportFout ? e : new ImportFout('beschadigd')
+    }
+    if (echt > o.opgegeven || totaal + echt > MAX_UITGEPAKT_BYTES) throw new ImportFout('teGroot')
+    if (echt !== o.opgegeven) throw new ImportFout('beschadigd')
+    totaal += echt
+  }
+}
+
+/** Pakt deflate-data uit als stroom en stopt zodra er meer dan `limiet` bytes uitkomen. */
+async function telUitgepakt(data: Uint8Array, limiet: number): Promise<number> {
+  const ds = new DecompressionStream('deflate-raw')
+  const schrijver = ds.writable.getWriter()
+  // Schrijven en lezen lopen naast elkaar; een afgebroken stroom geeft een fout die we negeren.
+  void schrijver.write(data as BufferSource).then(() => schrijver.close()).catch(() => undefined)
+  const lezer = ds.readable.getReader()
+  let n = 0
+  try {
+    for (;;) {
+      const { done, value } = await lezer.read()
+      if (done) return n
+      n += value.length
+      if (n > limiet) {
+        await lezer.cancel().catch(() => undefined)
+        return n
+      }
+    }
+  } finally {
+    lezer.releaseLock()
   }
 }
 
@@ -131,7 +201,9 @@ export async function leesDocx(file: Blob): Promise<Blok[]> {
   } catch {
     throw new ImportFout('beschadigd')
   }
-  controleerDocx(new Uint8Array(buffer))
+  const bytes = new Uint8Array(buffer)
+  controleerDocx(bytes)
+  await controleerUitpakken(bytes)
   let html: string
   try {
     const mammoth = (await import('mammoth')).default
