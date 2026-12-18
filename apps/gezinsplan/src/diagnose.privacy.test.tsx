@@ -78,7 +78,7 @@ describe('diagnoserapport bevat niets uit het plan (#30, B-16)', () => {
         wonen.width = 300
         wonen.height = 200
         wonen.subAspects = [newAspect('Gedrag', '#112233', ['Slaat de deur dicht bij stress'])]
-        const netwerk = newAspect('Netwerk', '#445566', ['Oma Rita Peeters', 'Huisarts dokter Vermeulen', 'Buddy Tom De Smet, 0472 12 34 56'])
+        const netwerk = newAspect('Netwerk', '#445566', ['Oma Rita Peeters', 'Huisarts dokter Vermeulen', 'Buddy Tom De Smet, +32 000 12 34 56'])
         d.aspects = [wonen, netwerk]
       }),
     )

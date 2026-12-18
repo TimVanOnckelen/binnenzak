@@ -113,11 +113,11 @@ describe('contactpersonen zonder muis', () => {
   it('een ongeldig nummer komt niet in het plan en de fout noemt het nummer niet', async () => {
     await render()
     await toets(knop(t('contacten.toevoegen')), 'Enter')
-    await typ(veld(t('contacten.telefoon')), '0470 12 34 56')
+    await typ(veld(t('contacten.telefoon')), '+32 000 12 34 56')
     const slecht = '0470abc789'
     await typ(veld(t('contacten.telefoon')), slecht)
     const input = veld(t('contacten.telefoon'))
-    expect(laatste.contacten[0]!.telefoon).toBe('0470 12 34 56')
+    expect(laatste.contacten[0]!.telefoon).toBe('+32 000 12 34 56')
     expect(input.getAttribute('aria-invalid')).toBe('true')
     const fout = document.getElementById(input.getAttribute('aria-describedby')!.split(' ').find((i) => i.endsWith('-error'))!)!
     expect(fout.textContent).toBe(t('contacten.telefoonFout'))
@@ -188,7 +188,7 @@ describe('contactpersonen zonder muis', () => {
   it('een ongeldig nummer blijft na het verlaten van het veld staan, met de fout, en wordt aangekondigd', async () => {
     await render()
     await toets(knop(t('contacten.toevoegen')), 'Enter')
-    await typ(veld(t('contacten.telefoon')), '0470 12 34 56')
+    await typ(veld(t('contacten.telefoon')), '+32 000 12 34 56')
     const slecht = '0477 12 34 5a'
     await typ(veld(t('contacten.telefoon')), slecht)
     await act(async () => veld(t('contacten.telefoon')).blur())
@@ -202,12 +202,12 @@ describe('contactpersonen zonder muis', () => {
     expect(meldingen()).not.toContain('0477')
     expect(meldingen()).not.toContain('0470')
     // Het plan houdt het laatste geldige nummer; nooit het ongeldige.
-    expect(laatste.contacten[0]!.telefoon).toBe('0470 12 34 56')
+    expect(laatste.contacten[0]!.telefoon).toBe('+32 000 12 34 56')
     // Corrigeren haalt de fout weg.
-    await typ(input, '0477 12 34 56')
+    await typ(input, '+32 000 12 34 57')
     await act(async () => input.blur())
     expect(veld(t('contacten.telefoon')).getAttribute('aria-invalid')).toBeNull()
-    expect(laatste.contacten[0]!.telefoon).toBe('0477 12 34 56')
+    expect(laatste.contacten[0]!.telefoon).toBe('+32 000 12 34 57')
   })
 
   it('de foutmelding zegt wat er moet in staan: minstens één cijfer en hoogstens 30 tekens', () => {
