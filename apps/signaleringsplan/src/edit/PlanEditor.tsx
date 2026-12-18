@@ -8,7 +8,7 @@
  * attributen); alle andere inhoud is React-tekst (spec §10 punt 1).
  */
 import { useId, useRef, useState } from 'react'
-import { Button, TextField, useNotice } from '@binnenzak/ui'
+import { Button, ConfirmDialog, TextField, useNotice } from '@binnenzak/ui'
 import { randomId } from '@binnenzak/core'
 import { sanitizeHtml } from '@binnenzak/richtext'
 import { LIJSTEN, SCHEMA_LIMITS, type Fase, type Item, type Lijst, type SignaleringsplanPayload } from '../format/types'
@@ -163,6 +163,7 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
   const knopRefs = useRef(new Map<string, HTMLButtonElement>())
   const toevoegRef = useRef<HTMLButtonElement>(null)
   const verplaatsRefs = useRef(new Map<string, HTMLButtonElement>())
+  const [teVerwijderen, setTeVerwijderen] = useState<{ item: Item; n: number } | null>(null)
   const { notify } = useNotice()
   const kop = t(LIJST_TEKST[lijst])
 
@@ -181,7 +182,7 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
     // Grensknoppen zijn aria-disabled en blijven focusbaar: een klik doet dan niets.
     if (naar < 0 || naar >= items.length) return
     onChange(moveItem(plan, fase.id, lijst, item.id, richting))
-    notify({ tone: 'info', text: t('editor.itemVerplaatst', { lijst: kop, van: van + 1, naar: naar + 1, totaal: items.length }) })
+    notify({ id: `verplaatst-${fase.id}-${lijst}`, tone: 'info', text: t('editor.itemVerplaatst', { lijst: kop, van: van + 1, naar: naar + 1, totaal: items.length }) })
     // De knop verhuist met het item: de focus er expliciet op houden (WCAG 2.4.3).
     queueMicrotask(() => setTimeout(() => verplaatsRefs.current.get(`${item.id}:${richting}`)?.focus(), 0))
   }
@@ -189,12 +190,17 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
     if (el) verplaatsRefs.current.set(key, el)
     else verplaatsRefs.current.delete(key)
   }
-  const verwijder = (item: Item, n: number) => {
-    if (item.html !== '' && !window.confirm(t('editor.itemVerwijderBevestiging'))) return
+  const doeVerwijder = (item: Item, n: number) => {
     onChange(removeItem(plan, fase.id, lijst, item.id))
     notify({ tone: 'info', text: t('editor.itemVerwijderd', { n }) })
     // Het item verdwijnt: de focus naar de knop 'Toevoegen' van deze lijst, niet naar <body> (WCAG 2.4.3).
+    // Pas na het sluiten van de dialoog: zolang ze modaal is, kan de rest van de pagina de focus niet krijgen.
     toevoegRef.current?.focus()
+    setTimeout(() => toevoegRef.current?.focus(), 0)
+  }
+  const verwijder = (item: Item, n: number) => {
+    if (item.html !== '') setTeVerwijderen({ item, n })
+    else doeVerwijder(item, n)
   }
 
   return (
@@ -258,6 +264,16 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
       <Button ref={toevoegRef} disabled={readOnly || !kanBij} aria-describedby={kanBij ? undefined : `${titelId}-vol`} onClick={voegToe}>
         {t('editor.itemToevoegen', { lijst: kop })}
       </Button>
+      <ConfirmDialog
+        open={teVerwijderen !== null}
+        texts={{ title: t('editor.itemVerwijderBevestiging'), confirm: t('editor.verwijderen'), cancel: t('editor.annuleren') }}
+        onCancel={() => setTeVerwijderen(null)}
+        onConfirm={() => {
+          const v = teVerwijderen
+          setTeVerwijderen(null)
+          if (v) doeVerwijder(v.item, v.n)
+        }}
+      />
       {!kanBij && <p id={`${titelId}-vol`} className="editor-hint">{t('editor.lijstVol')}</p>}
     </div>
   )

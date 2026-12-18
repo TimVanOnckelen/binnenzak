@@ -145,6 +145,7 @@
   "editor.omlaag": "Omlaag",
   "editor.verwijderen": "Verwijderen",
   "editor.itemVerwijderBevestiging": "Dit item verwijderen?",
+  "editor.annuleren": "Annuleren",
   "editor.itemVerwijderd": "Item {n} is verwijderd.",
   "editor.itemVerplaatst": "{lijst}: item {van} staat nu op plaats {naar} van {totaal}.",
   "editor.opmaak": "Opmaak",

@@ -252,3 +252,116 @@ describe('tikdoelen en smalle schermen', () => {
     expect(editorCss).toMatch(/minmax\(min\(100%, 220px\), 1fr\)/)
   })
 })
+
+describe('verplaatsen: focus en meldingen', () => {
+  const naam = (n: number, lijst = 'signalen') => t('editor.itemNaam', { lijst: t(`editor.lijst.${lijst}`), n })
+  const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
+  const planMet = (aantal: number, lijst: 'signalen' | 'doen' = 'signalen') => {
+    const plan = nieuwPlan()
+    for (let i = 0; i < aantal; i++) plan.fasen[0]![lijst].push({ id: uuid(100 + i), html: `<p>Item ${i}</p>` })
+    return plan
+  }
+
+  it('de focus blijft op de verplaatste knop na Omhoog en na Omlaag', async () => {
+    await render(planMet(3))
+    const omhoog = `${t('editor.omhoog')}: ${naam(3)}`
+    await toets(knop(omhoog), 'Enter')
+    await wacht()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omhoog')}: ${naam(2)}`)
+    const omlaag = `${t('editor.omlaag')}: ${naam(1)}`
+    await toets(knop(omlaag), 'Enter')
+    await wacht()
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omlaag')}: ${naam(2)}`)
+    expect(laatste.fasen[0]!.signalen.map((i) => i.id)).toEqual([uuid(102), uuid(100), uuid(101)])
+  })
+
+  it('meldt de nieuwe plaats, en een volgende verplaatsing in dezelfde lijst vervangt de melding', async () => {
+    await render(planMet(3))
+    await toets(knop(`${t('editor.omhoog')}: ${naam(3)}`), 'Enter')
+    const lijst = t('editor.lijst.signalen')
+    expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst, van: 3, naar: 2, totaal: 3 }))
+    await toets(knop(`${t('editor.omhoog')}: ${naam(2)}`), 'Enter')
+    expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst, van: 2, naar: 1, totaal: 3 }))
+    expect(meldingen()).not.toContain(t('editor.itemVerplaatst', { lijst, van: 3, naar: 2, totaal: 3 }))
+    expect(document.querySelectorAll('.notices .notice')).toHaveLength(1)
+  })
+
+  it('verplaatsingen in verschillende lijsten geven elk één melding', async () => {
+    const plan = planMet(2)
+    plan.fasen[0]!.doen.push({ id: uuid(200), html: '<p>A</p>' }, { id: uuid(201), html: '<p>B</p>' })
+    await render(plan)
+    const lijstNaam = (l: 'signalen' | 'doen') => t(`editor.lijst.${l}`)
+    await toets(knop(`${t('editor.omlaag')}: ${naam(1)}`), 'Enter')
+    await toets(knop(`${t('editor.omhoog')}: ${naam(2, 'doen')}`), 'Enter')
+    expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst: lijstNaam('signalen'), van: 1, naar: 2, totaal: 2 }))
+    expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst: lijstNaam('doen'), van: 2, naar: 1, totaal: 2 }))
+    expect(document.querySelectorAll('.notices .notice')).toHaveLength(2)
+    // Nog een verplaatsing in de eerste lijst vervangt haar melding; het aantal blijft twee.
+    await toets(knop(`${t('editor.omhoog')}: ${naam(2)}`), 'Enter')
+    expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst: lijstNaam('signalen'), van: 2, naar: 1, totaal: 2 }))
+    expect(document.querySelectorAll('.notices .notice')).toHaveLength(2)
+  })
+})
+
+describe('verwijderen met bevestiging', () => {
+  beforeAll(() => {
+    // jsdom kent <dialog>.showModal en close niet.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.setAttribute('open', '') }
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.removeAttribute('open') }
+  })
+  const naam = t('editor.itemNaam', { lijst: t('editor.lijst.signalen'), n: 1 })
+  const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
+  const metItem = () => {
+    const plan = nieuwPlan()
+    plan.fasen[0]!.signalen.push({ id: uuid(100), html: '<p>Iets</p>' })
+    return plan
+  }
+  const dialoog = () => host.querySelector('dialog')!
+  const dialoogWeg = () => host.querySelector('dialog') === null
+
+  it('vraagt eerst, met de focus op Annuleren, en verwijdert nog niets', async () => {
+    await render(metItem())
+    await toets(knop(`${t('editor.verwijderen')}: ${naam}`), 'Enter')
+    expect(dialoog().hasAttribute('open')).toBe(true)
+    expect(dialoog().textContent).toContain(t('editor.itemVerwijderBevestiging'))
+    expect((document.activeElement as HTMLElement).textContent).toBe(t('editor.annuleren'))
+    expect(laatste.fasen[0]!.signalen).toHaveLength(1)
+  })
+
+  it('Annuleren en Esc laten het item staan en geven de focus terug aan de verwijderknop', async () => {
+    await render(metItem())
+    const verwijderKnop = knop(`${t('editor.verwijderen')}: ${naam}`)
+    await toets(verwijderKnop, 'Enter')
+    await toets(within(dialoog(), t('editor.annuleren')), 'Enter')
+    await wacht()
+    expect(dialoogWeg()).toBe(true)
+    expect(document.activeElement).toBe(verwijderKnop)
+    await toets(verwijderKnop, 'Enter')
+    await act(async () => { dialoog().dispatchEvent(new Event('cancel', { cancelable: true })) })
+    await wacht()
+    expect(dialoogWeg()).toBe(true)
+    expect(document.activeElement).toBe(verwijderKnop)
+    expect(laatste.fasen[0]!.signalen).toHaveLength(1)
+  })
+
+  it('Verwijderen in de dialoog verwijdert het item, meldt het en zet de focus op Toevoegen', async () => {
+    await render(metItem())
+    await toets(knop(`${t('editor.verwijderen')}: ${naam}`), 'Enter')
+    await toets(within(dialoog(), t('editor.verwijderen')), 'Enter')
+    await wacht()
+    expect(laatste.fasen[0]!.signalen).toHaveLength(0)
+    expect(meldingen()).toContain(t('editor.itemVerwijderd', { n: 1 }))
+    expect(dialoogWeg()).toBe(true)
+    expect((document.activeElement as HTMLElement).textContent).toContain(t('editor.itemToevoegen', { lijst: t('editor.lijst.signalen') }))
+  })
+
+  it('een leeg item gaat zonder vraag weg', async () => {
+    const plan = nieuwPlan()
+    plan.fasen[0]!.signalen.push({ id: uuid(100), html: '' })
+    await render(plan)
+    await toets(knop(`${t('editor.verwijderen')}: ${naam}`), 'Enter')
+    expect(laatste.fasen[0]!.signalen).toHaveLength(0)
+  })
+})
+
+function within(el: HTMLElement, tekst: string) { return [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === tekst)! }

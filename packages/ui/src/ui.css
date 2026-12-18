@@ -120,6 +120,8 @@ dialog.info::backdrop { background: var(--backdrop); }
 .info-head [role='tab'] { border: 0; background: none; padding: 14px 10px; cursor: pointer; font-size: 14px; color: var(--ink-2); border-bottom: 2px solid transparent; white-space: nowrap; }
 .info-head [role='tab'][aria-selected='true'] { color: var(--ink); font-weight: 600; border-bottom-color: var(--ink); }
 .info-body { padding: 8px 28px 28px; }
+.confirm-dialog { max-width: 480px; }
+.confirm-acties { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .info-body h1 { font-size: 22px; margin: 16px 0 4px; }
 .info-body h1, .info-body h2 { font-weight: 700; }
 .info-body h2 { font-size: 16px; margin: 22px 0 6px; }

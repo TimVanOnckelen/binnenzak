@@ -84,7 +84,7 @@ export function ItemEditor({ value, onChange, onDone, onRefused, label }: Props)
   return (
     <div className="item-editing">
       {editor && (
-        <div className="rt-toolbar" role="toolbar" aria-label={t('editor.opmaak')}>
+        <div className="rt-toolbar" role="group" aria-label={t('editor.opmaak')}>
           <Tb titel={t('editor.vet')} actief={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></Tb>
           <Tb titel={t('editor.cursief')} actief={editor.isActive('italic')} onClick={() => editor.chain().focus().toggleItalic().run()}><i>I</i></Tb>
           <Tb titel={t('editor.opsomming')} actief={editor.isActive('bulletList')} onClick={() => editor.chain().focus().toggleBulletList().run()}>{t('editor.opsommingKort')}</Tb>
