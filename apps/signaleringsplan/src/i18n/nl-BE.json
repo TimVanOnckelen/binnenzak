@@ -505,6 +505,7 @@
   "info.kolomWat": "Wat",
   "info.kolomDuur": "Hoe lang",
   "info.kolomGedeeld": "Op een gedeeld toestel",
+  "info.tabel": "Wat Signaleringsplan in deze browser bewaart, als tabel",
   "info.indexedDB": "In de browser op dit toestel (IndexedDB)",
   "info.localStorage": "In de browser op dit toestel (localStorage)",
   "info.sessionStorage": "Alleen in dit tabblad (sessionStorage)",

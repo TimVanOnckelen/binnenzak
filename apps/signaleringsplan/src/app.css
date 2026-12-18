@@ -421,3 +421,8 @@ dialog.sp-dialoog { width: min(560px, calc(100vw - 32px)); }
 .rt-toolbar { gap: 2px; }
 .rt-toolbar .tb { padding: 0 5px; min-width: 28px; font-size: 13px; }
 @media (pointer: coarse) { .fase-kop .grip { padding: 12px 16px; min-height: 20px; right: 4px; bottom: 4px; } }
+
+/* Minder beweging (WCAG 2.3.3, B-09, #189): geen overgangen of animaties, en geen vloeiend scrollen. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 1ms !important; transition-delay: 0s !important; animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+}

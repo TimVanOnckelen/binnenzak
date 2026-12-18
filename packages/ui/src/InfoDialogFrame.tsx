@@ -83,6 +83,8 @@ export interface StorageTableTexts {
   duration: string
   /** Kop van de optionele kolom "op een gedeeld toestel"; zonder deze tekst geen kolom. */
   shared?: string
+  /** Naam van het scrollgebied, zodat het met het toetsenbord bereikbaar en benoemd is (WCAG 2.1.1, #189). */
+  label?: string
 }
 
 /**
@@ -91,7 +93,7 @@ export interface StorageTableTexts {
  */
 export function StorageTable({ rows, texts }: { rows: readonly StorageRow[]; texts: StorageTableTexts }) {
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" tabIndex={0} role={texts.label ? 'region' : undefined} aria-label={texts.label}>
       <table>
         <thead>
           <tr>
