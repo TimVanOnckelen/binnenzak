@@ -18,7 +18,13 @@ export const FETCH_TIMEOUT_MS = 10_000
 export const MAX_RESPONSE_BYTES = 8 * 1024
 
 export interface FetchLicenseOptions {
-  fetch: typeof fetch
+  /**
+   * Standaard de `fetch` van de browser, pas opgezocht bij het verzoek (zodat een test hem kan
+   * vervangen). Waarom hier een standaard (#187): de apps en @binnenzak/ui mogen zelf geen
+   * netwerknaam bevatten (ESLint, privacy-guard). De enige verwijzing naar `fetch` blijft zo in
+   * dit pakket, dat het verzoek zelf vastlegt (alleen Authorization, geen body, ADR-0001).
+   */
+  fetch?: typeof fetch
   /** Het toegangstoken voor onze API, uit de aanmelding (MSAL). */
   getSsoToken: () => Promise<string>
   baseUrl?: string
@@ -68,7 +74,12 @@ async function readLimited(response: Response, max: number): Promise<string> {
  * Haalt een nieuwe token op en geeft de ruwe tekst terug. Verifieert niet: dat doet
  * `verifyLicenseToken`. Gooit `LicenseError` met `netwerk`, `server-weigert` of `server-fout`.
  */
-export async function fetchLicenseToken({ fetch: doFetch, getSsoToken, baseUrl = LICENSE_API_BASE, signal }: FetchLicenseOptions): Promise<string> {
+export async function fetchLicenseToken({
+  fetch: doFetch = (...args) => globalThis.fetch(...args),
+  getSsoToken,
+  baseUrl = LICENSE_API_BASE,
+  signal,
+}: FetchLicenseOptions): Promise<string> {
   const origin = checkBaseUrl(baseUrl)
   let sso: string
   try {

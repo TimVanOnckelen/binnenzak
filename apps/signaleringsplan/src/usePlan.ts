@@ -26,7 +26,7 @@
  *   in de stapels een grafsteen (ADR-0001).
  * - Het voorbeeld (#178) wordt nooit bewaard: niet lokaal, niet na ongedaan maken, niet als bestand.
  */
-import { useSyncExternalStore } from 'react'
+import { useLayoutEffect, useSyncExternalStore } from 'react'
 import {
   codePoints,
   newComment,
@@ -221,6 +221,12 @@ export interface PlanSession {
    * terugschrijven naar het gekoppelde bestand (na een conflict, of als het bestand weg is).
    */
   saveToFile(opts?: { passphrase?: string; plainConfirmed?: boolean; asNew?: boolean }): Promise<SaveOutcome>
+  /**
+   * Licentie in `readonly` (#187, spec licentietoken §5.2, B-15): bewerken, ongedaan maken, opnieuw
+   * doen, opmerkingen en een nieuw plan uit; openen en "Bewaren als bestand" aan. Een aparte vlag
+   * naast `doc.readOnly` (een bestand uit een nieuwere versie), die ook bewaren als bestand uitzet.
+   */
+  setLicenseReadOnly(on: boolean): void
   /** Wacht tot het lokaal bewaren klaar is en sluit het plan. Het bewaarde plan blijft staan. */
   close(): Promise<void>
   flush(): Promise<void>
@@ -278,11 +284,21 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
   let past: PlanDoc[] = []
   let future: PlanDoc[] = []
   let lastKey: { key: string; at: number } | null = null
+  /**
+   * Licentie in `readonly` (#187). Waarom in de sessie en niet alleen in de UI: een editor die nog
+   * een wijziging stuurt (tiptap, een sneltoets, een late onChange), moet hier geweigerd worden,
+   * zoals in Gezinsplan (usePlanStore). Waarom niet op `doc.readOnly`: die vlag zet ook
+   * "Bewaren als bestand" uit, en exporteren moet in elke licentiestate kunnen (B-15).
+   */
+  let licenseReadOnly = false
+
+  /** Mag het plan nu gewijzigd worden? Niet zonder plan, niet bij een nieuwere versie, niet in licentie-readonly. */
+  const editable = (doc: PlanDoc | null): doc is PlanDoc => doc !== null && !doc.readOnly && !licenseReadOnly
 
   const set = (patch: Partial<PlanSnapshot>) => {
     const next = { ...state, ...patch }
-    const editable = next.doc !== null && !next.doc.readOnly
-    state = { ...next, canUndo: editable && past.length > 0, canRedo: editable && future.length > 0 }
+    const canEdit = editable(next.doc)
+    state = { ...next, canUndo: canEdit && past.length > 0, canRedo: canEdit && future.length > 0 }
     for (const l of [...listeners]) l()
   }
 
@@ -315,7 +331,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
   /** Opmerkingen en geschiedenis aanpassen, als één undo-stap (zoals Gezinsplan). Niet in alleen-lezen. */
   function changeCollaboration(recipe: (doc: PlanDoc, at: Date) => PlanMeta | null) {
     const doc = state.doc
-    if (!doc || doc.readOnly) return
+    if (!editable(doc)) return
     const at = now()
     const meta = recipe(doc, at)
     if (meta === null) return
@@ -444,6 +460,9 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
     },
 
     newPlan() {
+      // Een nieuw plan vervangt het bewaarde plan: dat is bewerken (spec §5.2). De UI zet de knop
+      // al uit; dit is het vangnet, fail-closed vóór er iets verandert.
+      if (licenseReadOnly) throw new NotSupportedError()
       const at = now().toISOString()
       // De eerste drie tonen in de vaste volgorde (spec §2.2): groen, oranje, rood.
       const fasen: Fase[] = deps.newPlanTexts.fasen.slice(0, 3).map((f, i) => ({
@@ -477,6 +496,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
     },
 
     newPlanFromTemplate(template) {
+      if (licenseReadOnly) throw new NotSupportedError()
       const made = planFromTemplate(template, now().toISOString(), newId)
       const doc: PlanDoc = { plan: made.plan, meta: { envelope: made.envelope, readOnly: false }, readOnly: false, encryptedOrigin: false }
       pendingEncrypted = null
@@ -489,7 +509,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
 
     update(plan, change) {
       const doc = state.doc
-      if (!doc || doc.readOnly || plan === doc.plan) return
+      if (!editable(doc) || plan === doc.plan) return
       // Een onbekende soort (een cast of een JS-aanroeper) wordt "Plan bewerkt": nooit vrije tekst
       // in de geschiedenis, en een bewerking verdwijnt nooit stil uit de geschiedenis.
       const soort: EditSoort = change && EDIT_SOORTEN.includes(change.soort) ? change.soort : 'bewerkt'
@@ -501,7 +521,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
 
     undo() {
       const doc = state.doc
-      if (!doc || doc.readOnly || past.length === 0) return
+      if (!editable(doc) || past.length === 0) return
       const prev = past[past.length - 1]!
       past = past.slice(0, -1)
       future = [doc, ...future]
@@ -512,7 +532,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
 
     redo() {
       const doc = state.doc
-      if (!doc || doc.readOnly || future.length === 0) return
+      if (!editable(doc) || future.length === 0) return
       const next = future[0]!
       future = future.slice(1)
       past = [...past, doc].slice(-UNDO_LIMIT)
@@ -549,7 +569,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
 
     deleteComment(id) {
       const doc = state.doc
-      if (!doc || doc.readOnly || !visible(doc, id)) return
+      if (!editable(doc) || !visible(doc, id)) return
       const at = now()
       const meta = noteComment(doc.meta, state.author, at, 'opmerkingVerwijderd', removeComment(commentsOf(doc.meta), id, at.toISOString()))
       const tomb = commentsOf(meta).find((c) => c.id === id)
@@ -643,6 +663,14 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
       return writeFile(currentText(), false, opts.asNew)
     },
 
+    setLicenseReadOnly(on) {
+      if (licenseReadOnly === on) return
+      licenseReadOnly = on
+      // Typen in hetzelfde veld na een wissel is een nieuwe stap.
+      lastKey = null
+      set({})
+    },
+
     async close() {
       await persistence.flush()
       pendingEncrypted = null
@@ -658,7 +686,17 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
   return session
 }
 
+export interface UsePlanOptions {
+  /** Licentie in `readonly` (#187): zie PlanSession.setLicenseReadOnly. */
+  licenseReadOnly?: boolean
+}
+
 /** De toestand van de sessie voor React. */
-export function usePlan(session: PlanSession): PlanSnapshot {
+export function usePlan(session: PlanSession, { licenseReadOnly = false }: UsePlanOptions = {}): PlanSnapshot {
+  // Waarom useLayoutEffect: vóór de browser tekent en vóór elke gebruikersinvoer, zodat een editor
+  // die nog bewerkbaar getekend werd, geen wijziging meer kan doorgeven (zoals usePlanStore in Gezinsplan).
+  useLayoutEffect(() => {
+    session.setLicenseReadOnly(licenseReadOnly)
+  }, [session, licenseReadOnly])
   return useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot)
 }

@@ -129,6 +129,8 @@ export interface TestEnvOptions {
   startsOn?: string
   status?: 'actief' | 'opgezegd'
   deviceMode?: 'personal' | 'shared'
+  /** De apps in het abonnement van tenant A; standaard ['gezinsplan'] (#187). */
+  apps?: string[]
   env?: Record<string, string | undefined>
   signing?: SigningKey
   jwksText?: string
@@ -162,7 +164,7 @@ export async function createTestEnv(opts: TestEnvOptions = {}): Promise<TestEnv>
   const tenantA = await repo.createTenant(TID_A, opts.deviceMode ?? 'personal', '2027-01-01')
   const tenantB = await repo.createTenant(TID_B, 'personal', '2027-01-01')
   if (opts.endsOn !== null) {
-    const sub = { tier: 'tot-25', apps: ['gezinsplan'], features: ['m365-opslag'], startsOn: opts.startsOn ?? '2027-01-01', endsOn: opts.endsOn ?? '2027-12-31', status: opts.status ?? ('actief' as const) }
+    const sub = { tier: 'tot-25', apps: opts.apps ?? ['gezinsplan'], features: ['m365-opslag'], startsOn: opts.startsOn ?? '2027-01-01', endsOn: opts.endsOn ?? '2027-12-31', status: opts.status ?? ('actief' as const) }
     await repo.addSubscription(tenantA, sub, 'F-2027-001')
   }
   await repo.addSubscription(tenantB, { tier: 'tot-25', apps: ['gezinsplan'], features: [], startsOn: '2027-01-01', endsOn: '2027-12-31', status: 'actief' })

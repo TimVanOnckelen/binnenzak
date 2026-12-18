@@ -11,6 +11,10 @@
  * ongedaan maken en opnieuw, opmerkingen en geschiedenis, de back-upherinnering (B-03) en het
  * diagnoserapport zonder inhoud (B-16). `document.title` blijft altijd "Signaleringsplan ·
  * binnenzak" (spec §5.1): niets in deze module zet hem.
+ *
+ * #187: de licentie (spec licentietoken §5.2, B-15). In `readonly` geen bewerken, geen nieuw plan
+ * en geen voorbeeld; openen, afdrukken, poster, PDF, Word, presentatie en "Bewaren als bestand"
+ * blijven in elke state. Zonder aanmelding (#21) is het altijd `gratis` (B-10).
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -28,6 +32,7 @@ import { safeErrorCode, type AppKeyring, type FileConnector, type LocalStore } f
 import {
   AppHeader,
   AppHeaderFill,
+  announceWiped,
   CommentsPanelView,
   NoticeProvider,
   NoticeSlot,
@@ -61,6 +66,7 @@ import { startsjabloon, type Startkeuze } from './sjablonen'
 import { useRecentPlans } from './recentPlans'
 import { useBackupReminder } from './backupReminder'
 import { appBuild, appVersion, buildDiagnose } from './diagnose'
+import { isLicenseReadOnly, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
 
 /** Injecteerbaar voor tests; de app zelf stelt alles samen in storage.ts. */
 export interface AppServices {
@@ -167,7 +173,13 @@ function PlanApp({ policy, services }: { policy: DevicePolicy; services: AppServ
           await keyring.unlock()
           setGate('open')
         }}
-        onStartOver={() => keyring.forgetEverything({ passkeyOffFlag: PASSKEY_OFF_FLAG })}
+        onStartOver={() => {
+          // "Opnieuw beginnen" wist alles van dit toestel: ook de licentietoken, en een latere
+          // vernieuwing mag ze niet terugzetten (#187, ADR-0001). Zelfde event als "Alles wissen"
+          // in Gezinsplan.
+          announceWiped()
+          return keyring.forgetEverything({ passkeyOffFlag: PASSKEY_OFF_FLAG })
+        }}
       />
     )
   }
@@ -200,7 +212,11 @@ function stamp(iso: string): string {
 function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const shared = policy.mode !== 'personal'
   const { notify, dismiss, close: closeNotice } = useNotice()
-  const snap = usePlan(session)
+  // Licentie (#187, B-15): een aparte vlag naast `doc.readOnly`. Die laatste (een bestand uit een
+  // nieuwere versie) zet ook "Bewaren als bestand" uit; deze niet, want exporteren moet altijd kunnen.
+  const license = useAppLicense()
+  const licenseReadOnly = isLicenseReadOnly(license)
+  const snap = usePlan(session, { licenseReadOnly })
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [choosing, setChoosing] = useState(false)
@@ -224,7 +240,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const planTitel = useRef<HTMLHeadingElement>(null)
   // Het voorbeeld is geen werk van de gebruiker: geen vraag vóór het sluiten van het tabblad.
   const unsaved = snap.doc !== null && !snap.doc.example && snap.doc !== fileSavedDoc
-  const escalating = useDeviceSession(policy, unsaved, leaving)
+  const escalating = useDeviceSession(policy, unsaved, leaving, license)
   const recent = useRecentPlans(shared, indexedDB)
   const [lastPlan, setLastPlan] = useState<LastPlan | null>(null)
   const [lastPlanGone, setLastPlanGone] = useState(false)
@@ -246,6 +262,16 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   })
   /** Mag deze browser in deze modus als bestand bewaren? Zie allowDownloads in createPlanSession. */
   const canSaveFile = session.canSaveToFile()
+
+  // Eén licentiemelding (id `licentie`), alleen opnieuw als de tekst verandert: zo blijft een
+  // gesloten melding dicht. Geen focus: ze verschijnt bij de start, niet na een handeling.
+  const licenseMsg = licenseNotice(license)
+  const licenseText = licenseMsg?.text ?? null
+  const licenseTone = licenseMsg?.tone ?? null
+  useEffect(() => {
+    if (licenseText && licenseTone) notify({ id: 'licentie', tone: licenseTone, text: licenseText })
+    else dismiss('licentie')
+  }, [licenseText, licenseTone, notify, dismiss])
 
   const showError = useCallback(
     (error: unknown, op: FileOp | 'starten') => {
@@ -340,7 +366,10 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   }
 
   // "Nieuw plan" vraagt eerst waarmee je begint: een leeg plan of een startsjabloon (#185).
-  const newPlan = () => setChoosing(true)
+  // Niet in licentie-readonly (#187): een nieuw plan vervangt het bewaarde, dat is bewerken.
+  const newPlan = () => {
+    if (!licenseReadOnly) setChoosing(true)
+  }
 
   // Vervangt de keuze een bewaard plan, dan blijft de keuzedialoog open tot de bevestiging is gegeven:
   // bij Annuleren is de keuze niet verloren.
@@ -476,6 +505,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   }, [backupDue, notify, dismiss])
 
   const openExample = () => {
+    // Het voorbeeld is een plan om te bewerken: niet in licentie-readonly, zoals Gezinsplan (#187).
+    if (licenseReadOnly) return
     session.openExample(examplePlan())
     setFocusHeading('plan')
   }
@@ -517,8 +548,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
       build: appBuild(),
       userAgent: navigator.userAgent,
       connector: shared ? 'geheugen' : session.hasLinkedFile() ? 'indexeddb+bestand' : 'indexeddb',
-      // De licentie leest deze app nog niet (#187).
-      license: { kind: 'gratis' },
+      // Alleen de vaste termen van de state en de reden (allowlist in core), nooit claims (B-16).
+      license: license.kind === 'gratis' ? { kind: 'gratis' } : { kind: 'organisatie', state: license.status.state, reason: license.status.reason },
       deviceMode: shared ? 'shared' : 'personal',
       prf,
       fileSystemAccess: session.fileSystemAccess(),
@@ -779,6 +810,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
         <NoticeSlot />
         <StartScreen
           shared={shared}
+          canCreate={!licenseReadOnly}
           lastPlan={lastPlan}
           lastPlanGone={lastPlanGone}
           onNew={newPlan}
@@ -816,7 +848,13 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     )
   }
 
-  const editable = !doc.readOnly
+  // Twee vlaggen, bewust apart (spec licentietoken §5.2): `fileReadOnly` (nieuwere versie) zet ook
+  // bewaren als bestand uit, `licenseReadOnly` alleen het bewerken.
+  const fileReadOnly = doc.readOnly
+  const editable = !fileReadOnly && !licenseReadOnly
+  // Tijdens de start (de gecachete token wordt enkele ms geverifieerd) al niet bewerken, maar ook
+  // nog geen paneel: anders flitst "geen geldige licentie" op bij wie wel een licentie heeft.
+  const licenseStarting = license.kind === 'organisatie' && license.starting === true
   const comments = visibleComments(commentsOf(doc.meta))
   return (
     <>
@@ -828,7 +866,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
       <div className={panelOpen ? 'plan-werkvlak met-paneel' : 'plan-werkvlak'}>
         <main className="plan-main">
           <div className="plan-acties" role="group" aria-label={t('app.acties')}>
-            <button type="button" className="btn" onClick={newPlan}>{t('app.nieuwPlan')}</button>
+            {!licenseReadOnly && <button type="button" className="btn" onClick={newPlan}>{t('app.nieuwPlan')}</button>}
             <button type="button" className="btn" onClick={open}>{t('app.openen')}</button>
             {importKnopEl}
             {editable && (
@@ -840,7 +878,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
                 <button type="button" className="btn" aria-disabled={!snap.canRedo} onClick={redo}>{t('app.opnieuw')}</button>
               </>
             )}
-            {editable && !doc.example && canSaveFile && (
+            {/* Ook in licentie-readonly (B-15): "Bewaren als bestand" is exporteren. Niet bij een bestand uit een nieuwere versie. */}
+            {!fileReadOnly && !doc.example && canSaveFile && (
               <>
                 <button type="button" className="btn btn-ink" onClick={() => saveFile()}>{t('app.bewarenAlsBestand')}</button>
                 <button type="button" className="btn" onClick={() => setDialog({ kind: 'zin', request: { mode: 'export' } })}>
@@ -870,6 +909,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             // Een vaste balk, geen melding die weggaat: het moet altijd duidelijk zijn dat dit verzonnen is.
             <p className="voorbeeld-balk" role="note">{t('voorbeeld.melding')}</p>
           )}
+          {licenseReadOnly && !licenseStarting && <LicenseReadOnlyPanel text={licenseReadOnlyText(license)} />}
           <section className="plan-kop" aria-labelledby="plan-titel">
             {/* De voornaam als React-tekst, nooit als HTML (spec §10 punt 1); niet in document.title (§11.4). */}
             <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
@@ -896,7 +936,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
           )}
           <PlanEditor
             plan={doc.plan}
-            readOnly={doc.readOnly}
+            readOnly={!editable}
             onChange={(plan, change) => session.update(plan, change)}
             shared={shared}
             bewaardTeller={bewaardTeller}
@@ -907,6 +947,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             doc={doc}
             comments={comments}
             author={snap.author}
+            readOnly={!editable}
             shared={shared}
             returnFocusRef={panelButton}
             session={session}
@@ -923,10 +964,12 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
 }
 
 /** Het paneel van @binnenzak/ui met de teksten van deze app en plaatsen zonder inhoud (collab.ts). */
-function CommentsPanel({ doc, comments, author, shared, returnFocusRef, session, onClose }: {
+function CommentsPanel({ doc, comments, author, readOnly, shared, returnFocusRef, session, onClose }: {
   doc: PlanDoc
   comments: ReturnType<typeof visibleComments>
   author: string | null
+  /** Nieuwere versie of licentie-readonly: lezen mag, plaatsen, oplossen en verwijderen niet. */
+  readOnly: boolean
   shared: boolean
   returnFocusRef: React.RefObject<HTMLButtonElement | null>
   session: PlanSession
@@ -977,7 +1020,7 @@ function CommentsPanel({ doc, comments, author, shared, returnFocusRef, session,
       comments={comments}
       history={historyOf(doc.meta)}
       author={author}
-      readOnly={doc.readOnly}
+      readOnly={readOnly}
       shared={shared}
       returnFocusRef={returnFocusRef}
       onAuthor={(name) => session.setAuthor(name)}
@@ -986,6 +1029,20 @@ function CommentsPanel({ doc, comments, author, shared, returnFocusRef, session,
       onDelete={(id) => session.deleteComment(id)}
       onClose={onClose}
     />
+  )
+}
+
+/**
+ * Licentie in alleen-lezen (#187, B-15): een vaste uitleg boven het plan, geen melding die
+ * weggaat. Waarom een regio met een kop: wie met een schermlezer door de koppen springt, moet
+ * horen waarom de velden uitgeschakeld zijn. Exporteren staat in de actiebalk en blijft werken.
+ */
+function LicenseReadOnlyPanel({ text }: { text: string | null }) {
+  return (
+    <div className="licentie-alleen-lezen" role="region" aria-labelledby="licentie-alleen-lezen-titel">
+      <h2 id="licentie-alleen-lezen-titel">{t('licentie.paneelTitel')}</h2>
+      {text && <p>{text}</p>}
+    </div>
   )
 }
 
