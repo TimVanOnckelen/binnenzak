@@ -127,7 +127,7 @@ export function planPaginas(plan: SignaleringsplanPayload, instelling: PdfInstel
   const lijnen = (tekst: string, size: number, breedte: number, bold: boolean) => wrapText(tekst, size, bold ? breedte * 0.92 : breedte)
 
   /** Eén alinea: elke regel een tekstbewerking met hetzelfde structuurelement. */
-  const alinea = (tekst: string, opts: { size: number; bold?: boolean; rol: 'H1' | 'H2' | 'H3' | 'P'; inspringen?: number; opsomming?: boolean; kleur?: readonly [number, number, number]; keep?: number }) => {
+  const alinea = (tekst: string, opts: { size: number; bold?: boolean; rol: 'H1' | 'H2' | 'H3' | 'P'; inspringen?: number; opsomming?: boolean; zonderBolletje?: boolean; kleur?: readonly [number, number, number]; keep?: number }) => {
     const x = area.x + (opts.inspringen ?? 0) + (opts.opsomming ? INDENT : 0)
     const regels = lijnen(tekst, opts.size, area.w - (x - area.x), opts.bold === true)
     const hoogte = opts.size * LINE
@@ -135,7 +135,7 @@ export function planPaginas(plan: SignaleringsplanPayload, instelling: PdfInstel
     const tag = { role: opts.rol, id: id++ }
     regels.forEach((r, i) => {
       if (y + hoogte > bodem) nieuwePagina()
-      if (opts.opsomming && i === 0) ops().push({ k: 'text', x: x - INDENT, y: y + opts.size, text: '\u2022', size: opts.size, color: INK })
+      if (opts.opsomming && !opts.zonderBolletje && i === 0) ops().push({ k: 'text', x: x - INDENT, y: y + opts.size, text: '\u2022', size: opts.size, color: INK })
       ops().push({ k: 'text', x, y: y + opts.size, text: r, size: opts.size, bold: opts.bold, color: opts.kleur ?? INK, tag })
       y += hoogte
     })
@@ -171,7 +171,11 @@ export function planPaginas(plan: SignaleringsplanPayload, instelling: PdfInstel
       alinea(LIJST_KOP[lijst](), { size: maat, bold: true, rol: 'H3', inspringen: 10, keep: maat * LINE })
       for (const item of items) {
         const regels = itemRegels(item.html)
-        regels.forEach((r) => alinea(r.tekst, { size: maat, rol: 'P', inspringen: 10, opsomming: true }))
+        // Eén bolletje per item; verdere regels van hetzelfde item springen in zonder bolletje,
+        // zodat de grens tussen items zichtbaar blijft. Opsommingsregels springen een stap dieper in.
+        regels.forEach((r, i) =>
+          alinea(r.tekst, { size: maat, rol: 'P', inspringen: 10 + (i > 0 && r.opsomming ? INDENT : 0), opsomming: true, zonderBolletje: i > 0 }),
+        )
       }
       ruimte(maat * 0.3)
     }

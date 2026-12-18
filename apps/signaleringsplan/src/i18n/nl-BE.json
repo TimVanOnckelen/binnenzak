@@ -360,6 +360,7 @@
   "pdf.mislukt": "De PDF kon niet gemaakt worden.",
   "pdf.vervangen": "Sommige tekens kan de PDF niet tonen. Ze zijn vervangen door een gelijkende letter. Controleer de namen in de PDF.",
   "pdf.versleuteldBevestig": "Dit plan komt uit een versleuteld bestand. In de PDF staat het leesbaar, zonder wachtwoordzin. Toch een PDF maken?",
+  "pdf.sharedTitel": "Gedeeld toestel",
   "pdf.sharedBevestig": "Dit is een gedeeld toestel. Het bestand blijft in de map Downloads staan, ook nadat je afmeldt. Bewaar het liever in de map van je organisatie en verwijder het daarna uit Downloads.",
   "pdf.sharedVersleuteldBevestig": "Dit plan komt uit een versleuteld bestand en dit is een gedeeld toestel. In de PDF staat het plan leesbaar, zonder wachtwoordzin. Het bestand blijft in de map Downloads staan, ook nadat je afmeldt. Bewaar het liever in de map van je organisatie en verwijder het daarna uit Downloads.",
   "pdf.tochDownloaden": "Toch downloaden"

@@ -163,6 +163,21 @@ describe('meerdere pagina\'s en papier', () => {
   })
 })
 
+describe('bolletjes in de dossier-PDF', () => {
+  it('geeft één bolletje per item, ook als een item meerdere regels heeft', () => {
+    const basis = plan.fasen[0]
+    const item = (id: string, html: string) => ({ id, html }) as (typeof basis.signalen)[number]
+    const eigen = {
+      ...plan,
+      fasen: [{ ...basis, signalen: [item('a', '<p>Trekt zich terug<br>en wordt stil</p>'), item('b', '<p>Weigert eten</p>')], doen: [], nietDoen: [], triggers: [] }],
+      contacten: [],
+    } as unknown as typeof plan
+    const ops = planPaginas(eigen, STANDAARD_PDF, { name: 'X', created: NOW, version: NOW, authors: [] }).flat()
+    const bolletjes = ops.filter((o) => o.k === 'text' && o.text === '\u2022')
+    expect(bolletjes).toHaveLength(2)
+  })
+})
+
 describe('itemRegels', () => {
   it('maakt van opmaak gewone regels en van een opsomming opsommingsregels', () => {
     expect(itemRegels('<p>Een <strong>vet</strong> woord<br>tweede regel</p><ul><li><p>punt</p></li></ul>')).toEqual([
@@ -247,6 +262,9 @@ describe('de export in het venster', () => {
     klik(knop(t('pdf.maken')))
     expect(bestanden).toHaveLength(0)
     expect(document.body.textContent).toContain(t('pdf.sharedBevestig'))
+    const dlg = document.querySelector('dialog')!
+    expect(document.getElementById(dlg.getAttribute('aria-labelledby')!)?.textContent).toBe(t('pdf.sharedTitel'))
+    expect(document.getElementById(dlg.getAttribute('aria-describedby')!)?.textContent).toBe(t('pdf.sharedBevestig'))
     klik(knop(t('pdf.tochDownloaden')))
     expect(bestanden).toEqual([{ naam: 'signaleringsplan.pdf', type: 'application/pdf' }])
     expect(meldingen).toEqual([['info', t('pdf.klaar')]])

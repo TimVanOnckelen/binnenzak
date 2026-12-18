@@ -110,7 +110,8 @@ export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, me
       <ConfirmDialog
         open={bevestig}
         texts={{
-          title: t(versleuteldeHerkomst ? 'pdf.sharedVersleuteldBevestig' : 'pdf.sharedBevestig'),
+          title: t('pdf.sharedTitel'),
+          description: t(versleuteldeHerkomst ? 'pdf.sharedVersleuteldBevestig' : 'pdf.sharedBevestig'),
           confirm: t('pdf.tochDownloaden'),
           cancel: t('editor.annuleren'),
         }}

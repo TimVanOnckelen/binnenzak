@@ -13,6 +13,8 @@ import { Button } from './Button'
 
 export interface ConfirmDialogTexts {
   title: string
+  /** Uitleg bij de titel; wordt als beschrijving van het venster voorgelezen (aria-describedby). */
+  description?: string
   confirm: string
   cancel: string
 }
@@ -34,6 +36,7 @@ function OpenDialog({ texts, onConfirm, onCancel }: Omit<ConfirmDialogProps, 'op
   const cancelRef = useRef<HTMLButtonElement>(null)
   const opener = useRef<HTMLElement | null>(null)
   const titleId = useId()
+  const descId = useId()
 
   useEffect(() => {
     const d = ref.current
@@ -59,6 +62,7 @@ function OpenDialog({ texts, onConfirm, onCancel }: Omit<ConfirmDialogProps, 'op
       role="alertdialog"
       aria-modal="true"
       aria-labelledby={titleId}
+      aria-describedby={texts.description ? descId : undefined}
       onCancel={(e) => {
         e.preventDefault()
         annuleer()
@@ -66,6 +70,7 @@ function OpenDialog({ texts, onConfirm, onCancel }: Omit<ConfirmDialogProps, 'op
     >
       <div className="info-body">
         <h2 id={titleId}>{texts.title}</h2>
+        {texts.description ? <p id={descId}>{texts.description}</p> : null}
         <div className="confirm-acties">
           <Button ref={cancelRef} variant="primary" onClick={annuleer}>
             {texts.cancel}
