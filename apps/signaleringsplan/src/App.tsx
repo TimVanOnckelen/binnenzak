@@ -32,6 +32,7 @@ import { safeErrorCode, type AppKeyring, type FileConnector, type LocalStore } f
 import {
   AppHeader,
   AppHeaderFill,
+  announceWiped,
   CommentsPanelView,
   NoticeProvider,
   NoticeSlot,
@@ -172,7 +173,13 @@ function PlanApp({ policy, services }: { policy: DevicePolicy; services: AppServ
           await keyring.unlock()
           setGate('open')
         }}
-        onStartOver={() => keyring.forgetEverything({ passkeyOffFlag: PASSKEY_OFF_FLAG })}
+        onStartOver={() => {
+          // "Opnieuw beginnen" wist alles van dit toestel: ook de licentietoken, en een latere
+          // vernieuwing mag ze niet terugzetten (#187, ADR-0001). Zelfde event als "Alles wissen"
+          // in Gezinsplan.
+          announceWiped()
+          return keyring.forgetEverything({ passkeyOffFlag: PASSKEY_OFF_FLAG })
+        }}
       />
     )
   }

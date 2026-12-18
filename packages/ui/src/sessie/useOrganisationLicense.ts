@@ -21,6 +21,7 @@ import {
   createLicenseCache,
   createLicenseSession,
   fetchLicenseToken,
+  type LicenseCache,
   type LicenseSession,
   type LicenseSnapshot,
   type LicenseStatus,
@@ -70,8 +71,47 @@ export const licenseDeviceMode = (license: AppLicense): 'personal' | 'shared' | 
 /** Hoogstens één vernieuwing per 12 uur terwijl de app open staat (spec §5.4). */
 export const REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1000
 
-/** Gestuurd door "Alles wissen" van een app (Gezinsplan: usePlanStore.wipe): alles op dit toestel is gewist. */
+/**
+ * Gestuurd door elke app die de gegevens van dit toestel wist: "Alles wissen" (Gezinsplan:
+ * usePlanStore.wipe), "Opnieuw beginnen" en het wissen in de modus `shared` (Signaleringsplan).
+ */
 export const WIPED_EVENT = 'binnenzak:gewist'
+
+/** Stuurt WIPED_EVENT. Vóór het wissen zelf: zo kan geen vernieuwing de token nog terugzetten. */
+export function announceWiped(): void {
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(WIPED_EVENT))
+}
+
+/*
+ * Eén luisteraar per pagina, niet één per sessie. Waarom: een luisteraar per sessie zonder
+ * opruimfunctie bleef na het afbreken van de app (of na de dubbele start in StrictMode) de oude
+ * cache vasthouden, en stapelde zich op bij elke nieuwe sessie.
+ * Waarom de vlag `wipedInThisTab`: na een wissing mag ook een sessie die later in hetzelfde
+ * tabblad start (bv. na "Opnieuw beginnen", vóór het plan open is) de token niet meer in
+ * localStorage zetten, tot het tabblad sluit (ADR-0001, ADR-0007).
+ */
+const wipeTargets = new Set<LicenseCache>()
+let wipedInThisTab = false
+
+function onWiped() {
+  wipedInThisTab = true
+  for (const cache of wipeTargets) {
+    cache.clear()
+    cache.toMemoryOnly()
+  }
+}
+
+// Bij het laden van de module en niet pas bij de eerste sessie: ook een wissing vóór er een
+// sessie is (bv. "Opnieuw beginnen" op het ontgrendelscherm) moet de vlag zetten.
+if (typeof window !== 'undefined') window.addEventListener(WIPED_EVENT, onWiped)
+
+/** Volgt WIPED_EVENT voor deze cache. Geeft de opruimfunctie terug. */
+function watchWipe(cache: LicenseCache): () => void {
+  wipeTargets.add(cache)
+  return () => {
+    wipeTargets.delete(cache)
+  }
+}
 
 export interface OrganisationLicenseOptions {
   /** Het toegangstoken voor onze API, uit de aanmelding. */
@@ -97,23 +137,28 @@ export interface AppLicenseTarget {
 
 export type AppLicenseSessionOptions = Omit<OrganisationLicenseOptions, 'session'> & AppLicenseTarget
 
+/**
+ * Een sessie van createAppLicenseSession. `watchWipe` volgt WIPED_EVENT en geeft de opruimfunctie
+ * terug; de sessie volgt het al vanaf het maken, opnieuw aanroepen is veilig.
+ */
+export interface AppLicenseSession extends LicenseSession {
+  watchWipe(): () => void
+}
+
 /** Maakt een sessie met de echte cache en de echte API. */
-export function createAppLicenseSession({ app, getLocalStorage, getSsoToken, shared, expected }: AppLicenseSessionOptions): LicenseSession {
-  if (shared) {
-    // Een restant van een vorige sessie hoort hier niet; de start in `shared` wist al alles,
-    // dit is een tweede slot.
+export function createAppLicenseSession({ app, getLocalStorage, getSsoToken, shared, expected }: AppLicenseSessionOptions): AppLicenseSession {
+  const memoryOnly = shared || wipedInThisTab
+  if (memoryOnly) {
+    // Een restant van een vorige sessie hoort hier niet; de start in `shared` (of de wissing)
+    // wist al alles, dit is een tweede slot.
     createLicenseCache(getLocalStorage()).clear()
   }
-  const cache = createLicenseCache(shared ? null : getLocalStorage())
-  // Na "Alles wissen" mag een latere vernieuwing de token (met pseudonieme sub/tid) niet opnieuw
+  const cache = createLicenseCache(memoryOnly ? null : getLocalStorage())
+  // Na een wissing mag een latere vernieuwing de token (met pseudonieme sub/tid) niet opnieuw
   // in localStorage zetten: vanaf dan alleen nog in het geheugen, tot het tabblad sluit (ADR-0001).
-  if (typeof window !== 'undefined') {
-    window.addEventListener(WIPED_EVENT, () => {
-      cache.clear()
-      cache.toMemoryOnly()
-    })
-  }
-  return createLicenseSession({
+  // Meteen bij het maken, en niet pas in een effect: zo is ook een sessie buiten de hook gedekt.
+  watchWipe(cache)
+  const session = createLicenseSession({
     app,
     cache,
     // Bewust zonder app-naam, plan-ID of andere parameter: het verzoek is voor elke app identiek,
@@ -121,7 +166,11 @@ export function createAppLicenseSession({ app, getLocalStorage, getSsoToken, sha
     fetchToken: () => fetchLicenseToken({ getSsoToken }),
     expected,
   })
+  return { ...session, watchWipe: () => watchWipe(cache) }
 }
+
+const hasWatchWipe = (session: LicenseSession): session is AppLicenseSession =>
+  typeof (session as Partial<AppLicenseSession>).watchWipe === 'function'
 
 /**
  * Start een licentiesessie en houdt ze bij: bij de start uit de cache, daarna een vernieuwing,
@@ -135,6 +184,10 @@ export function useOrganisationLicense(options: OrganisationLicenseOptions & App
   const [session] = useState(() => injected ?? createAppLicenseSession({ app, getLocalStorage, getSsoToken, shared, expected }))
   const snap = useSyncExternalStore(session.subscribe, session.snapshot, session.snapshot)
   const [started, setStarted] = useState(false)
+
+  // De cache volgt WIPED_EVENT zolang de app de sessie gebruikt; bij het afbreken laat de module
+  // ze los. Een opnieuw gestart effect (StrictMode) zet ze terug.
+  useEffect(() => (hasWatchWipe(session) ? session.watchWipe() : undefined), [session])
 
   // Waarom een effect en niet alleen de keuze bij het maken van de sessie: de modus kan na de
   // start strenger worden (ADR-0007). De sessie volgt dan meteen, en een token met `shared`

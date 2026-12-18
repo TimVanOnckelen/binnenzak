@@ -11,14 +11,17 @@
 import {
   ORIGIN_DATABASES,
   browserWipeDeps,
+  escalateToShared,
   getSessionStorage,
   readBuildPolicy as readCoreBuildPolicy,
   readLicenseShared,
   wipeOrigin,
   type DevicePolicy,
+  type EscalateOptions,
+  type WipeDeps,
   type WipeResult,
 } from '@binnenzak/core'
-import { GRATIS, licenseDeviceMode, useLicenseSharedEscalation, useSharedLifecycle, type AppLicense } from '@binnenzak/ui'
+import { GRATIS, announceWiped, licenseDeviceMode, useLicenseSharedEscalation, useSharedLifecycle, type AppLicense } from '@binnenzak/ui'
 
 /** Gezet door Vite `define` (vite.config.ts): de gevalideerde config.json, of null. */
 declare const __BINNENZAK_DEVICE_POLICY__: unknown
@@ -62,6 +65,26 @@ export async function startWipe(policy: DevicePolicy, wipe: typeof wipeOrigin = 
  *   toestel staan dat de organisatie als gedeeld instelde. Zonder aanmelding (`gratis`) is het null.
  */
 export function useDeviceSession(policy: DevicePolicy, hasUnsavedWork: boolean, leaving: { current: boolean }, license: AppLicense = GRATIS): boolean {
-  useSharedLifecycle({ enabled: policy.mode === 'shared', hasUnsavedWork, leaving, knownDatabases: WIPE_DATABASES })
-  return useLicenseSharedEscalation(policy, licenseDeviceMode(license), { knownDatabases: WIPE_DATABASES })
+  useSharedLifecycle({ enabled: policy.mode === 'shared', hasUnsavedWork, leaving, knownDatabases: WIPE_DATABASES, wipe: wipeAndAnnounce })
+  return useLicenseSharedEscalation(policy, licenseDeviceMode(license), { knownDatabases: WIPE_DATABASES, escalate: escalateAndAnnounce })
+}
+
+/*
+ * Waarom het wissen hier eerst `binnenzak:gewist` stuurt (announceWiped, #187), zoals "Alles
+ * wissen" in Gezinsplan: anders kon een licentievernieuwing die nog liep de token (met pseudonieme
+ * sub/tid) na het wissen opnieuw in localStorage zetten. Na het event wist de licentiesessie haar
+ * cache en bewaart ze alleen nog in het geheugen (ADR-0001, ADR-0007). Vóór het wissen, niet erna:
+ * zo is er geen moment waarop de sessie nog naar localStorage schrijft.
+ */
+export function wipeAndAnnounce(deps: WipeDeps, wipe: typeof wipeOrigin = wipeOrigin): Promise<WipeResult> {
+  announceWiped()
+  return wipe(deps)
+}
+
+export function escalateAndAnnounce(
+  options: Omit<EscalateOptions, 'knownDatabases'>,
+  escalate: typeof escalateToShared = escalateToShared,
+): Promise<WipeResult> {
+  announceWiped()
+  return escalate({ ...options, knownDatabases: WIPE_DATABASES })
 }
