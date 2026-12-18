@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, useState } from 'react'
+import { act, useEffect, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { NoticeProvider, NoticeSlot } from '@binnenzak/ui'
 import type { Editor } from '@tiptap/react'
@@ -560,5 +560,70 @@ describe('tonen zijn ook zonder kleur te onderscheiden (spec §7.1, WCAG 1.4.1)'
     expect(fasenCss).not.toMatch(/url\(|@import|https?:/)
     const src = import.meta.glob('./*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
     for (const [pad, tekst] of Object.entries(src)) if (!pad.endsWith('.test.tsx')) expect(tekst, pad).not.toMatch(/style=\{/)
+  })
+})
+
+/*
+ * #178: de editor geeft bij elke wijziging mee wat er gebeurde (de vaste zin in de geschiedenis,
+ * spec §5.1), en een open itemeditor volgt een plan dat van buitenaf terugging (ongedaan maken).
+ */
+describe('wijzigingen voor geschiedenis en ongedaan maken (#178)', () => {
+  const zetter: { zet: (p: SignaleringsplanPayload) => void } = { zet: () => {} }
+  let wijzigingen: { soort: string; key?: string }[] = []
+
+  function Extern({ start }: { start: SignaleringsplanPayload }) {
+    const [plan, setPlan] = useState(start)
+    useEffect(() => {
+      zetter.zet = setPlan
+    }, [])
+    return (
+      <NoticeProvider regionLabel="Meldingen">
+        <NoticeSlot />
+        <PlanEditor
+          plan={plan}
+          readOnly={false}
+          onChange={(p, change) => {
+            laatste = p
+            wijzigingen.push(change)
+            setPlan(p)
+          }}
+          vandaag="2026-12-18"
+        />
+      </NoticeProvider>
+    )
+  }
+
+  async function renderExtern() {
+    wijzigingen = []
+    laatste = nieuwPlan()
+    root = createRoot(host)
+    await act(async () => root!.render(<Extern start={laatste} />))
+  }
+
+  it('geeft de soort mee: kop, fase toevoegen, item en contactpersoon', async () => {
+    await renderExtern()
+    await typ(veld(t('editor.voornaam')), 'Sam')
+    expect(wijzigingen.at(-1)).toEqual({ soort: 'bewerkt', key: 'kop.voornaam' })
+    await toets(knop(t('editor.faseToevoegen')), 'Enter')
+    expect(wijzigingen.at(-1)).toEqual({ soort: 'faseToegevoegd' })
+    await voegItemToe(lijstEls()[0]!, 'Tekst')
+    expect(wijzigingen.some((w) => w.soort === 'bewerkt' && w.key?.startsWith('item.'))).toBe(true)
+    await toets(knop(t('contacten.toevoegen')), 'Enter')
+    expect(wijzigingen.at(-1)).toEqual({ soort: 'contact' })
+  })
+
+  it('een open itemeditor toont het teruggezette item, en de volgende toets draait het niet terug', async () => {
+    await renderExtern()
+    await toets(lijstKnop(lijstEls()[0]!, t('editor.itemToevoegen', { lijst: t('editor.lijst.signalen') })), 'Enter')
+    await inEditor((e) => e.commands.insertContent('eerste'))
+    const naEerste = laatste
+    await inEditor((e) => e.commands.insertContent(' tweede'))
+    expect(laatste.fasen[0]!.signalen[0]!.html).toBe('<p>eerste tweede</p>')
+    // Ongedaan maken van buitenaf (de knop van de app): het plan gaat terug, de editor blijft open.
+    await act(async () => zetter.zet(naEerste))
+    expect(editorEl().textContent).toBe('eerste')
+    await inEditor((e) => e.commands.insertContent('!'))
+    expect(laatste.fasen[0]!.signalen[0]!.html).not.toContain('tweede')
+    expect(laatste.fasen[0]!.signalen[0]!.html).toContain('eerste')
   })
 })
