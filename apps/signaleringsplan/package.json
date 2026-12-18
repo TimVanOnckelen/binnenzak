@@ -14,6 +14,8 @@
     "@binnenzak/core": "*",
     "@binnenzak/richtext": "*",
     "@binnenzak/ui": "*",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   }

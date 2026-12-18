@@ -1,0 +1,122 @@
+/*
+ * Bewerkingen op het plan (#180): puur, zonder DOM of opslag. Elke functie geeft een nieuw plan terug
+ * (of hetzelfde object als er niets te doen valt) en houdt zich aan de editorlimieten van spec §2
+ * en §3.3. De drie vaste fasen kunnen niet verwijderd of toegevoegd worden (issue #180): er is dus
+ * bewust geen "fase verwijderen" of "fase toevoegen" in deze module.
+ */
+import { codePoints } from '@binnenzak/core'
+import { visibleLength } from '@binnenzak/richtext'
+import { EDITOR_LIMITS, SCHEMA_LIMITS, type Fase, type Item, type Lijst, type SignaleringsplanPayload } from '../format/types'
+
+/** Zichtbare tekens vanaf waar de teller verschijnt (spec §2.3). */
+export const TELLER_VANAF = 250
+
+// Besturingstekens zijn in een veld van één regel verboden (schema `regel`). Bewust een tekenklasse met besturingstekens.
+// eslint-disable-next-line no-control-regex
+const BESTURING = /[\u0000-\u001F\u007F]/gu
+
+/** Een tekst van één regel: besturingstekens (ook een regelbreuk uit plakken) worden spaties. */
+export const naarRegel = (s: string): string => s.replace(BESTURING, ' ')
+
+/** Kapt af op een aantal codepunten, nooit midden in een teken. Voor velden waar kappen veilig is. */
+export const kap = (s: string, max: number): string => Array.from(s).slice(0, max).join('')
+
+export type KopVeld = 'voornaam' | 'achternaam' | 'opgesteldDoor'
+export const KOP_MAX: Record<KopVeld, number> = {
+  voornaam: SCHEMA_LIMITS.voornaam,
+  achternaam: SCHEMA_LIMITS.achternaam,
+  opgesteldDoor: SCHEMA_LIMITS.opgesteldDoor,
+}
+
+export function setKopTekst(plan: SignaleringsplanPayload, veld: KopVeld, waarde: string): SignaleringsplanPayload {
+  const tekst = kap(naarRegel(waarde), KOP_MAX[veld])
+  return { ...plan, kop: { ...plan.kop, [veld]: tekst } }
+}
+
+const DATUM = /^\d{4}-\d{2}-\d{2}$/
+
+/** Een datumveld: leeg wordt `null`; een waarde die geen JJJJ-MM-DD is, wordt genegeerd (het plan blijft). */
+export function setKopDatum(plan: SignaleringsplanPayload, veld: 'opgesteldOp' | 'evaluatieOp', waarde: string): SignaleringsplanPayload {
+  if (waarde === '') return { ...plan, kop: { ...plan.kop, [veld]: null } }
+  if (!DATUM.test(waarde)) return plan
+  return { ...plan, kop: { ...plan.kop, [veld]: waarde } }
+}
+
+/** Is de datum van de volgende evaluatie voorbij? Vergelijking van JJJJ-MM-DD als tekst klopt. */
+export const evaluatieVoorbij = (evaluatieOp: string | null | undefined, vandaag: string): boolean =>
+  typeof evaluatieOp === 'string' && DATUM.test(evaluatieOp) && evaluatieOp < vandaag
+
+export type NaamFout = 'leeg' | 'teLang' | 'besturing'
+
+/** Waarom een naam niet kan (spec §2.2: 1 tot 40 tekens, één regel). Null als hij geldig is. */
+export function faseNaamFout(naam: string): NaamFout | null {
+  if (naam.trim() === '') return 'leeg'
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F]/u.test(naam)) return 'besturing'
+  if (codePoints(naam) > SCHEMA_LIMITS.faseNaam) return 'teLang'
+  return null
+}
+
+/** Hernoemt een fase. Een ongeldige naam verandert niets (het plan blijft hetzelfde object). */
+export function renameFase(plan: SignaleringsplanPayload, faseId: string, naam: string): SignaleringsplanPayload {
+  if (faseNaamFout(naam) !== null) return plan
+  return mapFase(plan, faseId, (f) => (f.naam === naam ? f : { ...f, naam }))
+}
+
+export function setOmschrijving(plan: SignaleringsplanPayload, faseId: string, tekst: string): SignaleringsplanPayload {
+  const omschrijving = kap(naarRegel(tekst), SCHEMA_LIMITS.omschrijving)
+  return mapFase(plan, faseId, (f) => ({ ...f, omschrijving }))
+}
+
+function mapFase(plan: SignaleringsplanPayload, faseId: string, fn: (f: Fase) => Fase): SignaleringsplanPayload {
+  let veranderd = false
+  const fasen = plan.fasen.map((f) => {
+    if (f.id !== faseId) return f
+    const n = fn(f)
+    if (n !== f) veranderd = true
+    return n
+  })
+  return veranderd ? { ...plan, fasen } : plan
+}
+
+function mapLijst(plan: SignaleringsplanPayload, faseId: string, lijst: Lijst, fn: (items: Item[]) => Item[]): SignaleringsplanPayload {
+  return mapFase(plan, faseId, (f) => {
+    const items = fn(f[lijst])
+    return items === f[lijst] ? f : { ...f, [lijst]: items }
+  })
+}
+
+/** Mag er nog een item bij? De editor laat hoogstens 20 per lijst toe (spec §2.3). */
+export const kanItemToevoegen = (fase: Fase, lijst: Lijst): boolean => fase[lijst].length < EDITOR_LIMITS.itemsPerLijst
+
+export function addItem(plan: SignaleringsplanPayload, faseId: string, lijst: Lijst, id: string): SignaleringsplanPayload {
+  return mapLijst(plan, faseId, lijst, (items) =>
+    items.length >= EDITOR_LIMITS.itemsPerLijst ? items : [...items, { id, html: '' }],
+  )
+}
+
+/** Zou deze HTML in een item passen? 300 zichtbare tekens (editor) en 600 tekens HTML (schema). */
+export const itemPast = (html: string): boolean =>
+  visibleLength(html) <= EDITOR_LIMITS.itemZichtbaar && codePoints(html) <= SCHEMA_LIMITS.itemHtml
+
+export function setItemHtml(plan: SignaleringsplanPayload, faseId: string, lijst: Lijst, itemId: string, html: string): SignaleringsplanPayload {
+  // Waarom weigeren en niet kappen: de editor kapt nooit stil af (spec §2.3).
+  if (!itemPast(html)) return plan
+  return mapLijst(plan, faseId, lijst, (items) => items.map((i) => (i.id === itemId && i.html !== html ? { ...i, html } : i)))
+}
+
+export function removeItem(plan: SignaleringsplanPayload, faseId: string, lijst: Lijst, itemId: string): SignaleringsplanPayload {
+  return mapLijst(plan, faseId, lijst, (items) => (items.some((i) => i.id === itemId) ? items.filter((i) => i.id !== itemId) : items))
+}
+
+/** Verplaatst een item een plaats (-1 omhoog, +1 omlaag): het alternatief voor slepen (WCAG 2.5.7). */
+export function moveItem(plan: SignaleringsplanPayload, faseId: string, lijst: Lijst, itemId: string, richting: -1 | 1): SignaleringsplanPayload {
+  return mapLijst(plan, faseId, lijst, (items) => {
+    const van = items.findIndex((i) => i.id === itemId)
+    const naar = van + richting
+    if (van < 0 || naar < 0 || naar >= items.length) return items
+    const kopie = items.slice()
+    ;[kopie[van], kopie[naar]] = [kopie[naar]!, kopie[van]!]
+    return kopie
+  })
+}
