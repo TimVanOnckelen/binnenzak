@@ -242,7 +242,7 @@ function Cookies({ onWipe, shared, storage }: { onWipe: () => void; shared: Shar
       )}
       <p>
         {t('infoDialog.t33')}</p>
-      <StorageTable rows={storageRows(storage)} texts={{ name: t('infoDialog.t34'), kind: t('infoDialog.t35'), purpose: t('infoDialog.t36'), duration: t('infoDialog.t37') }} />
+      <StorageTable rows={storageRows(storage)} texts={{ name: t('infoDialog.t34'), kind: t('infoDialog.t35'), purpose: t('infoDialog.t36'), duration: t('infoDialog.t37'), label: t('infoDialog.t60') }} />
 
       <p>
         <Rich

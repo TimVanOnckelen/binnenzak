@@ -43,6 +43,15 @@ test.describe('desktop', () => {
     expect(await axeOvertredingen(page)).toEqual([])
   })
 
+  test('axe: geen overtredingen in de cookieverklaring, met een benoemd scrollgebied', async ({ page }) => {
+    await openApp(page)
+    await page.getByRole('button', { name: 'Bestand' }).click()
+    await page.getByRole('menuitem', { name: 'Privacyverklaring' }).click()
+    await page.getByRole('tab', { name: 'Cookieverklaring' }).click()
+    await expect(page.getByRole('region', { name: 'Wat op dit toestel staat' })).toBeVisible()
+    expect(await axeOvertredingen(page)).toEqual([])
+  })
+
   test('de mindmap meldt zijn sneltoetsen en zoomt met + - 0', async ({ page }) => {
     await laadVoorbeeld(page)
     const venster = page.getByRole('group', { name: /Mindmap van het plan/ })

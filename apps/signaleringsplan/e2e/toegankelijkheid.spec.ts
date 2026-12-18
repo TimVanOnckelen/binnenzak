@@ -89,35 +89,59 @@ for (const schema of ['light', 'dark'] as const) {
   })
 }
 
+/** Geeft alle animaties en overgangen die met reduced motion nog langer dan 200 ms duren. */
+async function langeBewegingen(page: Page) {
+  return await page.evaluate(() => {
+    const seconden = (s: string) => s.split(',').map((d) => parseFloat(d) * (d.trim().endsWith('ms') ? 0.001 : 1))
+    const fout: string[] = []
+    for (const el of document.querySelectorAll<HTMLElement>('*')) {
+      const cs = getComputedStyle(el)
+      for (const [naam, dur, delay] of [
+        ['transition', cs.transitionDuration, cs.transitionDelay],
+        ['animation', cs.animationDuration, cs.animationDelay],
+      ] as const) {
+        const d = seconden(dur)
+        const v = seconden(delay)
+        d.forEach((x, i) => {
+          if (x + (v[i % v.length] ?? 0) > 0.2) fout.push(`${naam} ${el.tagName}.${el.className} ${dur}`)
+        })
+      }
+    }
+    for (const a of document.getAnimations()) {
+      const t = a.effect?.getComputedTiming()
+      if (t && typeof t.endTime === 'number' && t.endTime > 200) fout.push(`animatie ${t.endTime} ms`)
+    }
+    return fout
+  })
+}
+
 test.describe('prefers-reduced-motion: reduce', () => {
   test.use({ reducedMotion: 'reduce', viewport: { width: 1280, height: 900 } })
 
   test('geen animatie of overgang langer dan 200 ms', async ({ page }) => {
     await openVoorbeeld(page)
     await kiesMenu(page, naam('menu.weergave'), naam('app.afdrukken'))
-    const te_lang = await page.evaluate(() => {
-      const seconden = (s: string) => s.split(',').map((d) => parseFloat(d) * (d.trim().endsWith('ms') ? 0.001 : 1))
-      const fout: string[] = []
-      for (const el of document.querySelectorAll<HTMLElement>('*')) {
-        const cs = getComputedStyle(el)
-        for (const [naam, dur, delay] of [
-          ['transition', cs.transitionDuration, cs.transitionDelay],
-          ['animation', cs.animationDuration, cs.animationDelay],
-        ] as const) {
-          const d = seconden(dur)
-          const v = seconden(delay)
-          d.forEach((x, i) => {
-            if (x + (v[i % v.length] ?? 0) > 0.2) fout.push(`${naam} ${el.tagName}.${el.className} ${dur}`)
-          })
-        }
-      }
-      for (const a of document.getAnimations()) {
-        const t = a.effect?.getComputedTiming()
-        if (t && typeof t.endTime === 'number' && t.endTime > 200) fout.push(`animatie ${t.endTime} ms`)
-      }
-      return fout
-    })
-    expect(te_lang).toEqual([])
+    expect(await langeBewegingen(page)).toEqual([])
     expect(await page.evaluate(() => getComputedStyle(document.documentElement).scrollBehavior)).toBe('auto')
+  })
+
+  test('ook niet in de presentatie, het info-venster en bij een melding', async ({ page }) => {
+    await openVoorbeeld(page)
+    // De melding "voorbeeld" staat na het laden van het voorbeeldplan op de pagina.
+    await expect(page.getByText(naam('voorbeeld.melding'))).toBeVisible()
+    expect(await langeBewegingen(page)).toEqual([])
+
+    await page.getByRole('button', { name: naam('menu.hulp'), exact: true }).click()
+    await page.getByRole('button', { name: naam('info.openen') }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    expect(await langeBewegingen(page)).toEqual([])
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toBeHidden()
+
+    await kiesMenu(page, naam('menu.weergave'), naam('presentatie.start'))
+    await expect(page.getByRole('button', { name: naam('presentatie.stoppen') })).toBeVisible()
+    expect(await langeBewegingen(page)).toEqual([])
+    await page.keyboard.press('ArrowRight')
+    expect(await langeBewegingen(page)).toEqual([])
   })
 })

@@ -233,7 +233,7 @@ describe('fontEmbedCSS', () => {
 
 describe('StorageTable', () => {
   const rows = [{ name: 'binnenzak-x', kind: 'IndexedDB', purpose: 'Doel', duration: 'Termijn', shared: 'Niet bewaard' }]
-  const texts = { name: 'Naam', kind: 'Waar', purpose: 'Wat', duration: 'Hoe lang' }
+  const texts = { name: 'Naam', kind: 'Waar', purpose: 'Wat', duration: 'Hoe lang', label: 'Opslag' }
   it('toont vier kolommen zonder de tekst voor de kolom gedeeld toestel (Gezinsplan)', () => {
     const html = renderToStaticMarkup(<StorageTable rows={rows} texts={texts} />)
     expect(html.match(/<th>/g)).toHaveLength(4)
