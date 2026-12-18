@@ -47,15 +47,18 @@ test('Alles wissen vraagt bevestiging en laat IndexedDB, beide storages en Cache
   await openLauncher(page)
   await zetRecent(page, [{ key: uuid(1), at: '2026-12-15T13:05:00.000Z' }])
   await page.evaluate(async () => {
-    // Een database van een app, alsof Gezinsplan er al was (de shell opent ze zelf nooit).
-    await new Promise<void>((resolve) => {
-      const req = indexedDB.open('binnenzak-gezinsplan', 1)
-      req.onupgradeneeded = () => req.result.createObjectStore('documents')
-      req.onsuccess = () => {
-        req.result.close()
-        resolve()
-      }
-    })
+    // De databases van de apps, alsof Gezinsplan en Signaleringsplan (#186) er al waren (de shell
+    // opent ze zelf nooit).
+    for (const naam of ['binnenzak-gezinsplan', 'binnenzak-signaleringsplan', 'binnenzak-signaleringsplan-sleutels']) {
+      await new Promise<void>((resolve) => {
+        const req = indexedDB.open(naam, 1)
+        req.onupgradeneeded = () => req.result.createObjectStore('documents')
+        req.onsuccess = () => {
+          req.result.close()
+          resolve()
+        }
+      })
+    }
     localStorage.setItem('binnenzak_thema', 'donker')
     localStorage.setItem('gezinsplan_page_size', 'A4')
     sessionStorage.setItem('binnenzak_open', '{}')
@@ -70,7 +73,9 @@ test('Alles wissen vraagt bevestiging en laat IndexedDB, beide storages en Cache
   // Eerst annuleren: niets gewist.
   page.once('dialog', (d) => d.dismiss())
   await dialoog.getByRole('button', { name: 'Alles wissen op dit toestel' }).click()
-  expect(await databases(page)).toContain('binnenzak-gezinsplan')
+  expect(await databases(page)).toEqual(
+    expect.arrayContaining(['binnenzak-gezinsplan', 'binnenzak-signaleringsplan', 'binnenzak-signaleringsplan-sleutels']),
+  )
 
   let vraag = ''
   page.once('dialog', (d) => {
