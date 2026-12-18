@@ -75,8 +75,10 @@ describe('toegankelijke basis', () => {
     watchIndexedDb()
     await render('shared')
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
-    const groep = host.querySelector('[role="group"]')
-    expect(groep?.getAttribute('aria-label')).toBe(t('app.acties'))
+    // Het startscherm (#178) heeft twee benoemde groepen: de keuzes en de acties van de app.
+    const groepen = [...host.querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'))
+    expect(groepen).toContain(t('app.acties'))
+    expect(groepen).toContain(t('start.keuzes'))
     for (const b of host.querySelectorAll('button')) {
       expect(b.getAttribute('type')).toBe('button')
       expect(b.textContent?.trim()).not.toBe('')
@@ -96,7 +98,7 @@ describe('focus na een knop die verdwijnt', () => {
   // dan die van App, en herkent errorCodeOf ze niet.
   const connectors = () => import('@binnenzak/connectors')
 
-  it('Sluiten: de focus gaat naar "Nog geen plan open" en er komt een melding', async () => {
+  it('Sluiten: de focus gaat naar de titel van het startscherm en er komt een melding', async () => {
     watchIndexedDb()
     await render('shared')
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
@@ -105,9 +107,10 @@ describe('focus na een knop die verdwijnt', () => {
     const sluiten = button(t('app.sluiten'))!
     sluiten.focus()
     await act(async () => sluiten.click())
-    await vi.waitFor(() => expect(document.activeElement?.id).toBe('leeg-titel'))
+    // Sinds #178 vervangt het startscherm de lege toestand.
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe('start-title'))
     expect(document.activeElement?.getAttribute('tabindex')).toBe('-1')
-    expect(document.activeElement?.textContent).toBe(t('app.geenPlanTitel'))
+    expect(document.activeElement?.textContent).toBe(t('start.titel'))
     expect(notices()).toContain(t('app.gesloten'))
     // De melding zit in een live-regio, zodat een schermlezer ze voorleest (WCAG 4.1.3).
     expect(document.querySelector('[role="status"]')?.textContent).toContain(t('app.gesloten'))

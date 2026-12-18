@@ -239,7 +239,7 @@ describe('starten met de toestelsleutel (personal)', () => {
     expect(host.textContent).toContain(t('app.fasen', { n: 3 }))
     // Sluiten en het bewaarde plan weer openen.
     await click(t('app.sluiten'))
-    await vi.waitFor(() => expect(host.querySelector('#leeg-titel')).not.toBeNull())
+    await vi.waitFor(() => expect(host.querySelector('#start-title')).not.toBeNull())
     await click(t('app.bewaardPlanOpenen'))
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     k2.store.close()

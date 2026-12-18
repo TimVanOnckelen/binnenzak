@@ -6,13 +6,29 @@
  * voornaam uit de kop als titel en het aantal fasen. Alle inhoud staat als React-tekst, nooit
  * als HTML (spec §10 punt 1). Alle teksten komen uit nl-BE.json (B-07); de schermen voor
  * ontgrendelen, wachtwoordzin en passkey komen uit @binnenzak/ui.
+ *
+ * #178: zonder open plan het startscherm (met "Verder", het voorbeeld en de recente lijst),
+ * ongedaan maken en opnieuw, opmerkingen en geschiedenis, de back-upherinnering (B-03) en het
+ * diagnoserapport zonder inhoud (B-16). `document.title` blijft altijd "Signaleringsplan ·
+ * binnenzak" (spec §5.1): niets in deze module zet hem.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { logErrorCode, type DevicePolicy } from '@binnenzak/core'
+import {
+  NO_STORAGE,
+  browserWebAuthn,
+  getLocalStorage,
+  logErrorCode,
+  prfSupport,
+  recentErrors,
+  visibleComments,
+  type DevicePolicy,
+  type LastPlan,
+} from '@binnenzak/core'
 import { safeErrorCode, type AppKeyring, type FileConnector, type LocalStore } from '@binnenzak/connectors'
 import {
   AppHeader,
   AppHeaderFill,
+  CommentsPanelView,
   NoticeProvider,
   NoticeSlot,
   PassphraseDialogView,
@@ -28,7 +44,13 @@ import { cryptoErrorText, errorCodeOf, errorText, formatErrorText, type FileOp }
 import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNotice } from './storage'
 import { useDeviceSession } from './deviceMode'
 import { PlanEditor } from './edit/PlanEditor'
-import { createPlanSession, usePlan, type OpenOutcome, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
+import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
+import { commentsOf, historyOf, nodePlaces } from './collab'
+import { StartScreen } from './components/StartScreen'
+import { examplePlan } from './voorbeeld'
+import { useRecentPlans } from './recentPlans'
+import { useBackupReminder } from './backupReminder'
+import { appBuild, appVersion, buildDiagnose } from './diagnose'
 
 /** Injecteerbaar voor tests; de app zelf stelt alles samen in storage.ts. */
 export interface AppServices {
@@ -36,10 +58,12 @@ export interface AppServices {
   files?: FileConnector
   /** Alleen in `personal`. In `shared` wordt hij nooit aangemaakt of gebruikt. */
   keyring?: AppKeyring
+  /** IndexedDB voor de recente lijst (`binnenzak-recent`); standaard die van de browser. In `shared` nooit gebruikt. */
+  indexedDB?: IDBFactory | null
 }
 
 /** Vaste context voor de log: nooit data (ADR-0001). De code is altijd `safeErrorCode`. */
-const LOG_CONTEXT: Record<PlanLogOp | FileOp | 'ontgrendelen' | 'passkey', string> = {
+const LOG_CONTEXT: Record<PlanLogOp | FileOp | 'ontgrendelen' | 'passkey' | 'diagnose', string> = {
   starten: 'Starten mislukt',
   'lokaal-bewaren': 'Lokaal bewaren mislukt',
   'herkomst-lezen': 'Herkomst lezen mislukt',
@@ -47,6 +71,7 @@ const LOG_CONTEXT: Record<PlanLogOp | FileOp | 'ontgrendelen' | 'passkey', strin
   bewaren: 'Bewaren als bestand mislukt',
   ontgrendelen: 'Ontgrendelen mislukt',
   passkey: 'Passkey mislukt',
+  diagnose: 'Diagnose kopiëren mislukt',
 }
 const logCode = (op: keyof typeof LOG_CONTEXT, code: string) => void logErrorCode(LOG_CONTEXT[op], code)
 
@@ -125,12 +150,33 @@ function PlanApp({ policy, services }: { policy: DevicePolicy; services: AppServ
       />
     )
   }
-  return <PlanScreen policy={policy} session={session} keyring={keyring} />
+  return <PlanScreen policy={policy} session={session} keyring={keyring} indexedDB={services.indexedDB} />
 }
 
 type Dialog = null | { kind: 'zin'; request: PassphraseRequest } | { kind: 'passkey' }
 
-function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; session: PlanSession; keyring: AppKeyring | null }) {
+interface PlanScreenProps {
+  policy: DevicePolicy
+  session: PlanSession
+  keyring: AppKeyring | null
+  indexedDB?: IDBFactory | null
+}
+
+/** Typt de gebruiker in een veld of de itemeditor? Dan is Ctrl+Z van dat veld (tiptap heeft een eigen undo). */
+const inEditableField = (el: Element | null) =>
+  el instanceof HTMLElement && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+
+/** "14 december 2026 om 09:05" in de lokale tijd; een ongeldig tijdstip toont niets. */
+function stamp(iso: string): string {
+  const d = new Date(iso)
+  if (!Number.isFinite(d.getTime())) return ''
+  return t('opmerkingen.wanneer', {
+    datum: new Intl.DateTimeFormat('nl-BE', { dateStyle: 'long' }).format(d),
+    tijd: new Intl.DateTimeFormat('nl-BE', { timeStyle: 'short' }).format(d),
+  })
+}
+
+function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const shared = policy.mode !== 'personal'
   const { notify, dismiss, close: closeNotice } = useNotice()
   const snap = usePlan(session)
@@ -144,9 +190,19 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
   // gedaan hebben. Zonder doel valt de focus op <body> en moet een toetsenbordgebruiker van boven
   // opnieuw beginnen (WCAG 2.4.3). We zetten de focus daarom op de kop die na de render verschijnt.
   const [focusHeading, setFocusHeading] = useState<null | 'leeg' | 'plan'>(null)
-  const leegTitel = useRef<HTMLHeadingElement>(null)
   const planTitel = useRef<HTMLHeadingElement>(null)
-  const escalating = useDeviceSession(policy, snap.doc !== null && snap.doc !== fileSavedDoc, leaving)
+  // Het voorbeeld is geen werk van de gebruiker: geen vraag vóór het sluiten van het tabblad.
+  const unsaved = snap.doc !== null && !snap.doc.example && snap.doc !== fileSavedDoc
+  const escalating = useDeviceSession(policy, unsaved, leaving)
+  const recent = useRecentPlans(shared, indexedDB)
+  const [lastPlan, setLastPlan] = useState<LastPlan | null>(null)
+  const [lastPlanGone, setLastPlanGone] = useState(false)
+  /** Telt op als de recente lijst opnieuw gelezen moet worden (na sluiten of wissen). */
+  const [recentTick, setRecentTick] = useState(0)
+  const [panelOpen, setPanelOpen] = useState(false)
+  const panelButton = useRef<HTMLButtonElement>(null)
+  /** Het rapport als het klembord weigerde: dan toont de app het om zelf te kopiëren. */
+  const [diagnoseText, setDiagnoseText] = useState<string | null>(null)
   /** Mag deze browser in deze modus als bestand bewaren? Zie allowDownloads in createPlanSession. */
   const canSaveFile = session.canSaveToFile()
 
@@ -184,8 +240,40 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
     else if (snap.localBlock === 'mislukt') notify({ id: 'lokaal', tone: 'error', text: t('opslag.lokaalMislukt') })
   }, [snap.localBlock, notify])
 
-  /** Een plan vervangen dat lokaal bewaard is, alleen na een bevestiging: anders is het weg. */
-  const mayReplace = () => !(snap.local === 'bewaard' || snap.doc) || window.confirm(t('app.vervangBevestiging'))
+  /**
+   * Na een geslaagde lokale bewaring (of het openen van het bewaarde plan) een verwijzing in de
+   * recente lijst: alleen het document-id en het tijdstip (B-30, ADR-0015). In `shared` doet de
+   * lijst niets; het voorbeeld wordt nooit bewaard en krijgt dus nooit een storedId.
+   */
+  useEffect(() => {
+    if (snap.storedId && !shared) recent.remember(snap.storedId)
+  }, [snap.storedId, shared, recent])
+
+  // "Verder met je laatste plan": alleen zonder open plan, en alleen in `personal` (findLastPlan).
+  const hasDoc = snap.doc !== null
+  useEffect(() => {
+    if (!started || hasDoc) return
+    let cancelled = false
+    void recent.find((key) => session.peek(key)).then(
+      (last) => !cancelled && setLastPlan(last),
+      () => !cancelled && setLastPlan(null),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [started, hasDoc, recent, session, recentTick])
+
+  // Back-upherinnering (B-03): alleen lokaal en blijvend bewaard werk, dus niet in `shared`, niet
+  // bij het voorbeeld en niet in alleen-lezen. Er staat alleen een tijdstip in localStorage.
+  const backup = useBackupReminder({
+    enabled: !shared && snap.doc !== null && !snap.doc.example && !snap.doc.readOnly,
+    storage: shared ? NO_STORAGE : getLocalStorage(),
+    storageKind: 'local',
+    plan: snap.doc,
+  })
+
+  /** Een plan vervangen dat lokaal bewaard is, alleen na een bevestiging: anders is het weg. Het voorbeeld is geen eigen plan. */
+  const mayReplace = () => !(snap.local === 'bewaard' || (snap.doc && !snap.doc.example)) || window.confirm(t('app.vervangBevestiging'))
 
   /**
    * Een nieuw of geopend plan wordt na een conflict of een onleesbaar bewaard plan niet lokaal
@@ -224,9 +312,12 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
     }, (error: unknown) => showError(error, 'openen'))
   }
 
-  const saved = (native: boolean, encrypted: boolean) => {
+  const saved = (native: boolean, encrypted: boolean, snapshotAt: number) => {
     setFileSavedDoc(session.snapshot().doc)
     setBewaardTeller((n) => n + 1)
+    // Versleuteld of niet: er is een bestand, dus de termijn van de herinnering begint opnieuw.
+    closeNotice('backup')
+    backup.exported(snapshotAt)
     // Een eerdere foutmelding met 'Bewaar als nieuw bestand' is nu afgehandeld: via `close`, niet
     // `dismiss`, zodat de focus niet op <body> valt als ze in die melding stond (WCAG 2.4.3).
     closeNotice('bewaren')
@@ -238,12 +329,15 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
 
   const saveFile = (opts: { plainConfirmed?: boolean; asNew?: boolean } = {}) => {
     if (!canSaveFile) return
+    // Tijdstip van de momentopname: wijzigingen tijdens het bewaren zitten niet in het bestand.
+    // eslint-disable-next-line react-hooks/purity -- draait in een klik-handler, niet tijdens het renderen (react-hooks 7.1 ziet dat niet)
+    const snapshotAt = Date.now()
     // Geen await vóór saveToFile: de bestandskiezer vraagt een gebruikersgebaar.
     session.saveToFile(opts).then(
       (r) => {
         // Uit een versleuteld bestand: eerst opnieuw versleuteld voorstellen (versleuteling.md §4.1).
         if (r.kind === 'bevestiging-nodig') setDialog({ kind: 'zin', request: { mode: 'export', reopened: true } })
-        else saved(r.native, false)
+        else saved(r.native, false, snapshotAt)
       },
       (error: unknown) => {
         logCode('bewaren', safeErrorCode(error))
@@ -264,9 +358,107 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
     )
   }
 
+  // De knop in de herinnering roept de nieuwste saveFile aan, zonder de melding bij elke render opnieuw te tonen.
+  const saveFileRef = useRef(saveFile)
+  useEffect(() => {
+    saveFileRef.current = saveFile
+  })
+  const backupDue = backup.due
+  useEffect(() => {
+    if (!backupDue) {
+      dismiss('backup')
+      return
+    }
+    notify({ id: 'backup', tone: 'info', text: t('app.backupHerinnering'), action: { label: t('app.bewarenAlsBestand'), onSelect: () => saveFileRef.current() } })
+  }, [backupDue, notify, dismiss])
+
+  const openExample = () => {
+    session.openExample(examplePlan())
+    setFocusHeading('plan')
+  }
+
+  const continueLast = () => {
+    void session.start().then(
+      (doc) => {
+        if (doc) {
+          setFocusHeading('plan')
+          return
+        }
+        // Het plan staat niet meer op dit toestel: de verwijzing is weg, en dat zeggen we.
+        setLastPlanGone(true)
+        setLastPlan(null)
+        setRecentTick((n) => n + 1)
+      },
+      (e: unknown) => showError(e, 'starten'),
+    )
+  }
+
+  const clearList = () => {
+    recent.clear().then(
+      () => {
+        setLastPlan(null)
+        notify({ id: 'lijst', tone: 'info', text: t('start.lijstGewist') })
+      },
+      () => notify({ id: 'lijst', tone: 'error', text: t('start.lijstWissenMislukt') }),
+    )
+  }
+
+  /**
+   * Diagnoserapport zonder inhoud (B-16, spec §5.1): alleen naar het klembord, nooit naar een
+   * server. Alleen vaste termen uit de allowlist van core; geen titel, geen naam, geen aantallen.
+   */
+  const copyDiagnose = async () => {
+    const prf = keyring ? await prfSupport(browserWebAuthn()).catch(() => null) : null
+    const report = buildDiagnose({
+      version: appVersion(),
+      build: appBuild(),
+      userAgent: navigator.userAgent,
+      connector: shared ? 'geheugen' : session.hasLinkedFile() ? 'indexeddb+bestand' : 'indexeddb',
+      // De licentie leest deze app nog niet (#187).
+      license: { kind: 'gratis' },
+      deviceMode: shared ? 'shared' : 'personal',
+      prf,
+      fileSystemAccess: session.fileSystemAccess(),
+      errors: recentErrors(),
+    })
+    try {
+      await navigator.clipboard.writeText(report)
+      setDiagnoseText(null)
+      notify({ id: 'diagnose', tone: 'info', text: t('app.diagnoseGekopieerd') })
+    } catch {
+      // Geen klembord (toestemming, oudere browser): het rapport tonen om zelf te kopiëren.
+      logCode('diagnose', 'klembord-mislukt')
+      setDiagnoseText(report)
+      notify({ id: 'diagnose', tone: 'error', text: t('app.diagnoseMislukt'), focus: true })
+    }
+  }
+
+  // Ctrl/Cmd+Z en Ctrl/Cmd+Shift+Z (of Ctrl+Y) buiten een invoerveld. Waarom niet in een veld of de
+  // itemeditor: tiptap en de browser hebben daar een eigen undo; anders zou één toets twee stappen
+  // terugzetten. Daar werken de knoppen "Ongedaan maken" en "Opnieuw".
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || inEditableField(document.activeElement)) return
+      if (document.querySelector('dialog[open]')) return
+      const key = e.key.toLowerCase()
+      if (key === 'z' && !e.shiftKey) {
+        e.preventDefault()
+        session.undo()
+      } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+        e.preventDefault()
+        session.redo()
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [session])
+
   const close = () => {
+    setPanelOpen(false)
     void session.close().then(() => {
       setFileSavedDoc(null)
+      setLastPlanGone(false)
+      setRecentTick((n) => n + 1)
       // De knop 'Sluiten' bestaat nu niet meer: focus naar de lege kop en een korte melding, zodat
       // ook een schermlezer weet wat er gebeurd is (WCAG 2.4.3, 3.2.2, 4.1.3). Vaste tekst, geen naam.
       setFocusHeading('leeg')
@@ -281,7 +473,8 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
 
   useEffect(() => {
     if (!focusHeading) return
-    const target = focusHeading === 'leeg' ? leegTitel.current : planTitel.current
+    // De titel van het startscherm (StartScreenView, `#start-title`) of de kop van het plan.
+    const target = focusHeading === 'leeg' ? document.getElementById('start-title') : planTitel.current
     if (!target) return
     setFocusHeading(null)
     target.focus()
@@ -292,67 +485,36 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
 
   const doc = snap.doc
   const badge = badgeOf(snap, shared)
+  const header = (
+    <AppHeader name={t('app.titel')}>
+      <AppHeaderFill />
+      <StorageBadge
+        place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
+        status={badge.status}
+        state={badge.state}
+        onClick={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
+      />
+    </AppHeader>
+  )
+  const passkeyButton = keyring && (
+    <button type="button" className="btn btn-plain" onClick={() => setDialog({ kind: 'passkey' })}>{t('app.passkey')}</button>
+  )
+  const diagnoseButton = (
+    <button type="button" className="btn btn-plain" onClick={() => void copyDiagnose()}>{t('app.diagnoseKopieren')}</button>
+  )
+  const diagnoseField = diagnoseText !== null && (
+    <div className="diagnose-veld">
+      <label className="field">
+        <span className="field-label">{t('app.diagnoseVeld')}</span>
+        {/* Alleen-lezen en zonder inhoud van het plan: alleen de vaste velden van buildDiagnose. */}
+        <textarea readOnly rows={8} value={diagnoseText} onFocus={(e) => e.currentTarget.select()} />
+      </label>
+      <button type="button" className="btn btn-plain" onClick={() => setDiagnoseText(null)}>{t('app.diagnoseVerbergen')}</button>
+    </div>
+  )
 
-  return (
-    <div className="app">
-      <AppHeader name={t('app.titel')}>
-        <AppHeaderFill />
-        <StorageBadge
-          place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
-          status={badge.status}
-          state={badge.state}
-          onClick={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
-        />
-      </AppHeader>
-      <NoticeSlot />
-      <main className="plan-main">
-        <div className="plan-acties" role="group" aria-label={t('app.acties')}>
-          <button type="button" className="btn" onClick={newPlan}>{t('app.nieuwPlan')}</button>
-          <button type="button" className="btn" onClick={open}>{t('app.openen')}</button>
-          {!doc && snap.local === 'bewaard' && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() =>
-                void session.start().then(
-                  () => setFocusHeading(session.snapshot().doc ? 'plan' : 'leeg'),
-                  (e: unknown) => showError(e, 'starten'),
-                )
-              }
-            >
-              {t('app.bewaardPlanOpenen')}
-            </button>
-          )}
-          {doc && !doc.readOnly && canSaveFile && (
-            <>
-              <button type="button" className="btn btn-ink" onClick={() => saveFile()}>{t('app.bewarenAlsBestand')}</button>
-              <button type="button" className="btn" onClick={() => setDialog({ kind: 'zin', request: { mode: 'export' } })}>
-                {t('app.bewarenVersleuteld')}
-              </button>
-            </>
-          )}
-          {doc && <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>}
-          {keyring && (
-            <button type="button" className="btn btn-plain" onClick={() => setDialog({ kind: 'passkey' })}>{t('app.passkey')}</button>
-          )}
-        </div>
-        {doc ? (
-          <>
-          <section className="plan-kop" aria-labelledby="plan-titel">
-            {/* De voornaam als React-tekst, nooit als HTML (spec §10 punt 1); niet in document.title (§11.4). */}
-            <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
-            <p>{t('app.fasen', { n: doc.plan.fasen.length })}</p>
-          </section>
-          <PlanEditor plan={doc.plan} readOnly={doc.readOnly} onChange={(plan) => session.update(plan)} shared={shared} bewaardTeller={bewaardTeller} />
-          </>
-        ) : (
-          <section className="plan-leeg" aria-labelledby="leeg-titel">
-            <h1 id="leeg-titel" ref={leegTitel} tabIndex={-1}>{t('app.geenPlanTitel')}</h1>
-            <p>{shared ? t('opslag.uitlegGedeeld') : t('app.geenPlanUitleg')}</p>
-          </section>
-        )}
-      </main>
-
+  const dialogs = (
+    <>
       {dialog?.kind === 'zin' && (
         <PassphraseDialogView
           texts={{
@@ -381,7 +543,8 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
           onEncrypt={(zin) => session.encryptForFile(zin)}
           onSave={(text) => {
             // Binnen de klik op "Bestand bewaren": de bestandskiezer vraagt een gebruikersgebaar.
-            session.writeEncryptedFile(text).then((r) => saved(r.native, true), (e: unknown) => showError(e, 'bewaren'))
+            const snapshotAt = Date.now()
+            session.writeEncryptedFile(text).then((r) => saved(r.native, true, snapshotAt), (e: unknown) => showError(e, 'bewaren'))
           }}
           onSavePlain={() => {
             // Bewust onversleuteld, na dezelfde bevestiging als in Gezinsplan (versleuteling.md §4.1).
@@ -439,13 +602,197 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
           onClose={() => setDialog(null)}
         />
       )}
+    </>
+  )
+
+  if (!doc) {
+    return (
+      <div className="app">
+        {header}
+        <NoticeSlot />
+        <StartScreen
+          shared={shared}
+          lastPlan={lastPlan}
+          lastPlanGone={lastPlanGone}
+          onNew={newPlan}
+          onOpen={open}
+          onExample={openExample}
+          onContinue={continueLast}
+          onClearList={clearList}
+          onPrivacy={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
+        >
+          <div className="plan-acties start-acties" role="group" aria-label={t('app.acties')}>
+            {/* In `shared` (geen "Verder") of zonder bruikbare verwijzing: het plan van dit tabblad of toestel. */}
+            {snap.local === 'bewaard' && !lastPlan && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  void session.start().then(
+                    () => setFocusHeading(session.snapshot().doc ? 'plan' : 'leeg'),
+                    (e: unknown) => showError(e, 'starten'),
+                  )
+                }
+              >
+                {t('app.bewaardPlanOpenen')}
+              </button>
+            )}
+            {passkeyButton}
+            {diagnoseButton}
+          </div>
+          {diagnoseField}
+        </StartScreen>
+        {dialogs}
+      </div>
+    )
+  }
+
+  const editable = !doc.readOnly
+  const comments = visibleComments(commentsOf(doc.meta))
+  return (
+    <div className="app">
+      {header}
+      <NoticeSlot />
+      <div className={panelOpen ? 'plan-werkvlak met-paneel' : 'plan-werkvlak'}>
+        <main className="plan-main">
+          <div className="plan-acties" role="group" aria-label={t('app.acties')}>
+            <button type="button" className="btn" onClick={newPlan}>{t('app.nieuwPlan')}</button>
+            <button type="button" className="btn" onClick={open}>{t('app.openen')}</button>
+            {editable && (
+              <>
+                {/* Uitgeschakeld (en dus niet in de tabvolgorde) als er niets ongedaan te maken is. */}
+                <button type="button" className="btn" disabled={!snap.canUndo} onClick={() => session.undo()}>{t('app.ongedaanMaken')}</button>
+                <button type="button" className="btn" disabled={!snap.canRedo} onClick={() => session.redo()}>{t('app.opnieuw')}</button>
+              </>
+            )}
+            {editable && !doc.example && canSaveFile && (
+              <>
+                <button type="button" className="btn btn-ink" onClick={() => saveFile()}>{t('app.bewarenAlsBestand')}</button>
+                <button type="button" className="btn" onClick={() => setDialog({ kind: 'zin', request: { mode: 'export' } })}>
+                  {t('app.bewarenVersleuteld')}
+                </button>
+              </>
+            )}
+            <button
+              ref={panelButton}
+              type="button"
+              className="btn"
+              aria-expanded={panelOpen}
+              onClick={() => setPanelOpen((o) => !o)}
+            >
+              {t('app.opmerkingen')}
+            </button>
+            <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>
+            {passkeyButton}
+            {diagnoseButton}
+          </div>
+          {diagnoseField}
+          {doc.example && (
+            // Een vaste balk, geen melding die weggaat: het moet altijd duidelijk zijn dat dit verzonnen is.
+            <p className="voorbeeld-balk" role="note">{t('voorbeeld.melding')}</p>
+          )}
+          <section className="plan-kop" aria-labelledby="plan-titel">
+            {/* De voornaam als React-tekst, nooit als HTML (spec §10 punt 1); niet in document.title (§11.4). */}
+            <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
+            <p>{t('app.fasen', { n: doc.plan.fasen.length })}</p>
+          </section>
+          <PlanEditor
+            plan={doc.plan}
+            readOnly={doc.readOnly}
+            onChange={(plan, change) => session.update(plan, change)}
+            shared={shared}
+            bewaardTeller={bewaardTeller}
+          />
+        </main>
+        {panelOpen && (
+          <CommentsPanel
+            doc={doc}
+            comments={comments}
+            author={snap.author}
+            shared={shared}
+            returnFocusRef={panelButton}
+            session={session}
+            onClose={() => setPanelOpen(false)}
+          />
+        )}
+      </div>
+      {dialogs}
     </div>
+  )
+}
+
+/** Het paneel van @binnenzak/ui met de teksten van deze app en plaatsen zonder inhoud (collab.ts). */
+function CommentsPanel({ doc, comments, author, shared, returnFocusRef, session, onClose }: {
+  doc: PlanDoc
+  comments: ReturnType<typeof visibleComments>
+  author: string | null
+  shared: boolean
+  returnFocusRef: React.RefObject<HTMLButtonElement | null>
+  session: PlanSession
+  onClose: () => void
+}) {
+  const places = nodePlaces(doc.plan)
+  const labels = new Map(places)
+  return (
+    <CommentsPanelView
+      texts={{
+        title: t('opmerkingen.titel'),
+        close: t('opmerkingen.sluiten'),
+        yourName: t('opmerkingen.jouwNaam'),
+        nameHelp: t('opmerkingen.naamUitleg'),
+        nameHelpShared: t('opmerkingen.naamUitlegGedeeld'),
+        target: t('opmerkingen.bij'),
+        newComment: t('opmerkingen.nieuw'),
+        place: t('opmerkingen.plaatsen'),
+        list: (n) => t('opmerkingen.lijst', { n }),
+        onlyOpen: t('opmerkingen.alleenOpen'),
+        none: t('opmerkingen.geen'),
+        unknownAuthor: t('opmerkingen.onbekend'),
+        about: (naam) => t('opmerkingen.overOnderdeel', { naam }),
+        nodeGone: t('opmerkingen.onderdeelWeg'),
+        unnamed: t('opmerkingen.onderdeel'),
+        resolved: t('opmerkingen.opgelost'),
+        resolve: t('opmerkingen.oplossen'),
+        reopen: t('opmerkingen.heropenen'),
+        statusPlaced: t('opmerkingen.statusGeplaatst'),
+        statusResolved: t('opmerkingen.statusOpgelost'),
+        statusReopened: t('opmerkingen.statusHeropend'),
+        statusDeleted: t('opmerkingen.statusVerwijderd'),
+        delete: t('opmerkingen.verwijderen'),
+        deleteGroup: t('opmerkingen.verwijderGroep'),
+        deleteConfirm: t('opmerkingen.verwijderBevestig'),
+        deleteYes: t('opmerkingen.verwijderJa'),
+        deleteNo: t('opmerkingen.verwijderNee'),
+        orphanHelp: t('opmerkingen.weesUitleg'),
+        placeHelp: t('opmerkingen.uitlegPlaatsen'),
+        charsLeft: (n, max) => t('opmerkingen.teken', { n, max }),
+        charLimit: (max) => t('opmerkingen.tekenLimiet', { max }),
+        historyTitle: t('geschiedenis.titel'),
+        historyEmpty: t('geschiedenis.leeg'),
+      }}
+      targets={places}
+      nodeLabel={(id) => labels.get(id)}
+      stamp={stamp}
+      comments={comments}
+      history={historyOf(doc.meta)}
+      author={author}
+      readOnly={doc.readOnly}
+      shared={shared}
+      returnFocusRef={returnFocusRef}
+      onAuthor={(name) => session.setAuthor(name)}
+      onAdd={(nodeId, text) => session.addComment(nodeId, text)}
+      onResolve={(id, resolved) => session.resolveComment(id, resolved)}
+      onDelete={(id) => session.deleteComment(id)}
+      onClose={onClose}
+    />
   )
 }
 
 const snapLocalBlock = (session: PlanSession) => session.snapshot().localBlock
 
 function badgeOf(snap: PlanSnapshot, shared: boolean): { status: string; state: StorageBadgeState } {
+  // Het voorbeeld wordt nooit bewaard: de badge mag niet "bewaard" zeggen terwijl het eigen plan op de achtergrond bewaard staat.
+  if (snap.doc?.example) return { status: t('opslag.voorbeeld'), state: shared ? 'shared' : 'off' }
   if (snap.localBlock) return { status: snap.localBlock === 'mislukt' ? t('opslag.mislukt') : t('opslag.uit'), state: snap.localBlock === 'mislukt' ? 'error' : 'off' }
   if (shared) return { status: snap.local === 'bezig' ? t('opslag.bezig') : snap.local === 'bewaard' ? t('opslag.bewaard') : t('opslag.leeg'), state: 'shared' }
   if (snap.local === 'bezig') return { status: t('opslag.bezig'), state: 'pending' }
