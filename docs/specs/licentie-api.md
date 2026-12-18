@@ -113,6 +113,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
   4. **Seat:** `INSERT … ON CONFLICT (tenant_id, user_id) DO UPDATE SET last_active_on = vandaag, released_on = NULL`. Was er geen rij, of stond `released_on` ingevuld: een auditregel `seat-bezet`, met als `at` alleen de dag (`<vandaag>T00:00:00Z`, §5.2). Een gewone verlenging schrijft **geen** auditregel (geen gebruikspatronen bijhouden, ADR-0005 alternatief A).
   5. **Geen blokkering op aantal seats** (B-11, ADR-0005 punt 5). De staffelstatus (§4.3) speelt hier geen rol, en de token krijgt er geen claim voor (ADR-0013 alternatief C).
   6. Token tekenen volgens spec licentietoken §2 en §4.4: header `{ "alg": "ES256", "typ": "JWT", "kid": <actieve kid> }`, claims `iss`, `sub` (= `oid`), `tid` (= Entra-`tid`), `apps`, `tier`, `deviceMode`, `features`, `iat`, `exp`, `graceUntil`. Niets anders.
+  7. **`apps` (#187, B-60):** komt ongewijzigd uit `subscriptions.apps`. Standaard is dat de bundel (`BUNDEL_APPS` in `src/bundel.ts`: `gezinsplan`, `signaleringsplan`). Een app weglaten = de waarde weglaten; die app geeft dan `readonly` met reden `app-niet-in-licentie` (spec licentietoken §3.4). Er is geen kolom per app (B-41), en de API valideert `apps` niet tegen de bundel (zachte afdwinging, ADR-0005).
 - **Antwoord `200`:** exact `{ "token": "<jwt>" }` (spec licentietoken §6).
 - **Fouten:** `400`, `401`, `403` (`geen-app-rol`, `tenant-onbekend`, `geen-abonnement`, `licentie-verlopen`), `413`, `415`, `429`, `503`.
 
@@ -153,6 +154,7 @@ De paden komen uit het issue; architectuur §7.6 gebruikt andere paden (`/v1/lic
   - `tierStatus`, berekend uit `seats.active` en de grens: `binnen` als actief ≤ grens; `zwaar-overschreden` als `actief × 4 ≥ grens × 5` (+25%, bv. 32 bij 25); anders `overschreden`. Een staffel buiten de tabel geeft `onbekend`. Zonder abonnement is `tierStatus` `null`.
   - "Actief" is exact de status `actief` van §5.4, met een UTC-dag. Eén regel voor deze telling, voor `GET /v1/seats` en voor §4.7 (test SL7).
   - De status is **alleen informatie**. Niemand wordt geblokkeerd (B-11, ADR-0005 punt 5): `POST /v1/token` kijkt er niet naar (tests NB1–NB3).
+  - **De staffel telt per (tenant, gebruiker), ongeacht de app** (#187, B-60). Een seat is uniek per `(tenant_id, user_id)`, en het verzoek van elke app is identiek (geen body, geen query, dezelfde app-registratie): de API kan niet zien vanuit welke app een token gevraagd wordt. Wie Gezinsplan en het Signaleringsplan gebruikt, telt één keer.
 
 ### 4.4 `GET /v1/seats`
 

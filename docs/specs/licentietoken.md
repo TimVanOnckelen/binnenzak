@@ -142,7 +142,7 @@ export interface LicenseStatus {
 |---|---|
 | `verifyLicenseToken(token, { jwks, now, issuer?, expected? }): Promise<LicenseClaims>` | §2.4. Gooit `LicenseError`. Kent geen state |
 | `licenseState(claims \| null, { app, now }): LicenseStatus` | §5.1. Puur, synchroon |
-| `fetchLicenseToken({ fetch, baseUrl, getSsoToken, signal }): Promise<string>` | §6. Geeft de ruwe token terug, verifieert niet |
+| `fetchLicenseToken({ fetch?, baseUrl, getSsoToken, signal }): Promise<string>` | §6. Geeft de ruwe token terug, verifieert niet. Zonder `fetch` die van de browser, pas bij het verzoek opgezocht (#187): zo bevatten `@binnenzak/ui` en de apps zelf geen netwerknaam |
 | `createLicenseCache(storage \| null)` | `read()`, `write(token)`, `clear()`. `null` = modus `shared`: alleen in het geheugen |
 | `TRUSTED_JWKS` | De meegebouwde JWKS uit `jwks.json`, gevalideerd bij het laden (§4.1) |
 
@@ -152,7 +152,7 @@ Altijd `() => number` in milliseconden, standaard `Date.now`. Alle vergelijkinge
 
 ### 3.4 Toepassingsregels
 
-- `apps` bevat de naam van de app (`"gezinsplan"`) niet: de token is **geldig**, maar de state is `readonly` met reden `app-niet-in-licentie`.
+- `apps` bevat de naam van de app niet (bv. `"gezinsplan"` of `"signaleringsplan"`, #187): de token is **geldig**, maar de state is `readonly` met reden `app-niet-in-licentie`. Standaard bevat `apps` de hele bundel (B-60).
 - `expected.sub` en `expected.tid` (de `oid` en `tid` uit de aanmelding, zodra die bestaat): wijkt de token af, dan `andere-gebruiker`. Zonder aanmelding worden ze niet meegegeven. Zo gebruikt een tweede persoon op hetzelfde persoonlijke toestel niet de token van de eerste.
 
 ## 4. Sleutels, JWKS en rotatie
@@ -260,10 +260,12 @@ Via de bestaande `Notice` (live region, toetsenbord, sluitbaar, `id: 'licentie'`
 |---|---|---|
 | `grace` | `warning` | "Je licentie kon niet vernieuwd worden. Je kan gewoon verder werken tot {datum}. Maak verbinding met het internet, of vraag je beheerder om hulp." |
 | `readonly` (verlopen, geen token) | `info` | "Alleen lezen: er is geen geldige licentie. Je kan plannen openen, afdrukken en exporteren. Vraag je beheerder om hulp." |
-| `readonly` (app niet in licentie) | `info` | "Alleen lezen: Gezinsplan zit niet in de licentie van je organisatie. Je kan plannen openen, afdrukken en exporteren." |
+| `readonly` (app niet in licentie) | `info` | "Alleen lezen: {de naam van de app} zit niet in de licentie van je organisatie. Je kan plannen openen, afdrukken en exporteren." Bv. "Gezinsplan" of "het Signaleringsplan" (#187). |
 | onbekende sleutel bij vernieuwen | `info` | "Er is een nieuwe versie. Herlaad de app om bij te werken." |
 
 Geen tenant-ID, gebruikers-ID of tier in een melding.
+
+De koppeling (sessie, vernieuwen, sessieregel) is gedeeld in `@binnenzak/ui` (`useOrganisationLicense`, #187, B-61); de teksten staan in de `nl-BE.json` van elke app, want ze noemen de naam van de app.
 
 ## 8. Foutgevallen
 
