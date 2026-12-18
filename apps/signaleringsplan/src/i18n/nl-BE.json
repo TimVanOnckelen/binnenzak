@@ -453,5 +453,10 @@
   "sjabloon.jongere.contact2.wanneer": "Bij rood, of als oranje blijft aanhouden",
   "sjabloon.kiezen.titel": "Nieuw plan beginnen",
   "sjabloon.kiezen.uitleg": "Kies een startpunt. Een sjabloon bevat alleen algemene voorbeeldzinnen, geen namen of nummers. Je kunt alles aanpassen.",
-  "sjabloon.kiezen.annuleren": "Annuleren"
+  "sjabloon.kiezen.annuleren": "Annuleren",
+  "licentie.paneelTitel": "Alleen lezen",
+  "licentie.gratie": "Je licentie kon niet vernieuwd worden. Je kan gewoon verder werken tot {datum}. Maak verbinding met het internet, of vraag je beheerder om hulp.",
+  "licentie.alleenLezen": "Alleen lezen: er is geen geldige licentie. Je kan plannen openen, afdrukken en exporteren. Vraag je beheerder om hulp.",
+  "licentie.nietInLicentie": "Alleen lezen: het Signaleringsplan zit niet in de licentie van je organisatie. Je kan plannen openen, afdrukken en exporteren.",
+  "licentie.herladen": "Er is een nieuwe versie. Herlaad de app om bij te werken."
 }

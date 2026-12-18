@@ -341,3 +341,91 @@ describe('alleen-lezen en de hook', () => {
     expect(seen.at(-1)).toBeNull()
   })
 })
+
+/*
+ * #187, spec licentietoken §5.2 (A2): de licentie in `readonly` is een aparte vlag naast
+ * `doc.readOnly` (een bestand uit een nieuwere versie). Bewerken, ongedaan maken, opnieuw doen,
+ * opmerkingen en een nieuw plan worden geweigerd; openen en "Bewaren als bestand" blijven.
+ */
+describe('licentie in alleen-lezen (#187)', () => {
+  async function metPlan() {
+    const fake = chromeWindow()
+    const s = session(createMemoryConnector(), createFileConnector({ window: fake.window }))
+    const doc = s.newPlan()
+    s.update({ ...doc.plan, kop: { ...doc.plan.kop, voornaam: 'Eerst' } })
+    s.update({ ...s.snapshot().doc!.plan, kop: { ...s.snapshot().doc!.plan.kop, voornaam: 'Tweede' } })
+    s.undo()
+    s.addComment(doc.plan.kop.id, 'een opmerking')
+    await s.flush()
+    return { s, fake }
+  }
+
+  it('weigert update, ongedaan maken, opnieuw doen en opmerkingen, en zegt canUndo/canRedo false', async () => {
+    const { s } = await metPlan()
+    expect(s.snapshot().canUndo).toBe(true)
+    s.setLicenseReadOnly(true)
+    expect(s.snapshot()).toMatchObject({ canUndo: false, canRedo: false })
+    const voor = s.snapshot().doc!
+    const comment = (voor.meta.envelope.comments as { id: string }[])[0]!
+    s.update({ ...voor.plan, kop: { ...voor.plan.kop, voornaam: 'Gewijzigd' } })
+    s.undo()
+    s.redo()
+    s.addComment(voor.plan.kop.id, 'nog een')
+    s.resolveComment(comment.id, true)
+    s.deleteComment(comment.id)
+    expect(s.snapshot().doc).toBe(voor)
+  })
+
+  it('weigert een nieuw plan of een startsjabloon: dat zou het bewaarde plan vervangen', async () => {
+    const { s } = await metPlan()
+    s.setLicenseReadOnly(true)
+    const voor = s.snapshot().doc
+    expect(() => s.newPlan()).toThrow()
+    expect(s.snapshot().doc).toBe(voor)
+  })
+
+  it('"Bewaren als bestand" blijft werken (B-15), anders dan bij doc.readOnly', async () => {
+    const { s, fake } = await metPlan()
+    s.setLicenseReadOnly(true)
+    expect(s.canSaveToFile()).toBe(true)
+    const r = await s.saveToFile()
+    expect(r.kind).toBe('bewaard')
+    expect(JSON.parse(fake.text()).payload.kop.voornaam).toBe('Eerst')
+    expect(s.snapshot().doc!.readOnly).toBe(false)
+  })
+
+  it('een bestand openen blijft werken', async () => {
+    const { s, fake } = await metPlan()
+    await s.saveToFile()
+    const tekst = fake.text()
+    s.setLicenseReadOnly(true)
+    await s.close()
+    fake.choose(tekst)
+    const o = await s.openFile()
+    expect(o.kind).toBe('geopend')
+    expect(s.snapshot().doc!.plan.kop.voornaam).toBe('Eerst')
+  })
+
+  it('terug naar bewerken (een betere state, spec §5.3): de stapels zijn weer bruikbaar', async () => {
+    const { s } = await metPlan()
+    s.setLicenseReadOnly(true)
+    s.setLicenseReadOnly(false)
+    expect(s.snapshot().canUndo).toBe(true)
+  })
+
+  it('usePlan zet de vlag vóór de browser tekent', async () => {
+    ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+    const { s } = await metPlan()
+    function Probe({ ro }: { ro: boolean }) {
+      usePlan(s, { licenseReadOnly: ro })
+      return null
+    }
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(<Probe ro />))
+    expect(s.snapshot().canUndo).toBe(false)
+    await act(async () => root.render(<Probe ro={false} />))
+    expect(s.snapshot().canUndo).toBe(true)
+    act(() => root.unmount())
+  })
+})
