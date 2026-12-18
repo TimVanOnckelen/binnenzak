@@ -885,19 +885,6 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
     <button type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setLogoutOpen(true)}>{t('sessie.afmelden')}</button>
   )
 
-  const header = (
-    <AppHeader name={t('app.titel')}>
-      <AppHeaderFill />
-      {/* ADR-0007: op een gedeeld toestel altijd in beeld, naast het opslaglabel, niet verstopt in een menu. */}
-      {logoutButton}
-      <StorageBadge
-        place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
-        status={badge.status}
-        state={badge.state}
-        onClick={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
-      />
-    </AppHeader>
-  )
   const passkeyButton = keyring && (
     <button type="button" className="btn btn-plain" onClick={() => setDialog({ kind: 'passkey' })}>{t('app.passkey')}</button>
   )
@@ -924,7 +911,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
     <button ref={infoKnop} type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setInfoOpen(true)}>{t('info.openen')}</button>
   )
   const importKnopEl = (
-    <button ref={importKnop} type="button" className="btn" onClick={importKiezen}>{t('import.knop')}</button>
+    <button ref={importKnop} type="button" className="btn btn-plain menu-item" onClick={importKiezen}>{t('import.knop')}</button>
   )
   const dialogs = (
     <>
@@ -1116,10 +1103,50 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
     </>
   )
 
+  const hulpInhoud = (
+    <>
+      {passkeyButton}
+      {diagnoseButton}
+      {diagnoseUitleg}
+      {infoButton}
+    </>
+  )
+  // Het startscherm heeft dezelfde menubalk, maar kleiner: alleen wat er zonder plan te doen valt.
+  const startHeader = (
+    <AppHeader name={t('app.titel')}>
+      <Menubalk
+        label={t('menu.label')}
+        knopRefs={{ bestand: bestandKnop, hulp: hulpKnop }}
+        menus={[
+          {
+            id: 'bestand',
+            label: t('menu.bestand'),
+            inhoud: (
+              <>
+                {!licenseReadOnly && <button type="button" className="btn btn-plain menu-item" onClick={newPlan}>{t('app.nieuwPlan')}</button>}
+                <button type="button" className="btn btn-plain menu-item" onClick={open}>{t('app.openen')}</button>
+                {importKnopEl}
+              </>
+            ),
+          },
+          { id: 'hulp', label: t('menu.hulp'), inhoud: hulpInhoud },
+        ]}
+      />
+      <AppHeaderFill />
+      {logoutButton}
+      <StorageBadge
+        place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
+        status={badge.status}
+        state={badge.state}
+        onClick={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
+      />
+    </AppHeader>
+  )
+
   if (!doc) {
     return (
       <div className="app">
-        {header}
+        {startHeader}
         <NoticeSlot />
         <StartScreen
           shared={shared}
@@ -1133,12 +1160,13 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
           onClearList={clearList}
           onPrivacy={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
         >
-          <div className="plan-acties start-acties" role="group" aria-label={t('app.acties')}>
-            {/* In `shared` (geen "Verder") of zonder bruikbare verwijzing: het plan van dit tabblad of toestel. */}
-            {snap.local === 'bewaard' && !lastPlan && (
+          {/* Rustig: alleen als er een plan van dit toestel of tabblad is, een stille link. Word-import, passkey en
+              helpdesk staan in de menu's Bestand en Hulp bovenaan. */}
+          {snap.local === 'bewaard' && !lastPlan && (
+            <p className="start-stil">
               <button
                 type="button"
-                className="btn"
+                className="link-btn"
                 onClick={() =>
                   void session.start().then(
                     () => setFocusHeading(session.snapshot().doc ? 'plan' : 'leeg'),
@@ -1148,13 +1176,8 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
               >
                 {t('app.bewaardPlanOpenen')}
               </button>
-            )}
-            {importKnopEl}
-            {passkeyButton}
-            {diagnoseButton}
-            {infoButton}
-          </div>
-          {diagnoseUitleg}
+            </p>
+          )}
           {diagnoseField}
         </StartScreen>
         {dialogs}
@@ -1231,14 +1254,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
           {
             id: 'hulp',
             label: t('menu.hulp'),
-            inhoud: (
-              <>
-                {passkeyButton}
-                {diagnoseButton}
-                {diagnoseUitleg}
-                {infoButton}
-              </>
-            ),
+            inhoud: hulpInhoud,
           },
         ]}
       />
@@ -1267,11 +1283,6 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
             <p className="voorbeeld-balk" role="note">{t('voorbeeld.melding')}</p>
           )}
           {licenseReadOnly && !licenseStarting && <LicenseReadOnlyPanel text={licenseReadOnlyText(license)} />}
-          <section className="plan-kop" aria-labelledby="plan-titel">
-            {/* De voornaam als React-tekst, nooit als HTML (spec §10 punt 1); niet in document.title (§11.4). */}
-            <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
-            <p>{t('app.fasen', { n: doc.plan.fasen.length })}</p>
-          </section>
           {afdrukOpen && (
             <AfdrukPaneel
               plan={doc.plan}
@@ -1297,6 +1308,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
             onChange={(plan, change) => session.update(plan, change)}
             shared={shared}
             bewaardTeller={bewaardTeller}
+            titelRef={planTitel}
           />
         </main>
         {panelOpen && (

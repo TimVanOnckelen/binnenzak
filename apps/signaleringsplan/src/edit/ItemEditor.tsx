@@ -28,8 +28,8 @@ const plakProps = {
 interface Props {
   value: string
   onChange: (html: string) => void
-  /** Escape of "Klaar". */
-  onDone: () => void
+  /** Escape, "Klaar" of een klik erbuiten (`opBlur`: dan gaat de focus niet terug naar het item). */
+  onDone: (opBlur?: boolean) => void
   /** Een wijziging werd geweigerd omdat het item te lang zou worden. */
   onRefused: (paste: boolean) => void
   /** Zichtbare naam van dit item voor schermlezers, bv. "Wat helpt, item 2". */
@@ -94,7 +94,15 @@ export function ItemEditor({ value, onChange, onDone, onRefused, label }: Props)
   const livetekst = band === 'vol' ? t('editor.tellerVol', { max: EDITOR_LIMITS.itemZichtbaar }) : band === 'bijna' ? t('editor.tellerBijna', { max: EDITOR_LIMITS.itemZichtbaar }) : ''
 
   return (
-    <div className="item-editing">
+    <div
+      className="item-editing"
+      onBlur={(e) => {
+        // Klik of Tab erbuiten = klaar. Niet als het venster zelf de focus verliest (naar een ander tabblad).
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return
+        if (!document.hasFocus()) return
+        h.onDone(true)
+      }}
+    >
       {editor && (
         <div className="rt-toolbar" role="group" aria-label={t('editor.opmaak')}>
           <Tb titel={t('editor.vet')} actief={editor.isActive('bold')} onClick={() => editor.chain().focus().toggleBold().run()}><b>B</b></Tb>
