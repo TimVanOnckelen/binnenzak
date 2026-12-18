@@ -45,11 +45,10 @@ repro() {
   manifest() {
     (cd dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum)
     (cd apps/shell/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  shell/#')
-    (cd apps/signaleringsplan/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  signaleringsplan/#')
     (cd apps/site/dist && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sed 's#  \./#  site/#')
   }
   npm run build && manifest > "$WT.b1.sha"
-  rm -rf dist apps/shell/dist apps/signaleringsplan/dist apps/site/dist
+  rm -rf dist apps/shell/dist apps/site/dist
   npm run build && manifest > "$WT.b2.sha"
   diff -u "$WT.b1.sha" "$WT.b2.sha"
 }

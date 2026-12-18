@@ -65,3 +65,90 @@ describe('deploy.yml: poort voor de livegang', () => {
     expect(paragraaf4).toContain('BUNNY_LIVEGANG_KLAAR')
   })
 })
+
+// #179: Signaleringsplan staat op /signaleringsplan/ van dezelfde Pull Zone (B-23, shell.md §1.1).
+// De upload blijft achter dezelfde poort (zie hierboven); deze tests bewaken dat de app mee gaat,
+// met de meta-CSP, dat geen index.html vóór zijn assets landt en dat de live controle het pad ziet.
+describe('deploy.yml: Signaleringsplan op /signaleringsplan/ (#179)', () => {
+  const stappen = (job: string) => jobBlok(job)
+
+  it('een wijziging aan de app start een deploy', () => {
+    const paths = deployYml.slice(deployYml.indexOf('    paths:'), deployYml.indexOf('  workflow_dispatch:'))
+    expect(paths).toContain('"apps/signaleringsplan/**"')
+  })
+
+  it('de meta-CSP van de app wordt gecontroleerd vóór de upload', () => {
+    const job = stappen('build-and-deploy')
+    const csp = job.indexOf('npm run headers:build:signaleringsplan')
+    expect(csp).toBeGreaterThan(job.indexOf('npm run build'))
+    expect(csp).toBeLessThan(job.indexOf('Upload naar de Storage Zone'))
+  })
+
+  it('elke index.html gaat als laatste, die van de root helemaal op het einde', () => {
+    const job = stappen('build-and-deploy')
+    const upload = job.slice(job.indexOf('Upload naar de Storage Zone'))
+    const eerst = upload.indexOf("find dist -type f ! -name index.html")
+    const apps = upload.indexOf("find dist -mindepth 2 -type f -name index.html")
+    const root = upload.lastIndexOf('upload index.html')
+    expect(eerst).toBeGreaterThan(-1)
+    expect(apps).toBeGreaterThan(eerst)
+    expect(root).toBeGreaterThan(apps)
+  })
+
+  it('de job geeft de hash van de index en een asset van de app door aan controle-live', () => {
+    const job = stappen('build-and-deploy')
+    expect(job).toMatch(/sp-index-sha256: \$\{\{ steps\.manifest\.outputs\.sp-index-sha256 \}\}/)
+    expect(job).toMatch(/sp-asset: \$\{\{ steps\.manifest\.outputs\.sp-asset \}\}/)
+    expect(job).toContain('sha256sum dist/signaleringsplan/index.html')
+    expect(job).toContain('cd dist/signaleringsplan && find assets -type f')
+  })
+
+  it('controle-live wacht op de nieuwe index van de app', () => {
+    const job = stappen('controle-live')
+    expect(job).toContain('$APP_URL/signaleringsplan/index.html')
+    expect(job).toContain('needs.build-and-deploy.outputs.sp-index-sha256')
+  })
+
+  it('controle-live controleert de headers op het nieuwe pad en een 404 voor een onbekend pad (B-50)', () => {
+    const regel = stappen('controle-live')
+      .split('\n')
+      .find((r) => r.includes('scripts/security-headers.mjs') && r.includes('--controleer'))
+    expect(regel).toBeDefined()
+    for (const pad of ['--pad /signaleringsplan/ ', '--pad /signaleringsplan/index.html', '--pad "$SP_ASSET"', '--pad /signaleringsplan/favicon.svg']) {
+      expect(regel).toContain(pad)
+    }
+    expect(regel).toMatch(/--niet-gevonden \/signaleringsplan\/[a-z-]+/)
+  })
+})
+
+// #179 (review): bunny.md is de handleiding voor wie de Pull Zone nakijkt, en §6 is het bewijs voor
+// de DPIA (#32). Waarom een test: een nieuw pad dat niet in die tabel staat, ontsnapt aan de
+// herbeoordeling van de logs; een controle die niet beschreven staat, loopt niemand bewust na.
+describe('bunny.md: Signaleringsplan op /signaleringsplan/ (#179)', () => {
+  const paragraaf = (start: string, einde: string) => bunnyMd.slice(bunnyMd.indexOf(start), bunnyMd.indexOf(einde))
+
+  it('§0 vraagt de controle van de logging en de Edge Rules vóór de eerste deploy van het pad', () => {
+    const p0 = paragraaf('## 0.', '## 1.')
+    expect(p0).toContain('/signaleringsplan/')
+    expect(p0).toMatch(/[Ll]ogging/)
+  })
+
+  it('§2 zegt dat de Edge Rules met trigger * het pad dekken en dat er geen fallback is', () => {
+    const p2 = paragraaf('## 2.', '## 3.')
+    expect(p2).toContain('/signaleringsplan/')
+    expect(p2).toContain('B-50')
+  })
+
+  it('§5 beschrijft de upload en de live controle van het pad, met de 404-controle', () => {
+    const p5 = paragraaf('## 5.', '## 6.')
+    expect(p5).toContain('dist/signaleringsplan/')
+    expect(p5).toContain('/signaleringsplan/index.html')
+    expect(p5).toContain('--niet-gevonden')
+  })
+
+  it('§6 legt vast dat ook de URL\'s van Signaleringsplan vaste bestanden zonder inhoud zijn', () => {
+    const p6 = paragraaf('## 6.', '## 7.')
+    expect(p6).toContain('/signaleringsplan/')
+    expect(p6).toMatch(/querystring/)
+  })
+})

@@ -357,22 +357,33 @@ describe('run: exitcodes en uitvoer', () => {
     expect(r.uit).toContain('2 bestanden')
   })
 
-  // #177: Signaleringsplan bouwt tot #108 naar apps/signaleringsplan/dist, zoals de shell.
-  it('faalt op een extern domein in apps/signaleringsplan/dist', () => {
+  // #179: Signaleringsplan bouwt naar dist/signaleringsplan/ (het pad op app.binnenzak.be). De scan
+  // van dist/ dekt die map vanzelf; een vergeten of gewiste build mag geen stille groene guard geven.
+  it('faalt op een extern domein in dist/signaleringsplan', () => {
     const repo = tijdelijkeRepo(
       { domeinen: [] },
-      { 'dist/a.js': 'x', 'apps/signaleringsplan/package.json': '{}', 'apps/signaleringsplan/dist/assets/i.js': "fetch('https://evil.org/c')" },
+      { 'dist/a.js': 'x', 'apps/signaleringsplan/package.json': '{}', 'dist/signaleringsplan/assets/i.js': "fetch('https://evil.org/c')" },
     )
     const r = draai({ ...repo, modus: 'dist' })
     expect(r.code).toBe(1)
-    expect(r.fout).toMatch(/^apps\/signaleringsplan\/dist\/assets\/i\.js:1\s+evil\.org$/m)
+    expect(r.fout).toMatch(/^dist\/signaleringsplan\/assets\/i\.js:1\s+evil\.org$/m)
   })
 
-  it('geeft 2 als apps/signaleringsplan bestaat maar haar dist niet (vergeten build)', () => {
+  it('geeft 2 als apps/signaleringsplan bestaat maar dist/signaleringsplan niet (vergeten of gewiste build)', () => {
     const repo = tijdelijkeRepo({ domeinen: [] }, { 'dist/a.js': 'x', 'apps/signaleringsplan/package.json': '{}' })
     const r = draai({ ...repo, modus: 'dist' })
     expect(r.code).toBe(2)
-    expect(r.fout).toContain('apps/signaleringsplan/dist/')
+    expect(r.fout).toContain('dist/signaleringsplan/')
+  })
+
+  it('vraagt geen apps/signaleringsplan/dist meer: dist/signaleringsplan volstaat', () => {
+    const repo = tijdelijkeRepo(
+      { domeinen: [] },
+      { 'dist/a.js': 'x', 'apps/signaleringsplan/package.json': '{}', 'dist/signaleringsplan/index.html': '<p>x</p>' },
+    )
+    const r = draai({ ...repo, modus: 'dist' })
+    expect(r.code).toBe(0)
+    expect(r.uit).toContain('2 bestanden')
   })
 
   it('scant ook tekstbestanden met een andere extensie in dist, maar slaat binaire over', () => {

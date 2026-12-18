@@ -308,6 +308,63 @@ describe('controleerLive met foutPaden (echt 404-antwoord)', () => {
   })
 })
 
+// #179: een onbekend pad onder een app (bv. /signaleringsplan/bestaat-niet) moet een echte 404
+// geven (B-50, geen SPA-fallback). De app heeft geen eigen 404.html, dus geen hash: alleen de status
+// en de denylist. Een 200 betekent dat Bunny of een Edge Rule terugvalt op index.html.
+describe('controleerLive met nietGevonden (#179)', () => {
+  const config = valideerSecurityHeaders({ headers: GELDIG.headers })
+  const BASIS = 'https://app.binnenzak.example'
+  const stub = (status, extra = {}, body = 'iets') => async () => new Response(body, { status, headers: extra })
+  const opties = (fetch, meer = {}) => ({ config, paden: [], nietGevonden: ['/signaleringsplan/bestaat-niet'], fetch, ...meer })
+
+  it('groen: een 404 zonder verboden headers, ook zonder --streng en zonder de verwachte headers', async () => {
+    expect(await controleerLive(BASIS, opties(stub(404, { Server: 'BunnyCDN-DE1' })))).toEqual([])
+  })
+
+  it('rood: een 200 (fallback naar index.html), zonder de body in de melding', async () => {
+    const fouten = await controleerLive(BASIS, opties(stub(200, config.headers, '<!doctype html><p>Signaleringsplan van Jolien</p>')))
+    expect(fouten.join('\n')).toMatch(/\/signaleringsplan\/bestaat-niet gaf status 200, verwacht 404/)
+    expect(fouten.join('\n')).not.toMatch(/Jolien|doctype/)
+  })
+
+  it('rood: een redirect, zonder Location in de melding', async () => {
+    const fouten = await controleerLive(BASIS, opties(stub(301, { Location: 'https://elders.example/' })))
+    expect(fouten.join('\n')).toMatch(/gaf status 301/)
+    expect(fouten.join('\n')).not.toContain('elders.example')
+  })
+
+  it.each([
+    ['NEL', '{"report_to":"x","max_age":1}'],
+    ['Report-To', '{"group":"x","endpoints":[{"url":"https://r.example.org"}]}'],
+    ['Set-Cookie', '__bunny=abc; Path=/'],
+    ['Link', '<https://x.example.org>; rel=preconnect'],
+  ])('rood: %s op het 404-antwoord, met pad en naam maar zonder waarde', async (naam, waarde) => {
+    const fouten = await controleerLive(BASIS, opties(stub(404, { [naam]: waarde })))
+    expect(fouten.some((f) => f.startsWith(`/signaleringsplan/bestaat-niet ${naam.toLowerCase()}: verboden`))).toBe(true)
+    expect(fouten.join('\n')).not.toContain(waarde)
+    expect(fouten.join('\n')).not.toMatch(/example\.org/)
+  })
+
+  it('leest de body van het 404-antwoord niet', async () => {
+    let gelezen = false
+    // highWaterMark 0: anders vraagt de stream zelf al een stuk op bij het aanmaken.
+    const body = new ReadableStream(
+      {
+        pull() {
+          gelezen = true
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    expect(await controleerLive(BASIS, opties(async () => new Response(body, { status: 404 })))).toEqual([])
+    expect(gelezen).toBe(false)
+  })
+
+  it('weigert een pad dat niet met / begint', async () => {
+    await expect(controleerLive(BASIS, opties(stub(404), { nietGevonden: ['signaleringsplan/x'] }))).rejects.toThrow(ConfigFout)
+  })
+})
+
 // #110, derde review: Alt-Svc laat de browser een volgende verbinding naar een andere host
 // openen, zonder dat Playwright (L3) dat als verzoek naar die host ziet. Een alternatief op
 // dezelfde host (h3=":443", de gewone HTTP/3-aankondiging van een CDN) mag wel.
@@ -435,7 +492,7 @@ describe('leesArgumenten (--config, #110)', () => {
 
   it('zonder --config: het bestand van de app, zoals voorheen', () => {
     const a = leesArgumenten(['--controleer', 'https://x.example', '--pad', '/a.svg'], ROOT)
-    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false, foutPaden: [], foutHeaders: false })
+    expect(a).toEqual({ modus: 'controleer', basis: 'https://x.example', paden: ['/a.svg'], configPad: HEADERS_PAD, bron: 'hosting/security-headers.json', streng: false, foutPaden: [], foutHeaders: false, nietGevonden: [] })
   })
 
   it('met --config: het opgegeven bestand, relatief tegenover de werkmap', () => {
@@ -482,6 +539,19 @@ describe('leesArgumenten (--config, #110)', () => {
     ['--fout-sha256 twee keer', ['--streng', '--controleer', 'https://x.example', '--fout-pad', '/x', '--fout-sha256', SHA, '--fout-sha256', SHA]],
     ['--fout-headers zonder --fout-pad', ['--streng', '--controleer', 'https://x.example', '--fout-headers']],
     ['--fout-headers met --build', ['--build', 'dist/index.html', '--fout-headers']],
+  ])('weigert %s', (_naam, args) => {
+    expect(() => leesArgumenten(args, ROOT)).toThrow(ConfigFout)
+  })
+
+  // #179: een onbekend pad onder een app, zonder eigen 404.html (dus zonder --streng en hash).
+  it('--niet-gevonden verzamelt paden die 404 moeten geven, zonder --streng', () => {
+    const a = leesArgumenten(['--controleer', 'https://x.example', '--niet-gevonden', '/signaleringsplan/x', '--niet-gevonden', '/y'], ROOT)
+    expect(a.modus === 'controleer' && a.nietGevonden).toEqual(['/signaleringsplan/x', '/y'])
+  })
+
+  it.each([
+    ['--niet-gevonden zonder waarde', ['--controleer', 'https://x.example', '--niet-gevonden']],
+    ['--niet-gevonden met --build', ['--build', 'dist/index.html', '--niet-gevonden', '/x']],
   ])('weigert %s', (_naam, args) => {
     expect(() => leesArgumenten(args, ROOT)).toThrow(ConfigFout)
   })

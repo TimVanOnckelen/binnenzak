@@ -3,13 +3,15 @@ import react from '@vitejs/plugin-react'
 import { fileURLToPath } from 'node:url'
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { laadSecurityHeaders } from '../../scripts/security-headers.mjs'
 import { cspMeta } from '../../scripts/vite-csp-meta.mjs'
 import { loadDeviceConfig, resolveOutDir } from '../../packages/core/node/buildDeviceConfig'
 
 const securityHeaders = laadSecurityHeaders()
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
-const appDist = fileURLToPath(new URL('./dist', import.meta.url))
+// #179: het pad op app.binnenzak.be (shell.md §1.1). deploy.yml uploadt dist/ in de root.
+const appDist = resolve(repoRoot, 'dist', 'signaleringsplan')
 
 // Dezelfde toestelconfig als Gezinsplan en de shell (#13, ADR-0007), gelezen bij de build. Een
 // ongeldige config laat de build falen in plaats van stil `personal` te bouwen.
@@ -32,8 +34,7 @@ export default defineConfig({
   // Dezelfde meta-CSP als Gezinsplan en de shell (scripts/vite-csp-meta.mjs): één bron, zodat de
   // tweede laag in elke app op deze origin even streng is (shell.md §8, ADR-0001).
   plugins: [react(), cspMeta(securityHeaders)],
-  // Het pad waarop de app later staat (shell.md §1). Zo verwijzen de assets in de build al naar
-  // /signaleringsplan/ en hoeft #108 alleen de map te verplaatsen.
+  // Het pad waarop de app staat (shell.md §1.1, #179): de assets verwijzen naar /signaleringsplan/.
   base: '/signaleringsplan/',
   // Geen client-side routes en geen SPA-fallback, zoals de shell: een onbekend pad geeft een 404.
   appType: 'mpa',
@@ -43,10 +44,14 @@ export default defineConfig({
     __BINNENZAK_BUILD__: JSON.stringify(buildHash),
   },
   build: {
-    // Waarom apps/signaleringsplan/dist en niet dist/signaleringsplan/ (afwijking van de issuetekst,
-    // te bevestigen door de PO): Gezinsplan bouwt tot #108 naar dist/ met emptyOutDir, en deploy.yml
-    // uploadt heel dist/ naar productie. Een skelet zou zo live gaan, en de volgorde van de
-    // workspace-builds zou bepalen of de map blijft bestaan. Zoals de shell (#106) tot #108.
+    // dist/signaleringsplan/ (#179): deploy.yml uploadt heel dist/, dus de app gaat mee online zodra
+    // deze build op main staat en de poort BUNNY_LIVEGANG_KLAAR open is. Dat is een beslissing van de
+    // PO, geen technische (zie de PR).
+    // emptyOutDir maakt alleen deze submap leeg, nooit dist/ zelf. Omgekeerd maakt Gezinsplan tot #108
+    // heel dist/ leeg; `npm run build` bouwt de workspaces alfabetisch (gezinsplan vóór
+    // signaleringsplan), dus de map overleeft een volledige build. Een aparte build van Gezinsplan
+    // wist ze wel: daarom eisen privacy-guard --dist en headers:build:signaleringsplan dat
+    // dist/signaleringsplan/ bestaat, zodat een gewiste build nooit stil groen wordt.
     // BINNENZAK_OUTDIR alleen voor een tweede build in de modus `shared` (e2e), zoals de shell.
     outDir: resolveOutDir(repoRoot, process.env, process.cwd(), appDist),
     emptyOutDir: true,

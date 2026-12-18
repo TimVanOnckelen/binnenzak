@@ -7,7 +7,7 @@
 // de CSP in de hosting-headers (#2, B-05).
 //
 //   node scripts/privacy-guard.mjs          bronbestanden (apps/, packages/, services/, docs/*.html)
-//   node scripts/privacy-guard.mjs --dist   build-output (dist/, apps/shell/dist/ en apps/signaleringsplan/dist/), na `npm run build`
+//   node scripts/privacy-guard.mjs --dist   build-output (dist/, met dist/signaleringsplan/, en apps/shell/dist/), na `npm run build`
 //
 // In de bronmodus controleert de guard ook dat de gedeelde packages en Signaleringsplan geen
 // netwerkcode bevatten (#172, #177, zie NETWERK_PAKKETTEN).
@@ -386,10 +386,18 @@ function walk(dir, root, uit) {
 
 /**
  * Workspaces die (nog) naar een eigen dist/ bouwen in plaats van naar dist/ in de root. De shell
- * (#106) en Signaleringsplan (#177) bouwen naar hun eigen dist tot #108 de deploy samenvoegt; dan
- * verhuizen ze naar dist/ en valt deze regel weg.
+ * (#106) bouwt naar haar eigen dist tot #108 de deploy samenvoegt; dan verhuist ze naar dist/ en
+ * valt deze regel weg.
  */
-export const EIGEN_DISTS = ['apps/shell', 'apps/signaleringsplan']
+export const EIGEN_DISTS = ['apps/shell']
+
+/**
+ * Workspaces die naar een submap van dist/ bouwen (#179). De scan van dist/ dekt ze al; deze lijst
+ * maakt hun map verplicht. Waarom: Gezinsplan bouwt tot #108 naar dist/ met emptyOutDir. Bouwt
+ * iemand die app apart, of verandert de volgorde van de workspace-builds, dan verdwijnt
+ * dist/signaleringsplan/ stil. Een guard die dan groen blijft, bewijst niets over wat er online gaat.
+ */
+export const DIST_SUBMAPPEN = [{ workspace: 'apps/signaleringsplan', map: 'dist/signaleringsplan' }]
 
 const isMap = (p) => existsSync(p) && statSync(p).isDirectory()
 
@@ -398,6 +406,10 @@ export function distPaden(root = REPO_ROOT) {
   const dist = join(root, 'dist')
   if (!isMap(dist)) {
     throw new ConfigFout('dist/ bestaat niet; draai eerst `npm run build`')
+  }
+  for (const { workspace, map } of DIST_SUBMAPPEN) {
+    if (!existsSync(join(root, workspace, 'package.json'))) continue
+    if (!isMap(join(root, map))) throw new ConfigFout(`${map}/ bestaat niet; draai eerst \`npm run build\` (bouw ${workspace} na de app die dist/ leegmaakt)`)
   }
   const paden = walk(dist, root, [])
   for (const ws of EIGEN_DISTS) {

@@ -27,6 +27,12 @@ Een upload naar de Storage Zone staat meteen publiek op `https://binnenzak.b-cdn
 - [ ] Na de eerste upload is `npm run headers:controleer -- https://binnenzak.b-cdn.net --pad /vite.svg` groen.
 - [ ] Na de CNAME en SSL: zet de repo-variabele `APP_URL` op `https://app.binnenzak.be`. Tot dan controleert de job `controle-live` het Bunny-domein `https://binnenzak.b-cdn.net`.
 
+**Vóór de eerste deploy met `/signaleringsplan/` ([#179](https://github.com/TimVanOnckelen/binnenzak/issues/179)).** De deploy uploadt heel `dist/`, dus Signaleringsplan gaat online bij de eerste run op `main` na de merge van #179, ook als poort 1 al open staat. Waarom een aparte controle: er komt een tweede app met eigen inhoud bij op dezelfde Pull Zone, en de stand van de logging en de Edge Rules kan sinds de vorige controle veranderd zijn. Daarom, met datum, initialen en screenshot **in de PR van #179**:
+
+- [ ] *Pull Zone → Logging*: logging nog altijd **uit** (niet *geanonimiseerd*) en permanente logopslag uit (§3, §6). Staat ze aan: eerst `BUNNY_LIVEGANG_KLAAR` op `nee`, dan pas mergen.
+- [ ] *Pull Zone → Edge Rules*: regels 1 tot en met 7 hebben nog de trigger `*`, en geen enkele regel sluit `/signaleringsplan/` uit of herschrijft een pad naar een `index.html` (§2).
+- [ ] Geen nieuw domein in `hosting/security-headers.json` en geen nieuwe leverancier: de app staat op dezelfde Storage Zone en Pull Zone (ADR-0010, B-23).
+
 Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert de routingfilter, zet `BUNNY_LIVEGANG_KLAAR` dan meteen terug op `nee`. Dat stopt nieuwe uploads; wat al online staat, blijft staan tot de instelling hersteld is.
 
 ### Voorwaarden om #2 af te sluiten
@@ -50,6 +56,17 @@ Wordt de logging ooit weer aangezet zonder nieuwe beslissing (§6), of verandert
 
 Geen Bunny DNS: de DNS blijft bij Vimexx (register).
 
+### Paden in de Storage Zone
+
+Eén Storage Zone en één Pull Zone voor alle apps op `app.binnenzak.be` (shell.md §1.1). Elke app is een vaste map met een eigen `index.html`, zonder routes in de client:
+
+| Pad | Inhoud | Bron in de build | Sinds |
+|---|---|---|---|
+| `/`, `/index.html`, `/assets/…`, `/vite.svg` | Gezinsplan (tot de verhuizing naar `/gezinsplan/` in [#108](https://github.com/TimVanOnckelen/binnenzak/issues/108); daarna de launcher) | `dist/` | #2 |
+| `/signaleringsplan/`, `/signaleringsplan/index.html`, `/signaleringsplan/assets/…`, `/signaleringsplan/favicon.svg` | Signaleringsplan | `dist/signaleringsplan/` | #179 |
+
+Een nieuw pad vraagt geen nieuwe Edge Rule (de trigger `*` dekt het, §2), wel een regel in deze tabel, in §5 en in §6, en een uitbreiding van `controle-live`.
+
 ## 2. Edge Rules (manueel aan te maken in de Pull Zone)
 
 De headers worden niet via de API gezet: dat vraagt een account-API-sleutel, en die mag niet in CI (register, "Toegang vanuit CI"). Maak de regels daarom manueel aan in *Pull Zone `binnenzak` → Edge Rules → Add Edge Rule*. Kopieer elke waarde **letterlijk** uit de codeblokken (geen regeleinden, geen extra spaties).
@@ -60,7 +77,7 @@ Laat *Trigger matching type* op **Match Any** staan, behalve waar anders vermeld
 
 ### Security-headers (gelden voor elk antwoord)
 
-Trigger voor regels 1 tot en met 7: **Request URL** met patroon `*`.
+Trigger voor regels 1 tot en met 7: **Request URL** met patroon `*`. Die trigger dekt ook `/signaleringsplan/` (#179): er komt geen aparte regel per app, zodat een nieuw pad nooit zonder headers live kan staan. Maak **geen** regel die een onbekend pad naar een `index.html` herschrijft en stel geen eigen foutpagina in die naar een app wijst: de apps hebben geen SPA-fallback, een onbekend pad zoals `/signaleringsplan/bestaat-niet` moet een 404 geven (B-50, shell.md §1.1). `controle-live` controleert dat (§5).
 
 1. **CSP**. Actie *Set Response Header*, naam `Content-Security-Policy`, waarde:
    ```
@@ -144,11 +161,15 @@ De secrets `VERCEL_*` verdwijnen met de uitfasering van Vercel (§8).
 
 [`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml), bij elke push op `main` en manueel (*workflow_dispatch*, alleen op `main`; een andere branch of tag wordt overgeslagen), en alleen als `BUNNY_LIVEGANG_KLAAR` = `ja` (§0, poort 1). Anders draait alleen de job `poort-livegang`, die een waarschuwing geeft en niets uploadt:
 
-1. Dezelfde controles als CI: audit, lint, tests, privacy-guard op de bron, de CSP-test in Chrome (Playwright), build, privacy-guard op de build, en de meta-CSP in de build (`npm run headers:build`).
-2. Upload met `curl` naar de Storage API (`PUT https://storage.bunnycdn.com/binnenzak/<pad>`), met de SHA-256 in de header `Checksum`. Eerst alle bestanden behalve `index.html`, daarna `index.html`. Zo verwijst de live index nooit naar assets die er nog niet staan.
-3. Oude gehashte bestanden in `/assets/` blijven staan, voor wie nog een oudere `index.html` in de cache heeft. De Storage Zone groeit dus langzaam; opruimen kan manueel.
+1. Dezelfde controles als CI: audit, lint, tests, privacy-guard op de bron, de CSP-test in Chrome (Playwright), build, privacy-guard op de build, en de meta-CSP in de build van elke app (`npm run headers:build` voor `dist/index.html`, `npm run headers:build:signaleringsplan` voor `dist/signaleringsplan/index.html`). Ontbreekt `dist/signaleringsplan/` (bv. na een aparte build van Gezinsplan, die tot #108 heel `dist/` leegmaakt), dan faalt de deploy vóór de upload.
+2. Upload met `curl` naar de Storage API (`PUT https://storage.bunnycdn.com/binnenzak/<pad>`), met de SHA-256 in de header `Checksum`. Eerst alle bestanden die geen `index.html` zijn, dan de `index.html` van de apps in submappen (`signaleringsplan/index.html`), en die van de root als allerlaatste. Zo verwijst een live index nooit naar assets die er nog niet staan.
+3. Oude gehashte bestanden in `/assets/` en `/signaleringsplan/assets/` blijven staan, voor wie nog een oudere `index.html` in de cache heeft. De Storage Zone groeit dus langzaam; opruimen kan manueel.
 4. Geen purge van de CDN-cache: daarvoor is een account-API-sleutel nodig. De cachetijd van de Pull Zone is 5 minuten (§2, Cache), dus een nieuwe `index.html` is na hoogstens ±5 minuten live. De stap *De live index.html is de nieuwe* in `controle-live` wacht tot 10 minuten.
-5. Job `controle-live`: wacht tot `https://app.binnenzak.be/index.html` gelijk is aan de build, en vergelijkt dan de headers van `/`, `/index.html`, een bestand in `/assets/` en `/vite.svg` met `hosting/security-headers.json` (`npm run headers:controleer -- https://app.binnenzak.be`). Een verschil maakt de job rood. Zolang het domein nog niet naar Bunny wijst, is deze job rood; de upload zelf is dan wel gelukt.
+5. Job `controle-live`: wacht tot `https://app.binnenzak.be/index.html` en `https://app.binnenzak.be/signaleringsplan/index.html` gelijk zijn aan de build, en vergelijkt dan de headers van `/`, `/index.html`, een bestand in `/assets/`, `/vite.svg`, `/signaleringsplan/`, `/signaleringsplan/index.html`, een bestand in `/signaleringsplan/assets/` en `/signaleringsplan/favicon.svg` met `hosting/security-headers.json`. Daarnaast vraagt ze `/signaleringsplan/bestaat-niet` op met `--niet-gevonden`: dat moet een **404** geven (geen fallback naar `index.html`, B-50) zonder verboden header zoals `Set-Cookie`, `NEL` of `Report-To` (ADR-0001). Op dat 404-antwoord eist ze de security-headers niet, want of de Edge Rules op een foutpagina gelden, is nog niet geweten (§2), en ze leest de body niet. Een verschil maakt de job rood. Manueel:
+   ```
+   npm run headers:controleer -- https://app.binnenzak.be --pad /signaleringsplan/ --pad /signaleringsplan/index.html --niet-gevonden /signaleringsplan/bestaat-niet
+   ```
+   Zolang het domein nog niet naar Bunny wijst, is deze job rood; de upload zelf is dan wel gelukt.
 
 ## 6. Webserverlogs (DPIA)
 
@@ -158,9 +179,9 @@ De app zelf logt niets naar een server en stuurt geen inhoud naar Bunny (ADR-000
 
 | Vraag | Antwoord | Stand |
 |---|---|---|
-| Worden er CDN-logs bijgehouden? | **Nee**: logging van de Pull Zone uit (zie hierboven). De deploy uploadt pas als dat met een screenshot aangetoond is (§0, poort 1), zodat er geen bezoekers zijn zolang ze nog aan staat. | ⏳ screenshot (§3), vóór de eerste upload |
+| Worden er CDN-logs bijgehouden? | **Nee**: logging van de Pull Zone uit (zie hierboven). De deploy uploadt pas als dat met een screenshot aangetoond is (§0, poort 1), zodat er geen bezoekers zijn zolang ze nog aan staat. Voor `/signaleringsplan/` opnieuw nagekeken vóór de merge van #179 (§0), met screenshot in die PR. | ⏳ screenshot (§3), vóór de eerste upload |
 | Wat zou er in een CDN-log staan als ze aan stond? | Per request: tijdstip, URL-pad, status, bytes, cache-status, edge-locatie, user-agent, referer, landcode en het IP-adres van de bezoeker. | ⏳ exacte velden bevestigen (Q-03 vraag 4) |
-| Staat er inhoud van plannen in? | **Nee.** De app heeft geen routes of querystrings met inhoud: elke URL is een vast bestand (`/`, `/index.html`, `/assets/…`). Het plan blijft in de browser. | ✅ volgt uit de code |
+| Staat er inhoud van plannen in? | **Nee.** Geen enkele app heeft routes, querystrings of hash-routes met inhoud: elke URL is een vast bestand. Gezinsplan: `/`, `/index.html`, `/assets/…`. Signaleringsplan (#179): `/signaleringsplan/`, `/signaleringsplan/index.html`, `/signaleringsplan/assets/…`, `/signaleringsplan/favicon.svg`. Welk document Gezinsplan opent, gaat via `sessionStorage` en nooit via de URL (`packages/core/src/handoff.ts`); de enige querystring is een vaste markering voor het einde van een gedeelde sessie, zonder inhoud (`packages/core/src/deviceSession.ts`). Signaleringsplan leest geen querystring, hash of pad. Het plan blijft in de browser. **Herbeoordelen** (deze rij, de DPIA en §0) zodra een app een querystring, een pad of een hash-route met inhoud of een document-ID krijgt, of er een nieuw pad bijkomt. | ✅ volgt uit de code |
 | Staan er namen of e-mailadressen in? | Nee: de app heeft geen account en stuurt geen formulieren (`form-action 'none'`). | ✅ volgt uit de code |
 | Anonimisering van het IP-adres | N.v.t. zolang de logging uit staat. Welk deel van het IP-adres de standaardanonimisering weghaalt, is niet bevestigd; daarom staat ze niet aan. | ⏳ Q-03 vraag 4 |
 | Bewaartermijn | Geen CDN-logs van bezoekers, dus geen bewaartermijn. Niet bekend: of Bunny los daarvan operationele logs (misbruik, facturatie) bijhoudt, en hoe lang. | ⏳ Q-03 vraag 4 |
@@ -196,6 +217,7 @@ Is 2026-12-31 niet haalbaar, dan beslist de PO over een nieuwe datum, en blijft 
 
 ## 9. Bewust niet (nog) ingesteld
 
+- ❌ **Open acceptatiecriterium van #179, niet gebouwd:** een `.binnenzak`-bestand opent via de launcher in de app uit het veld `app` (B-20), met PWA-`file_handlers` in het manifest van de suite. Dit is **geen afgewerkt onderdeel van #179** en ook geen beslissing om het te laten vallen: het wacht op een beslissing van de PO (criterium uit #179 halen en naar een vervolgissue verplaatsen, of #179 open laten). Waarom niet in deze wijziging gebouwd: er is nog geen manifest (dat komt met #108, shell.md §1.4), `file_handlers` valt uitdrukkelijk buiten shell.md (§1.4, §12), en er is geen spec voor hoe de launcher een bestand (of een `FileSystemFileHandle` uit `launchQueue`) aan een app overdraagt. De overdracht via `sessionStorage` (shell.md §2.3) draagt alleen een UUID, geen bestand. Die keuze raakt de opslag van handles (ADR-0015) en de gedeelde modus (ADR-0007), en vraagt dus eerst een spec van de architect (`tier:kritiek`). Voor de hosting verandert er niets: het manifest wordt een vast bestand `/manifest.webmanifest` onder dezelfde Edge Rules, zonder nieuw domein. Wordt het gebouwd, dan komt het pad in de tabel van §1 en in `controle-live`.
 - `script-src` en `frame-src` voor Google en Microsoft (architectuur §8.1): komen samen met de connectors en SSO.
 - `includeSubDomains` en `preload` in HSTS: niet omkeerbaar op korte termijn en raken andere subdomeinen.
 - Een CSP-rapportage-endpoint (`report-to`): zou een extra dienst of extra verkeer betekenen.
