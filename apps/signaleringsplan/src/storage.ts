@@ -19,6 +19,7 @@ import {
   type LocalStore,
 } from '@binnenzak/connectors'
 import { LICENSE_SHARED_KEY, stripBom, takeFlag, type DeviceMode } from '@binnenzak/core'
+import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
 import { APP_ID, type OpenedPlan } from './format/signaleringsplan'
 import { BACKUP_SINCE_KEY } from './backupReminder'
 
@@ -43,11 +44,13 @@ export const PASSKEY_OFF_FLAG = 'binnenzak_signaleringsplan_passkey_uit'
  * overzicht (InfoDialog) toont ze met doel en termijn; infoStorage.test.tsx vergelijkt ze met wat de
  * app echt gebruikt. Een nieuwe sleutel komt hier, in infoStorage.ts en in shell.md §2.2 (regel 1).
  * - `signaleringsplan_backup_since`: één tijdstip voor de back-upherinnering (B-03), niet in `shared`.
+ * - `binnenzak_license_token`: het ondertekende licentiebewijs (#187, ADR-0005), alleen bij aanmelden via
+ *   de organisatie en nooit in `shared` (alleen geheugen, ADR-0007).
  * - `binnenzak_signaleringsplan_passkey_uit`: de vlag hierboven.
  * - `binnenzak_device_shared`: gezet door de shell of een andere app als de licentie `shared`
  *   oplegde; deze app leest ze alleen (readBuildPolicy) en kan er de modus alleen strenger mee maken.
  */
-export const LOCAL_STORAGE_KEYS: readonly string[] = Object.freeze([BACKUP_SINCE_KEY])
+export const LOCAL_STORAGE_KEYS: readonly string[] = Object.freeze([BACKUP_SINCE_KEY, LICENSE_TOKEN_KEY])
 export const SESSION_STORAGE_KEYS: readonly string[] = Object.freeze([PASSKEY_OFF_FLAG, LICENSE_SHARED_KEY])
 
 /** Leest en wist de vlag in één keer, zodat de melding maar één keer verschijnt. */

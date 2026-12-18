@@ -42,7 +42,7 @@ describe('(a) signaleringsplanStorage', () => {
 
   it('de namen zijn letterlijk vastgelegd (een stille hernoeming vindt de gegevens niet meer terug)', () => {
     expect([...IDB_DATABASES].sort()).toEqual(['binnenzak-recent', 'binnenzak-signaleringsplan', 'binnenzak-signaleringsplan-sleutels'])
-    expect([...LOCAL_STORAGE_KEYS]).toEqual(['signaleringsplan_backup_since'])
+    expect([...LOCAL_STORAGE_KEYS]).toEqual(['signaleringsplan_backup_since', 'binnenzak_license_token'])
     expect([...SESSION_STORAGE_KEYS].sort()).toEqual(['binnenzak_device_shared', 'binnenzak_signaleringsplan_passkey_uit'])
   })
 })
@@ -55,7 +55,7 @@ describe('(b) statische scan van de bron', () => {
   })
   const pakketten = import.meta.glob<string>(
     [
-      '../../../../packages/{core,connectors,ui,export,richtext}/src/**/*.{ts,tsx}',
+      '../../../../packages/{core,connectors,ui,export,richtext,license}/src/**/*.{ts,tsx}',
       '!../../../../packages/**/*.test.{ts,tsx}',
       '!../../../../packages/**/*testkit*',
     ],
@@ -98,6 +98,14 @@ describe('(b) statische scan van de bron', () => {
     expect(gebruikt.filter(([, v]) => !inv.has(v))).toEqual([])
   })
 
+  it('de licentiesleutel staat in de inventaris, ook al noemt de app de constante zelf niet (gebruik via ui)', () => {
+    const uiCode = Object.entries(pakketten).filter(([p]) => p.includes('/packages/ui/')).map(([, c]) => c).join('\n')
+    expect(constanten.get('LICENSE_TOKEN_KEY')).toBe('binnenzak_license_token')
+    expect(uiCode).toMatch(/createLicenseCache/)
+    expect(appCode).toMatch(/useOrganisationLicense|createAppLicenseSession/)
+    expect(inventaris().has('binnenzak_license_token')).toBe(true)
+  })
+
   it('elk argument van getItem, setItem, removeItem en indexedDB.open in de app is een bekende naam', () => {
     const inv = inventaris()
     // Alleen methode-aanroepen (`.setItem(`): planEdit.ts heeft eigen functies die toevallig zo heten.
@@ -112,6 +120,90 @@ describe('(b) statische scan van de bron', () => {
       return waarde === undefined || !inv.has(waarde)
     })
     expect(onbekend).toEqual([])
+  })
+})
+
+describe('(c2) licentietoken: organisatie schrijft de sleutel, shared niet', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    localStorage.clear()
+  })
+
+  it('organisatie: de geschreven sleutel staat in de inventaris (het wissen dekt (d))', async () => {
+    const { generateTestKey, signTestToken, jwksOf, validClaims, T0 } = await import('../../../../packages/license/src/testkit')
+    const { createLicenseCache, createLicenseSession, parseJwks } = await import('@binnenzak/license')
+    const geschreven: string[] = []
+    const setItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      geschreven.push(k)
+      setItem.call(this, k, v)
+    })
+    const key = await generateTestKey('test-220')
+    const token = await signTestToken(validClaims({ apps: ['signaleringsplan'] }), key)
+    // Dezelfde bouwsteen als createAppLicenseSession in ui (createLicenseCache op localStorage);
+    // die laatste haalt de token bij de echte API en laat zich niet injecteren.
+    const session = createLicenseSession({
+      app: 'signaleringsplan',
+      cache: createLicenseCache(localStorage),
+      fetchToken: () => Promise.resolve(token),
+      jwks: parseJwks(jwksOf(key)),
+      now: () => (T0 + 3600) * 1000,
+    })
+    await session.start()
+    await session.refresh()
+    expect(geschreven).toContain('binnenzak_license_token')
+    const inv = inventaris()
+    expect([...new Set(geschreven)].filter((k) => !inv.has(k))).toEqual([])
+    expect(Object.keys(localStorage).filter((k) => !inv.has(k))).toEqual([])
+  })
+
+  // Een geldige, ondertekende token met de testsleutel: de ui-sessie vertrouwt de echte sleutels,
+  // dus de test zet de testsleutel en een vaste klok in de licentiesessie en laat de rest echt lopen.
+  async function sessieMetEchteToken(shared: boolean) {
+    const { generateTestKey, signTestToken, jwksOf, validClaims, T0 } = await import('../../../../packages/license/src/testkit')
+    const key = await generateTestKey('test-220-shared')
+    const token = await signTestToken(validClaims({ apps: ['signaleringsplan'] }), key)
+    vi.resetModules()
+    vi.doMock('@binnenzak/license', async (orig) => {
+      const echt = await orig<typeof import('@binnenzak/license')>()
+      return {
+        ...echt,
+        createLicenseSession: (o: Parameters<typeof echt.createLicenseSession>[0]) =>
+          echt.createLicenseSession({ ...o, jwks: echt.parseJwks(jwksOf(key)), now: () => (T0 + 3600) * 1000 }),
+      }
+    })
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify({ token }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    const { createAppLicenseSession } = await import('../license')
+    const session = createAppLicenseSession({ getSsoToken: () => Promise.resolve('sso-token'), shared })
+    await session.start()
+    await session.refresh()
+    return session
+  }
+
+  afterEach(() => {
+    vi.doUnmock('@binnenzak/license')
+    vi.resetModules()
+  })
+
+  it('shared: de token komt nooit in localStorage (licentietoken §9), terwijl de sessie hem wel krijgt', async () => {
+    const geschreven: string[] = []
+    const setItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      geschreven.push(k)
+      setItem.call(this, k, v)
+    })
+    const session = await sessieMetEchteToken(true)
+    // Bewijs dat de sessie echt een geldige token kreeg, anders bewijst de rest niets.
+    expect(session.snapshot().status.state).toBe('active')
+    expect(geschreven).not.toContain('binnenzak_license_token')
+    expect(localStorage.getItem('binnenzak_license_token')).toBeNull()
+    expect(Object.keys(localStorage)).toEqual([])
+  })
+
+  it('controle van de test: in personal komt dezelfde token wel in localStorage', async () => {
+    const session = await sessieMetEchteToken(false)
+    expect(session.snapshot().status.state).toBe('active')
+    expect(localStorage.getItem('binnenzak_license_token')).not.toBeNull()
   })
 })
 
