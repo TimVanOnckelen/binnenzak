@@ -15,7 +15,7 @@
  * attributen); alle andere inhoud is React-tekst (spec §10 punt 1).
  */
 import { useId, useRef, useState } from 'react'
-import { useSleep, type Sleep, type SleepActief, type SleepDoel } from './sleep'
+import { heeftTekstselectie, useSleep, type Sleep, type SleepActief, type SleepDoel } from './sleep'
 import { Button, ConfirmDialog, TextField, useNotice } from '@binnenzak/ui'
 import { randomId } from '@binnenzak/core'
 import { sanitizeHtml } from '@binnenzak/richtext'
@@ -456,7 +456,7 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange, sleep, plaatsItem 
                     ) : (
                       // Gesaneerd tot p, br, strong, em, ul en li zonder attributen (spec §3.3.1).
                       // Een klik of tik op de tekst opent de editor in de cel; met het toetsenbord is er "Bewerken".
-                      <div className="item-inhoud item-tikbaar" onClick={() => !readOnly && setBewerk(item.id)} dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.html, 'beperkt') }} />
+                      <div className="item-inhoud item-tikbaar" onClick={() => !readOnly && !heeftTekstselectie() && setBewerk(item.id)} dangerouslySetInnerHTML={{ __html: sanitizeHtml(item.html, 'beperkt') }} />
                     )}
                     <div className="item-acties" role="group" aria-label={naam}>
                       <Button

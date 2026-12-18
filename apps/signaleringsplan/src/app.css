@@ -243,6 +243,7 @@ dialog.import-dialog { width: min(1100px, calc(100vw - 32px)); max-width: none; 
 @media (min-width: 640px) { .menubalk { flex: 0 1 auto; } }
 .menu { position: relative; }
 .menu-knop { min-height: 44px; min-width: 44px; padding: 0 14px; border: 0; border-radius: 4px; background: none; color: var(--ink); font: inherit; font-weight: 600; cursor: pointer; }
+.menu-knop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .menu-knop:hover { background: var(--hover); }
 .menu-knop[aria-expanded="true"] { background: var(--sunken); }
 .menu-paneel { display: none; }

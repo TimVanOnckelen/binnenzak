@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { NoticeProvider, NoticeSlot } from '@binnenzak/ui'
 import type { Editor } from '@tiptap/react'
 import { PlanEditor } from './PlanEditor'
+import { AUTOSCROLL_MAX, AUTOSCROLL_STAP_VAST, autoscrollStap } from './sleep'
 import { t } from '../i18n'
 import { isValidPayloadV1 } from '../format/validate'
 import { LIJSTEN, TONEN, type SignaleringsplanPayload } from '../format/types'
@@ -756,6 +757,49 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
     expect(host.querySelector('.drop-plek')).toBeNull()
     await pointer(h, 'pointerup', 200, 80)
     expect(laatste.fasen[0]!.signalen).toHaveLength(3)
+  })
+
+  it('de klik na een sleep opent het menu niet, ook niet als er tijd verstrijkt; de volgende tik wel', async () => {
+    vi.useFakeTimers()
+    try {
+      await render(metItems())
+      layout(() => cel(1, 'doen'))
+      const h = handvat(1)
+      await pointer(h, 'pointerdown', 10, 10)
+      await pointer(h, 'pointermove', 200, 80)
+      await pointer(h, 'pointerup', 200, 80)
+      await act(async () => void vi.advanceTimersByTime(50))
+      await act(async () => void h.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+      expect(handvat(1).getAttribute('aria-expanded')).toBe('false')
+      const h2 = handvat(1)
+      await pointer(h2, 'pointerdown', 10, 10)
+      await pointer(h2, 'pointerup', 10, 10)
+      await act(async () => void h2.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+      expect(handvat(1).getAttribute('aria-expanded')).toBe('true')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('een klik op itemtekst opent de editor niet als er tekst geselecteerd is', async () => {
+    await render(metItems())
+    const sel = vi.spyOn(globalThis, 'getSelection').mockReturnValue({ toString: () => 'woord' } as unknown as Selection)
+    await act(async () => host.querySelector<HTMLElement>('.item-tikbaar')!.click())
+    expect(host.querySelector('.ProseMirror')).toBeNull()
+    sel.mockReturnValue({ toString: () => '' } as unknown as Selection)
+    await act(async () => host.querySelector<HTMLElement>('.item-tikbaar')!.click())
+    expect(host.querySelector('.ProseMirror')).not.toBeNull()
+    sel.mockRestore()
+  })
+
+  it('autoscroll: scrolt omhoog of omlaag bij de rand, niet in het midden; bij minder beweging een vaste stap', () => {
+    expect(autoscrollStap(400, 0, 800, false)).toBe(0)
+    expect(autoscrollStap(2, 0, 800, false)).toBeLessThan(0)
+    expect(autoscrollStap(798, 0, 800, false)).toBeGreaterThan(0)
+    expect(autoscrollStap(0, 0, 800, false)).toBe(-AUTOSCROLL_MAX)
+    expect(autoscrollStap(5, 0, 800, true)).toBe(-AUTOSCROLL_STAP_VAST)
+    expect(autoscrollStap(795, 0, 800, true)).toBe(AUTOSCROLL_STAP_VAST)
+    expect(autoscrollStap(400, 0, 800, true)).toBe(0)
   })
 
   it('loslaten buiten een cel verandert niets; in alleen-lezen is slepen uit', async () => {

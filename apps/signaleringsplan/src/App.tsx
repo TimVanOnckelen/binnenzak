@@ -880,9 +880,16 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
 
   const doc = snap.doc
   const badge = badgeOf(snap, shared)
+  // Alleen in `shared`: in `personal` is er niets af te melden (shell.md §4.4); daar wist "Alles wissen".
+  const logoutButton = shared && (
+    <button type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setLogoutOpen(true)}>{t('sessie.afmelden')}</button>
+  )
+
   const header = (
     <AppHeader name={t('app.titel')}>
       <AppHeaderFill />
+      {/* ADR-0007: op een gedeeld toestel altijd in beeld, naast het opslaglabel, niet verstopt in een menu. */}
+      {logoutButton}
       <StorageBadge
         place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
         status={badge.status}
@@ -916,11 +923,6 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
   const infoButton = (
     <button ref={infoKnop} type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setInfoOpen(true)}>{t('info.openen')}</button>
   )
-  // Alleen in `shared`: in `personal` is er niets af te melden (shell.md §4.4); daar wist "Alles wissen".
-  const logoutButton = shared && (
-    <button type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setLogoutOpen(true)}>{t('sessie.afmelden')}</button>
-  )
-
   const importKnopEl = (
     <button ref={importKnop} type="button" className="btn" onClick={importKiezen}>{t('import.knop')}</button>
   )
@@ -1151,7 +1153,6 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
             {passkeyButton}
             {diagnoseButton}
             {infoButton}
-            {logoutButton}
           </div>
           {diagnoseUitleg}
           {diagnoseField}
@@ -1242,6 +1243,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
         ]}
       />
       <AppHeaderFill />
+      {logoutButton}
       <StorageBadge
         place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
         status={badge.status}

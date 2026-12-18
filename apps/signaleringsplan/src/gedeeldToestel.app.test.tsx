@@ -357,6 +357,15 @@ describe('afmelden en wissen', () => {
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('./?sessie=beeindigd'))
   })
 
+  it('Afmelden staat in de app-balk, naast het opslaglabel, en niet alleen in het menu Bestand', async () => {
+    await render('shared', { files: createFileConnector({ window: safariWindow().window }), navigate: vi.fn(), openChannel: fakeChannels().openChannel })
+    await newPlan()
+    const kop = host.querySelector('header')!
+    const knop = [...kop.querySelectorAll('button')].find((b) => b.textContent === t('sessie.afmelden') && !b.closest('.menu-paneel'))
+    expect(knop).toBeTruthy()
+    expect(kop.textContent).toContain(t('opslag.tabblad'))
+  })
+
   it('zonder niet-bewaard werk de gewone bevestiging', async () => {
     await render('shared', { files: createFileConnector({ window: safariWindow().window }), navigate: vi.fn(), openChannel: fakeChannels().openChannel })
     await click(button(t('sessie.afmelden')))
