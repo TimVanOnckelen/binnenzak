@@ -18,6 +18,7 @@ import { Button, Checkbox, TextField, useNotice } from '@binnenzak/ui'
 import { randomId } from '@binnenzak/core'
 import { SCHEMA_LIMITS, type Contact, type SignaleringsplanPayload } from '../format/types'
 import { t } from '../i18n'
+import type { EditInfo } from '../collab'
 import {
   addContact,
   kanContactToevoegen,
@@ -34,12 +35,15 @@ import {
 interface Props {
   plan: SignaleringsplanPayload
   readOnly: boolean
-  onChange: (plan: SignaleringsplanPayload) => void
+  /** Elke wijziging van een contactpersoon is in de geschiedenis "Contactpersoon gewijzigd" (spec §5.1), nooit een naam of nummer. */
+  onChange: (plan: SignaleringsplanPayload, change: EditInfo) => void
   /** Gedeeld toestel (ADR-0007): na een geslaagd bewaren is er niets meer terug te zetten. */
   shared?: boolean
   /** Telt op bij elk geslaagd bewaren van het plan. */
   bewaardTeller?: number
 }
+
+const CONTACT: EditInfo = { soort: 'contact' }
 
 /** Hoogstens zoveel verwijderde contactpersonen blijven terug te zetten (dataminimalisatie, ADR-0001). */
 export const MAX_TERUGZETTEN = 5
@@ -67,7 +71,7 @@ export function ContactenEditor({ plan, readOnly, onChange, shared = false, bewa
   const voegToe = () => {
     if (!kanBij) return
     const id = randomId()
-    onChange(addContact(plan, id))
+    onChange(addContact(plan, id), CONTACT)
     notify({ id: 'contact-toegevoegd', tone: 'info', text: t('contacten.toegevoegd', { n: contacten.length + 1 }) })
     // De rol van de nieuwe contactpersoon krijgt de focus (WCAG 2.4.3).
     setTimeout(() => document.getElementById(`contact-${id}-rol`)?.focus(), 0)
@@ -76,12 +80,12 @@ export function ContactenEditor({ plan, readOnly, onChange, shared = false, bewa
     const naar = i + richting
     // Grensknoppen zijn aria-disabled en blijven focusbaar: een klik doet dan niets.
     if (naar < 0 || naar >= contacten.length) return
-    onChange(moveContact(plan, c.id, richting))
+    onChange(moveContact(plan, c.id, richting), CONTACT)
     notify({ id: 'contact-verplaatst', tone: 'info', text: t('contacten.verplaatst', { van: i + 1, naar: naar + 1, totaal: contacten.length }) })
     queueMicrotask(() => setTimeout(() => verplaatsRefs.current.get(`${c.id}:${richting}`)?.focus(), 0))
   }
   const verwijder = (c: Contact, i: number) => {
-    onChange(removeContact(plan, c.id))
+    onChange(removeContact(plan, c.id), CONTACT)
     setStapel({ planId: plan.kop.id, items: [...verwijderd, { contact: c, index: i }].slice(-MAX_TERUGZETTEN) })
     dismiss(`telefoon-fout-${c.id}`)
     notify({ tone: 'info', text: t('contacten.verwijderd', { n: i + 1 }) })
@@ -91,7 +95,7 @@ export function ContactenEditor({ plan, readOnly, onChange, shared = false, bewa
   const zetTerug = () => {
     const laatste = verwijderd.at(-1)
     if (!laatste || !kanBij || readOnly) return
-    onChange(restoreContact(plan, laatste.contact, laatste.index))
+    onChange(restoreContact(plan, laatste.contact, laatste.index), CONTACT)
     const rest = verwijderd.slice(0, -1)
     setStapel({ planId: plan.kop.id, items: rest })
     notify({ tone: 'info', text: t('contacten.teruggezet') })
@@ -151,7 +155,7 @@ interface VeldenProps {
   totaal: number
   plan: SignaleringsplanPayload
   readOnly: boolean
-  onChange: (p: SignaleringsplanPayload) => void
+  onChange: (p: SignaleringsplanPayload, change: EditInfo) => void
   onVerplaats: (richting: -1 | 1) => void
   onVerwijder: () => void
   verplaatsRef: (key: -1 | 1) => (el: HTMLButtonElement | null) => void
@@ -185,7 +189,7 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
           maxLength={SCHEMA_LIMITS.rol}
           disabled={readOnly}
           value={c.rol}
-          onChange={(e) => onChange(setContactTekst(plan, c.id, 'rol', e.target.value))}
+          onChange={(e) => onChange(setContactTekst(plan, c.id, 'rol', e.target.value), { soort: 'contact', key: `contact.${c.id}.rol` })}
         />
         <TextField
           label={t('contacten.persoonsnaam')}
@@ -193,7 +197,7 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
           maxLength={SCHEMA_LIMITS.naam}
           disabled={readOnly}
           value={c.naam ?? ''}
-          onChange={(e) => onChange(setContactTekst(plan, c.id, 'naam', e.target.value))}
+          onChange={(e) => onChange(setContactTekst(plan, c.id, 'naam', e.target.value), { soort: 'contact', key: `contact.${c.id}.naam` })}
         />
         <TextField
           label={t('contacten.telefoon')}
@@ -209,7 +213,7 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
             const waarde = e.target.value
             setConcept(waarde)
             setVerlaten(false)
-            if (telefoonSchemaFout(waarde) === null) onChange(setContactTelefoon(plan, c.id, waarde))
+            if (telefoonSchemaFout(waarde) === null) onChange(setContactTelefoon(plan, c.id, waarde), { soort: 'contact', key: `contact.${c.id}.telefoon` })
           }}
           onBlur={() => {
             if (concept === null) return
@@ -231,7 +235,7 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
           maxLength={SCHEMA_LIMITS.wanneer}
           disabled={readOnly}
           value={c.wanneer ?? ''}
-          onChange={(e) => onChange(setContactTekst(plan, c.id, 'wanneer', e.target.value))}
+          onChange={(e) => onChange(setContactTekst(plan, c.id, 'wanneer', e.target.value), { soort: 'contact', key: `contact.${c.id}.wanneer` })}
         />
       </div>
       <fieldset className="contact-fasen" disabled={readOnly}>
@@ -244,7 +248,7 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
               label={f.naam === '' ? t('contacten.faseLeeg') : f.naam}
               checked={aan}
               disabled={!aan && vol}
-              onChange={(e) => onChange(setContactFase(plan, c.id, f.id, e.target.checked))}
+              onChange={(e) => onChange(setContactFase(plan, c.id, f.id, e.target.checked), CONTACT)}
             />
           )
         })}

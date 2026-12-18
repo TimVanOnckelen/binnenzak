@@ -16,9 +16,26 @@
  * - Geen stille klare kopie: een plan uit een versleuteld bestand gaat pas onversleuteld naar een
  *   bestand na een expliciete bevestiging (versleuteling.md §4.1, spec §5.4). De vlag staat in de
  *   lokale meta (`encryptedOrigin`), niet alleen in het geheugen.
+ * - Geschiedenis en opmerkingen (#178, spec §5.1): elke bewerking krijgt een vaste zin uit
+ *   collab.ts, nooit inhoud. De naam van de auteur leeft alleen in het geheugen van deze sessie
+ *   (nooit in localStorage, ADR-0007) en komt als `by` in het document.
+ * - Ongedaan maken (#178): de stapels bevatten volledige PlanDoc's (plan, meta, herkomst en de
+ *   voorbeeldvlag). Zo brengt ongedaan maken ook de geschiedenisregel en de herkomstvlag terug,
+ *   zoals in Gezinsplan, en kan een teruggehaald voorbeeld nooit bewaard worden.
+ * - Het voorbeeld (#178) wordt nooit bewaard: niet lokaal, niet na ongedaan maken, niet als bestand.
  */
 import { useSyncExternalStore } from 'react'
-import { omitKeys, newEnvelope, randomId, utf8Length } from '@binnenzak/core'
+import {
+  codePoints,
+  newComment,
+  omitKeys,
+  newEnvelope,
+  randomId,
+  removeComment,
+  setCommentResolved,
+  utf8Length,
+  type PeekResult,
+} from '@binnenzak/core'
 import {
   CURRENT_KEY,
   ConflictError,
@@ -43,6 +60,9 @@ import {
 } from './format/signaleringsplan'
 import { TONEN, type Fase, type SignaleringsplanPayload } from './format/types'
 import { activeLink, canLinkOpenedFile, type FileLink } from './storage'
+import { COMMENT_MAX, cleanAuthor, commentsOf, noteComment, noteEdit, nodeIdsOf, type EditInfo, type EditSoort } from './collab'
+
+export type { EditInfo }
 
 /** Een vaste bewerking voor de log, nooit inhoud of een id (ADR-0001). */
 export type PlanLogOp = 'starten' | 'lokaal-bewaren' | 'herkomst-lezen'
@@ -59,6 +79,14 @@ export const GROOT_BYTES = 5_000_000
 export const FILE_NAME = 'signaleringsplan.binnenzak'
 export const ENCRYPTED_FILE_NAME = 'signaleringsplan-versleuteld.binnenzak'
 
+/** Hoogstens zoveel stappen ongedaan te maken (zoals Gezinsplan). */
+export const UNDO_LIMIT = 100
+/** Wijzigingen in hetzelfde veld (dezelfde `key`) binnen dit venster zijn één undo-stap: typen is geen stap per toets. */
+export const COALESCE_MS = 1500
+
+const EDIT_SOORTEN: readonly EditSoort[] = ['bewerkt', 'faseToegevoegd', 'faseVerwijderd', 'contact', 'weergave']
+
+
 export interface PlanDoc {
   plan: SignaleringsplanPayload
   meta: PlanMeta
@@ -69,6 +97,13 @@ export interface PlanDoc {
    * (fail-closed bij een leesfout), niet alleen op het geheugen (versleuteling.md §11 punt 16).
    */
   encryptedOrigin: boolean
+  /**
+   * Het fictieve voorbeeldplan van het startscherm. Waarom op het PlanDoc en niet los: ongedaan
+   * maken brengt een PlanDoc terug, en de vlag moet mee terugkomen, anders zou de autosave een
+   * teruggehaald voorbeeld bewaren (en het eigen plan vervangen). Alleen in het geheugen:
+   * serializePlan krijgt enkel `plan` en `meta`.
+   */
+  example?: true
 }
 
 /** Waarom er niet automatisch lokaal bewaard wordt, of null als dat wel gebeurt. */
@@ -81,6 +116,12 @@ export interface PlanSnapshot {
   local: 'idle' | 'bezig' | 'bewaard'
   localBlock: LocalBlock
   savedAt: Date | null
+  canUndo: boolean
+  canRedo: boolean
+  /** De naam die de gebruiker in het paneel typte, of null. Alleen in het geheugen (ADR-0007). */
+  author: string | null
+  /** Het id van het document dat nu lokaal bewaard staat (na starten of een geslaagde bewaring). Voor de recente lijst. */
+  storedId: string | null
 }
 
 export type OpenOutcome =
@@ -117,14 +158,38 @@ export interface PlanSession {
    * browser alleen de terugval met een download kent. De UI verbergt de knoppen dan.
    */
   canSaveToFile(): boolean
+  /** Voor het diagnoserapport: heeft deze browser de File System Access API? Alleen ja of nee. */
+  fileSystemAccess(): boolean
+  /** Voor het diagnoserapport: schrijft "Bewaren als bestand" terug naar een gekoppeld bestand? Alleen ja of nee. */
+  hasLinkedFile(): boolean
   /** Opent het plan dat lokaal bewaard is, of null als er geen is. */
   start(): Promise<PlanDoc | null>
   /** Staat er lokaal een plan (ook als het nu niet open is)? */
   hasStored(): Promise<boolean>
   /** Een nieuw plan met drie fasen (spec §2.2). Vervangt het lokaal bewaarde plan. */
   newPlan(): PlanDoc
-  /** Zet een gewijzigd plan (de editor, later) en bewaart het lokaal. */
-  update(plan: SignaleringsplanPayload): void
+  /**
+   * Zet een gewijzigd plan uit de editor, als undo-stap met een geschiedenisregel, en bewaart het
+   * lokaal. Zonder `change` geldt "Plan bewerkt". Hetzelfde plan (geen wijziging) doet niets.
+   */
+  update(plan: SignaleringsplanPayload, change?: EditInfo): void
+  undo(): void
+  redo(): void
+  /** De naam van wie nu bewerkt: hoogstens 100 tekens, alleen in het geheugen. Leeg wordt null. */
+  setAuthor(name: string): void
+  /** Een opmerking bij een onderdeel van het plan (kop, fase, item of contactpersoon). Lege tekst of een onbekend onderdeel doet niets. */
+  addComment(nodeId: string, text: string): void
+  resolveComment(id: string, resolved: boolean): void
+  /** Wordt een grafsteen zonder tekst of naam (ADR-0001, collaboration.ts in core). */
+  deleteComment(id: string): void
+  /** Opent het fictieve voorbeeld: nooit bewaard, nooit in de recente lijst. */
+  openExample(plan: SignaleringsplanPayload): PlanDoc
+  /**
+   * Voor "Verder met je laatste plan": staat het document `key` nog lokaal, en met welke titel?
+   * De titel is de voornaam, of '' zonder voornaam. Ze gaat alleen naar de zichtbare tekst van
+   * het startscherm (startscherm.md §4.3), nooit naar de recente lijst of een log.
+   */
+  peek(key: string): Promise<PeekResult>
   openFile(): Promise<OpenOutcome>
   openWithPassphrase(zin: string): Promise<OpenOutcome & { kind: 'geopend' }>
   cancelPassphrase(): void
@@ -162,17 +227,75 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
     log: (_op, code) => log('herkomst-lezen', code),
   })
 
-  let state: PlanSnapshot = { doc: null, awaitingPassphrase: false, local: 'idle', localBlock: null, savedAt: null }
+  let state: PlanSnapshot = {
+    doc: null,
+    awaitingPassphrase: false,
+    local: 'idle',
+    localBlock: null,
+    savedAt: null,
+    canUndo: false,
+    canRedo: false,
+    author: null,
+    storedId: null,
+  }
   const listeners = new Set<() => void>()
   /** De tekst van een versleuteld bestand tot de zin er is. Nooit gelogd of getoond. */
   let pendingEncrypted: string | null = null
   /** Het bestand waarnaar "Bewaren als bestand" terugschrijft (alleen met de File System Access API). */
   let link: FileLink | null = null
 
+  /** Ongedaan maken: alleen in het geheugen van deze sessie, nooit bewaard. */
+  let past: PlanDoc[] = []
+  let future: PlanDoc[] = []
+  let lastKey: { key: string; at: number } | null = null
+
   const set = (patch: Partial<PlanSnapshot>) => {
-    state = { ...state, ...patch }
+    const next = { ...state, ...patch }
+    const editable = next.doc !== null && !next.doc.readOnly
+    state = { ...next, canUndo: editable && past.length > 0, canRedo: editable && future.length > 0 }
     for (const l of [...listeners]) l()
   }
+
+  /** Een ander document (nieuw, geopend, voorbeeld, gesloten): de stapels horen bij het vorige en vallen weg. */
+  const resetUndo = () => {
+    past = []
+    future = []
+    lastKey = null
+  }
+
+  /** De meta met een nieuwe `updatedAt`. */
+  const touched = (meta: PlanMeta, at: Date): PlanMeta => ({ ...meta, envelope: { ...meta.envelope, updatedAt: at.toISOString() } })
+
+  /**
+   * Eén undo-stap: het huidige document gaat op de stapel (behalve bij typen in hetzelfde veld
+   * binnen COALESCE_MS), opnieuw doen vervalt, en het nieuwe document wordt lokaal bewaard.
+   */
+  function commit(next: PlanDoc, key?: string) {
+    const doc = state.doc
+    if (!doc) return
+    const t = now().getTime()
+    const coalesce = key !== undefined && lastKey !== null && lastKey.key === key && t - lastKey.at < COALESCE_MS
+    lastKey = key !== undefined ? { key, at: t } : null
+    if (!coalesce) past = [...past, doc].slice(-UNDO_LIMIT)
+    future = []
+    set({ doc: next })
+    persist(next)
+  }
+
+  /** Opmerkingen en geschiedenis aanpassen, als één undo-stap (zoals Gezinsplan). Niet in alleen-lezen. */
+  function changeCollaboration(recipe: (doc: PlanDoc, at: Date) => PlanMeta | null) {
+    const doc = state.doc
+    if (!doc || doc.readOnly) return
+    const at = now()
+    const meta = recipe(doc, at)
+    if (meta === null) return
+    // De spread houdt `encryptedOrigin` en `example` vast: een opmerking maakt van een plan uit
+    // een versleuteld bestand geen gewoon plan (spec §5.4 punt 17), en van een voorbeeld geen bewaard plan.
+    commit({ ...doc, meta: touched(meta, at) })
+  }
+
+  /** Een bestaande, niet-verwijderde opmerking met dit id. */
+  const visible = (doc: PlanDoc, id: unknown) => typeof id === 'string' && commentsOf(doc.meta).some((c) => c.id === id && !c.deleted)
 
   /**
    * Lokaal bewaren via de wachtrij van createDocumentPersistence: één bewerking tegelijk, de
@@ -181,14 +304,15 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
    * nieuwe plan het oude record (dat we niet konden lezen) vervangen of een conflict geven.
    */
   function persist(doc: PlanDoc) {
-    if (doc.readOnly || state.localBlock === 'onleesbaar' || state.localBlock === 'conflict') return
+    // Het voorbeeld wordt nooit bewaard: het zou het eigen plan van de gebruiker vervangen (#178).
+    if (doc.example || doc.readOnly || state.localBlock === 'onleesbaar' || state.localBlock === 'conflict') return
     set({ local: 'bezig' })
     persistence.schedule(async () => {
       try {
         const text = serializePlan(doc.plan, doc.meta)
         const id = docId(doc)
         const ref = await persistence.save(text, { id, origin: doc.encryptedOrigin ? id : undefined })
-        set({ local: 'bewaard', localBlock: null, savedAt: ref.updatedAt ? new Date(ref.updatedAt) : now() })
+        set({ local: 'bewaard', localBlock: null, savedAt: ref.updatedAt ? new Date(ref.updatedAt) : now(), storedId: id })
       } catch (error) {
         // Nooit de fout zelf: alleen de code (ADR-0001). De wachtrij mag nooit verwerpen, anders
         // valt elke volgende bewaring stil weg.
@@ -200,6 +324,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
 
   function adoptOpened(opened: OpenedPlan, encryptedOrigin: boolean): PlanDoc {
     const doc: PlanDoc = { plan: opened.plan, meta: opened.meta, readOnly: opened.readOnly, encryptedOrigin }
+    resetUndo()
     set({ doc, awaitingPassphrase: false })
     persist(doc)
     return doc
@@ -223,6 +348,8 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
     // geen download kan maken. Fail-closed, vóór er iets naar de connector gaat.
     if (!canSaveToFile()) throw new NotSupportedError()
     const doc = state.doc
+    // Het voorbeeld gaat nooit naar een bestand (open vraag 4 aan de PO); de UI verbergt de knoppen al.
+    if (doc?.example) throw new NotSupportedError()
     const target = doc && !encrypted && !asNew ? activeLink(link, docId(doc), files) : null
     // Terugschrijven alleen met de etag van de laatste keer (geen blind overschrijven). Een
     // versleuteld bestand wordt altijd een nieuw bestand: het mag nooit een klaar bestand vervangen
@@ -244,6 +371,8 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
   const session: PlanSession = {
     snapshot: () => state,
     canSaveToFile,
+    fileSystemAccess: () => files.capabilities().native === true,
+    hasLinkedFile: () => state.doc !== null && activeLink(link, docId(state.doc), files) !== null,
     subscribe(listener) {
       listeners.add(listener)
       return () => listeners.delete(listener)
@@ -265,7 +394,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
       } catch (error) {
         // Het bewaarde plan is niet te lezen. Waarom niets meer automatisch bewaren: het volgende
         // plan zou dat record vervangen (gegevensverlies) of een conflict geven. Herstel via een
-        // kopie in de back-ups komt met #178.
+        // kopie in de back-ups komt met een vervolgissue (buiten #178, B-32).
         log('starten', safeErrorCode(error))
         set({ localBlock: 'onleesbaar' })
         throw error
@@ -275,7 +404,8 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
       persistence.adopt(stored.ref, origin)
       const doc: PlanDoc = { plan: opened.plan, meta: opened.meta, readOnly: opened.readOnly, encryptedOrigin: origin === id }
       link = null
-      set({ doc, local: 'bewaard', savedAt: stored.ref.updatedAt ? new Date(stored.ref.updatedAt) : null })
+      resetUndo()
+      set({ doc, local: 'bewaard', savedAt: stored.ref.updatedAt ? new Date(stored.ref.updatedAt) : null, storedId: id })
       return doc
     },
 
@@ -300,17 +430,99 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
       const doc: PlanDoc = { plan, meta: freshMeta(newId(), at), readOnly: false, encryptedOrigin: false }
       pendingEncrypted = null
       link = null
+      resetUndo()
       set({ doc, awaitingPassphrase: false })
       persist(doc)
       return doc
     },
 
-    update(plan) {
+    update(plan, change) {
       const doc = state.doc
-      if (!doc || doc.readOnly) return
-      const next: PlanDoc = { ...doc, plan, meta: { ...doc.meta, envelope: { ...doc.meta.envelope, updatedAt: now().toISOString() } } }
+      if (!doc || doc.readOnly || plan === doc.plan) return
+      // Een onbekende soort (een cast of een JS-aanroeper) wordt "Plan bewerkt": nooit vrije tekst
+      // in de geschiedenis, en een bewerking verdwijnt nooit stil uit de geschiedenis.
+      const soort: EditSoort = change && EDIT_SOORTEN.includes(change.soort) ? change.soort : 'bewerkt'
+      const at = now()
+      const meta = noteEdit(doc.meta, state.author, at, soort)
+      // Een wissel van weergave is altijd een eigen stap (spec §5.1), dus zonder `key`.
+      commit({ ...doc, plan, meta: touched(meta, at) }, soort === 'weergave' ? undefined : change?.key)
+    },
+
+    undo() {
+      const doc = state.doc
+      if (!doc || doc.readOnly || past.length === 0) return
+      const prev = past[past.length - 1]!
+      past = past.slice(0, -1)
+      future = [doc, ...future]
+      lastKey = null
+      set({ doc: prev })
+      persist(prev)
+    },
+
+    redo() {
+      const doc = state.doc
+      if (!doc || doc.readOnly || future.length === 0) return
+      const next = future[0]!
+      future = future.slice(1)
+      past = [...past, doc].slice(-UNDO_LIMIT)
+      lastKey = null
       set({ doc: next })
       persist(next)
+    },
+
+    setAuthor(name) {
+      set({ author: cleanAuthor(name) })
+    },
+
+    addComment(nodeId, text) {
+      changeCollaboration((doc, at) => {
+        if (typeof text !== 'string' || typeof nodeId !== 'string' || !nodeIdsOf(doc.plan).has(nodeId)) return null
+        const clean = text.trim()
+        if (!clean) return null
+        // Het paneel laat niet meer toe; hier nog eens, want de sessie vertrouwt geen oproeper.
+        const capped = codePoints(clean) > COMMENT_MAX ? Array.from(clean).slice(0, COMMENT_MAX).join('') : clean
+        const by = state.author
+        const comment = newComment({ nodeId, by, at: at.toISOString(), text: capped }, newId)
+        return noteComment(doc.meta, by, at, 'opmerkingGeplaatst', [...commentsOf(doc.meta), comment])
+      })
+    },
+
+    resolveComment(id, resolved) {
+      changeCollaboration((doc, at) => {
+        if (!visible(doc, id) || typeof resolved !== 'boolean') return null
+        if (commentsOf(doc.meta).some((c) => c.id === id && c.resolved === resolved)) return null
+        const comments = setCommentResolved(commentsOf(doc.meta), id, resolved, at.toISOString())
+        return noteComment(doc.meta, state.author, at, resolved ? 'opmerkingOpgelost' : 'opmerkingHeropend', comments)
+      })
+    },
+
+    deleteComment(id) {
+      changeCollaboration((doc, at) => {
+        if (!visible(doc, id)) return null
+        return noteComment(doc.meta, state.author, at, 'opmerkingVerwijderd', removeComment(commentsOf(doc.meta), id, at.toISOString()))
+      })
+    },
+
+    openExample(plan) {
+      const doc: PlanDoc = { plan, meta: freshMeta(newId(), now().toISOString()), readOnly: false, encryptedOrigin: false, example: true }
+      pendingEncrypted = null
+      link = null
+      resetUndo()
+      set({ doc, awaitingPassphrase: false })
+      return doc
+    },
+
+    async peek(key) {
+      try {
+        if ((await store.getMeta(CURRENT_KEY)) !== key) return 'niet-gevonden'
+        const stored = await persistence.openStored(key)
+        return { title: openText(stored.text).plan.kop.voornaam }
+      } catch (error) {
+        if (error instanceof NotFoundError) return 'niet-gevonden'
+        // Alleen een vaste bewerking en een code (ADR-0001). `mislukt`: geen "Verder", geen titel.
+        log('starten', safeErrorCode(error))
+        return 'mislukt'
+      }
     },
 
     async openFile() {
@@ -370,6 +582,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
       await persistence.flush()
       pendingEncrypted = null
       link = null
+      resetUndo()
       set({ doc: null, awaitingPassphrase: false })
     },
 
