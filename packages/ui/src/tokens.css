@@ -20,6 +20,14 @@
   --sheet-active: rgba(122, 31, 61, .35);
   --sheet-shadow-1: rgba(0, 0, 0, .12);
   --sheet-shadow-2: rgba(0, 0, 0, .06);
+  /* De zes fasetonen van Signaleringsplan (spec signaleringsplan.md §7.1, §7.2): rand en kopband, vlak, en de
+     rand op het donkere thema van de editor. Het blad is licht, dus er is geen donker vlak. tokens.test.ts bewaakt de drempels. */
+  --fase-groen: #1E7B34; --fase-groen-vlak: #E7F4EA; --fase-groen-donker: #5FD49A;
+  --fase-oranje: #B54708; --fase-oranje-vlak: #FEF0E1; --fase-oranje-donker: #F7A35C;
+  --fase-rood: #B42318; --fase-rood-vlak: #FDE8E7; --fase-rood-donker: #FF8A80;
+  --fase-blauw: #1A3FA8; --fase-blauw-vlak: #E8EEFC; --fase-blauw-donker: #A3BDFF;
+  --fase-paars: #6941C6; --fase-paars-vlak: #F1ECFD; --fase-paars-donker: #B9A3FF;
+  --fase-grijs: #475467; --fase-grijs-vlak: #EEF0F3; --fase-grijs-donker: #A2ACBD;
   --backdrop: rgba(20, 20, 20, .4);
   --ink: #101828;
   --ink-2: #475467;

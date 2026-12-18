@@ -72,3 +72,33 @@ describe('tokens', () => {
     })
   }
 })
+
+// Fasetonen van Signaleringsplan (#182, spec signaleringsplan.md §7.2): de afdrukkleuren. Het blad is altijd licht.
+describe('fasetonen en afdrukkleuren (Signaleringsplan)', () => {
+  const TONEN = ['groen', 'oranje', 'rood', 'blauw', 'paars', 'grijs']
+  // `--sheet-ink` is een drieletterige hex (#222): voor de rekenfunctie naar zes letters.
+  const zes = (hex: string) => (hex.length === 4 ? `#${[...hex.slice(1)].map((c) => c + c).join('')}` : hex)
+  const tokens = Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[0-9a-f]{3,6})\s*;/gi)].map((m) => [m[1], zes(m[2].toLowerCase())]))
+
+  it('heeft rand, vlak en donkere rand voor elke toon', () => {
+    for (const t of TONEN) for (const k of [`fase-${t}`, `fase-${t}-vlak`, `fase-${t}-donker`]) expect(tokens[k], k).toMatch(/^#[0-9a-f]{6}$/)
+  })
+
+  for (const toon of TONEN) {
+    it(`${toon}: tekst op het vlak en op wit haalt 4,5:1 in de afdrukkleuren`, () => {
+      expect(contrast(tokens['sheet-ink'], tokens[`fase-${toon}-vlak`])).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(tokens['sheet-ink'], tokens['sheet-bg'])).toBeGreaterThanOrEqual(4.5)
+    })
+    it(`${toon}: witte tekst op de kleur van de kopband haalt 4,5:1`, () => {
+      expect(contrast('#ffffff', tokens[`fase-${toon}`])).toBeGreaterThanOrEqual(4.5)
+    })
+    it(`${toon}: de rand haalt 3:1 op wit en op het vlak (WCAG 1.4.11)`, () => {
+      expect(contrast(tokens[`fase-${toon}`], tokens['sheet-bg'])).toBeGreaterThanOrEqual(3)
+      expect(contrast(tokens[`fase-${toon}`], tokens[`fase-${toon}-vlak`])).toBeGreaterThanOrEqual(3)
+    })
+    it(`${toon}: de rand in het donkere thema haalt 3:1 op het donkere papier`, () => {
+      expect(contrast(tokens[`fase-${toon}-donker`], darkForced.paper)).toBeGreaterThanOrEqual(3)
+    })
+  }
+})
+

@@ -11,6 +11,8 @@ import { toonNaam, toonVorm } from './toonTeksten'
 import { TOON_VORM } from './toonVormen'
 import { sanitizeItems } from '../format/signaleringsplan'
 import css from '../app.css?raw'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 /*
  * #180: de editor voor plankop en fasen. "Zonder muis" betekent hier: alleen focus() en toets-
@@ -530,6 +532,9 @@ describe('fasen beheren (B-62, B-66)', () => {
   })
 })
 
+// Direct van schijf: Vitest maakt geïmporteerde CSS buiten app.css leeg.
+const tokens = readFileSync(join(import.meta.dirname, '../../../../packages/ui/src/tokens.css'), 'utf8')
+
 describe('tonen zijn ook zonder kleur te onderscheiden (spec §7.1, WCAG 1.4.1)', () => {
   const kleuren: Record<string, string> = { groen: '1E7B34', oranje: 'B54708', rood: 'B42318', blauw: '1A3FA8', paars: '6941C6', grijs: '475467' }
   it('elke toon heeft een eigen naam en vorm, een kleur uit §7.2, een randstijl en een patroon in het stylesheet', () => {
@@ -544,7 +549,9 @@ describe('tonen zijn ook zonder kleur te onderscheiden (spec §7.1, WCAG 1.4.1)'
       namen.add(naam)
       vormen.add(vorm)
       const regel = css.match(new RegExp(`\\.fase-${toon} \\{([^}]*)\\}`))?.[1] ?? ''
-      expect(regel).toContain(`--fase-kleur: #${kleuren[toon]}`)
+      // De kleur komt uit het token (packages/ui tokens.css), met de waarde van §7.2.
+      expect(regel).toContain(`--fase-kleur: var(--fase-${toon})`)
+      expect(tokens).toContain(`--fase-${toon}: #${kleuren[toon]};`)
       expect(regel).toMatch(/--fase-randstijl: [^;]+;/)
       patronen.add(`${regel.match(/--fase-randstijl: ([^;]+);/)?.[1]}|${regel.match(/--fase-patroon: ([^;]+);/)?.[1]}`)
       expect(TOON_VORM[toon]).toBeDefined()

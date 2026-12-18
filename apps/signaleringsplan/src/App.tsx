@@ -44,6 +44,7 @@ import { cryptoErrorText, errorCodeOf, errorText, formatErrorText, type FileOp }
 import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNotice } from './storage'
 import { useDeviceSession } from './deviceMode'
 import { PlanEditor } from './edit/PlanEditor'
+import { AfdrukPaneel } from './afdruk/AfdrukPaneel'
 import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
 import { commentsOf, historyOf, nodePlaces } from './collab'
 import { StartScreen } from './components/StartScreen'
@@ -182,6 +183,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const snap = usePlan(session)
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [afdrukOpen, setAfdrukOpen] = useState(false)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
   const [bewaardTeller, setBewaardTeller] = useState(0)
   const [fileSavedDoc, setFileSavedDoc] = useState<PlanSnapshot['doc']>(null)
@@ -729,6 +731,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             >
               {t('app.opmerkingen')}
             </button>
+            <button type="button" className="btn" aria-expanded={afdrukOpen} onClick={() => setAfdrukOpen((o) => !o)}>{t('app.afdrukken')}</button>
             <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>
             {passkeyButton}
             {diagnoseButton}
@@ -744,6 +747,14 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
             <p>{t('app.fasen', { n: doc.plan.fasen.length })}</p>
           </section>
+          {afdrukOpen && (
+            <AfdrukPaneel
+              plan={doc.plan}
+              versleuteldeHerkomst={doc.encryptedOrigin}
+              melding={(text) => notify({ tone: 'warning', text })}
+              onSluiten={() => setAfdrukOpen(false)}
+            />
+          )}
           <PlanEditor
             plan={doc.plan}
             readOnly={doc.readOnly}
