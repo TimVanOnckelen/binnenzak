@@ -10,8 +10,8 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 /* Doelen van minstens 44×44 px (WCAG 2.5.5); de knoppen lopen door op 320 px zonder horizontaal scrollen. */
 .plan-acties { display: flex; flex-wrap: wrap; gap: 8px; }
 .plan-acties .btn { min-height: 44px; }
-.plan-kop h1, .plan-leeg h1 { margin: 0 0 8px; font-size: 1.75rem; line-height: 1.2; overflow-wrap: anywhere; }
-.plan-kop p, .plan-leeg p { margin: 0; }
+.plan-kop h1 { margin: 0 0 8px; font-size: 1.75rem; line-height: 1.2; overflow-wrap: anywhere; }
+.plan-kop p { margin: 0; }
 
 /* Editor voor plankop en fasen (#180). Kleuren komen uit de tokens; geen vaste breedtes, zodat er vanaf 360 px geen horizontale scroll is. */
 .plan-editor { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
@@ -83,3 +83,44 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 .contacten-kaart > .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: left; align-self: flex-start; }
 .contact-groep { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .contact-kop { font-size: 1rem; margin: 0; }
+
+/* ---------- Opmerkingen en geschiedenis (#178), zoals Gezinsplan ---------- */
+/* Een kolom naast het plan, niet position:fixed: een vaste laag kon een element met focus verbergen
+   (WCAG 2.4.11, 1.4.10). Op een smal scherm komt het paneel boven het plan in de flow. */
+.plan-werkvlak { display: flex; align-items: flex-start; min-width: 0; }
+.plan-werkvlak > .plan-main { flex: 1 1 auto; min-width: 0; }
+.muted { color: var(--ink-3); }
+.small { font-size: 13px; }
+.side-panel { flex: 0 0 min(24rem, 40%); min-width: 0; box-sizing: border-box; padding: 16px 20px; background: var(--paper); color: var(--ink); border-left: 1px solid var(--line-2); display: flex; flex-direction: column; gap: 12px; }
+@media (pointer: fine) { .comment .comment-action { min-height: 24px; } }
+@media (pointer: coarse) { .comment .comment-action { min-height: 44px; min-width: 44px; } }
+@media (max-width: 960px) {
+  .plan-werkvlak { flex-direction: column; align-items: stretch; }
+  /* Geen `order`: het paneel blijft onder het plan, zoals in de DOM, zodat de tab- en leesvolgorde
+     overeenkomen met wat je ziet (WCAG 2.4.3, 1.3.2). */
+  .side-panel { flex: none; width: auto; border-left: 0; border-bottom: 1px solid var(--line); }
+}
+.side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.side-head h2 { margin: 0; font-size: 18px; }
+.side-panel h3 { margin: 8px 0; font-size: 15px; }
+.side-panel .field { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.side-panel .field input, .side-panel .field select, .side-panel .field textarea { font: inherit; min-height: 44px; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); color: var(--ink); max-width: 100%; }
+.side-panel .check { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.comment-form { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.comment-form .btn { align-self: flex-start; min-height: 44px; }
+.comment-list, .timeline { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.comment { padding: 8px 10px; border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 4px; }
+.comment.resolved { border-left-color: var(--line-2); color: var(--ink-2); }
+.comment p { margin: 0 0 4px; }
+.comment-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.timeline li { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; border-left: 2px solid var(--line-2); font-size: 14px; }
+.timeline time { color: var(--ink-2); font-size: 13px; }
+@media print { .side-panel { display: none !important; } }
+
+/* ---------- Voorbeeld, startscherm en diagnose (#178) ---------- */
+.voorbeeld-balk { margin: 0; padding: 12px 16px; border: 2px dashed var(--line-2); border-radius: 6px; background: var(--sunken); font-weight: 600; }
+.plan-acties .btn:disabled, .plan-acties .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.start-acties { margin-top: 16px; }
+.diagnose-uitleg { margin: 4px 0 0; }
+.diagnose-veld { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.diagnose-veld textarea { font: 13px/1.4 ui-monospace, monospace; width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); color: var(--ink); }

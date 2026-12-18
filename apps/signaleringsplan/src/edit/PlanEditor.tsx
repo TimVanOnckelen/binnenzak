@@ -15,6 +15,7 @@ import { randomId } from '@binnenzak/core'
 import { sanitizeHtml } from '@binnenzak/richtext'
 import { LIJSTEN, SCHEMA_LIMITS, TONEN, type Fase, type Toon, type Item, type Lijst, type SignaleringsplanPayload } from '../format/types'
 import { t } from '../i18n'
+import type { EditInfo } from '../collab'
 import { ContactenEditor } from './ContactenEditor'
 import { ItemEditor } from './ItemEditor'
 import { ToonIcoon } from './toon'
@@ -56,7 +57,11 @@ const NAAM_FOUT: Record<NaamFout, string> = {
 interface Props {
   plan: SignaleringsplanPayload
   readOnly: boolean
-  onChange: (plan: SignaleringsplanPayload) => void
+  /**
+   * Het gewijzigde plan, met wat er gebeurde: de soort bepaalt de vaste zin in de geschiedenis
+   * (spec §5.1, nooit inhoud), `key` het veld voor het samenvoegen van undo-stappen bij typen.
+   */
+  onChange: (plan: SignaleringsplanPayload, change: EditInfo) => void
   /** Voor de test: vandaag als JJJJ-MM-DD. */
   vandaag?: string
   shared?: boolean
@@ -74,7 +79,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
   const voegFaseToe = () => {
     if (!kanBij) return
     const id = randomId()
-    onChange(addFase(plan, id, toonNaam))
+    onChange(addFase(plan, id, toonNaam), { soort: 'faseToegevoegd' })
     notify({ id: 'fase-toegevoegd', tone: 'info', text: t('editor.faseToegevoegd', { n: plan.fasen.length + 1 }) })
     // De nieuwe fase krijgt de focus op haar kop (WCAG 2.4.3).
     setTimeout(() => document.getElementById(`fase-${id}`)?.focus(), 0)
@@ -99,7 +104,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
             maxLength={SCHEMA_LIMITS.voornaam}
             disabled={readOnly}
             value={kop.voornaam}
-            onChange={(e) => onChange(setKopTekst(plan, 'voornaam', e.target.value))}
+            onChange={(e) => onChange(setKopTekst(plan, 'voornaam', e.target.value), { soort: 'bewerkt', key: 'kop.voornaam' })}
           />
           <TextField
             label={t('editor.achternaam')}
@@ -107,7 +112,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
             maxLength={SCHEMA_LIMITS.achternaam}
             disabled={readOnly}
             value={kop.achternaam ?? ''}
-            onChange={(e) => onChange(setKopTekst(plan, 'achternaam', e.target.value))}
+            onChange={(e) => onChange(setKopTekst(plan, 'achternaam', e.target.value), { soort: 'bewerkt', key: 'kop.achternaam' })}
           />
           <TextField
             label={t('editor.opgesteldOp')}
@@ -115,7 +120,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
             autoComplete="off"
             disabled={readOnly}
             value={kop.opgesteldOp ?? ''}
-            onChange={(e) => onChange(setKopDatum(plan, 'opgesteldOp', e.target.value))}
+            onChange={(e) => onChange(setKopDatum(plan, 'opgesteldOp', e.target.value), { soort: 'bewerkt', key: 'kop.opgesteldOp' })}
           />
           <TextField
             label={t('editor.evaluatieOp')}
@@ -124,7 +129,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
             disabled={readOnly}
             value={kop.evaluatieOp ?? ''}
             error={evaluatieVoorbij(kop.evaluatieOp, vandaag) ? t('editor.evaluatieVoorbij') : undefined}
-            onChange={(e) => onChange(setKopDatum(plan, 'evaluatieOp', e.target.value))}
+            onChange={(e) => onChange(setKopDatum(plan, 'evaluatieOp', e.target.value), { soort: 'bewerkt', key: 'kop.evaluatieOp' })}
           />
           <TextField
             label={t('editor.opgesteldDoor')}
@@ -132,7 +137,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
             maxLength={SCHEMA_LIMITS.opgesteldDoor}
             disabled={readOnly}
             value={kop.opgesteldDoor ?? ''}
-            onChange={(e) => onChange(setKopTekst(plan, 'opgesteldDoor', e.target.value))}
+            onChange={(e) => onChange(setKopTekst(plan, 'opgesteldDoor', e.target.value), { soort: 'bewerkt', key: 'kop.opgesteldDoor' })}
           />
         </div>
       </section>
@@ -156,7 +161,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
   )
 }
 
-function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { fase: Fase; nummer: number; plan: SignaleringsplanPayload; readOnly: boolean; onChange: (p: SignaleringsplanPayload) => void; onVerwijderd: () => void }) {
+function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { fase: Fase; nummer: number; plan: SignaleringsplanPayload; readOnly: boolean; onChange: (p: SignaleringsplanPayload, change: EditInfo) => void; onVerwijderd: () => void }) {
   // Het concept van de naam: een ongeldige naam (leeg, te lang) komt nooit in het plan, maar de
   // begeleider ziet wat ze typt en waarom het niet kan (WCAG 3.3.1).
   const [concept, setConcept] = useState<string | null>(null)
@@ -176,7 +181,7 @@ function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { 
     const naar = nummer - 1 + richting
     // Grensknoppen zijn aria-disabled en blijven focusbaar: een klik doet dan niets.
     if (naar < 0 || naar >= totaal) return
-    onChange(moveFase(plan, fase.id, richting))
+    onChange(moveFase(plan, fase.id, richting), { soort: 'bewerkt' })
     notify({ id: 'fase-verplaatst', tone: 'info', text: t('editor.faseVerplaatst', { van: nummer, naar: naar + 1, totaal }) })
     // De fase verhuist in de DOM: de focus expliciet op dezelfde knop houden (WCAG 2.4.3).
     queueMicrotask(() => setTimeout(() => (richting === -1 ? omhoogRef : omlaagRef).current?.focus(), 0))
@@ -215,7 +220,7 @@ function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { 
         onCancel={() => setBevestig(false)}
         onConfirm={() => {
           setBevestig(false)
-          onChange(removeFase(plan, fase.id))
+          onChange(removeFase(plan, fase.id), { soort: 'faseVerwijderd' })
           notify({ tone: 'info', text: t('editor.faseVerwijderd', { n: nummer }) })
           onVerwijderd()
         }}
@@ -231,7 +236,7 @@ function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { 
           onChange={(e) => {
             const waarde = e.target.value
             setConcept(waarde)
-            if (faseNaamFout(waarde) === null) onChange(renameFase(plan, fase.id, waarde))
+            if (faseNaamFout(waarde) === null) onChange(renameFase(plan, fase.id, waarde), { soort: 'bewerkt', key: `fase.${fase.id}.naam` })
           }}
           onBlur={() => setConcept(null)}
         />
@@ -241,7 +246,7 @@ function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { 
           maxLength={SCHEMA_LIMITS.omschrijving}
           disabled={readOnly}
           value={fase.omschrijving ?? ''}
-          onChange={(e) => onChange(setOmschrijving(plan, fase.id, e.target.value))}
+          onChange={(e) => onChange(setOmschrijving(plan, fase.id, e.target.value), { soort: 'bewerkt', key: `fase.${fase.id}.omschrijving` })}
         />
         <div className="field">
           <label className="field-label" htmlFor={toonId}>{t('editor.toonLabel')}</label>
@@ -251,7 +256,7 @@ function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { 
             disabled={readOnly}
             value={fase.toon}
             aria-describedby={dubbel ? `${toonId}-dubbel` : undefined}
-            onChange={(e) => onChange(setToon(plan, fase.id, e.target.value as Toon))}
+            onChange={(e) => onChange(setToon(plan, fase.id, e.target.value as Toon), { soort: 'bewerkt' })}
           >
             {TONEN.map((toon) => {
               const gebruikt = plan.fasen.some((f) => f.id !== fase.id && f.toon === toon)
@@ -273,7 +278,7 @@ function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { 
   )
 }
 
-function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; lijst: Lijst; plan: SignaleringsplanPayload; readOnly: boolean; onChange: (p: SignaleringsplanPayload) => void }) {
+function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; lijst: Lijst; plan: SignaleringsplanPayload; readOnly: boolean; onChange: (p: SignaleringsplanPayload, change: EditInfo) => void }) {
   const titelId = `lijst-${fase.id}-${lijst}`
   const items = fase[lijst]
   const kanBij = kanItemToevoegen(fase, lijst)
@@ -287,7 +292,7 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
 
   const voegToe = () => {
     const id = randomId()
-    onChange(addItem(plan, fase.id, lijst, id))
+    onChange(addItem(plan, fase.id, lijst, id), { soort: 'bewerkt' })
     setBewerk(id)
   }
   const sluit = (id: string) => {
@@ -299,7 +304,7 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
     const naar = van + richting
     // Grensknoppen zijn aria-disabled en blijven focusbaar: een klik doet dan niets.
     if (naar < 0 || naar >= items.length) return
-    onChange(moveItem(plan, fase.id, lijst, item.id, richting))
+    onChange(moveItem(plan, fase.id, lijst, item.id, richting), { soort: 'bewerkt' })
     notify({ id: `verplaatst-${fase.id}-${lijst}`, tone: 'info', text: t('editor.itemVerplaatst', { lijst: kop, van: van + 1, naar: naar + 1, totaal: items.length }) })
     // De knop verhuist met het item: de focus er expliciet op houden (WCAG 2.4.3).
     queueMicrotask(() => setTimeout(() => verplaatsRefs.current.get(`${item.id}:${richting}`)?.focus(), 0))
@@ -309,7 +314,7 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
     else verplaatsRefs.current.delete(key)
   }
   const doeVerwijder = (item: Item, n: number) => {
-    onChange(removeItem(plan, fase.id, lijst, item.id))
+    onChange(removeItem(plan, fase.id, lijst, item.id), { soort: 'bewerkt' })
     notify({ tone: 'info', text: t('editor.itemVerwijderd', { n }) })
     // Het item verdwijnt: de focus naar de knop 'Toevoegen' van deze lijst, niet naar <body> (WCAG 2.4.3).
     // Pas na het sluiten van de dialoog: zolang ze modaal is, kan de rest van de pagina de focus niet krijgen.
@@ -337,7 +342,7 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
                   <ItemEditor
                     label={naam}
                     value={item.html}
-                    onChange={(html) => onChange(setItemHtml(plan, fase.id, lijst, item.id, html))}
+                    onChange={(html) => onChange(setItemHtml(plan, fase.id, lijst, item.id, html), { soort: 'bewerkt', key: `item.${item.id}` })}
                     onDone={() => sluit(item.id)}
                     onRefused={(paste) => notify({ tone: 'warning', text: paste ? t('editor.plakTeLang') : t('editor.itemVol') })}
                   />
