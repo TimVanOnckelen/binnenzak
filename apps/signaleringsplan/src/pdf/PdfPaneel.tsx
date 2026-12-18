@@ -1,0 +1,125 @@
+/*
+ * Het venster "PDF voor het dossier" (#184, spec signaleringsplan.md §5.3 en §5.4): papier, richting en de
+ * twee vinkjes met de standaard van de dossier-PDF (achternaam en contactgegevens aan). De keuzes staan
+ * alleen in het geheugen van dit venster: nooit in het plan, de opslag of de geschiedenis (ADR-0007).
+ *
+ * De export werkt in elke licentiestate, ook alleen-lezen (B-15) en in de modus `shared`; ze maakt het
+ * bestand in het geheugen en geeft het als download, zonder netwerkverzoek (ADR-0001). Een plan uit een
+ * versleuteld bestand vraagt eerst een bevestiging (klare kopie), en in `shared` komt de waarschuwing voor
+ * de map Downloads daarbij, in één venster. Het resultaat gaat naar de live-regio's (WCAG 4.1.3).
+ */
+import { useEffect, useRef, useState } from 'react'
+import { Checkbox, ConfirmDialog } from '@binnenzak/ui'
+import { t } from '../i18n'
+import type { SignaleringsplanPayload } from '../format/types'
+import type { PlanMeta } from '../format/signaleringsplan'
+import { maakPlanPdf, pdfBestandsnaam, STANDAARD_PDF, type PdfInstelling } from './planPdf'
+
+export interface PdfPaneelProps {
+  plan: SignaleringsplanPayload
+  meta: PlanMeta
+  versleuteldeHerkomst: boolean
+  shared?: boolean
+  melding: (tone: 'info' | 'warning' | 'error', tekst: string) => void
+  onSluiten: () => void
+}
+
+/** Een download via een tijdelijke blob-URL; de URL gaat nergens heen en wordt daarna ingetrokken. */
+function download(bytes: Uint8Array, naam: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+  try {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = naam
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
+}
+
+export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, melding, onSluiten }: PdfPaneelProps) {
+  const [instelling, setInstelling] = useState<PdfInstelling>(STANDAARD_PDF)
+  const [bevestig, setBevestig] = useState(false)
+  const titelRef = useRef<HTMLHeadingElement>(null)
+  // WCAG 2.4.3: bij het openen naar de kop van het venster, bij sluiten terug naar de knop die het opende.
+  const opener = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    titelRef.current?.focus()
+    return () => {
+      const el = opener.current
+      if (el?.isConnected) el.focus()
+      else setTimeout(() => opener.current?.focus(), 0)
+    }
+  }, [])
+  const kies = <K extends keyof PdfInstelling>(sleutel: K, waarde: PdfInstelling[K]) => setInstelling((i) => ({ ...i, [sleutel]: waarde }))
+
+  const maak = () => {
+    try {
+      const { bytes, replaced } = maakPlanPdf({ plan, meta, instelling })
+      download(bytes, pdfBestandsnaam(plan.kop.voornaam, shared || versleuteldeHerkomst))
+      if (replaced.length > 0) melding('warning', t('pdf.vervangen'))
+      melding('info', t('pdf.klaar'))
+    } catch {
+      // Geen foutdetails in de melding: ze kunnen inhoud bevatten (ADR-0001).
+      melding('error', t('pdf.mislukt'))
+    }
+  }
+  const start = () => {
+    if (shared) {
+      setBevestig(true)
+      return
+    }
+    if (versleuteldeHerkomst && !window.confirm(t('pdf.versleuteldBevestig'))) return
+    maak()
+  }
+
+  return (
+    <section className="editor-kaart afdruk-paneel" aria-labelledby="pdf-titel">
+      <h2 id="pdf-titel" ref={titelRef} tabIndex={-1}>{t('pdf.titel')}</h2>
+      <p className="editor-hint">{t('pdf.uitleg')}</p>
+      <fieldset className="contact-fasen">
+        <legend>{t('afdruk.papier')}</legend>
+        {(['A4', 'A3'] as const).map((p) => (
+          <label key={p} className="check">
+            <input type="radio" name="pdf-papier" checked={instelling.papier === p} onChange={() => kies('papier', p)} />
+            {p === 'A4' ? t('afdruk.papier.a4') : t('pdf.papier.a3')}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="contact-fasen">
+        <legend>{t('afdruk.richting')}</legend>
+        {(['landscape', 'portrait'] as const).map((r) => (
+          <label key={r} className="check">
+            <input type="radio" name="pdf-richting" checked={instelling.richting === r} onChange={() => kies('richting', r)} />
+            {r === 'landscape' ? t('afdruk.richting.liggend') : t('afdruk.richting.staand')}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="contact-fasen">
+        <legend>{t('afdruk.opties')}</legend>
+        <Checkbox label={t('afdruk.achternaam')} checked={instelling.achternaam} onChange={(e) => kies('achternaam', e.target.checked)} />
+        <Checkbox label={t('afdruk.contactgegevens')} checked={instelling.contactgegevens} onChange={(e) => kies('contactgegevens', e.target.checked)} />
+      </fieldset>
+      <div className="plan-acties">
+        <button type="button" className="btn btn-ink" onClick={start}>{t('pdf.maken')}</button>
+        <button type="button" className="btn" onClick={onSluiten}>{t('afdruk.sluiten')}</button>
+      </div>
+      <ConfirmDialog
+        open={bevestig}
+        texts={{
+          title: t(versleuteldeHerkomst ? 'pdf.sharedVersleuteldBevestig' : 'pdf.sharedBevestig'),
+          confirm: t('pdf.tochDownloaden'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setBevestig(false)}
+        onConfirm={() => {
+          setBevestig(false)
+          maak()
+        }}
+      />
+    </section>
+  )
+}
