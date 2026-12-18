@@ -47,7 +47,6 @@ export function ImportPaneel({ voorstel, onOvernemen, onAnnuleren }: ImportPanee
     <dialog
       ref={ref}
       className="info import-dialog"
-      aria-modal="true"
       aria-labelledby={ids.titel}
       aria-describedby={ids.uitleg}
       onCancel={(e) => {
@@ -59,14 +58,14 @@ export function ImportPaneel({ voorstel, onOvernemen, onAnnuleren }: ImportPanee
         <h2 id={ids.titel} ref={titel} tabIndex={-1}>{t('import.titel')}</h2>
         <p id={ids.uitleg}>{t('import.uitleg')}</p>
         <div className="import-kolommen">
-          <section className="import-kolom" tabIndex={0} aria-labelledby={ids.origineel}>
+          <div className="import-kolom" role="group" tabIndex={0} aria-labelledby={ids.origineel}>
             <h3 id={ids.origineel}>{t('import.origineel')}</h3>
             <p className="field-hint">{t('import.origineelUitleg')}</p>
             {voorstel.origineel.map((regel, i) => (
               <p key={i}>{regel}</p>
             ))}
-          </section>
-          <section className="import-kolom" tabIndex={0} aria-labelledby={ids.voorstel}>
+          </div>
+          <div className="import-kolom" role="group" tabIndex={0} aria-labelledby={ids.voorstel}>
             <h3 id={ids.voorstel}>{t('import.voorstel')}</h3>
             {voorstel.fasen.length > 0 && (
               <>
@@ -114,7 +113,7 @@ export function ImportPaneel({ voorstel, onOvernemen, onAnnuleren }: ImportPanee
                 </ul>
               </>
             )}
-          </section>
+          </div>
         </div>
         {voorstel.nietIngedeeld.length > 0 && (
           <label className="import-keuze">

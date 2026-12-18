@@ -102,3 +102,23 @@ describe('van tekst naar voorstel', () => {
     expect(naarPlan(veel, true, teksten, newId).soort).toBe('teVeel')
   })
 })
+
+describe('kolomtabel met tekst achter het label (geen verlies)', () => {
+  it('de tekst achter de dubbele punt in de labelcel gaat naar "niet ingedeeld"', () => {
+    const cel = (tekst: string) => [{ tekst, kop: false }]
+    const blokken: Blok[] = [
+      {
+        soort: 'tabel',
+        tabel: {
+          rijen: [
+            [cel(''), cel('Groen'), cel('Rood')],
+            [cel('Signalen: let op de stem'), cel('Praat zacht'), cel('Roept')],
+          ],
+        },
+      },
+    ]
+    const v = maakVoorstel(blokken)
+    expect(v.nietIngedeeld).toContain('let op de stem')
+    expect(v.fasen.map((f) => f.signalen)).toEqual([['Praat zacht'], ['Roept']])
+  })
+})

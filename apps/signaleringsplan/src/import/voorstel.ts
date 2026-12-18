@@ -299,8 +299,11 @@ function verwerkTabel(b: Bouw, tabel: Tabel) {
       if (labelKolom >= 0 && rij[labelKolom]) {
         const tekst = kolomLabel(rij[labelKolom])
         const l = sectieLabel(tekst) ?? sectieLabel(`${tekst}:`)
-        if (l) sectie = l.sectie
-        else b.niet.push(tekst)
+        if (l) {
+          sectie = l.sectie
+          // De tekst achter de dubbele punt hoort bij geen enkele kolom in het bijzonder: ze gaat naar "niet ingedeeld".
+          if (l.rest) b.niet.push(l.rest)
+        } else b.niet.push(tekst)
       }
       rij.forEach((cel, i) => {
         if (i === labelKolom) return

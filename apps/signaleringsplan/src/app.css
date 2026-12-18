@@ -192,6 +192,11 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
   .afdruk-wortel, .afdruk-wortel * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 
+/* Keuze bij "Nieuw plan" (#185) */
+.startkeuzes { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+.startkeuzes .btn { width: 100%; text-align: left; }
+.startkeuze-uitleg { margin: 4px 0 0; }
+
 /* Presentatie (#183, spec §6.5): groot en rustig. De lettergrootte komt van het kader (.presentatie, minstens 22px);
    hier nooit kleiner dan 1em. De fasekleur zit in rand en pictogram, de naam staat als tekst (WCAG 1.4.1). */
 .app-presenteert { visibility: hidden; }
@@ -217,7 +222,7 @@ body:has(.app-presenteert) .notices { position: fixed; z-index: 60; top: 0; left
 dialog.import-dialog { width: min(1100px, calc(100vw - 32px)); max-width: none; }
 .import-kolommen { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22em), 1fr)); gap: 16px; margin-top: 16px; }
 .import-kolom { border: 1px solid var(--line-2); border-radius: 6px; padding: 12px 16px; max-height: 50vh; overflow: auto; }
-.import-kolom:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.import-kolom:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .import-kolom h3, .import-kolom h4 { margin: 0 0 6px; }
 .import-kolom p, .import-kolom ul { margin: 0 0 8px; overflow-wrap: anywhere; }
 .import-kolom ul { padding-left: 1.2em; }

@@ -82,6 +82,7 @@ describe('startscherm', () => {
     expect(startsWith(t('start.verder'))).toBeUndefined()
     // Een plan maken met een markeernaam en sluiten: het startscherm toont de naam nergens.
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     setValue(control(t('editor.voornaam')), M.voornaam)
     await act(async () => button(t('app.sluiten'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#start-title')).not.toBeNull())
@@ -98,6 +99,7 @@ describe('startscherm', () => {
     const nieuw = button(t('app.nieuwPlan'))!
     nieuw.focus()
     await act(async () => nieuw.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     await act(async () => button(t('app.sluiten'))!.click())
     await vi.waitFor(() => expect(document.activeElement?.id).toBe('start-title'))
@@ -132,6 +134,7 @@ describe('paneel met opmerkingen en geschiedenis', () => {
   it('plaatst een opmerking met het toetsenbord, toont vaste zinnen en plaatsen zonder inhoud', async () => {
     await render('personal')
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     setValue(control(t('editor.voornaam')), M.voornaam)
     // Een fase en een contactpersoon toevoegen via de echte editor: elk zijn eigen vaste zin.
     await act(async () => button(t('editor.faseToevoegen'))!.click())

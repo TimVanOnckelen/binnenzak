@@ -73,7 +73,7 @@ describe('import uit Word', { timeout: 20_000 }, () => {
     expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe(t('import.titel'))
     expect(document.activeElement?.textContent).toBe(t('import.titel'))
     // Beide kolommen hebben een naam en zijn met Tab te bereiken, in leesvolgorde, vóór de knoppen.
-    const kolommen = [...dialog.querySelectorAll<HTMLElement>('section.import-kolom')]
+    const kolommen = [...dialog.querySelectorAll<HTMLElement>('div.import-kolom')]
     expect(kolommen).toHaveLength(2)
     for (const k of kolommen) {
       expect(k.tabIndex).toBe(0)
@@ -82,8 +82,8 @@ describe('import uit Word', { timeout: 20_000 }, () => {
     expect(kolommen[0].textContent).toContain('Zingt zacht tijdens het spelen')
     expect(kolommen[1].textContent).toContain('Zingt zacht tijdens het spelen')
     expect(kolommen[1].textContent).toContain('Tekst zonder plaats in het plan.')
-    const tabvolgorde = [...dialog.querySelectorAll<HTMLElement>('section, input, button')].filter((e) => e.tabIndex >= 0)
-    expect(tabvolgorde.map((e) => e.tagName)).toEqual(['SECTION', 'SECTION', 'INPUT', 'BUTTON', 'BUTTON'])
+    const tabvolgorde = [...dialog.querySelectorAll<HTMLElement>('.import-kolom, input, button')].filter((e) => e.tabIndex >= 0)
+    expect(tabvolgorde.map((e) => e.tagName)).toEqual(['DIV', 'DIV', 'INPUT', 'BUTTON', 'BUTTON'])
     // De bestandsnaam staat nergens op het scherm.
     expect(host.textContent).not.toContain('geheim-bestand')
     await expectAxe()

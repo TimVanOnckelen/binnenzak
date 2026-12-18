@@ -52,6 +52,7 @@ describe('gedeeld toestel', () => {
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
     expect(host.textContent).toContain(t('opslag.tabblad'))
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     // Geen passkey-knop: zonder sleutelring is er niets te ontgrendelen.
     expect(button(t('app.passkey'))).toBeUndefined()
@@ -65,6 +66,7 @@ describe('gedeeld toestel', () => {
     await render('personal')
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(watched.opened.length).toBeGreaterThan(0))
     expect(button(t('app.passkey'))).toBeTruthy()
   })
@@ -103,6 +105,7 @@ describe('focus na een knop die verdwijnt', () => {
     await render('shared')
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     const sluiten = button(t('app.sluiten'))!
     sluiten.focus()
@@ -121,6 +124,7 @@ describe('focus na een knop die verdwijnt', () => {
     await render('personal', { store: createMemoryConnector(), files: createFileConnector({ window: chromeWindow().window }) })
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(host.querySelector('.storage-badge')?.textContent).toContain(t('opslag.bewaard')))
     await act(async () => button(t('app.sluiten'))!.click())
     await vi.waitFor(() => expect(button(t('app.bewaardPlanOpenen'))).toBeTruthy())

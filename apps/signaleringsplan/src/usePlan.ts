@@ -37,6 +37,7 @@ import {
   setCommentResolved,
   utf8Length,
   type Comment,
+  type Envelope,
   type PeekResult,
 } from '@binnenzak/core'
 import {
@@ -57,6 +58,7 @@ import {
   needsPassphrase,
   openEncryptedText,
   openText,
+  planFromTemplate,
   serializePlan,
   type OpenedPlan,
   type PlanMeta,
@@ -176,6 +178,11 @@ export interface PlanSession {
    * document, lokaal bewaard zoals een nieuw plan; het Word-bestand zelf wordt nergens bewaard.
    */
   openImport(plan: SignaleringsplanPayload): PlanDoc
+  /**
+   * Een nieuw plan uit een sjabloon (spec §3.8 S2, #185): nieuwe id's, lege persoonsvelden, het
+   * sjabloon zelf blijft ongewijzigd. Vervangt het lokaal bewaarde plan, zoals `newPlan`.
+   */
+  newPlanFromTemplate(template: Envelope): PlanDoc
   /**
    * Zet een gewijzigd plan uit de editor, als undo-stap met een geschiedenisregel, en bewaart het
    * lokaal. Zonder `change` geldt "Plan bewerkt". Hetzelfde plan (geen wijziging) doet niets.
@@ -461,6 +468,17 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
 
     openImport(plan) {
       const doc: PlanDoc = { plan, meta: freshMeta(newId(), now().toISOString()), readOnly: false, encryptedOrigin: false }
+      pendingEncrypted = null
+      link = null
+      resetUndo()
+      set({ doc, awaitingPassphrase: false })
+      persist(doc)
+      return doc
+    },
+
+    newPlanFromTemplate(template) {
+      const made = planFromTemplate(template, now().toISOString(), newId)
+      const doc: PlanDoc = { plan: made.plan, meta: { envelope: made.envelope, readOnly: false }, readOnly: false, encryptedOrigin: false }
       pendingEncrypted = null
       link = null
       resetUndo()

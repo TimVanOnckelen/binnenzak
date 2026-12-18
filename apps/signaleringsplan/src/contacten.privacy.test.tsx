@@ -87,6 +87,7 @@ async function planMetContact(files = createFileConnector({ window: safariWindow
   await act(async () => root!.render(<App policy={POLICY} services={{ keyring, store: keyring.store, files }} />))
   await vi.waitFor(() => expect(knop(t('app.nieuwPlan'))).toBeTruthy())
   await klik(t('app.nieuwPlan'))
+  await klik(t('sjabloon.leeg.titel'))
   await vi.waitFor(() => expect(knop(t('contacten.toevoegen'))).toBeTruthy())
   await klik(t('contacten.toevoegen'))
   await typ(veld(t('contacten.rol')), 'Mama')
