@@ -11,14 +11,16 @@ import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from 'n
  *
  * Naar de licentie-API gaat nooit inhoud van het plan. Waarom twee lagen:
  * 1. Een allowlist (de hoofdcontrole). Zoeken naar plantekst alleen geeft valse zekerheid: tekst kan
- *    gecodeerd (percent, form, JSON-escape, base64), gecomprimeerd of binair vertrekken, en een
- *    zoekfunctie ziet nooit elke codering. Daarom mag een verzoek naar de licentie-API alleen de vorm
- *    hebben die packages/license/src/fetch.ts vastlegt: POST /v1/token, geen query, geen fragment,
- *    geen body. Alles wat daarvan afwijkt, is een overtreding, ook zonder herkenbare plantekst.
+ *    gecodeerd (percent, form, JSON-escape, base64, hex, base32, een hash, versleuteld),
+ *    gecomprimeerd of binair vertrekken, en een zoekfunctie ziet nooit elke codering. Daarom mag een
+ *    verzoek naar de licentie-API alleen de vorm hebben die packages/license/src/fetch.ts vastlegt:
+ *    POST /v1/token, geen query, geen fragment, geen body, en als enige header van de app
+ *    `Authorization: Bearer <jwt>`. De overige headers moeten van de browser zelf komen (zie
+ *    controleerHeaders). Alles wat daarvan afwijkt, is een overtreding, ook zonder herkenbare plantekst.
  * 2. Een zoektocht naar plantekst in url, headers en body, na normalisatie (decodeURIComponent,
  *    URLSearchParams, JSON, \uXXXX-escapes, base64/base64url, gzip/deflate/brotli, Unicode NFC,
- *    witruimte en hoofdletters). Die vangt vooral de headers (bv. een eigen header of de query van
- *    een toegelaten pad), waar de allowlist niet op inhoud kijkt.
+ *    witruimte en hoofdletters). Een vangnet voor wat binnen de allowlist blijft, zoals de inhoud van
+ *    de JWT in Authorization; op zichzelf bewijst die zoektocht niets.
  */
 
 export const TOEGESTANE_HOSTS = [
@@ -45,9 +47,47 @@ const LICENTIE_TOEGELATEN: readonly { method: string; path: string }[] = [
 export interface Verzoek {
   method: string
   url: string
+  /** Liefst uit `request.allHeaders()`: `headers()` laat beveiligingsgevoelige headers als Cookie weg. */
   headers: Record<string, string>
   body: Buffer | null
 }
+
+/**
+ * Headers die de browser bij een navigatie zelf zet (user-agent, accept-language). Een script kan die
+ * waarden bij fetch overschrijven (accept-language is zelfs CORS-safelisted), dus vergelijken we ze
+ * met wat dezelfde browser zonder tussenkomst van de app stuurt.
+ */
+export type BrowserHeaders = Record<string, string>
+
+/**
+ * Een JWT: drie base64url-stukken. Waarom zo streng: elke andere waarde (een extra woord, een
+ * tweede token, hex) is een plek waar inhoud kan meereizen. De grens van 8 KiB is ruim boven een
+ * MSAL-toegangstoken en houdt een opgeblazen token tegen.
+ */
+const BEARER_JWT = /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+const MAX_AUTHORIZATION = 8 * 1024
+
+/**
+ * Headernamen die we in een melding mogen noemen. Een onbekende naam kan zelf inhoud zijn (bv.
+ * `x-testkind-fictief`), dus die verschijnt nooit in een log.
+ */
+const NOEMBARE_HEADERS = new Set([
+  'accept',
+  'accept-language',
+  'access-control-request-headers',
+  'access-control-request-method',
+  'authorization',
+  'cache-control',
+  'content-length',
+  'content-type',
+  'cookie',
+  'cookie2',
+  'host',
+  'origin',
+  'pragma',
+  'referer',
+  'user-agent',
+])
 
 /** Grenzen, zodat een kwaadaardige of grote body de test niet laat vastlopen. */
 const MAX_DIEPTE = 3
@@ -145,11 +185,80 @@ function bevatPlantekst(v: Verzoek, plantekst: readonly string[]): boolean {
   return bronnen.some((b) => zoek.some((t) => b.includes(t)))
 }
 
+/** Is de waarde de origin van de app zelf (de testserver op localhost), zonder pad of iets anders? */
+function isEigenOrigin(waarde: string): boolean {
+  const u = probeer(() => new URL(waarde))
+  return u !== undefined && u.origin === waarde && u.protocol === 'http:' && EIGEN.has(u.hostname)
+}
+
+/**
+ * Allowlist voor de headers naar de licentie-API. Waarom per header een vaste waarde of vorm en niet
+ * alleen een naam: een toegelaten naam met een vrije waarde is evengoed een kanaal voor inhoud.
+ * - Van de app: alleen `authorization` (POST), in de vorm `Bearer <jwt>`.
+ * - Van de browser, die een script niet kan zetten (forbidden header names): `origin` (de eigen
+ *   origin), `host` (de licentie-API), `content-length` (alleen 0), `sec-*`, en bij de preflight
+ *   `access-control-request-method: POST` en `access-control-request-headers: authorization`.
+ * - Van de browser, maar door een script te overschrijven: `accept` (alleen `*`/`*`), `user-agent` en
+ *   `accept-language` (gelijk aan wat de browser bij de navigatie stuurde), `cache-control` en
+ *   `pragma` (alleen `no-cache`, door `cache: 'no-store'`).
+ * Al de rest is een overtreding, ook `cookie` (fetch.ts gebruikt `credentials: 'omit'`) en `referer`
+ * (Referrer-Policy no-referrer; een url kan inhoud bevatten).
+ */
+function controleerHeaders(methode: string, headers: Record<string, string>, browser: BrowserHeaders): string[] {
+  const uit: string[] = []
+  const fout = (naam: string, reden: string) =>
+    uit.push(`licentie-API: header ${NOEMBARE_HEADERS.has(naam) ? naam : '(eigen header)'} ${reden}`)
+  const preflight = methode === 'OPTIONS'
+  for (const [ruweNaam, waarde] of Object.entries(headers)) {
+    const naam = ruweNaam.toLowerCase()
+    if (naam.startsWith('sec-')) continue
+    switch (naam) {
+      case 'authorization':
+        if (preflight) fout(naam, 'in de preflight')
+        else if (waarde.length > MAX_AUTHORIZATION || !BEARER_JWT.test(waarde)) fout(naam, 'is geen Bearer-JWT')
+        break
+      case 'origin':
+        if (!isEigenOrigin(waarde)) fout(naam, 'is niet de eigen origin')
+        break
+      case 'host':
+        if (waarde !== LICENTIE_HOST) fout(naam, 'is niet de licentie-API')
+        break
+      case 'content-length':
+        if (waarde !== '0') fout(naam, 'is niet 0')
+        break
+      case 'accept':
+        if (waarde !== '*/*') fout(naam, 'heeft een andere waarde dan */*')
+        break
+      case 'cache-control':
+      case 'pragma':
+        if (waarde !== 'no-cache') fout(naam, 'heeft een andere waarde dan no-cache')
+        break
+      case 'user-agent':
+      case 'accept-language':
+        if (browser[naam] === undefined || waarde !== browser[naam]) fout(naam, 'wijkt af van de browser')
+        break
+      case 'access-control-request-method':
+        if (!preflight || waarde.toUpperCase() !== 'POST') fout(naam, 'is niet toegelaten')
+        break
+      case 'access-control-request-headers':
+        if (!preflight || waarde.toLowerCase() !== 'authorization') fout(naam, 'is niet toegelaten')
+        break
+      default:
+        fout(naam, 'staat niet op de allowlist')
+    }
+  }
+  return uit
+}
+
 /**
  * Controleert één verzoek naar de licentie-API. Geeft de overtredingen terug (leeg = in orde). De
- * meldingen noemen alleen methode en pad, nooit de inhoud: ook een testlog bevat geen plantekst.
+ * meldingen noemen alleen methode, pad en bekende headernamen, nooit waarden: ook een testlog bevat
+ * geen plantekst.
+ *
+ * `browser`: de headers van een navigatie in dezelfde browser (zie BrowserHeaders). Zonder die
+ * referentie is elke `user-agent` of `accept-language` een overtreding: niet te controleren telt als fout.
  */
-export function controleerLicentieVerzoek(v: Verzoek, plantekst: readonly string[] = []): string[] {
+export function controleerLicentieVerzoek(v: Verzoek, plantekst: readonly string[] = [], browser: BrowserHeaders = {}): string[] {
   const url = new URL(v.url)
   const methode = v.method.toUpperCase()
   const uit: string[] = []
@@ -158,28 +267,40 @@ export function controleerLicentieVerzoek(v: Verzoek, plantekst: readonly string
   if (url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '')
     uit.push(`licentie-API: extra gegevens in de url (${url.pathname})`)
   if (v.body && v.body.length > 0) uit.push(`licentie-API: body in het verzoek (${url.pathname})`)
+  uit.push(...controleerHeaders(methode, v.headers, browser))
   if (bevatPlantekst(v, plantekst)) uit.push(`plantekst naar de licentie-API (${url.pathname})`)
   return uit
 }
 
 export async function bewaakNetwerk(page: Page, plantekst: readonly string[] = []) {
   const overtredingen: string[] = []
+  // De headers van de eerste navigatie naar de app: die zet de browser zonder de app (zie BrowserHeaders).
+  let browser: BrowserHeaders | undefined
   /** true: het verzoek gaat naar buiten en wordt afgebroken; false: eigen origin, mag door. */
-  const bekijk = (v: Verzoek) => {
+  const bekijk = async (v: Verzoek) => {
     const url = new URL(v.url)
     if (!url.protocol.startsWith('http') || EIGEN.has(url.hostname)) return false
     if (!TOEGESTANE_HOSTS.includes(url.hostname)) {
       overtredingen.push(`domein buiten de lijst: ${url.host}`)
       return true
     }
-    if (url.hostname === LICENTIE_HOST) overtredingen.push(...controleerLicentieVerzoek(v, plantekst))
+    if (url.hostname === LICENTIE_HOST) {
+      overtredingen.push(...controleerLicentieVerzoek(v, plantekst, browser ?? {}))
+      // Een afgebroken verzoek komt nooit aan de netwerklaag, waar de browser de cookies toevoegt:
+      // allHeaders() toont ze dan niet. Daarom ook de cookiejar zelf. Wat er ligt voor de
+      // licentie-API, zou met een andere `credentials` meegaan, en de app zet er nooit een.
+      if ((await page.context().cookies(v.url)).length > 0) overtredingen.push('licentie-API: cookie in de browser voor dit domein')
+    }
     return true
   }
-  await page.route('**/*', (route) => {
+  await page.route('**/*', async (route) => {
     const r = route.request()
+    // allHeaders en niet headers: die laatste laat beveiligingsgevoelige headers als Cookie weg.
+    const headers = await r.allHeaders()
+    if (browser === undefined && r.isNavigationRequest() && EIGEN.has(new URL(r.url()).hostname)) browser = { ...headers }
     // postDataBuffer en niet postData: die laatste geeft null of verminkte tekst bij binaire data.
-    const v: Verzoek = { method: r.method(), url: r.url(), headers: r.headers(), body: r.postDataBuffer() }
-    return bekijk(v) ? route.abort() : route.continue()
+    const v: Verzoek = { method: r.method(), url: r.url(), headers, body: r.postDataBuffer() }
+    return (await bekijk(v)) ? route.abort() : route.continue()
   })
   // page.route ziet geen WebSockets. Niemand (ook de licentie-API niet) gebruikt er een, dus elke
   // WebSocket naar buiten is een overtreding.

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { gzipSync } from 'node:zlib'
-import { bewaakNetwerk, controleerLicentieVerzoek, type Verzoek } from './netwerk'
+import { bewaakNetwerk, controleerLicentieVerzoek, type BrowserHeaders, type Verzoek } from './netwerk'
 
 /*
  * #190: de gebruikersreizen van Signaleringsplan op Chromium en WebKit (B-06, B-52), tegen de
@@ -56,6 +56,31 @@ test('de netwerkbewaker meldt tekst uit het plan in een verzoek naar de licentie
   ])
 })
 
+test('de netwerkbewaker meldt een eigen header naar de licentie-API, ook in hex', async ({ page }) => {
+  const net = await bewaakNetwerk(page, [NAAM])
+  await page.goto(START)
+  // De hex van de naam: de zoektocht herkent die niet, de header-allowlist wel.
+  const hex = Array.from(new TextEncoder().encode('Testkind Fictief'), (b) => b.toString(16).padStart(2, '0')).join('')
+  await page.evaluate(
+    (h) =>
+      fetch('https://api.binnenzak.be/v1/token', { method: 'POST', headers: { Authorization: 'Bearer abc.def.ghi', 'x-extra': h } }).catch(
+        () => null,
+      ),
+    hex,
+  )
+  await expect.poll(() => net.overtredingen()).toEqual(['licentie-API: header (eigen header) staat niet op de allowlist'])
+})
+
+test('de netwerkbewaker meldt een cookie voor de licentie-API', async ({ page }) => {
+  const net = await bewaakNetwerk(page, [NAAM])
+  await page.goto(START)
+  await page.context().addCookies([{ name: 'x', value: 'y', domain: '.binnenzak.be', path: '/', secure: true }])
+  await page.evaluate(() =>
+    fetch('https://api.binnenzak.be/v1/token', { method: 'POST', headers: { Authorization: 'Bearer abc.def.ghi' } }).catch(() => null),
+  )
+  await expect.poll(() => net.overtredingen()).toEqual(['licentie-API: cookie in de browser voor dit domein'])
+})
+
 test('de netwerkbewaker meldt een binaire body naar de licentie-API, ook zonder herkenbare tekst', async ({ page }) => {
   const net = await bewaakNetwerk(page, [NAAM])
   await page.goto(START)
@@ -73,6 +98,18 @@ test.describe('netwerkbewaker: gecodeerde plantekst', () => {
   const PLANTEKST = 'plantekst naar de licentie-API (/v1/token)'
   const geval = (naam: string, v: Verzoek, plantekst: readonly string[] = [NAAM]) =>
     test(naam, () => expect(controleerLicentieVerzoek(v, plantekst)).toContain(PLANTEKST))
+  // Zoals Chromium ze stuurt (gemeten met allHeaders); de waarden zelf zijn willekeurig.
+  const BROWSER: BrowserHeaders = { 'user-agent': 'Mozilla/5.0 Test', 'accept-language': 'nl-BE' }
+  const browserHeaders = {
+    accept: '*/*',
+    'accept-language': 'nl-BE',
+    origin: 'http://localhost:4178',
+    'user-agent': 'Mozilla/5.0 Test',
+    'sec-ch-ua-mobile': '?0',
+    'sec-fetch-mode': 'cors',
+  }
+  const metHeaders = (h: Record<string, string>, methode = 'POST') =>
+    controleerLicentieVerzoek(verzoek({ method: methode, headers: { ...browserHeaders, ...h } }), [NAAM], BROWSER)
 
   geval('percent-encoded in de url', verzoek({ url: `${basis}?plan=Testkind%20Fictief` }))
   geval('dubbel percent-encoded in de url', verzoek({ url: `${basis}?plan=Testkind%2520Fictief` }))
@@ -88,7 +125,37 @@ test.describe('netwerkbewaker: gecodeerde plantekst', () => {
 
   test('het toegelaten verzoek zonder plantekst geeft geen overtreding', () => {
     expect(controleerLicentieVerzoek(verzoek({ headers: { authorization: 'Bearer abc.def.ghi' } }), [NAAM])).toEqual([])
+    expect(metHeaders({ authorization: 'Bearer abc.def.ghi', 'content-length': '0' })).toEqual([])
     expect(controleerLicentieVerzoek(verzoek({ method: 'OPTIONS' }), [NAAM])).toEqual([])
+    expect(
+      metHeaders({ 'access-control-request-method': 'POST', 'access-control-request-headers': 'authorization' }, 'OPTIONS'),
+    ).toEqual([])
+  })
+
+  test('elke header buiten de allowlist is verboden, ook zonder herkenbare plantekst', () => {
+    const hex = Buffer.from(NAAM).toString('hex')
+    const regel = (naam: string, reden: string) => [`licentie-API: header ${naam} ${reden}`]
+    // Hex, base32 of een hash ziet de zoektocht niet; de naam van een onbekende header komt nooit in de log.
+    expect(metHeaders({ 'x-extra': hex })).toEqual(regel('(eigen header)', 'staat niet op de allowlist'))
+    expect(metHeaders({ 'x-testkind-fictief': '1' })).toEqual(regel('(eigen header)', 'staat niet op de allowlist'))
+    expect(metHeaders({ cookie: `p=${hex}` })).toEqual(regel('cookie', 'staat niet op de allowlist'))
+    expect(metHeaders({ referer: 'http://localhost:4178/signaleringsplan/' })).toEqual(regel('referer', 'staat niet op de allowlist'))
+    expect(metHeaders({ 'content-type': 'text/plain' })).toEqual(regel('content-type', 'staat niet op de allowlist'))
+    expect(metHeaders({ 'content-length': '16' })).toEqual(regel('content-length', 'is niet 0'))
+    // Authorization alleen als Bearer <jwt>, zonder iets erbij, en niet in de preflight.
+    expect(metHeaders({ authorization: `Bearer abc.def.ghi ${hex}` })).toEqual(regel('authorization', 'is geen Bearer-JWT'))
+    expect(metHeaders({ authorization: hex })).toEqual(regel('authorization', 'is geen Bearer-JWT'))
+    expect(metHeaders({ authorization: `Bearer a.b.${'c'.repeat(9000)}` })).toEqual(regel('authorization', 'is geen Bearer-JWT'))
+    expect(metHeaders({ authorization: 'Bearer abc.def.ghi' }, 'OPTIONS')).toEqual(regel('authorization', 'in de preflight'))
+    // Headers die een script kan overschrijven, hebben een vaste waarde of die van de browser.
+    expect(metHeaders({ accept: hex })).toEqual(regel('accept', 'heeft een andere waarde dan */*'))
+    expect(metHeaders({ 'accept-language': `nl-${hex.slice(0, 8)}` })).toEqual(regel('accept-language', 'wijkt af van de browser'))
+    expect(metHeaders({ 'user-agent': hex })).toEqual(regel('user-agent', 'wijkt af van de browser'))
+    expect(metHeaders({ 'cache-control': hex })).toEqual(regel('cache-control', 'heeft een andere waarde dan no-cache'))
+    expect(metHeaders({ origin: 'https://elders.invalid' })).toEqual(regel('origin', 'is niet de eigen origin'))
+    expect(metHeaders({ 'access-control-request-method': 'POST' })).toEqual(regel('access-control-request-method', 'is niet toegelaten'))
+    // Zonder referentie van de browser is user-agent niet te controleren, en dus een fout.
+    expect(controleerLicentieVerzoek(verzoek({ headers: { 'user-agent': 'x' } }))).toEqual(regel('user-agent', 'wijkt af van de browser'))
   })
 
   test('elk ander pad, een query of een body is verboden, ook zonder plantekst', () => {
