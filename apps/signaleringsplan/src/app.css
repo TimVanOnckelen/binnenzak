@@ -57,12 +57,12 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 .fase-toevoegen { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .fase-toevoegen > .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: left; }
 .fase-kaart select.field-input { min-height: 44px; box-sizing: border-box; max-width: 100%; }
-.fase-groen { --fase-kleur: var(--fase-groen); --fase-vlak: var(--fase-groen-vlak); --fase-randstijl: 1px solid; --fase-patroon: none; }
-.fase-oranje { --fase-kleur: var(--fase-oranje); --fase-vlak: var(--fase-oranje-vlak); --fase-randstijl: 2px dashed; --fase-patroon: repeating-linear-gradient(45deg, var(--fase-kleur) 0 4px, var(--fase-vlak) 4px 8px); }
-.fase-rood { --fase-kleur: var(--fase-rood); --fase-vlak: var(--fase-rood-vlak); --fase-randstijl: 4px double; --fase-patroon: repeating-linear-gradient(45deg, var(--fase-kleur) 0 2px, transparent 2px 6px), repeating-linear-gradient(-45deg, var(--fase-kleur) 0 2px, transparent 2px 6px); }
-.fase-blauw { --fase-kleur: var(--fase-blauw); --fase-vlak: var(--fase-blauw-vlak); --fase-randstijl: 2px dotted; --fase-patroon: radial-gradient(circle, var(--fase-kleur) 0 1.5px, transparent 2px) 0 0 / 6px 6px; }
-.fase-paars { --fase-kleur: var(--fase-paars); --fase-vlak: var(--fase-paars-vlak); --fase-randstijl: 2px solid; --fase-patroon: repeating-linear-gradient(0deg, var(--fase-kleur) 0 2px, var(--fase-vlak) 2px 5px); }
-.fase-grijs { --fase-kleur: var(--fase-grijs); --fase-vlak: var(--fase-grijs-vlak); --fase-randstijl: 2px solid; --fase-patroon: repeating-linear-gradient(90deg, var(--fase-kleur) 0 2px, var(--fase-vlak) 2px 5px); }
+.fase-groen { --fase-kleur: var(--fase-groen); --fase-vlak: var(--fase-groen-vlak); --fase-randstijl: 1px solid; --fase-stijl: solid; --fase-patroon: none; }
+.fase-oranje { --fase-kleur: var(--fase-oranje); --fase-vlak: var(--fase-oranje-vlak); --fase-randstijl: 2px dashed; --fase-stijl: dashed; --fase-patroon: repeating-linear-gradient(45deg, var(--fase-kleur) 0 4px, var(--fase-vlak) 4px 8px); }
+.fase-rood { --fase-kleur: var(--fase-rood); --fase-vlak: var(--fase-rood-vlak); --fase-randstijl: 4px double; --fase-stijl: double; --fase-patroon: repeating-linear-gradient(45deg, var(--fase-kleur) 0 2px, transparent 2px 6px), repeating-linear-gradient(-45deg, var(--fase-kleur) 0 2px, transparent 2px 6px); }
+.fase-blauw { --fase-kleur: var(--fase-blauw); --fase-vlak: var(--fase-blauw-vlak); --fase-randstijl: 2px dotted; --fase-stijl: dotted; --fase-patroon: radial-gradient(circle, var(--fase-kleur) 0 1.5px, transparent 2px) 0 0 / 6px 6px; }
+.fase-paars { --fase-kleur: var(--fase-paars); --fase-vlak: var(--fase-paars-vlak); --fase-randstijl: 2px solid; --fase-stijl: solid; --fase-patroon: repeating-linear-gradient(0deg, var(--fase-kleur) 0 2px, var(--fase-vlak) 2px 5px); }
+.fase-grijs { --fase-kleur: var(--fase-grijs); --fase-vlak: var(--fase-grijs-vlak); --fase-randstijl: 2px solid; --fase-stijl: solid; --fase-patroon: repeating-linear-gradient(90deg, var(--fase-kleur) 0 2px, var(--fase-vlak) 2px 5px); }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) .fase-groen { --fase-kleur: #5FD49A; }
   :root:not([data-theme='light']) .fase-oranje { --fase-kleur: #F7A35C; }
@@ -191,3 +191,24 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
   .afdruk-wortel { position: static; visibility: visible; }
   .afdruk-wortel, .afdruk-wortel * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* Presentatie (#183, spec §6.5): groot en rustig. De lettergrootte komt van het kader (.presentatie, minstens 22px);
+   hier nooit kleiner dan 1em. De fasekleur zit in rand en pictogram, de naam staat als tekst (WCAG 1.4.1). */
+.app-presenteert { visibility: hidden; }
+/* Een melding tijdens de presentatie staat buiten de inerte app en boven het kader (z-index 50). */
+body:has(.app-presenteert) .notices { position: fixed; z-index: 60; top: 0; left: 0; right: 0; max-height: 33vh; overflow-y: auto; }
+.pres-fase { position: relative; border-left: 0.35em var(--fase-stijl, solid) var(--fase-kleur); padding-left: 0.8em; }
+.pres-fase::before { content: ''; display: block; height: 0.4em; margin: 0 0 0.6em; background-color: var(--fase-kleur); background-image: var(--fase-patroon, none); }
+.pres-fasekop { display: flex; align-items: center; gap: 0.4em; overflow-wrap: anywhere; }
+.pres-fasekop .toon-icoon { width: 1em; height: 1em; }
+.pres-omschrijving { margin: 0 0 0.8em; color: var(--ink-2); }
+.pres-lijst { margin: 0 0 1em; }
+.pres-lijstkop { font-size: 1em; font-weight: 700; margin: 0 0 0.3em; }
+.pres-items { margin: 0; padding: 0 0 0 1.2em; }
+.pres-item, .pres-contact { margin: 0 0 0.6em; line-height: 1.5; overflow-wrap: anywhere; }
+.pres-item p { margin: 0 0 0.25em; }
+.pres-item ul { margin: 0.25em 0 0; padding-left: 1em; list-style-type: '– '; }
+.pres-overzicht { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: 0.6em; }
+.pres-tegel { display: flex; align-items: center; gap: 0.4em; padding: 0.6em 0.8em; border: var(--fase-randstijl, 2px solid) var(--fase-kleur); background: var(--fase-vlak); color: var(--sheet-ink, var(--ink)); font-weight: 700; overflow-wrap: anywhere; }
+.pres-tegel::before { content: ''; flex: none; align-self: stretch; width: 0.5em; background-color: var(--fase-kleur); background-image: var(--fase-patroon, none); }
+.pres-tegel .toon-icoon { width: 1em; height: 1em; }
