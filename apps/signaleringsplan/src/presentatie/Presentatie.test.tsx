@@ -176,3 +176,13 @@ describe('leesbaarheid (spec §6.3)', () => {
     for (const m of ui.matchAll(/\.presentatie(?:\.pres-size-\d)?\s*\{[^}]*font-size:\s*(\d+)px/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(22)
   })
 })
+
+describe('fasekleur en patroon (spec §6.5, §7.1)', () => {
+  it('gebruikt geldige rand-declaraties en toont het patroon', () => {
+    expect(appCss).toMatch(/\.pres-fase \{[^}]*border-left: 0\.35em var\(--fase-stijl, solid\) var\(--fase-kleur\)/)
+    expect(appCss).not.toMatch(/border-left:[^;]*--fase-randstijl/)
+    expect(appCss).toMatch(/\.pres-fase::before \{[^}]*var\(--fase-patroon/)
+    expect(appCss).toMatch(/\.pres-tegel::before \{[^}]*var\(--fase-patroon/)
+    for (const m of appCss.matchAll(/--fase-randstijl: \d+px (\w+);/g)) expect(appCss).toContain(`--fase-stijl: ${m[1]};`)
+  })
+})
