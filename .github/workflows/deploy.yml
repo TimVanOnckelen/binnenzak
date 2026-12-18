@@ -23,6 +23,8 @@ on:
     # kost minuten, een gemiste deploy laat productie achter.
     paths:
       - "apps/gezinsplan/**"
+      # Signaleringsplan staat op /signaleringsplan/ van dezelfde Pull Zone (#179, shell.md §1.1).
+      - "apps/signaleringsplan/**"
       - "packages/**"
       - "hosting/**"
       - "scripts/**"
@@ -78,6 +80,8 @@ jobs:
     outputs:
       index-sha256: ${{ steps.manifest.outputs.index-sha256 }}
       asset: ${{ steps.manifest.outputs.asset }}
+      sp-index-sha256: ${{ steps.manifest.outputs.sp-index-sha256 }}
+      sp-asset: ${{ steps.manifest.outputs.sp-asset }}
 
     steps:
       - name: Checkout code
@@ -133,12 +137,20 @@ jobs:
         # dat pas als de build al online staat (ADR-0001, architectuur §8.1).
         run: npm run headers:build
 
+      - name: Meta-CSP in de build van Signaleringsplan (#179)
+        # Dezelfde origin en dus dezelfde opslag als Gezinsplan: ook /signaleringsplan/ mag nooit
+        # alleen op de Edge Rules steunen. Faalt ook als dist/signaleringsplan/ ontbreekt, zodat
+        # een gewiste build niet stil zonder de app online gaat.
+        run: npm run headers:build:signaleringsplan
+
       - name: Manifest
         id: manifest
         run: |
           set -euo pipefail
           echo "index-sha256=$(sha256sum dist/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "asset=/$(cd dist && find assets -type f | LC_ALL=C sort | head -n1)" >> "$GITHUB_OUTPUT"
+          echo "sp-index-sha256=$(sha256sum dist/signaleringsplan/index.html | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "sp-asset=/signaleringsplan/$(cd dist/signaleringsplan && find assets -type f | LC_ALL=C sort | head -n1)" >> "$GITHUB_OUTPUT"
           {
             echo "## Gedeployde bestanden"
             echo
@@ -202,12 +214,16 @@ jobs:
             echo "geüpload: /$pad"
           }
 
-          # Eerst alles behalve index.html, dan index.html als laatste: zo verwijst de live
+          # Eerst alles behalve de index.html-bestanden, dan die van de apps in submappen
+          # (/signaleringsplan/, #179), en die van de root als allerlaatste: zo verwijst een live
           # index nooit naar assets die er nog niet staan. Oude gehashte assets blijven staan
           # voor wie nog een oudere index in de cache heeft.
           while IFS= read -r -d '' f; do
             upload "${f#dist/}"
-          done < <(find dist -type f ! -path dist/index.html -print0 | LC_ALL=C sort -z)
+          done < <(find dist -type f ! -name index.html -print0 | LC_ALL=C sort -z)
+          while IFS= read -r -d '' f; do
+            upload "${f#dist/}"
+          done < <(find dist -mindepth 2 -type f -name index.html -print0 | LC_ALL=C sort -z)
           upload index.html
 
   poort-livegang:
@@ -263,7 +279,28 @@ jobs:
           echo "::error::$APP_URL/index.html is niet gelijk aan de build. Staat het domein al op Bunny, en purget Bunny de cache na een upload? Zie docs/hosting/bunny.md."
           exit 1
 
+      - name: De live index.html van Signaleringsplan is de nieuwe (#179)
+        env:
+          VERWACHT: ${{ needs.build-and-deploy.outputs.sp-index-sha256 }}
+        run: |
+          set -euo pipefail
+          for poging in $(seq 1 30); do  # zelfde wachttijd als hierboven
+            echo "poging $poging"
+            echt="$(curl --fail --silent --show-error --proto '=https' "$APP_URL/signaleringsplan/index.html" | sha256sum | cut -d' ' -f1 || true)"
+            if [[ "$echt" == "$VERWACHT" ]]; then
+              echo "De live index.html van Signaleringsplan is gelijk aan de build."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::$APP_URL/signaleringsplan/index.html is niet gelijk aan de build. Zie docs/hosting/bunny.md."
+          exit 1
+
       - name: Live security-headers gelijk aan de repo
+        # Ook /signaleringsplan/ (#179): status 200 met exact de headers van hosting/security-headers.json,
+        # want de Edge Rules met trigger * dekken het pad. Een onbekend pad eronder moet 404 geven
+        # zonder verboden header: een 200 zou een SPA-fallback betekenen (B-50).
         env:
           ASSET: ${{ needs.build-and-deploy.outputs.asset }}
-        run: node scripts/security-headers.mjs --controleer "$APP_URL" --pad "$ASSET" --pad /vite.svg
+          SP_ASSET: ${{ needs.build-and-deploy.outputs.sp-asset }}
+        run: node scripts/security-headers.mjs --controleer "$APP_URL" --pad "$ASSET" --pad /vite.svg --pad /signaleringsplan/ --pad /signaleringsplan/index.html --pad "$SP_ASSET" --pad /signaleringsplan/favicon.svg --niet-gevonden /signaleringsplan/bestaat-niet
