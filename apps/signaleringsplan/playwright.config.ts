@@ -40,19 +40,20 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: `http://localhost:${PORT}`,
-    channel: 'chrome',
     acceptDownloads: true,
     trace: 'off',
     screenshot: 'off',
     video: 'off',
   },
   projects: [
-    { name: 'persoonlijk', testIgnore: GEDEELD_SPEC, use: { baseURL: `http://localhost:${PORT}` } },
-    { name: 'gedeeld-toestel', testMatch: GEDEELD_SPEC, use: { baseURL: `http://localhost:${PORT_GEDEELD}` } },
+    // channel per project en niet in de gedeelde `use`: anders erft WebKit 'chrome' en weigert
+    // Playwright te starten ('Unsupported webkit channel'); `channel: undefined` overschrijft niets.
+    { name: 'persoonlijk', testIgnore: GEDEELD_SPEC, use: { channel: 'chrome', baseURL: `http://localhost:${PORT}` } },
+    { name: 'gedeeld-toestel', testMatch: GEDEELD_SPEC, use: { channel: 'chrome', baseURL: `http://localhost:${PORT_GEDEELD}` } },
     ...(metWebkit
       ? [
-          { name: 'webkit', testMatch: WEBKIT_SPEC, use: { ...devices['Desktop Safari'], channel: undefined, baseURL: `http://localhost:${PORT}` } },
-          { name: 'webkit-gedeeld-toestel', testMatch: GEDEELD_SPEC, use: { ...devices['Desktop Safari'], channel: undefined, baseURL: `http://localhost:${PORT_GEDEELD}` } },
+          { name: 'webkit', testMatch: WEBKIT_SPEC, use: { ...devices['Desktop Safari'], baseURL: `http://localhost:${PORT}` } },
+          { name: 'webkit-gedeeld-toestel', testMatch: GEDEELD_SPEC, use: { ...devices['Desktop Safari'], baseURL: `http://localhost:${PORT_GEDEELD}` } },
         ]
       : []),
   ],
