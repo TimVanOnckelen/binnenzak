@@ -77,6 +77,7 @@ import { useRecentPlans } from './recentPlans'
 import { useBackupReminder } from './backupReminder'
 import { appBuild, appVersion, buildDiagnose } from './diagnose'
 import { isLicenseReadOnly, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
+import { claimDownload, confirmDownload, type DownloadConfirmation } from './export/download'
 
 /** Injecteerbaar voor tests; de app zelf stelt alles samen in storage.ts. */
 export interface AppServices {
@@ -90,6 +91,8 @@ export interface AppServices {
   navigate?: (url: string) => void
   /** Het sessiekanaal tussen de tabbladen; standaard BroadcastChannel. Injecteerbaar voor tests. */
   openChannel?: () => SessionChannel | undefined
+  /** Terugval als het wissen of herladen een fout gooit; standaard `location.reload`. Injecteerbaar voor tests. */
+  reload?: () => void
 }
 
 /**
@@ -147,9 +150,14 @@ const endText = (reason: SessionEndReason): string =>
 
 type Gate = 'controleren' | 'vergrendeld' | 'open'
 
+/**
+ * Het eindscherm (#188): `bezig` tijdens wissen en herladen; `herladen-mislukt` als wissen of
+ * herladen een fout gooide; `wissen-mislukt` als "Alles wissen" (personal) niet alles kon wissen.
+ */
+type Ending = null | 'bezig' | 'herladen-mislukt' | 'wissen-mislukt'
+
 function PlanApp({ policy, services, start }: { policy: DevicePolicy; services: AppServices; start?: SessionStart }) {
   const shared = policy.mode !== 'personal'
-  const { notify } = useNotice()
   // Waarom lui en alleen in `personal`: in `shared` mag er nooit een sleutelring of IndexedDB zijn
   // (versleuteling.md §7 punt 12). storeFor maakt daar een geheugenopslag.
   const [keyring] = useState<AppKeyring | null>(() => (shared ? null : (services.keyring ?? getKeyring())))
@@ -173,14 +181,39 @@ function PlanApp({ policy, services, start }: { policy: DevicePolicy; services: 
    * de pagina navigeert na het wissen weg; zonder flushSync kan het plan tot dan zichtbaar blijven
    * (of in de back/forward-cache belanden).
    */
-  const [ending, setEnding] = useState(false)
+  const [ending, setEnding] = useState<Ending>(null)
   const { navigate, openChannel } = services
+  const reload = useCallback(() => {
+    try {
+      ;(services.reload ?? (() => window.location.reload()))()
+    } catch {
+      // Herladen kan geweigerd worden (bv. in een ingesloten venster): het scherm met de knop blijft.
+    }
+  }, [services.reload])
+  /*
+   * De live-regio voor het eindscherm staat altijd in de DOM, ook als ze leeg is. Waarom: een
+   * live-regio die pas samen met haar tekst verschijnt, lezen veel schermlezers niet voor (WCAG
+   * 4.1.3). Waarom de focus erheen: het element met de focus (een knop in een venster of het plan)
+   * verdwijnt; zonder dit valt de focus op <body> en hoort een schermlezer niets (WCAG 2.4.3).
+   */
+  const endStatus = useRef<HTMLParagraphElement>(null)
+  const startEnding = useCallback(() => {
+    flushSync(() => setEnding('bezig'))
+    endStatus.current?.focus()
+  }, [])
   const end = useCallback(
     (reason: SessionEndReason, announce?: boolean) => {
-      flushSync(() => setEnding(true))
-      void endSession(reason, { announce, navigate, openChannel })
+      startEnding()
+      endSession(reason, { announce, navigate, openChannel }).catch(() => {
+        // Core vangt het wissen zelf op, maar niet een fout van `navigate` of `openChannel`. Waarom
+        // dan toch herladen: het plan staat nog in het geheugen van deze pagina; pas een nieuwe pagina
+        // is leeg, en die wist in `shared` bij de start opnieuw. Lukt ook dat niet, dan een vaste
+        // melding met een knop, nooit een leeg scherm zonder uitweg.
+        reload()
+        setEnding('herladen-mislukt')
+      })
     },
-    [navigate, openChannel],
+    [navigate, openChannel, reload, startEnding],
   )
   // Afmelden in een ander tabblad (ADR-0007 §3): dit tabblad wist zichzelf, zonder vraag. Waarom
   // zonder bevestiging: afmelden betekent dat de volgende gebruiker niets meer mag zien, ook hier.
@@ -192,19 +225,28 @@ function PlanApp({ policy, services, start }: { policy: DevicePolicy; services: 
   /**
    * "Alles wissen op dit toestel" in `personal` (shell.md §2.5). Eerst het lokale bewaren laten
    * aflopen en PlanScreen afbreken: anders kan een autosave tussen het wissen en het herladen de
-   * database opnieuw aanmaken. Mislukt de wis, dan komt de app terug met een vaste foutmelding.
+   * database opnieuw aanmaken.
+   * Mislukt de wis, dan komt PlanScreen niet terug: een half gewist toestel (bv. de sleutel weg en
+   * het plan nog niet) mag de app niet verder gebruiken alsof er niets gebeurd is, en een nieuwe
+   * mount zou de meldingen van de start opnieuw tonen. Eén vaste melding met "Opnieuw laden".
    */
   const wipeAll = useCallback(
     async (passkeys: string[] | null) => {
       if (!keyring) return
       await session.flush().catch(() => {})
-      flushSync(() => setEnding(true))
-      const result = await wipeEverything({ keyring, passkeys, navigate })
-      if (result.ok) return
-      setEnding(false)
-      notify({ id: 'wissen', tone: 'error', text: t('info.allesWissenMislukt'), focus: true })
+      startEnding()
+      let result
+      try {
+        result = await wipeEverything({ keyring, passkeys, navigate })
+      } catch {
+        // Een fout na het wissen (herladen): zelfde terugval als bij afmelden.
+        reload()
+        setEnding('herladen-mislukt')
+        return
+      }
+      if (!result.ok) setEnding('wissen-mislukt')
     },
-    [keyring, session, navigate, notify],
+    [keyring, session, navigate, reload, startEnding],
   )
 
   useEffect(() => {
@@ -220,10 +262,12 @@ function PlanApp({ policy, services, start }: { policy: DevicePolicy; services: 
     }
   }, [keyring, gate])
 
-  if (ending) return <p role="status">{t('sessie.bezig')}</p>
-  if (gate === 'controleren') return <p role="status">{t('app.laden')}</p>
-  if (gate === 'vergrendeld' && keyring) {
-    return (
+  const endingText = ending === 'bezig' ? t('sessie.bezig') : ending === 'herladen-mislukt' ? t('sessie.herladenMislukt') : ending === 'wissen-mislukt' ? t('info.allesWissenMislukt') : ''
+  let screen
+  if (ending) screen = null
+  else if (gate === 'controleren') screen = <p role="status">{t('app.laden')}</p>
+  else if (gate === 'vergrendeld' && keyring) {
+    screen = (
       <UnlockScreenView
         texts={{
           title: t('versleuteling.unlockTitle'),
@@ -251,28 +295,43 @@ function PlanApp({ policy, services, start }: { policy: DevicePolicy; services: 
         }}
       />
     )
+  } else {
+    screen = (
+      <PlanScreen
+        policy={policy}
+        session={session}
+        keyring={keyring}
+        indexedDB={services.indexedDB}
+        start={start}
+        onEndSession={end}
+        onWipeAll={wipeAll}
+      />
+    )
   }
   return (
-    <PlanScreen
-      policy={policy}
-      session={session}
-      keyring={keyring}
-      indexedDB={services.indexedDB}
-      start={start}
-      onEndSession={end}
-      onWipeAll={wipeAll}
-    />
+    <>
+      {screen}
+      {/* Altijd in de DOM (zie endStatus). Buiten het eindscherm leeg en visueel verborgen. */}
+      <p ref={endStatus} role="status" tabIndex={-1} className={ending ? undefined : 'sr-only'}>
+        {endingText}
+      </p>
+      {ending && ending !== 'bezig' && (
+        <button type="button" className="btn btn-ink" onClick={reload}>
+          {t('sessie.opnieuwLaden')}
+        </button>
+      )}
+    </>
   )
 }
 
 /**
- * `downloadConfirmed`: de gebruiker koos al "Toch downloaden" vóór de dialoog voor de wachtwoordzin
- * (#188). Alleen voor deze ene dialoog; de sessie onthoudt het niet.
+ * `downloadConfirmation`: de gebruiker koos al "Toch downloaden" vóór de dialoog voor de
+ * wachtwoordzin (#188). Geldt voor één bestand: de eerste bewaring verbruikt ze (claimDownload).
  */
-type Dialog = null | { kind: 'zin'; request: PassphraseRequest; downloadConfirmed?: boolean } | { kind: 'passkey' }
+type Dialog = null | { kind: 'zin'; request: PassphraseRequest; downloadConfirmation?: DownloadConfirmation } | { kind: 'passkey' }
 
 /** Opties voor één bewaring als bestand. */
-type SaveOpts = { plainConfirmed?: boolean; asNew?: boolean; downloadConfirmed?: boolean }
+type SaveOpts = { plainConfirmed?: boolean; asNew?: boolean; confirmation?: DownloadConfirmation }
 
 /**
  * De waarschuwing van spec §5.4 in `shared`, vóór een download:
@@ -597,7 +656,9 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
     const snapshotAt = Date.now()
     // Geen await vóór saveToFile: de bestandskiezer, en in Safari de download, vragen een
     // gebruikersgebaar (deze klik, of de klik op "Toch downloaden").
-    session.saveToFile(opts).then(
+    // De bevestiging wordt hier verbruikt (claimDownload): ze geldt voor precies deze ene bewaring.
+    const { confirmation, ...rest } = opts
+    session.saveToFile({ ...rest, downloadConfirmed: claimDownload(confirmation) }).then(
       (r) => {
         if (r.kind === 'bewaard') saved(r.native, false, snapshotAt)
         // Een download in `shared` (#188): eerst de waarschuwing, samen met de bevestiging van de
@@ -619,7 +680,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
           tone: 'error',
           text,
           focus: true,
-          // Zonder downloadConfirmed: de keuze "Toch downloaden" wordt nooit onthouden (spec §5.4).
+          // Zonder bevestiging: de keuze "Toch downloaden" wordt nooit onthouden (spec §5.4).
           ...(offerNew ? { action: { label: t('bestand.bewaarAlsNieuw'), onSelect: () => saveFile({ plainConfirmed: opts.plainConfirmed, asNew: true }) } } : {}),
         })
       },
@@ -646,16 +707,16 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
     else setDialog({ kind: 'zin', request: { mode: 'export' } })
   }
 
-  const confirmDownload = () => {
+  const downloadAskConfirmed = () => {
     const ask = downloadAsk
     setDownloadAsk(null)
     if (!ask) return
     if (ask.soort === 'versleuteld') {
-      setDialog({ kind: 'zin', request: { mode: 'export' }, downloadConfirmed: true })
+      setDialog({ kind: 'zin', request: { mode: 'export' }, downloadConfirmation: confirmDownload() })
       return
     }
     // Binnen deze klik: in Safari moet de download een gevolg zijn van een gebruikersgebaar.
-    saveFile({ ...ask.opts, downloadConfirmed: true, plainConfirmed: ask.opts.plainConfirmed || ask.klareKopie })
+    saveFile({ ...ask.opts, confirmation: confirmDownload(), plainConfirmed: ask.opts.plainConfirmed || ask.klareKopie })
   }
 
   /** "Alles wissen op dit toestel" (personal): eerst nagaan of er een passkey is, voor de juiste waarschuwing. */
@@ -910,7 +971,9 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
           onSave={(text) => {
             // Binnen de klik op "Bestand bewaren": de bestandskiezer vraagt een gebruikersgebaar.
             const snapshotAt = Date.now()
-            session.writeEncryptedFile(text, { downloadConfirmed: dialog.downloadConfirmed }).then(
+            // Waarom claimDownload: de bevestiging blijft op de state van deze dialoog staan. Een
+            // tweede aanroep krijgt `false`, dus één keer "Toch downloaden" geeft één download (spec §5.4).
+            session.writeEncryptedFile(text, { downloadConfirmed: claimDownload(dialog.downloadConfirmation) }).then(
               // `bevestiging-nodig` kan hier alleen als de UI de waarschuwing oversloeg: dan geen bestand.
               (r) => r.kind === 'bewaard' && saved(r.native, true, snapshotAt),
               (e: unknown) => showError(e, 'bewaren'),
@@ -948,7 +1011,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
           cancel: t('editor.annuleren'),
         }}
         onCancel={() => setDownloadAsk(null)}
-        onConfirm={confirmDownload}
+        onConfirm={downloadAskConfirmed}
       />
       <ConfirmDialog
         open={logoutOpen}

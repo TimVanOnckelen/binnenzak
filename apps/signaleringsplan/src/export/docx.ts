@@ -205,26 +205,8 @@ export async function bouwDocx(plan: SignaleringsplanPayload, instelling: DocxIn
 /** Download-bestandsnaam zonder naam van het kind (zoals bij .binnenzak: geen persoonsgegevens in een bestandsnaam). */
 export const DOCX_BESTANDSNAAM = 'signaleringsplan.docx'
 
-/** Hoelang de object-URL na de klik geldig blijft; zie downloadBlob. */
-export const DOWNLOAD_URL_LEVENSDUUR_MS = 30_000
-
-/** Biedt de blob als download aan, in de browser. Geen netwerk: een object-URL naar het geheugen. */
-export function downloadBlob(blob: Blob, naam: string): void {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = naam
-  a.rel = 'noopener'
-  a.hidden = true
-  // Firefox en Safari starten de download pas asynchroon na click(), en Firefox negeert een klik op een
-  // anker buiten de DOM. Daarom kort in de DOM, en de object-URL pas na een ruime marge intrekken: te
-  // vroeg intrekken geeft een lege of mislukte download. De blob blijft zo even langer in het geheugen;
-  // dat is lokaal en verdwijnt bij het intrekken of bij het sluiten van het tabblad.
-  document.body.append(a)
-  try {
-    a.click()
-  } finally {
-    a.remove()
-    setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LEVENSDUUR_MS)
-  }
-}
+/*
+ * Waarom een doorverwijzing: er is één downloadfunctie voor alle klare downloads (#188, spec §5.4),
+ * met de bevestiging van de modus `shared`. Ze staat in download.ts, zodat ook de PDF ze gebruikt.
+ */
+export { downloadBlob, DOWNLOAD_URL_LEVENSDUUR_MS } from './download'

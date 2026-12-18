@@ -17,6 +17,7 @@ import { t } from '../i18n'
 import type { SignaleringsplanPayload } from '../format/types'
 import { Afdruk } from './Afdruk'
 import { bouwDocx, DOCX_BESTANDSNAAM, downloadBlob } from '../export/docx'
+import { confirmDownload, type DownloadConfirmation } from '../export/download'
 import { STANDAARD_AFDRUK, type AfdrukInstelling, type AfdrukKeuze } from './papier'
 
 export interface AfdrukPaneelProps {
@@ -84,13 +85,17 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
     }
     exporteerDocx()
   }
-  const exporteerDocx = () => {
+  /**
+   * `confirmation`: de klik op "Toch downloaden" (#188). In `shared` weigert downloadBlob zonder,
+   * en ze geldt voor precies deze ene download (spec §5.4, fail closed).
+   */
+  const exporteerDocx = (confirmation?: DownloadConfirmation) => {
     setDocxBezig(true)
     melder.current(t('docx.bezig'))
     // Dezelfde vinkjes als de pdf (spec §5.3): de Word-kopie bevat nooit meer persoonsgegevens dan de afdruk.
     bouwDocx(plan, { achternaam: instelling.achternaam, contactgegevens: instelling.contactgegevens })
       .then((blob) => {
-        downloadBlob(blob, DOCX_BESTANDSNAAM)
+        downloadBlob(blob, DOCX_BESTANDSNAAM, { shared, confirmation })
         melder.current(t('docx.klaar'))
       })
       // Bewust zonder de fout zelf: die kan inhoud bevatten (ADR-0001).
@@ -192,7 +197,7 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
         onCancel={() => setBevestigDocx(false)}
         onConfirm={() => {
           setBevestigDocx(false)
-          exporteerDocx()
+          exporteerDocx(confirmDownload())
         }}
       />
       {/* Een portal naast `.app`: op papier is de hele app verborgen en alleen het blad zichtbaar (app.css). */}
