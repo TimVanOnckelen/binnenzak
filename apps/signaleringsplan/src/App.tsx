@@ -751,6 +751,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             <AfdrukPaneel
               plan={doc.plan}
               versleuteldeHerkomst={doc.encryptedOrigin}
+              shared={shared}
               melding={(text) => notify({ tone: 'warning', text })}
               onSluiten={() => setAfdrukOpen(false)}
             />

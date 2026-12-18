@@ -30,9 +30,9 @@ afterEach(() => {
   delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight
 })
 
-function toon(opts: { versleuteld?: boolean; melding?: (t: string) => void } = {}) {
+function toon(opts: { versleuteld?: boolean; shared?: boolean; sluiten?: () => void; melding?: (t: string) => void } = {}) {
   root = createRoot(host)
-  act(() => root!.render(<AfdrukPaneel plan={plan} versleuteldeHerkomst={opts.versleuteld ?? false} melding={opts.melding ?? (() => {})} onSluiten={() => {}} />))
+  act(() => root!.render(<AfdrukPaneel plan={plan} versleuteldeHerkomst={opts.versleuteld ?? false} shared={opts.shared ?? false} melding={opts.melding ?? (() => {})} onSluiten={opts.sluiten ?? (() => {})} />))
 }
 const klik = (el: Element) => act(() => (el as HTMLElement).click())
 const knop = (tekst: string) => [...host.querySelectorAll('button')].find((b) => b.textContent === tekst)!
@@ -76,7 +76,7 @@ describe('afdrukken van een plan uit een versleuteld bestand (spec §5.4)', () =
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     toon({ versleuteld: true })
     klik(knop(t('afdruk.afdrukken')))
-    expect(confirm).toHaveBeenCalledWith(t('versleuteling.passphraseSavePlainConfirm'))
+    expect(confirm).toHaveBeenCalledWith(t('afdruk.versleuteldBevestig'))
     expect(print).not.toHaveBeenCalled()
     expect(document.querySelector('.afdruk-wortel')).toBeNull()
   })
@@ -114,5 +114,69 @@ describe('als het bord ook bij het minimum niet past (spec §6.3)', () => {
     klik(knop(t('afdruk.afdrukken')))
     expect(melding).not.toHaveBeenCalled()
     expect(document.querySelector('.afdruk-wortel')?.getAttribute('data-modus')).toBe('bord')
+  })
+})
+
+describe('zwart-wit afdrukken op verzoek (#182)', () => {
+  it('zet de klasse afdruk-zw op het blad, standaard uit en niet bewaard', () => {
+    vi.spyOn(window, 'print').mockImplementation(() => {})
+    const set = vi.spyOn(Storage.prototype, 'setItem')
+    toon()
+    expect(veld(t('afdruk.zwartWit')).checked).toBe(false)
+    klik(knop(t('afdruk.afdrukken')))
+    expect(document.querySelector('.afdruk-wortel')?.classList.contains('afdruk-zw')).toBe(false)
+    act(() => root!.unmount())
+    toon()
+    klik(veld(t('afdruk.zwartWit')))
+    klik(knop(t('afdruk.afdrukken')))
+    expect(document.querySelector('.afdruk-wortel')?.classList.contains('afdruk-zw')).toBe(true)
+    expect(set).not.toHaveBeenCalled()
+  })
+})
+
+describe('focus van het paneel (WCAG 2.4.3)', () => {
+  it('gaat bij openen naar de kop en bij sluiten terug naar de knop', () => {
+    const opener = document.createElement('button')
+    document.body.append(opener)
+    opener.focus()
+    toon()
+    const kop = host.querySelector('h2')!
+    expect(kop.getAttribute('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(kop)
+    act(() => root!.unmount())
+    root = undefined
+    expect(document.activeElement).toBe(opener)
+    opener.remove()
+  })
+})
+
+describe('afdrukken in de modus shared (ADR-0007, spec §5.4)', () => {
+  it('waarschuwt eerst voor een bestand in Downloads en drukt pas af na bevestigen', () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    const confirm = vi.spyOn(window, 'confirm')
+    toon({ shared: true })
+    klik(knop(t('afdruk.afdrukken')))
+    expect(print).not.toHaveBeenCalled()
+    expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedBevestig'))
+    const bevestig = [...document.querySelectorAll('dialog button')].find((b) => b.textContent === t('afdruk.afdrukken'))!
+    klik(bevestig)
+    expect(print).toHaveBeenCalledTimes(1)
+    expect(confirm).not.toHaveBeenCalled()
+  })
+  it('drukt niet af na annuleren', () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    toon({ shared: true })
+    klik(knop(t('afdruk.afdrukken')))
+    klik([...document.querySelectorAll('dialog button')].find((b) => b.textContent === t('editor.annuleren'))!)
+    expect(print).not.toHaveBeenCalled()
+  })
+  it('toont bij een versleutelde herkomst één venster met beide waarschuwingen', () => {
+    vi.spyOn(window, 'print').mockImplementation(() => {})
+    const confirm = vi.spyOn(window, 'confirm')
+    toon({ shared: true, versleuteld: true })
+    klik(knop(t('afdruk.afdrukken')))
+    expect(document.querySelectorAll('dialog')).toHaveLength(1)
+    expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedVersleuteldBevestig'))
+    expect(confirm).not.toHaveBeenCalled()
   })
 })

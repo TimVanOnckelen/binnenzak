@@ -176,11 +176,15 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 .afdruk-fase.patroon-blauw { --afdruk-kleur: var(--fase-blauw); --afdruk-vlak: var(--fase-blauw-vlak); --afdruk-randstijl: 2px dotted; --afdruk-patroon: radial-gradient(circle, var(--afdruk-kleur) 0 1.5px, transparent 2px) 0 0 / 6px 6px; }
 .afdruk-fase.patroon-paars { --afdruk-kleur: var(--fase-paars); --afdruk-vlak: var(--fase-paars-vlak); --afdruk-randstijl: 2px solid; --afdruk-patroon: repeating-linear-gradient(0deg, var(--afdruk-kleur) 0 2px, var(--afdruk-vlak) 2px 5px); }
 .afdruk-fase.patroon-grijs { --afdruk-kleur: var(--fase-grijs); --afdruk-vlak: var(--fase-grijs-vlak); --afdruk-randstijl: 2px solid; --afdruk-patroon: repeating-linear-gradient(90deg, var(--afdruk-kleur) 0 2px, var(--afdruk-vlak) 2px 5px); }
-/* Zwart-wit: geen grijs vlak onder de tekst, de patronen in zwart; rand en patroon dragen het onderscheid. */
+/* Zwart-wit: geen grijs vlak onder de tekst, de patronen in zwart; rand en patroon dragen het onderscheid.
+   Dezelfde stijl via `@media (monochrome)` en via de keuze "Zwart-wit afdrukken" (klasse `afdruk-zw`: de media query slaat op een
+   zwart-wit printer vaak niet aan). De selector is specifieker dan `.afdruk-fase.patroon-*`, zodat deze regels echt winnen. */
 @media (monochrome) {
-  .afdruk-fase { --afdruk-kleur: #000; --afdruk-vlak: #fff; }
-  .afdruk-fase .afdruk-fasekop { background: #fff; }
+  .afdruk-wortel .afdruk-fase[data-toon] { --afdruk-kleur: #000; --afdruk-vlak: #fff; }
+  .afdruk-wortel .afdruk-fase[data-toon] .afdruk-fasekop { background: #fff; }
 }
+.afdruk-wortel.afdruk-zw .afdruk-fase[data-toon] { --afdruk-kleur: #000; --afdruk-vlak: #fff; }
+.afdruk-wortel.afdruk-zw .afdruk-fase[data-toon] .afdruk-fasekop { background: #fff; }
 @media print {
   .app, .notices, dialog { display: none !important; }
   html, body { height: auto; background: #fff; }

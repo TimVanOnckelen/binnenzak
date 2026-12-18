@@ -127,7 +127,7 @@ export function Afdruk({ plan, instelling, onKlaar }: AfdrukProps) {
   const klasse = `afdruk-blad ${bladKlasse(instelling.papier, instelling.richting)} afdruk-${instelling.papier} afdruk-${modus}${modus === 'bord' ? ` afdruk-kolommen-${bordKolommen(plan.fasen.length)}` : ''}`
 
   return (
-    <div className="afdruk-wortel" data-modus={modus}>
+    <div className={`afdruk-wortel${instelling.zwartWit ? ' afdruk-zw' : ''}`} data-modus={modus}>
       <div ref={bladRef} className={klasse}>
         <header className="afdruk-plankop">
           <div>

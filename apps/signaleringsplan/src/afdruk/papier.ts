@@ -29,6 +29,8 @@ export interface AfdrukInstelling {
   /** De vinkjes van spec §5.3: standaard uit en nooit bewaard. Het vinkje "Foto tonen" komt met de foto in de editor (geen foto op het blad zolang de app er geen kan tonen, B-63). */
   achternaam: boolean
   contactgegevens: boolean
+  /** Zwart-wit afdrukken: dezelfde stijl als `@media (monochrome)`, maar op verzoek. Nooit bewaard. */
+  zwartWit?: boolean
 }
 
 export const STANDAARD_AFDRUK: AfdrukInstelling = {
@@ -37,6 +39,7 @@ export const STANDAARD_AFDRUK: AfdrukInstelling = {
   groter: false,
   achternaam: false,
   contactgegevens: false,
+  zwartWit: false,
 }
 
 export const startGrootte = (papier: Papier, groter: boolean): number => LETTER[papier].standaard * (groter ? GROTER_FACTOR : 1)

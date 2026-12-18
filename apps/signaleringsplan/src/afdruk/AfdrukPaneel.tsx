@@ -4,13 +4,15 @@
  * localStorage, niet in IndexedDB, ook niet buiten de modus `shared` (ADR-0007, spec §5.4). Bij elke
  * nieuwe afdruk staan de vinkjes weer uit.
  *
- * Een plan uit een versleuteld bestand vraagt eerst dezelfde bevestiging als "Toch onversleuteld
- * bewaren" (spec §5.4 punt 1): afdrukken zet het plan als klare tekst op papier of in een PDF.
+ * Een plan uit een versleuteld bestand vraagt eerst een bevestiging (spec §5.4 punt 1): afdrukken zet
+ * het plan als klare tekst op papier of in een PDF. In de modus `shared` komt daar de waarschuwing bij
+ * dat "Opslaan als PDF" een bestand in Downloads kan achterlaten (ADR-0007), in hetzelfde venster.
+ * Dat laatste is een voorstel waar de PO nog op kan reageren.
  */
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { applyPageRule } from '@binnenzak/export'
-import { Checkbox } from '@binnenzak/ui'
+import { Checkbox, ConfirmDialog } from '@binnenzak/ui'
 import { t } from '../i18n'
 import type { SignaleringsplanPayload } from '../format/types'
 import { Afdruk } from './Afdruk'
@@ -20,16 +22,31 @@ export interface AfdrukPaneelProps {
   plan: SignaleringsplanPayload
   /** Het plan kwam uit een versleuteld bestand (fail-closed vlag `encryptedOrigin`, spec §5.4). */
   versleuteldeHerkomst: boolean
+  /** Modus `shared` (ADR-0007): vóór het afdrukken waarschuwen voor een pdf in Downloads (spec §5.4). */
+  shared?: boolean
   melding: (tekst: string) => void
   onSluiten: () => void
 }
 
-export function AfdrukPaneel({ plan, versleuteldeHerkomst, melding, onSluiten }: AfdrukPaneelProps) {
+export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, melding, onSluiten }: AfdrukPaneelProps) {
   const [instelling, setInstelling] = useState<AfdrukInstelling>(STANDAARD_AFDRUK)
   /** Bevat de instelling waarmee een afdruk loopt; null als er niet afgedrukt wordt. */
   const [lopend, setLopend] = useState<{ instelling: AfdrukInstelling; teller: number } | null>(null)
   const [klaar, setKlaar] = useState<AfdrukKeuze | null>(null)
+  const [bevestig, setBevestig] = useState(false)
   const teller = useRef(0)
+  const titelRef = useRef<HTMLHeadingElement>(null)
+  // WCAG 2.4.3: bij het openen naar de kop van het paneel, bij sluiten terug naar de knop die het opende.
+  const opener = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    titelRef.current?.focus()
+    return () => {
+      const el = opener.current
+      if (el?.isConnected) el.focus()
+      else setTimeout(() => opener.current?.focus(), 0)
+    }
+  }, [])
   const melder = useRef(melding)
   useEffect(() => {
     melder.current = melding
@@ -37,13 +54,22 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, melding, onSluiten }:
 
   const kies = <K extends keyof AfdrukInstelling>(sleutel: K, waarde: AfdrukInstelling[K]) => setInstelling((i) => ({ ...i, [sleutel]: waarde }))
 
-  const start = () => {
-    // aria-disabled (niet disabled) houdt de focus op de knop tijdens het afdrukken (WCAG 2.4.3, 2.4.7).
-    if (lopend) return
-    if (versleuteldeHerkomst && !window.confirm(t('versleuteling.passphraseSavePlainConfirm'))) return
+  const begin = () => {
     teller.current += 1
     setKlaar(null)
     setLopend({ instelling, teller: teller.current })
+  }
+
+  const start = () => {
+    // aria-disabled (niet disabled) houdt de focus op de knop tijdens het afdrukken (WCAG 2.4.3, 2.4.7).
+    if (lopend) return
+    // In `shared` één venster voor beide waarschuwingen; anders alleen de bevestiging voor een versleutelde herkomst.
+    if (shared) {
+      setBevestig(true)
+      return
+    }
+    if (versleuteldeHerkomst && !window.confirm(t('afdruk.versleuteldBevestig'))) return
+    begin()
   }
 
   // Zodra het blad gemeten en opgebouwd is: papierformaat zetten (constructed stylesheet) en afdrukken.
@@ -80,7 +106,7 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, melding, onSluiten }:
 
   return (
     <section className="editor-kaart afdruk-paneel" aria-labelledby="afdruk-titel">
-      <h2 id="afdruk-titel">{t('afdruk.titel')}</h2>
+      <h2 id="afdruk-titel" ref={titelRef} tabIndex={-1}>{t('afdruk.titel')}</h2>
       <p className="editor-hint">{t('afdruk.uitleg')}</p>
       <fieldset className="contact-fasen">
         <legend>{t('afdruk.papier')}</legend>
@@ -105,11 +131,25 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, melding, onSluiten }:
         <Checkbox label={t('afdruk.groter')} checked={instelling.groter} onChange={(e) => kies('groter', e.target.checked)} />
         <Checkbox label={t('afdruk.achternaam')} checked={instelling.achternaam} onChange={(e) => kies('achternaam', e.target.checked)} />
         <Checkbox label={t('afdruk.contactgegevens')} checked={instelling.contactgegevens} onChange={(e) => kies('contactgegevens', e.target.checked)} />
+        <Checkbox label={t('afdruk.zwartWit')} checked={instelling.zwartWit === true} onChange={(e) => kies('zwartWit', e.target.checked)} />
       </fieldset>
       <div className="plan-acties">
         <button type="button" className="btn btn-ink" onClick={start} aria-disabled={lopend !== null}>{t('afdruk.afdrukken')}</button>
         <button type="button" className="btn" onClick={onSluiten}>{t('afdruk.sluiten')}</button>
       </div>
+      <ConfirmDialog
+        open={bevestig}
+        texts={{
+          title: t(versleuteldeHerkomst ? 'afdruk.sharedVersleuteldBevestig' : 'afdruk.sharedBevestig'),
+          confirm: t('afdruk.afdrukken'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setBevestig(false)}
+        onConfirm={() => {
+          setBevestig(false)
+          begin()
+        }}
+      />
       {/* Een portal naast `.app`: op papier is de hele app verborgen en alleen het blad zichtbaar (app.css). */}
       {lopend && createPortal(<Afdruk key={lopend.teller} plan={plan} instelling={lopend.instelling} onKlaar={setKlaar} />, document.body)}
     </section>
