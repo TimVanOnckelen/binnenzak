@@ -42,7 +42,7 @@ describe('vaste zinnen (spec §5.1)', () => {
         'Contactpersoon gewijzigd',
         'Opmerking geplaatst',
         'Opmerking opgelost',
-        'Opmerking heropend',
+        'Opmerking opnieuw geopend',
         'Opmerking verwijderd',
       ].sort(),
     )

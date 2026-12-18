@@ -121,5 +121,6 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 .voorbeeld-balk { margin: 0; padding: 12px 16px; border: 2px dashed var(--line-2); border-radius: 6px; background: var(--sunken); font-weight: 600; }
 .plan-acties .btn:disabled, .plan-acties .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 .start-acties { margin-top: 16px; }
+.diagnose-uitleg { margin: 4px 0 0; }
 .diagnose-veld { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .diagnose-veld textarea { font: 13px/1.4 ui-monospace, monospace; width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); color: var(--ink); }

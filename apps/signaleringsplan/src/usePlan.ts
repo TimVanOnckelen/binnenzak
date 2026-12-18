@@ -22,6 +22,8 @@
  * - Ongedaan maken (#178): de stapels bevatten volledige PlanDoc's (plan, meta, herkomst en de
  *   voorbeeldvlag). Zo brengt ongedaan maken ook de geschiedenisregel en de herkomstvlag terug,
  *   zoals in Gezinsplan, en kan een teruggehaald voorbeeld nooit bewaard worden.
+ *   Uitzondering: een verwijderde opmerking komt nooit terug; ze is geen undo-stap en wordt ook
+ *   in de stapels een grafsteen (ADR-0001).
  * - Het voorbeeld (#178) wordt nooit bewaard: niet lokaal, niet na ongedaan maken, niet als bestand.
  */
 import { useSyncExternalStore } from 'react'
@@ -34,6 +36,7 @@ import {
   removeComment,
   setCommentResolved,
   utf8Length,
+  type Comment,
   type PeekResult,
 } from '@binnenzak/core'
 import {
@@ -180,7 +183,10 @@ export interface PlanSession {
   /** Een opmerking bij een onderdeel van het plan (kop, fase, item of contactpersoon). Lege tekst of een onbekend onderdeel doet niets. */
   addComment(nodeId: string, text: string): void
   resolveComment(id: string, resolved: boolean): void
-  /** Wordt een grafsteen zonder tekst of naam (ADR-0001, collaboration.ts in core). */
+  /**
+   * Wordt een grafsteen zonder tekst of naam (ADR-0001, collaboration.ts in core). Definitief: geen
+   * undo-stap, en ook de snapshots van ongedaan maken krijgen de grafsteen.
+   */
   deleteComment(id: string): void
   /** Opent het fictieve voorbeeld: nooit bewaard, nooit in de recente lijst. */
   openExample(plan: SignaleringsplanPayload): PlanDoc
@@ -215,6 +221,18 @@ function freshMeta(id: string, now: string): PlanMeta {
 }
 
 const docId = (doc: PlanDoc): string => doc.meta.envelope.id as string
+
+/**
+ * Dezelfde snapshot, met de opmerking `tomb.id` vervangen door de grafsteen. Waarom de hele
+ * opmerking en niet alleen `text`: ook `by` (een naam) en `nodeId` mogen niet terugkomen. Een
+ * snapshot van vóór de opmerking (ze bestaat er nog niet) blijft ongewijzigd.
+ */
+function withTombstone(doc: PlanDoc, tomb: Comment): PlanDoc {
+  const comments = commentsOf(doc.meta)
+  if (!comments.some((c) => c.id === tomb.id && c !== tomb)) return doc
+  const envelope = { ...doc.meta.envelope, comments: comments.map((c) => (c.id === tomb.id ? tomb : c)) } as PlanMeta['envelope']
+  return { ...doc, meta: { ...doc.meta, envelope } }
+}
 
 export function createPlanSession(deps: PlanSessionDeps): PlanSession {
   const { store, files } = deps
@@ -497,10 +515,24 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
     },
 
     deleteComment(id) {
-      changeCollaboration((doc, at) => {
-        if (!visible(doc, id)) return null
-        return noteComment(doc.meta, state.author, at, 'opmerkingVerwijderd', removeComment(commentsOf(doc.meta), id, at.toISOString()))
-      })
+      const doc = state.doc
+      if (!doc || doc.readOnly || !visible(doc, id)) return
+      const at = now()
+      const meta = noteComment(doc.meta, state.author, at, 'opmerkingVerwijderd', removeComment(commentsOf(doc.meta), id, at.toISOString()))
+      const tomb = commentsOf(meta).find((c) => c.id === id)
+      if (!tomb) return
+      // Verwijderen is definitief (ADR-0001, spec §5.1): wie een opmerking verwijdert, doet dat vaak
+      // net omdat er een naam of iets gevoeligs in staat. Daarom (1) is het geen undo-stap, en (2)
+      // krijgt elke snapshot op de stapels dezelfde grafsteen. Anders zou Ctrl+Z voor een andere
+      // bewerking de tekst en de naam terugbrengen, en via persist() opnieuw lokaal bewaren en bij
+      // de volgende export in een bestand zetten. Opnieuw doen vervalt, zoals na elke nieuwe wijziging.
+      past = past.map((d) => withTombstone(d, tomb))
+      future = []
+      lastKey = null
+      // De spread houdt `encryptedOrigin` en `example` vast, zoals changeCollaboration.
+      const next: PlanDoc = { ...doc, meta: touched(meta, at) }
+      set({ doc: next })
+      persist(next)
     },
 
     openExample(plan) {
@@ -583,7 +615,9 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
       pendingEncrypted = null
       link = null
       resetUndo()
-      set({ doc: null, awaitingPassphrase: false })
+      // storedId terug op null: bij het heropenen van hetzelfde plan verandert het dan opnieuw, zodat
+      // App het weer in de recente lijst zet (ook na "Lijst wissen") en `at` ververst.
+      set({ doc: null, awaitingPassphrase: false, storedId: null })
     },
 
     flush: () => persistence.flush(),

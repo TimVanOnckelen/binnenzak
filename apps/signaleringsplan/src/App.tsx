@@ -203,6 +203,16 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const panelButton = useRef<HTMLButtonElement>(null)
   /** Het rapport als het klembord weigerde: dan toont de app het om zelf te kopiëren. */
   const [diagnoseText, setDiagnoseText] = useState<string | null>(null)
+  /** Het rapportveld na een mislukte kopieerpoging; daar gaat de focus naartoe (WCAG 2.4.3). */
+  const diagnoseVeld = useRef<HTMLTextAreaElement>(null)
+  const focusDiagnose = useRef(false)
+  useEffect(() => {
+    // Na de render waarin het veld verschijnt (of opnieuw gevuld wordt): de focus op het veld zelf,
+    // niet op de melding. Het veld selecteert bij focus alles, dus Ctrl+C volstaat meteen.
+    if (!focusDiagnose.current || diagnoseText === null) return
+    focusDiagnose.current = false
+    diagnoseVeld.current?.focus()
+  })
   /** Mag deze browser in deze modus als bestand bewaren? Zie allowDownloads in createPlanSession. */
   const canSaveFile = session.canSaveToFile()
 
@@ -428,8 +438,11 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     } catch {
       // Geen klembord (toestemming, oudere browser): het rapport tonen om zelf te kopiëren.
       logCode('diagnose', 'klembord-mislukt')
+      focusDiagnose.current = true
       setDiagnoseText(report)
-      notify({ id: 'diagnose', tone: 'error', text: t('app.diagnoseMislukt'), focus: true })
+      // Zonder focus op de melding: die staat bovenaan, het veld onder de werkbalk. De focus gaat
+      // naar het veld (effect hierboven); de melding blijft als statusmelding voorgelezen.
+      notify({ id: 'diagnose', tone: 'error', text: t('app.diagnoseMislukt') })
     }
   }
 
@@ -526,14 +539,19 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     <button type="button" className="btn btn-plain" onClick={() => setDialog({ kind: 'passkey' })}>{t('app.passkey')}</button>
   )
   const diagnoseButton = (
-    <button type="button" className="btn btn-plain" onClick={() => void copyDiagnose()}>{t('app.diagnoseKopieren')}</button>
+    <button type="button" className="btn btn-plain" aria-describedby="diagnose-uitleg" onClick={() => void copyDiagnose()}>
+      {t('app.diagnoseKopieren')}
+    </button>
   )
+  // Eén zin bij de knop: wanneer je hem gebruikt en dat er geen inhoud in zit. Zichtbaar, niet alleen
+  // voor schermlezers: ook wie ziet moet weten dat dit veilig te delen is. Buiten de knoppengroep.
+  const diagnoseUitleg = <p id="diagnose-uitleg" className="field-hint diagnose-uitleg">{t('app.diagnoseUitleg')}</p>
   const diagnoseField = diagnoseText !== null && (
     <div className="diagnose-veld">
       <label className="field">
         <span className="field-label">{t('app.diagnoseVeld')}</span>
         {/* Alleen-lezen en zonder inhoud van het plan: alleen de vaste velden van buildDiagnose. */}
-        <textarea readOnly rows={8} value={diagnoseText} onFocus={(e) => e.currentTarget.select()} />
+        <textarea ref={diagnoseVeld} readOnly rows={8} value={diagnoseText} onFocus={(e) => e.currentTarget.select()} />
       </label>
       <button type="button" className="btn btn-plain" onClick={() => setDiagnoseText(null)}>{t('app.diagnoseVerbergen')}</button>
     </div>
@@ -666,6 +684,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             {passkeyButton}
             {diagnoseButton}
           </div>
+          {diagnoseUitleg}
           {diagnoseField}
         </StartScreen>
         {dialogs}
@@ -714,6 +733,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             {passkeyButton}
             {diagnoseButton}
           </div>
+          {diagnoseUitleg}
           {diagnoseField}
           {doc.example && (
             // Een vaste balk, geen melding die weggaat: het moet altijd duidelijk zijn dat dit verzonnen is.
