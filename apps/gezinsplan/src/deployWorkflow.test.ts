@@ -120,3 +120,35 @@ describe('deploy.yml: Signaleringsplan op /signaleringsplan/ (#179)', () => {
     expect(regel).toMatch(/--niet-gevonden \/signaleringsplan\/[a-z-]+/)
   })
 })
+
+// #179 (review): bunny.md is de handleiding voor wie de Pull Zone nakijkt, en §6 is het bewijs voor
+// de DPIA (#32). Waarom een test: een nieuw pad dat niet in die tabel staat, ontsnapt aan de
+// herbeoordeling van de logs; een controle die niet beschreven staat, loopt niemand bewust na.
+describe('bunny.md: Signaleringsplan op /signaleringsplan/ (#179)', () => {
+  const paragraaf = (start: string, einde: string) => bunnyMd.slice(bunnyMd.indexOf(start), bunnyMd.indexOf(einde))
+
+  it('§0 vraagt de controle van de logging en de Edge Rules vóór de eerste deploy van het pad', () => {
+    const p0 = paragraaf('## 0.', '## 1.')
+    expect(p0).toContain('/signaleringsplan/')
+    expect(p0).toMatch(/[Ll]ogging/)
+  })
+
+  it('§2 zegt dat de Edge Rules met trigger * het pad dekken en dat er geen fallback is', () => {
+    const p2 = paragraaf('## 2.', '## 3.')
+    expect(p2).toContain('/signaleringsplan/')
+    expect(p2).toContain('B-50')
+  })
+
+  it('§5 beschrijft de upload en de live controle van het pad, met de 404-controle', () => {
+    const p5 = paragraaf('## 5.', '## 6.')
+    expect(p5).toContain('dist/signaleringsplan/')
+    expect(p5).toContain('/signaleringsplan/index.html')
+    expect(p5).toContain('--niet-gevonden')
+  })
+
+  it('§6 legt vast dat ook de URL\'s van Signaleringsplan vaste bestanden zonder inhoud zijn', () => {
+    const p6 = paragraaf('## 6.', '## 7.')
+    expect(p6).toContain('/signaleringsplan/')
+    expect(p6).toMatch(/querystring/)
+  })
+})
