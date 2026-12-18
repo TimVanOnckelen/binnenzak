@@ -19,3 +19,10 @@ Verhuisd uit Gezinsplan. Hangt daarvoor af van `@binnenzak/core` (intern workspa
 - Schermen, met `texts` als props en een `errorText(code)` voor foutcodes: `UnlockScreenView`, `PassphraseDialogView`, `PasskeySettingsView` (met geïnjecteerde `PasskeyActions`), `IdleWarning`, `SessionEndedView` en `SharedDeviceBadgeView`. Een foutcode gaat naar `onErrorCode`, nooit de melding van een fout (ADR-0001).
 - Hooks in `src/sessie/`: `useSessionEndedBroadcast`, `useSharedModeBroadcast`, `useLicenseSharedEscalation`, `useIdleWipe`, `useSharedLifecycle` en `useRecentPlans`. Wat er gewist wordt, geeft de app mee (`knownDatabases`).
 - Geen netwerkcode: de privacy-guard (controle `netwerkcode`) en ESLint bewaken dat.
+
+## Licentiekoppeling (#187)
+
+Verhuisd uit Gezinsplan, zodat het Signaleringsplan dezelfde code gebruikt (B-61). Hangt daarvoor af van `@binnenzak/license` (intern workspace-pakket).
+
+- `useOrganisationLicense`, `createAppLicenseSession`, `LicenseContext`, `useAppLicense`, `isLicenseReadOnly`, `licenseDeviceMode` en `toAppLicense`. De app geeft `app` (de naam in de claim `apps`) en `getLocalStorage` mee; de teksten van de melding en het alleen-lezenpaneel blijven in de app.
+- Het enige verzoek is `fetchLicenseToken` van `@binnenzak/license` (POST zonder body, alleen `Authorization`). Deze module verwijst zelf niet naar `fetch`, zodat de controle `netwerkcode` blijft gelden.

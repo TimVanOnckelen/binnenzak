@@ -135,4 +135,20 @@ describe('fetchLicenseToken', () => {
     await expectCode(run(f, { getSsoToken: async () => 'a\r\nX-Inject: 1' }), 'netwerk')
     expect(f).not.toHaveBeenCalled()
   })
+
+  it('zonder `fetch`: de fetch van de browser, pas bij het verzoek opgezocht, met dezelfde opties (#187)', async () => {
+    const f = fakeFetch(json({ token: TOKEN }))
+    vi.stubGlobal('fetch', f)
+    try {
+      await expect(fetchLicenseToken({ getSsoToken: async () => 'sso-token' })).resolves.toBe(TOKEN)
+      expect(f).toHaveBeenCalledTimes(1)
+      const [url, init] = f.mock.calls[0]
+      expect(url).toBe(`${LICENSE_API_BASE}${LICENSE_TOKEN_PATH}`)
+      expect(init).toMatchObject({ method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer' })
+      expect(init?.body).toBeUndefined()
+      expect(init?.headers).toEqual({ Authorization: 'Bearer sso-token' })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
