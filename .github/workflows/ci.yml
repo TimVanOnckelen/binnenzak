@@ -226,9 +226,18 @@ jobs:
         # verzoek buiten de origin; een tweede build in de modus gedeeld toestel. WebKit alleen lokaal.
         run: npm run e2e:shell
 
-      - name: Hosting van Signaleringsplan (Playwright, tegen vite preview met de echte headers, #179)
+      - name: WebKit installeren (alleen CI, B-52)
+        # Gedocumenteerde uitzondering in docs/specs/leveranciers.md: de testbrowser komt van het CDN
+        # van Playwright, zonder gebruikersgegevens. Versie vastgezet door @playwright/test in de lockfile.
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 npx playwright install --with-deps webkit
+
+      - name: Signaleringsplan (Playwright op Chrome en WebKit, tegen vite preview met de echte headers, #179, #190)
         # /signaleringsplan/ geeft 200 met exact hosting/security-headers.json, de assets verwijzen
         # naar /signaleringsplan/, en een onbekend pad eronder geeft 404 (geen SPA-fallback, B-50).
+        # Daarbij de gebruikersreizen, een netwerkbewaker (alleen toegestane domeinen, nooit plantekst
+        # naar de licentie-API) en de modus gedeeld toestel, ook op WebKit.
+        env:
+          PLAYWRIGHT_WEBKIT: "1"
         run: npm run e2e:signaleringsplan
 
       - name: Website binnenzak.be (Playwright, tegen vite preview met de site-headers, #110)

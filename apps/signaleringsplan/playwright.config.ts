@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test'
+import { defineConfig, devices } from '@playwright/test'
 
 /*
  * End-to-end-controle van Signaleringsplan, tegen `vite preview` op de productiebuild in
@@ -23,6 +23,13 @@ const PORT = 4178
 const PORT_GEDEELD = 4179
 const OUTDIR_GEDEELD = 'node_modules/.tmp/dist-signaleringsplan-gedeeld'
 const GEDEELD_SPEC = /gedeeld-toestel\.spec\.ts$/
+/*
+ * WebKit (#190, B-06, B-52): alleen met PLAYWRIGHT_WEBKIT=1. In CI staat dat aan en downloadt de job
+ * WebKit van het CDN van Playwright (gedocumenteerde uitzondering, alleen CI). WebKit draait de
+ * gebruikersreizen en de modus gedeeld toestel; de rest (axe, maten, slepen) blijft op Chrome.
+ */
+const WEBKIT_SPEC = /(reizen|word-import|docx-export)\.spec\.ts$/
+const metWebkit = process.env.PLAYWRIGHT_WEBKIT === '1'
 
 export default defineConfig({
   testDir: 'e2e',
@@ -42,6 +49,12 @@ export default defineConfig({
   projects: [
     { name: 'persoonlijk', testIgnore: GEDEELD_SPEC, use: { baseURL: `http://localhost:${PORT}` } },
     { name: 'gedeeld-toestel', testMatch: GEDEELD_SPEC, use: { baseURL: `http://localhost:${PORT_GEDEELD}` } },
+    ...(metWebkit
+      ? [
+          { name: 'webkit', testMatch: WEBKIT_SPEC, use: { ...devices['Desktop Safari'], channel: undefined, baseURL: `http://localhost:${PORT}` } },
+          { name: 'webkit-gedeeld-toestel', testMatch: GEDEELD_SPEC, use: { ...devices['Desktop Safari'], channel: undefined, baseURL: `http://localhost:${PORT_GEDEELD}` } },
+        ]
+      : []),
   ],
   webServer: [
     {
