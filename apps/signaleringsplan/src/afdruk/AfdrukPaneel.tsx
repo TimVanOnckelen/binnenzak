@@ -80,7 +80,8 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
     if (versleuteldeHerkomst && !window.confirm(t('docx.versleuteldBevestig'))) return
     setDocxBezig(true)
     melder.current(t('docx.bezig'))
-    bouwDocx(plan)
+    // Dezelfde vinkjes als de pdf (spec §5.3): de Word-kopie bevat nooit meer persoonsgegevens dan de afdruk.
+    bouwDocx(plan, { achternaam: instelling.achternaam, contactgegevens: instelling.contactgegevens })
       .then((blob) => {
         downloadBlob(blob, DOCX_BESTANDSNAAM)
         melder.current(t('docx.klaar'))

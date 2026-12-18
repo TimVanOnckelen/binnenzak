@@ -6,13 +6,22 @@
  * Semantiek: de naam is kop 1, elke fase kop 2, elke lijst kop 3; de contactpersonen staan in een echte
  * tabel met een kopregel. De fasekleur is een extra: de fase staat altijd ook als woorden (naam van de
  * toon en vorm) in de kop (WCAG 1.4.1). De documenteigenschappen bevatten bewust geen naam.
+ *
+ * Dataminimalisatie (spec §5.3): de Word-export volgt dezelfde vinkjes als de pdf in hetzelfde paneel.
+ * Een .docx is een klare kopie die het toestel verlaat (gemaild, gedeeld); ze mag nooit meer
+ * persoonsgegevens bevatten dan de afdruk met dezelfde keuzes. Achternaam en naam/telefoon van
+ * contactpersonen staan er dus alleen in na een uitdrukkelijk vinkje.
  */
 import { sanitizeHtml } from '@binnenzak/richtext'
 import { t } from '../i18n'
 import { toonNaam, toonVorm } from '../edit/toonTeksten'
+import type { AfdrukInstelling } from '../afdruk/papier'
 import { LIJSTEN, type Contact, type Item, type Lijst, type SignaleringsplanPayload, type Toon } from '../format/types'
 
 type Docx = typeof import('docx')
+
+/** Alleen de vinkjes die bepalen welke persoonsgegevens erin komen; papier en lettergrootte gelden niet voor Word. */
+export type DocxInstelling = Pick<AfdrukInstelling, 'achternaam' | 'contactgegevens'>
 
 /** Kleur en vlak per toon, uit packages/ui/src/tokens.css (lichte variant, voldoende contrast op wit). */
 const KLEUR: Record<Toon, { kleur: string; vlak: string }> = {
@@ -98,14 +107,16 @@ function itemParagrafen(d: Docx, item: Item) {
   )
 }
 
-function contactTabel(d: Docx, plan: SignaleringsplanPayload) {
+function contactTabel(d: Docx, plan: SignaleringsplanPayload, gegevens: boolean) {
   const faseNaam = (c: Contact) =>
     c.faseIds
       .map((id) => plan.fasen.findIndex((f) => f.id === id))
       .filter((i) => i >= 0)
       .map((i) => plan.fasen[i]!.naam || toonNaam(plan.fasen[i]!.toon))
       .join(', ')
-  const kolommen = [t('docx.contact.rol'), t('docx.contact.naam'), t('docx.contact.telefoon'), t('docx.contact.wanneer'), t('docx.contact.fasen')]
+  // Zonder vinkje vallen de kolommen naam en telefoon helemaal weg, niet alleen hun inhoud: een lege
+  // kolom 'Telefoon' nodigt uit om nummers achteraf in te vullen en zegt niets extra.
+  const kolommen = [t('docx.contact.rol'), ...(gegevens ? [t('docx.contact.naam'), t('docx.contact.telefoon')] : []), t('docx.contact.wanneer'), t('docx.contact.fasen')]
   const cel = (tekst: string, kop = false) =>
     new d.TableCell({
       shading: kop ? { type: d.ShadingType.CLEAR, fill: 'EEF0F3', color: 'auto' } : undefined,
@@ -116,17 +127,27 @@ function contactTabel(d: Docx, plan: SignaleringsplanPayload) {
     rows: [
       new d.TableRow({ tableHeader: true, children: kolommen.map((k) => cel(k, true)) }),
       ...plan.contacten.map(
-        (c) => new d.TableRow({ cantSplit: true, children: [cel(c.rol), cel(c.naam ?? ''), cel(c.telefoon ?? ''), cel(c.wanneer ?? ''), cel(faseNaam(c))] }),
+        (c) =>
+          new d.TableRow({
+            cantSplit: true,
+            children: [cel(c.rol), ...(gegevens ? [cel(c.naam ?? ''), cel(c.telefoon ?? '')] : []), cel(c.wanneer ?? ''), cel(faseNaam(c))],
+          }),
       ),
     ],
   })
 }
 
-/** Bouwt het .docx-bestand. `docx` wordt hier lui geladen. */
-export async function bouwDocx(plan: SignaleringsplanPayload): Promise<Blob> {
+/**
+ * Bouwt het .docx-bestand. `docx` wordt hier lui geladen. `instelling` is bewust verplicht (geen
+ * standaardwaarde): elke aanroeper moet expliciet kiezen, zodat niemand per ongeluk een volledige kopie maakt.
+ */
+export async function bouwDocx(plan: SignaleringsplanPayload, instelling: DocxInstelling): Promise<Blob> {
   const d = await import('docx')
   const { kop } = plan
-  const naam = [kop.voornaam || t('app.naamloos'), kop.achternaam].filter(Boolean).join(' ')
+  // `=== true`: alleen een uitdrukkelijk vinkje telt; een ontbrekende of rare waarde geeft het minimum.
+  const metAchternaam = instelling.achternaam === true
+  const metGegevens = instelling.contactgegevens === true
+  const naam = [kop.voornaam || t('app.naamloos'), metAchternaam ? kop.achternaam : ''].filter(Boolean).join(' ')
   const opgesteld = datumTekst(kop.opgesteldOp)
   const evaluatie = datumTekst(kop.evaluatieOp)
   const gegevens = [
@@ -167,7 +188,7 @@ export async function bouwDocx(plan: SignaleringsplanPayload): Promise<Blob> {
   if (plan.contacten.length > 0) {
     kinderen.push(
       new d.Paragraph({ heading: d.HeadingLevel.HEADING_2, keepNext: true, spacing: { before: 360, after: 120 }, children: [new d.TextRun(t('afdruk.contacten'))] }),
-      contactTabel(d, plan),
+      contactTabel(d, plan, metGegevens),
     )
   }
 
@@ -184,6 +205,9 @@ export async function bouwDocx(plan: SignaleringsplanPayload): Promise<Blob> {
 /** Download-bestandsnaam zonder naam van het kind (zoals bij .binnenzak: geen persoonsgegevens in een bestandsnaam). */
 export const DOCX_BESTANDSNAAM = 'signaleringsplan.docx'
 
+/** Hoelang de object-URL na de klik geldig blijft; zie downloadBlob. */
+export const DOWNLOAD_URL_LEVENSDUUR_MS = 30_000
+
 /** Biedt de blob als download aan, in de browser. Geen netwerk: een object-URL naar het geheugen. */
 export function downloadBlob(blob: Blob, naam: string): void {
   const url = URL.createObjectURL(blob)
@@ -191,6 +215,16 @@ export function downloadBlob(blob: Blob, naam: string): void {
   a.href = url
   a.download = naam
   a.rel = 'noopener'
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(url), 0)
+  a.hidden = true
+  // Firefox en Safari starten de download pas asynchroon na click(), en Firefox negeert een klik op een
+  // anker buiten de DOM. Daarom kort in de DOM, en de object-URL pas na een ruime marge intrekken: te
+  // vroeg intrekken geeft een lege of mislukte download. De blob blijft zo even langer in het geheugen;
+  // dat is lokaal en verdwijnt bij het intrekken of bij het sluiten van het tabblad.
+  document.body.append(a)
+  try {
+    a.click()
+  } finally {
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LEVENSDUUR_MS)
+  }
 }

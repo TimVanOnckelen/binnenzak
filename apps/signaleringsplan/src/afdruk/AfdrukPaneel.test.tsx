@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { strFromU8, unzipSync } from 'fflate'
 import { fixture } from '../../../../packages/core/src/testkit'
 import { openText } from '../format/signaleringsplan'
 import { t } from '../i18n'
@@ -209,6 +210,27 @@ describe('exporteren naar Word (#192)', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
     expect(xhr).not.toHaveBeenCalled()
   })
+  it.each([false, true])('volgt de vinkjes van het paneel (aangevinkt: %s, spec §5.3)', async (aanvinken) => {
+    const blobs: Blob[] = []
+    URL.createObjectURL = vi.fn((b: Blob | MediaSource) => {
+      blobs.push(b as Blob)
+      return 'blob:test'
+    })
+    URL.revokeObjectURL = () => {}
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    toon()
+    if (aanvinken) {
+      klik(veld(t('afdruk.achternaam')))
+      klik(veld(t('afdruk.contactgegevens')))
+    }
+    klik(docxKnop())
+    await vi.waitFor(() => expect(blobs).toHaveLength(1), { timeout: 20_000 })
+    const xml = strFromU8(unzipSync(new Uint8Array(await blobs[0]!.arrayBuffer()))['word/document.xml']!)
+    const telefoons = plan.contacten.map((c) => c.telefoon).filter((x): x is string => !!x)
+    expect(telefoons.length).toBeGreaterThan(0)
+    for (const tel of telefoons) expect(xml.includes(tel)).toBe(aanvinken)
+    expect(xml.includes(plan.kop.achternaam!)).toBe(aanvinken)
+  }, 30_000)
   it('vraagt geen bevestiging bij een gewoon plan', () => {
     const confirm = vi.spyOn(window, 'confirm')
     URL.createObjectURL = () => 'blob:test'

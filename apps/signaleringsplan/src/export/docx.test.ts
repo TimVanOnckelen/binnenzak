@@ -1,18 +1,21 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { unzipSync, strFromU8 } from 'fflate'
 import { fixture } from '../../../../packages/core/src/testkit'
 import { openText } from '../format/signaleringsplan'
 import type { SignaleringsplanPayload } from '../format/types'
 import { t } from '../i18n'
 import { toonNaam } from '../edit/toonTeksten'
-import { bouwDocx, itemRegels } from './docx'
+import { STANDAARD_AFDRUK } from '../afdruk/papier'
+import { bouwDocx, downloadBlob, DOWNLOAD_URL_LEVENSDUUR_MS, itemRegels, type DocxInstelling } from './docx'
 
 /* #192: de OOXML-structuur van het Word-bestand. Of Word het zonder herstelmelding opent, test een mens. */
 
 const plan = (naam: string): SignaleringsplanPayload => openText(fixture(`signaleringsplan/geldig/${naam}.binnenzak`).text).plan
 
-async function leesDocx(p: SignaleringsplanPayload) {
-  const blob = await bouwDocx(p)
+const ALLES: DocxInstelling = { achternaam: true, contactgegevens: true }
+
+async function leesDocx(p: SignaleringsplanPayload, instelling: DocxInstelling = ALLES) {
+  const blob = await bouwDocx(p, instelling)
   const zip = unzipSync(new Uint8Array(await blob.arrayBuffer()))
   const doc = strFromU8(zip['word/document.xml']!)
   // Tekst met XML-entiteiten teruggezet, zodat we op de echte tekst kunnen toetsen.
@@ -62,6 +65,43 @@ describe('bouwDocx', { timeout: 30_000 }, () => {
     for (const f of p.fasen) expect(platte).toContain(`(${toonNaam(f.toon)}, `)
   })
 
+  it('laat standaard achternaam en naam/telefoon van contactpersonen weg, zoals de pdf (spec §5.3)', async () => {
+    const p = plan('volledig')
+    expect(p.kop.achternaam).toBeTruthy()
+    expect(p.contacten.some((c) => c.naam)).toBe(true)
+    expect(p.contacten.some((c) => c.telefoon)).toBe(true)
+    const { doc, platte } = await leesDocx(p, { achternaam: STANDAARD_AFDRUK.achternaam, contactgegevens: STANDAARD_AFDRUK.contactgegevens })
+    expect(platte).not.toContain(p.kop.achternaam!)
+    for (const c of p.contacten) {
+      expect(platte).toContain(c.rol)
+      if (c.naam) expect(platte).not.toContain(c.naam)
+      if (c.telefoon) expect(platte).not.toContain(c.telefoon)
+    }
+    // De kolommen zelf vallen weg, niet alleen hun inhoud.
+    expect(platte).not.toContain(t('docx.contact.naam'))
+    expect(platte).not.toContain(t('docx.contact.telefoon'))
+    expect(doc.match(/<w:tr[ >]/g)).toHaveLength(p.contacten.length + 1)
+  })
+
+  it('zet achternaam en contactgegevens er alleen in na het vinkje, elk apart', async () => {
+    const p = plan('volledig')
+    const metNaam = (await leesDocx(p, { achternaam: true, contactgegevens: false })).platte
+    expect(metNaam).toContain(`${p.kop.voornaam} ${p.kop.achternaam}`)
+    for (const c of p.contacten) if (c.telefoon) expect(metNaam).not.toContain(c.telefoon)
+    const metGegevens = (await leesDocx(p, { achternaam: false, contactgegevens: true })).platte
+    expect(metGegevens).not.toContain(p.kop.achternaam!)
+    for (const c of p.contacten) if (c.telefoon) expect(metGegevens).toContain(c.telefoon)
+    expect(metGegevens).toContain(t('docx.contact.telefoon'))
+  })
+
+  it('behandelt een ontbrekende of rare vinkjeswaarde als uit (fail-closed)', async () => {
+    const p = plan('volledig')
+    const raar = { achternaam: 'ja', contactgegevens: undefined } as unknown as DocxInstelling
+    const { platte } = await leesDocx(p, raar)
+    expect(platte).not.toContain(p.kop.achternaam!)
+    for (const c of p.contacten) if (c.telefoon) expect(platte).not.toContain(c.telefoon)
+  })
+
   it('zet geen naam in de documenteigenschappen', async () => {
     const p = plan('volledig')
     const { zip } = await leesDocx(p)
@@ -82,5 +122,30 @@ describe('itemRegels', () => {
   it('laat scripts en andere tags uit de tekst', () => {
     const tekst = itemRegels('<p>veilig<script>alert(1)</script><img src=x onerror=alert(1)></p>').flatMap((r) => r.stukken.map((s) => s.tekst)).join('')
     expect(tekst).toBe('veilig')
+  })
+})
+
+describe('downloadBlob', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+  it('klikt het anker in de DOM en trekt de object-URL pas na een ruime marge in (Firefox, Safari)', () => {
+    vi.useFakeTimers()
+    URL.createObjectURL = vi.fn(() => 'blob:test')
+    const intrek = vi.fn()
+    URL.revokeObjectURL = intrek
+    let inDom = false
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      inDom = this.isConnected
+    })
+    downloadBlob(new Blob(['x']), 'signaleringsplan.docx')
+    expect(inDom).toBe(true)
+    expect(document.querySelector('a[download]')).toBeNull()
+    expect(DOWNLOAD_URL_LEVENSDUUR_MS).toBeGreaterThanOrEqual(30_000)
+    vi.advanceTimersByTime(DOWNLOAD_URL_LEVENSDUUR_MS - 1)
+    expect(intrek).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(intrek).toHaveBeenCalledWith('blob:test')
   })
 })
