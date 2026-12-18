@@ -16,6 +16,7 @@ import { Checkbox, ConfirmDialog } from '@binnenzak/ui'
 import { t } from '../i18n'
 import type { SignaleringsplanPayload } from '../format/types'
 import { Afdruk } from './Afdruk'
+import { bouwDocx, DOCX_BESTANDSNAAM, downloadBlob } from '../export/docx'
 import { STANDAARD_AFDRUK, type AfdrukInstelling, type AfdrukKeuze } from './papier'
 
 export interface AfdrukPaneelProps {
@@ -70,6 +71,23 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
     }
     if (versleuteldeHerkomst && !window.confirm(t('afdruk.versleuteldBevestig'))) return
     begin()
+  }
+
+  /** #192: Word-export, lokaal. Zelfde bevestiging als bij de pdf voor een plan uit een versleuteld bestand. */
+  const [docxBezig, setDocxBezig] = useState(false)
+  const exporteerDocx = () => {
+    if (docxBezig) return
+    if (versleuteldeHerkomst && !window.confirm(t('docx.versleuteldBevestig'))) return
+    setDocxBezig(true)
+    melder.current(t('docx.bezig'))
+    bouwDocx(plan)
+      .then((blob) => {
+        downloadBlob(blob, DOCX_BESTANDSNAAM)
+        melder.current(t('docx.klaar'))
+      })
+      // Bewust zonder de fout zelf: die kan inhoud bevatten (ADR-0001).
+      .catch(() => melder.current(t('docx.mislukt')))
+      .finally(() => setDocxBezig(false))
   }
 
   // Zodra het blad gemeten en opgebouwd is: papierformaat zetten (constructed stylesheet) en afdrukken.
@@ -135,8 +153,11 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       </fieldset>
       <div className="plan-acties">
         <button type="button" className="btn btn-ink" onClick={start} aria-disabled={lopend !== null}>{t('afdruk.afdrukken')}</button>
+        {/* Niet in `shared`: een download blijft in Downloads staan en de app kan ze niet wissen (ADR-0007). */}
+        {!shared && <button type="button" className="btn" onClick={exporteerDocx} aria-disabled={docxBezig}>{t('docx.knop')}</button>}
         <button type="button" className="btn" onClick={onSluiten}>{t('afdruk.sluiten')}</button>
       </div>
+      {!shared && <p className="editor-hint">{t('docx.uitleg')}</p>}
       <ConfirmDialog
         open={bevestig}
         texts={{

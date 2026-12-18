@@ -349,5 +349,17 @@
   "afdruk.opgesteldOp": "Opgesteld op {datum}",
   "afdruk.evaluatieOp": "Volgende evaluatie {datum}",
   "afdruk.opgesteldDoor": "Opgesteld door {naam}",
-  "afdruk.voet": "Afgedrukt op {datum}"
+  "afdruk.voet": "Afgedrukt op {datum}",
+  "docx.knop": "Exporteren als Word (.docx)",
+  "docx.titel": "Signaleringsplan",
+  "docx.uitleg": "Maakt een Word-bestand van het plan, op dit toestel. Er wordt niets verstuurd.",
+  "docx.bezig": "Word-bestand wordt gemaakt…",
+  "docx.klaar": "Word-bestand gemaakt. Het staat in je downloads.",
+  "docx.mislukt": "Het Word-bestand kon niet gemaakt worden.",
+  "docx.versleuteldBevestig": "Dit plan komt uit een versleuteld bestand. In een Word-bestand staat het leesbaar, zonder wachtwoordzin. Toch exporteren?",
+  "docx.contact.rol": "Rol",
+  "docx.contact.naam": "Naam",
+  "docx.contact.telefoon": "Telefoon",
+  "docx.contact.wanneer": "Wanneer bellen",
+  "docx.contact.fasen": "Bij welke fasen"
 }

@@ -180,3 +180,46 @@ describe('afdrukken in de modus shared (ADR-0007, spec §5.4)', () => {
     expect(confirm).not.toHaveBeenCalled()
   })
 })
+
+describe('exporteren naar Word (#192)', () => {
+  const docxKnop = () => knop(t('docx.knop'))
+  it('vraagt bij een versleutelde herkomst eerst een bevestiging en maakt niets bij weigeren', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const url = vi.spyOn(URL, 'createObjectURL')
+    toon({ versleuteld: true })
+    klik(docxKnop())
+    expect(confirm).toHaveBeenCalledWith(t('docx.versleuteldBevestig'))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(url).not.toHaveBeenCalled()
+  })
+  it('maakt na bevestigen het bestand lokaal, zonder fetch of XMLHttpRequest', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const xhr = vi.fn()
+    vi.stubGlobal('XMLHttpRequest', xhr)
+    const maak = vi.fn(() => 'blob:test')
+    URL.createObjectURL = maak
+    URL.revokeObjectURL = () => {}
+    const klikAnker = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    toon({ versleuteld: true })
+    klik(docxKnop())
+    await vi.waitFor(() => expect(klikAnker).toHaveBeenCalledTimes(1))
+    expect(maak).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(xhr).not.toHaveBeenCalled()
+  })
+  it('vraagt geen bevestiging bij een gewoon plan', () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    URL.createObjectURL = () => 'blob:test'
+    URL.revokeObjectURL = () => {}
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    toon()
+    klik(docxKnop())
+    expect(confirm).not.toHaveBeenCalled()
+  })
+  it('biedt in de modus shared geen download aan (ADR-0007)', () => {
+    toon({ shared: true })
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent === t('docx.knop'))).toBe(false)
+  })
+})
