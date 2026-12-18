@@ -61,6 +61,7 @@ export function InfoDialog({ open, shared, idleMinutes, onClose, onLogout, onWip
               purpose: t('info.kolomWat'),
               duration: t('info.kolomDuur'),
               shared: t('info.kolomGedeeld'),
+              label: t('info.tabel'),
             }}
           />
           <p>{t('info.geenCookies')}</p>

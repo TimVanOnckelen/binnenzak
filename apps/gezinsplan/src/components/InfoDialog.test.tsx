@@ -92,4 +92,16 @@ describe('gezinsplanStorage (cookieverklaring)', () => {
     for (const e of [...storage.databases, ...storage.localKeys, extra]) expect(host.textContent).toContain(e.name)
     expect(host.textContent).toContain('Een extra doel')
   })
+
+  it('geeft het scrollgebied van de cookietabel een rol en een naam (WCAG 4.1.2)', () => {
+    host = document.createElement('div')
+    document.body.append(host)
+    root = createRoot(host)
+    act(() => root!.render(<InfoDialog tab="cookies" onTab={() => {}} onClose={() => {}} onWipe={() => {}} />))
+    const gebied = host.querySelector<HTMLElement>('.table-wrap')
+    expect(gebied).not.toBeNull()
+    expect(gebied!.tabIndex).toBe(0)
+    expect(gebied!.getAttribute('role')).toBe('region')
+    expect(gebied!.getAttribute('aria-label')).toBe('Wat op dit toestel staat')
+  })
 })
