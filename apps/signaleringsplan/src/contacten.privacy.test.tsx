@@ -23,9 +23,9 @@ import { safariWindow } from './test/fakeFiles'
  */
 
 const NAAM = 'GEHEIME-NAAM-Pietersen'
-const NUMMER = '+32 470 98 76 54'
+const NUMMER = '+32 000 98 76 54'
 /** Ook zonder spaties of plusteken mag het nummer nergens staan. */
-const NUMMER_DELEN = [NUMMER, '470 98 76 54', '+32470987654', '470987654']
+const NUMMER_DELEN = [NUMMER, '000 98 76 54', '+32000987654', '000987654']
 const ZIN = 'vier losse woorden hier'
 const POLICY: DevicePolicy = { mode: 'personal', idleTimeoutMs: 15 * 60_000, source: 'default' }
 

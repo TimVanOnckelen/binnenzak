@@ -8,7 +8,7 @@ const info: DossierInfo = {
   name: 'Sam',
   created: new Date(2026, 11, 1, 9, 5),
   version: new Date(2026, 11, 14, 16, 30),
-  authors: ['An', 'Bram', 'an@zorg.be'],
+  authors: ['An', 'Bram', 'an@voorbeeld.test'],
 }
 const sheet: Op[] = [{ k: 'text', x: 40, y: 60, text: 'Wonen', size: 12, color: [0, 0, 0], tag: { role: 'H1', id: 0 } }]
 const latin1 = (b: Uint8Array) => new TextDecoder('latin1').decode(b)

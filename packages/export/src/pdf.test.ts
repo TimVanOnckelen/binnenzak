@@ -215,20 +215,20 @@ describe('dossierPdf', () => {
     for (const n of ['Bonifatius', 'Casimir', 'Dirkje', 'Elsbeth', 'Fientje']) expect(s).not.toContain(n)
   })
   it('zet een waarde die op een e-mailadres lijkt nergens in de PDF', () => {
-    expect(cleanAuthors(['an@zorg.be', ' Bram ', 'x@y', 'Bram'])).toEqual(['Bram'])
-    const { bytes } = buildDossierPdf({ w: 297, h: 210 }, [], { ...info, authors: ['an@zorg.be', 'Bram'] })
+    expect(cleanAuthors(['an@voorbeeld.test', ' Bram ', 'x@y', 'Bram'])).toEqual(['Bram'])
+    const { bytes } = buildDossierPdf({ w: 297, h: 210 }, [], { ...info, authors: ['an@voorbeeld.test', 'Bram'] })
     const s = latin1(bytes)
-    expect(s).not.toContain('an@zorg.be')
-    expect(s.toLowerCase()).not.toContain(utf16('an@zorg.be'))
+    expect(s).not.toContain('an@voorbeeld.test')
+    expect(s.toLowerCase()).not.toContain(utf16('an@voorbeeld.test'))
     expect(s).not.toContain('@')
     expect(s).toContain('Auteur\\(s\\): Bram')
-    const only = latin1(buildDossierPdf({ w: 297, h: 210 }, [], { ...info, authors: ['an@zorg.be'] }).bytes)
+    const only = latin1(buildDossierPdf({ w: 297, h: 210 }, [], { ...info, authors: ['an@voorbeeld.test'] }).bytes)
     expect(only).toContain('niet ingevuld')
     expect(only).not.toContain('@')
   })
   it('laat de schrijver nooit een /Author met een e-mailadres zetten', () => {
     const base = { title: 'T', subject: 'S', creator: 'C', created: new Date(0), lang: 'nl-BE', pages: [{ width: 100, height: 100, ops: [] as Op[] }] }
-    expect(infoDict(latin1(buildPdf({ ...base, author: 'an@zorg.be' }))).toLowerCase()).not.toContain('/author')
+    expect(infoDict(latin1(buildPdf({ ...base, author: 'an@voorbeeld.test' }))).toLowerCase()).not.toContain('/author')
     expect(infoDict(latin1(buildPdf({ ...base, author: 'An' }))).toLowerCase()).toContain('/author')
   })
 
