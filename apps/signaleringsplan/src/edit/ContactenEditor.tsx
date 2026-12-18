@@ -28,19 +28,35 @@ import {
   setContactTekst,
   setContactTelefoon,
   telefoonFout,
+  telefoonSchemaFout,
 } from './planEdit'
 
 interface Props {
   plan: SignaleringsplanPayload
   readOnly: boolean
   onChange: (plan: SignaleringsplanPayload) => void
+  /** Gedeeld toestel (ADR-0007): na een geslaagd bewaren is er niets meer terug te zetten. */
+  shared?: boolean
+  /** Telt op bij elk geslaagd bewaren van het plan. */
+  bewaardTeller?: number
 }
 
-export function ContactenEditor({ plan, readOnly, onChange }: Props) {
-  const { notify } = useNotice()
+/** Hoogstens zoveel verwijderde contactpersonen blijven terug te zetten (dataminimalisatie, ADR-0001). */
+export const MAX_TERUGZETTEN = 5
+
+export function ContactenEditor({ plan, readOnly, onChange, shared = false, bewaardTeller = 0 }: Props) {
+  const { notify, dismiss } = useNotice()
   const [stapel, setStapel] = useState<{ planId: string; items: Verwijderd[] }>({ planId: plan.kop.id, items: [] })
   // Een stapel van een ander plan telt niet (zie de kop van dit bestand).
   const verwijderd = stapel.planId === plan.kop.id ? stapel.items : []
+  // Een stapel van een ander plan, of na een geslaagd bewaren in `shared` (ADR-0001, ADR-0007), wordt
+  // ook echt gewist, niet alleen verborgen. Tijdens het renderen bijgesteld (geen effect nodig).
+  const [vorigeTeller, setVorigeTeller] = useState(bewaardTeller)
+  if (stapel.planId !== plan.kop.id) setStapel({ planId: plan.kop.id, items: [] })
+  if (vorigeTeller !== bewaardTeller) {
+    setVorigeTeller(bewaardTeller)
+    if (shared && stapel.items.length > 0) setStapel({ planId: stapel.planId, items: [] })
+  }
   const toevoegRef = useRef<HTMLButtonElement>(null)
   const terugRef = useRef<HTMLButtonElement>(null)
   const verplaatsRefs = useRef(new Map<string, HTMLButtonElement>())
@@ -66,14 +82,15 @@ export function ContactenEditor({ plan, readOnly, onChange }: Props) {
   }
   const verwijder = (c: Contact, i: number) => {
     onChange(removeContact(plan, c.id))
-    setStapel({ planId: plan.kop.id, items: [...verwijderd, { contact: c, index: i }] })
+    setStapel({ planId: plan.kop.id, items: [...verwijderd, { contact: c, index: i }].slice(-MAX_TERUGZETTEN) })
+    dismiss(`telefoon-fout-${c.id}`)
     notify({ tone: 'info', text: t('contacten.verwijderd', { n: i + 1 }) })
     // De contactpersoon verdwijnt: de focus naar de knop om hem terug te zetten (WCAG 2.4.3).
     setTimeout(() => terugRef.current?.focus(), 0)
   }
   const zetTerug = () => {
     const laatste = verwijderd.at(-1)
-    if (!laatste || !kanBij) return
+    if (!laatste || !kanBij || readOnly) return
     onChange(restoreContact(plan, laatste.contact, laatste.index))
     const rest = verwijderd.slice(0, -1)
     setStapel({ planId: plan.kop.id, items: rest })
@@ -111,7 +128,7 @@ export function ContactenEditor({ plan, readOnly, onChange }: Props) {
         </ol>
       )}
       {verwijderd.length > 0 && (
-        <Button ref={terugRef} disabled={readOnly || !kanBij} onClick={zetTerug}>
+        <Button ref={terugRef} aria-disabled={readOnly || !kanBij} onClick={zetTerug}>
           {verwijderd.length === 1 ? t('contacten.terugzetten') : t('contacten.terugzettenAantal', { n: verwijderd.length })}
         </Button>
       )}
@@ -141,14 +158,15 @@ interface VeldenProps {
 }
 
 function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, onVerplaats, onVerwijder, verplaatsRef }: VeldenProps) {
-  const { notify } = useNotice()
+  const { notify, dismiss } = useNotice()
+  const [verlaten, setVerlaten] = useState(false)
   // Het concept van het nummer: een ongeldig nummer komt nooit in het plan, maar de begeleider ziet
   // wat ze typt en waarom het niet kan (WCAG 3.3.1). Het concept blijft staan tot het nummer klopt,
   // ook na het verlaten van het veld: stil terugspringen naar het oude nummer zou de begeleider
   // laten denken dat het nieuwe nummer bewaard is (WCAG 3.3.1, 3.3.3).
   const [concept, setConcept] = useState<string | null>(null)
   const telefoon = concept ?? c.telefoon ?? ''
-  const fout = concept === null ? null : telefoonFout(concept)
+  const fout = concept === null ? null : verlaten ? telefoonFout(concept) : telefoonSchemaFout(concept)
   const naam = t('contacten.naam', { n: nummer })
   const id = `contact-${c.id}`
   const kopId = `${id}-kop`
@@ -190,12 +208,16 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
           onChange={(e) => {
             const waarde = e.target.value
             setConcept(waarde)
-            if (telefoonFout(waarde) === null) onChange(setContactTelefoon(plan, c.id, waarde))
+            setVerlaten(false)
+            if (telefoonSchemaFout(waarde) === null) onChange(setContactTelefoon(plan, c.id, waarde))
           }}
           onBlur={() => {
             if (concept === null) return
-            if (fout === null) {
+            setVerlaten(true)
+            if (telefoonFout(concept) === null) {
               setConcept(null)
+              setVerlaten(false)
+              dismiss(`telefoon-fout-${c.id}`)
               return
             }
             // De fout ook aankondigen in de live region: het foutveld zelf wordt pas voorgelezen

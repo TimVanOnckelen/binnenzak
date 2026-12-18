@@ -251,3 +251,100 @@ describe('contactpersonen zonder muis', () => {
     expect(css).toMatch(/minmax\(min\(100%, 220px\), 1fr\)/)
   })
 })
+
+describe('contactpersonen: nazorg na review (#181)', () => {
+  it('geen enkel netwerkkanaal bij invoeren en tonen, en geen img, link of externe URL in de DOM', async () => {
+    const stubs = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource', 'Image'].map((naam) => {
+      const mock = vi.fn()
+      vi.stubGlobal(naam, mock)
+      return mock
+    })
+    const beacon = vi.fn()
+    const oud = Object.getOwnPropertyDescriptor(navigator, 'sendBeacon')
+    Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true })
+    try {
+      await render()
+      await toets(knop(t('contacten.toevoegen')), 'Enter')
+      await typ(veld(t('contacten.persoonsnaam')), NAAM)
+      await typ(veld(t('contacten.telefoon')), NUMMER)
+      await tik(sectie().querySelectorAll<HTMLInputElement>('input[type=checkbox]')[0]!)
+      expect(host.querySelector('img, link, iframe, object, embed, video, audio, source')).toBeNull()
+      expect(host.innerHTML).not.toMatch(/https?:\/\/|\/\/[a-z0-9-]+\.[a-z]/i)
+      expect(host.querySelector('[src], [srcset], [style*="url("]')).toBeNull()
+      for (const mock of stubs) expect(mock).not.toHaveBeenCalled()
+      expect(beacon).not.toHaveBeenCalled()
+    } finally {
+      if (oud) Object.defineProperty(navigator, 'sendBeacon', oud)
+      else delete (navigator as { sendBeacon?: unknown }).sendBeacon
+    }
+  })
+
+  it('een eerste plus of haakje is geen fout tijdens het typen; een nummer zonder cijfer wel bij het verlaten', async () => {
+    await render()
+    await toets(knop(t('contacten.toevoegen')), 'Enter')
+    await typ(veld(t('contacten.telefoon')), '+')
+    expect(veld(t('contacten.telefoon')).getAttribute('aria-invalid')).toBeNull()
+    await typ(veld(t('contacten.telefoon')), '(')
+    expect(veld(t('contacten.telefoon')).getAttribute('aria-invalid')).toBeNull()
+    await act(async () => veld(t('contacten.telefoon')).blur())
+    expect(veld(t('contacten.telefoon')).getAttribute('aria-invalid')).toBe('true')
+    expect(meldingen()).toContain(t('contacten.telefoonFoutMelding', { n: 1 }))
+    // Verbeteren haalt ook de melding weg.
+    await typ(veld(t('contacten.telefoon')), '(02) 123')
+    await act(async () => veld(t('contacten.telefoon')).blur())
+    expect(veld(t('contacten.telefoon')).getAttribute('aria-invalid')).toBeNull()
+    expect(meldingen()).not.toContain(t('contacten.telefoonFoutMelding', { n: 1 }))
+  })
+
+  it('de terugzetknop blijft focusbaar (aria-disabled) als het maximum bereikt is', async () => {
+    await render()
+    for (let i = 0; i < 20; i++) await toets(knop(t('contacten.toevoegen')), 'Enter')
+    await toets(knop(`${t('contacten.verwijderen')}: ${t('contacten.naam', { n: 1 })}`), 'Enter')
+    await toets(knop(t('contacten.toevoegen')), 'Enter')
+    const terug = knop(t('contacten.terugzetten'))
+    expect(terug.hasAttribute('disabled')).toBe(false)
+    expect(terug.getAttribute('aria-disabled')).toBe('true')
+    await toets(terug, 'Enter')
+    expect(laatste.contacten).toHaveLength(20)
+  })
+
+  it('de terugzetstapel is begrensd tot 5 en wordt gewist bij een ander plan', async () => {
+    await render()
+    for (let i = 0; i < 7; i++) await toets(knop(t('contacten.toevoegen')), 'Enter')
+    for (let i = 0; i < 7; i++) await toets(knop(`${t('contacten.verwijderen')}: ${t('contacten.naam', { n: 1 })}`), 'Enter')
+    expect(knop(t('contacten.terugzettenAantal', { n: 5 }))).toBeTruthy()
+    // Terug naar plan A na een ander plan: de stapel is echt gewist, niet alleen verborgen.
+    const eerste = laatste
+    await act(async () => houder.zetPlan(nieuwPlan(uuid(2))))
+    await act(async () => houder.zetPlan(eerste))
+    expect([...sectie().querySelectorAll('button')].some((b) => b.textContent?.includes(t('contacten.terugzetten')))).toBe(false)
+  })
+
+  it('in shared wist een geslaagd bewaren de terugzetstapel; in personal niet', async () => {
+    for (const shared of [true, false]) {
+      const teller = { zet: undefined as unknown as (n: number) => void }
+      function Wrap() {
+        const [n, setN] = useState(0)
+        const [plan, setPlan] = useState(nieuwPlan())
+        useEffect(() => { teller.zet = setN }, [])
+        return (
+          <NoticeProvider regionLabel="Meldingen">
+            <NoticeSlot />
+            <PlanEditor plan={plan} readOnly={false} onChange={(p) => { laatste = p; setPlan(p) }} shared={shared} bewaardTeller={n} />
+          </NoticeProvider>
+        )
+      }
+      root = createRoot(host)
+      await act(async () => root!.render(<Wrap />))
+      await toets(knop(t('contacten.toevoegen')), 'Enter')
+      await typ(veld(t('contacten.persoonsnaam')), NAAM)
+      await toets(knop(`${t('contacten.verwijderen')}: ${t('contacten.naam', { n: 1 })}`), 'Enter')
+      expect(knop(t('contacten.terugzetten'))).toBeTruthy()
+      await act(async () => teller.zet(1))
+      const aanwezig = [...sectie().querySelectorAll('button')].some((b) => b.textContent?.includes(t('contacten.terugzetten')))
+      expect(aanwezig).toBe(!shared)
+      act(() => root?.unmount())
+      root = undefined
+    }
+  })
+})

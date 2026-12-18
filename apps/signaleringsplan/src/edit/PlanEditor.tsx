@@ -59,11 +59,13 @@ interface Props {
   onChange: (plan: SignaleringsplanPayload) => void
   /** Voor de test: vandaag als JJJJ-MM-DD. */
   vandaag?: string
+  shared?: boolean
+  bewaardTeller?: number
 }
 
 const lokaleDatum = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new Date()) }: Props) {
+export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new Date()), shared, bewaardTeller }: Props) {
   const uitlegId = useId()
   const { kop } = plan
   const { notify } = useNotice()
@@ -149,7 +151,7 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
         </Button>
         {!kanBij && <p id="fase-toevoegen-vol" className="editor-hint">{t('editor.faseToevoegenVol')}</p>}
       </div>
-      <ContactenEditor plan={plan} readOnly={readOnly} onChange={onChange} />
+      <ContactenEditor plan={plan} readOnly={readOnly} onChange={onChange} shared={shared} bewaardTeller={bewaardTeller} />
     </div>
   )
 }

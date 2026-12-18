@@ -6,6 +6,7 @@
  */
 import { codePoints } from '@binnenzak/core'
 import { visibleLength } from '@binnenzak/richtext'
+import { TELEFOON_PATTERN } from '../format/validate'
 import { EDITOR_LIMITS, SCHEMA_LIMITS, TONEN, type Contact, type Fase, type Item, type Lijst, type Toon, type SignaleringsplanPayload } from '../format/types'
 
 /** Zichtbare tekens vanaf waar de teller verschijnt (spec §2.3). */
@@ -178,15 +179,18 @@ const CONTACT_MAX: Record<ContactVeld, number> = { rol: SCHEMA_LIMITS.rol, naam:
 /** Mag er nog een contactpersoon bij? De editor laat hoogstens 20 toe (spec §2.4). */
 export const kanContactToevoegen = (plan: SignaleringsplanPayload): boolean => plan.contacten.length < EDITOR_LIMITS.contacten
 
-const TELEFOON = /^[+0-9 ()./-]*$/u
 
 export type TelefoonFout = 'ongeldig'
 
-/** Waarom een nummer niet kan (schema: `^[+0-9 ()./-]*$`, 30 tekens; minstens één cijfer). Null als het geldig of leeg is. */
+/** Tijdens het typen: precies de regel van het schema (TELEFOON_PATTERN, 30 tekens). Een eerste '+' of '(' is dus geen fout. */
+export function telefoonSchemaFout(nummer: string): TelefoonFout | null {
+  return TELEFOON_PATTERN.test(nummer) && codePoints(nummer) <= SCHEMA_LIMITS.telefoon ? null : 'ongeldig'
+}
+
+/** Bij het verlaten van het veld: schema-regel en minstens één cijfer. Null als het geldig of leeg is. */
 export function telefoonFout(nummer: string): TelefoonFout | null {
   if (nummer === '') return null
-  if (!TELEFOON.test(nummer) || !/\d/u.test(nummer) || codePoints(nummer) > SCHEMA_LIMITS.telefoon) return 'ongeldig'
-  return null
+  return telefoonSchemaFout(nummer) ?? (/\d/u.test(nummer) ? null : 'ongeldig')
 }
 
 export function addContact(plan: SignaleringsplanPayload, id: string): SignaleringsplanPayload {
@@ -220,7 +224,7 @@ export function setContactTekst(plan: SignaleringsplanPayload, id: string, veld:
 
 /** Een ongeldig nummer verandert niets: het komt nooit in het plan. */
 export function setContactTelefoon(plan: SignaleringsplanPayload, id: string, nummer: string): SignaleringsplanPayload {
-  if (telefoonFout(nummer) !== null) return plan
+  if (telefoonSchemaFout(nummer) !== null) return plan
   return mapContact(plan, id, (c) => (c.telefoon === nummer ? c : { ...c, telefoon: nummer }))
 }
 
