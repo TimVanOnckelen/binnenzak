@@ -319,10 +319,16 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
 
   const startPlan = (keuze: Startkeuze) => {
     setChoosing(false)
-    if (!mayReplace()) return
+    if (!mayReplace()) {
+      // Niet vervangen: de dialoog is weg, dus de focus naar de kop van wat er nog staat (WCAG 2.4.3).
+      setFocusHeading(session.snapshot().doc ? 'plan' : 'leeg')
+      return
+    }
     if (keuze === 'leeg') session.newPlan()
     else session.newPlanFromTemplate(startsjabloon(keuze))
     warnNotStoredLocally()
+    // Het nieuwe plan vervangt de weergave: de focus naar de plankop (WCAG 2.4.3).
+    setFocusHeading('plan')
   }
 
   const open = () => {
