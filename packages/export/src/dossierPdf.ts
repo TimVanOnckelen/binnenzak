@@ -26,7 +26,7 @@ export interface DossierInfo {
 }
 
 /** Breedte in Helvetica zoals de PDF-lezer ze tekent (AFM-breedtes), om af te breken en rechts uit te lijnen. */
-const textWidth = (s: string, size: number, bold = false) => helveticaWidth(toWinAnsi(s), size, bold)
+export const textWidth = (s: string, size: number, bold = false) => helveticaWidth(toWinAnsi(s), size, bold)
 
 function fit(s: string, size: number, width: number, bold = false): string {
   if (textWidth(s, size, bold) <= width) return s
@@ -36,7 +36,7 @@ function fit(s: string, size: number, width: number, bold = false): string {
 }
 
 /** Breekt tekst op spaties af op `width`; een woord dat zelf te breed is, breekt per teken. Niets gaat verloren. */
-export function wrapText(s: string, size: number, width: number): string[] {
+export function wrapText(s: string, size: number, width: number, bold = false): string[] {
   const lines: string[] = []
   let cur = ''
   const flush = () => {
@@ -45,17 +45,17 @@ export function wrapText(s: string, size: number, width: number): string[] {
   }
   for (const word of s.split(/\s+/).filter(Boolean)) {
     const next = cur ? `${cur} ${word}` : word
-    if (textWidth(next, size) <= width) {
+    if (textWidth(next, size, bold) <= width) {
       cur = next
       continue
     }
     flush()
-    if (textWidth(word, size) <= width) {
+    if (textWidth(word, size, bold) <= width) {
       cur = word
       continue
     }
     for (const ch of word) {
-      if (cur && textWidth(cur + ch, size) > width) flush()
+      if (cur && textWidth(cur + ch, size, bold) > width) flush()
       cur += ch
     }
   }
@@ -98,12 +98,12 @@ interface FooterLine {
 }
 
 /** De regels van de voettekst, afgebroken op de breedte; samen met de hoogte die ze innemen. */
-export function footerLayout(pageW: number, info: DossierInfo, nr = 1, total = 1) {
+export function footerLayout(pageW: number, info: DossierInfo, nr = 1, total = 1, headKey = 'pdf.kop') {
   const width = pageW - 2 * MARGIN
   const pageLabel = t('pdf.pagina', { n: nr, totaal: total })
   const labelW = textWidth(pageLabel, FOOTER_SIZE)
   const lines: FooterLine[] = [
-    { text: fit(t('pdf.kop', { naam: info.name || t('pdf.naam') }), FOOTER_SIZE, width - labelW - 12, true), bold: true, block: 0 },
+    { text: fit(t(headKey, { naam: info.name || t('pdf.naam') }), FOOTER_SIZE, width - labelW - 12, true), bold: true, block: 0 },
   ]
   const made = t('pdf.gemaakt', stamp(info.created))
   const version = t('pdf.versie', stamp(info.version))
@@ -120,10 +120,10 @@ export function footerLayout(pageW: number, info: DossierInfo, nr = 1, total = 1
  * ze zijn wat de PDF dossierwaardig maakt (B-02), dus een screenreadergebruiker moet ze ook horen. Het
  * paginanummer en de scheidingslijn zijn wel paginering of opmaak (Artifact).
  */
-export function footerOps(pageW: number, pageH: number, info: DossierInfo, nr: number, total: number, firstId = 0): Op[] {
+export function footerOps(pageW: number, pageH: number, info: DossierInfo, nr: number, total: number, firstId = 0, headKey = 'pdf.kop'): Op[] {
   const gray = [0.25, 0.25, 0.3] as const
   const left = MARGIN
-  const { lines, pageLabel, labelW, width, height } = footerLayout(pageW, info, nr, total)
+  const { lines, pageLabel, labelW, width, height } = footerLayout(pageW, info, nr, total, headKey)
   const top = pageH - MARGIN - height + 4
   const ops: Op[] = [{ k: 'line', x1: left, y1: top, x2: left + width, y2: top, color: [0.6, 0.6, 0.65], width: 0.5 }]
   lines.forEach((l, i) =>
@@ -134,10 +134,10 @@ export function footerOps(pageW: number, pageH: number, info: DossierInfo, nr: n
 }
 
 /** Waar het blad komt: het vlak boven de voettekst, binnen de marges. */
-export function sheetArea(pageMm: { w: number; h: number }, info: DossierInfo) {
+export function sheetArea(pageMm: { w: number; h: number }, info: DossierInfo, headKey = 'pdf.kop') {
   const w = pageMm.w * MM
   const h = pageMm.h * MM
-  return { pageW: w, pageH: h, area: { x: MARGIN, y: MARGIN, w: w - 2 * MARGIN, h: h - 2 * MARGIN - footerLayout(w, info).height } }
+  return { pageW: w, pageH: h, area: { x: MARGIN, y: MARGIN, w: w - 2 * MARGIN, h: h - 2 * MARGIN - footerLayout(w, info, 1, 1, headKey).height } }
 }
 
 export function dossierTransform(pageMm: { w: number; h: number }, sheetW: number, sheetH: number, info: DossierInfo): Transform {
@@ -154,14 +154,47 @@ export function dossierTransform(pageMm: { w: number; h: number }, sheetW: numbe
  * De naam van de cliënt en de auteurs staan alleen zichtbaar in de voettekst, waar de gebruiker ze ziet.
  */
 export function buildDossierPdf(pageMm: { w: number; h: number }, sheet: Op[], rawInfo: DossierInfo): { bytes: Uint8Array; replaced: string[] } {
+  return buildDossierPdfPages(pageMm, [sheet], rawInfo)
+}
+
+export interface DossierPdfOptions {
+  /** Sleutel van de kop in de voettekst (standaard `pdf.kop`, "{naam} · Gezinsplan"). */
+  headKey?: string
+  /** Documenteigenschappen: altijd een vaste tekst, nooit inhoud (ADR-0003 punt 9). */
+  title?: string
+  subject?: string
+  creator?: string
+}
+
+/** De vrije hoogte voor inhoud op een pagina, onder de marges en boven de voettekst (punten). */
+export function contentArea(pageMm: { w: number; h: number }, info: DossierInfo, headKey = 'pdf.kop') {
+  return sheetArea(pageMm, { ...info, authors: cleanAuthors(info.authors) }, headKey).area
+}
+
+/**
+ * Zoals `buildDossierPdf`, voor een plan dat over meerdere pagina's loopt: elke pagina krijgt dezelfde
+ * voettekst met "Pagina n van N". De structuur-id's van de voettekst zijn per pagina uniek, zodat de
+ * leesvolgorde pagina na pagina loopt.
+ */
+export function buildDossierPdfPages(
+  pageMm: { w: number; h: number },
+  sheets: Op[][],
+  rawInfo: DossierInfo,
+  options: DossierPdfOptions = {},
+): { bytes: Uint8Array; replaced: string[] } {
   const info = { ...rawInfo, authors: cleanAuthors(rawInfo.authors) }
-  const { pageW, pageH } = sheetArea(pageMm, info)
-  const firstFooterId = sheet.reduce((m, op) => ((op.k === 'text' || op.k === 'image') && op.tag ? Math.max(m, op.tag.id + 1) : m), 0)
-  const pages: PdfPage[] = [{ width: pageW, height: pageH, ops: [...sheet, ...footerOps(pageW, pageH, info, 1, 1, firstFooterId)] }]
+  const headKey = options.headKey ?? 'pdf.kop'
+  const { pageW, pageH } = sheetArea(pageMm, info, headKey)
+  const firstFooterId = sheets.reduce((m0, sheet) => sheet.reduce((m, op) => ((op.k === 'text' || op.k === 'image') && op.tag ? Math.max(m, op.tag.id + 1) : m), m0), 0)
+  const pages: PdfPage[] = sheets.map((sheet, i) => ({
+    width: pageW,
+    height: pageH,
+    ops: [...sheet, ...footerOps(pageW, pageH, info, i + 1, sheets.length, firstFooterId + i * 3, headKey)],
+  }))
   const bytes = buildPdf({
-    title: t('pdf.titel'),
-    subject: t('pdf.onderwerp'),
-    creator: 'binnenzak Gezinsplan',
+    title: options.title ?? t('pdf.titel'),
+    subject: options.subject ?? t('pdf.onderwerp'),
+    creator: options.creator ?? 'binnenzak Gezinsplan',
     created: info.created,
     lang: 'nl-BE',
     pages,

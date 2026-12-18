@@ -63,12 +63,11 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
   const start = () => {
     // aria-disabled (niet disabled) houdt de focus op de knop tijdens het afdrukken (WCAG 2.4.3, 2.4.7).
     if (lopend) return
-    // In `shared` één venster voor beide waarschuwingen; anders alleen de bevestiging voor een versleutelde herkomst.
-    if (shared) {
+    // Eén venster (WCAG 3.2.4) voor een versleutelde herkomst en/of een gedeeld toestel.
+    if (shared || versleuteldeHerkomst) {
       setBevestig(true)
       return
     }
-    if (versleuteldeHerkomst && !window.confirm(t('afdruk.versleuteldBevestig'))) return
     begin()
   }
 
@@ -140,8 +139,9 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       <ConfirmDialog
         open={bevestig}
         texts={{
-          title: t(versleuteldeHerkomst ? 'afdruk.sharedVersleuteldBevestig' : 'afdruk.sharedBevestig'),
-          confirm: t('afdruk.afdrukken'),
+          title: t(shared ? 'pdf.sharedTitel' : 'pdf.versleuteldTitel'),
+          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('afdruk.sharedBevestig')].filter(Boolean).join(' '),
+          confirm: t('afdruk.tochAfdrukken'),
           cancel: t('editor.annuleren'),
         }}
         onCancel={() => setBevestig(false)}
