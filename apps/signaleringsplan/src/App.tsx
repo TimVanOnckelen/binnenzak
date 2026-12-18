@@ -765,7 +765,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
               meta={doc.meta}
               versleuteldeHerkomst={doc.encryptedOrigin}
               shared={shared}
-              melding={(tone, text) => notify({ tone, text })}
+              melding={(tone, text) => notify({ id: 'pdf', tone, text })}
               onSluiten={() => setPdfOpen(false)}
             />
           )}

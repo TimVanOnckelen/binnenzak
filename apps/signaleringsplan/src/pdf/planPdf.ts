@@ -33,11 +33,13 @@ export interface PdfInstelling {
   richting: PageOrientation
   /** Dossier-PDF: standaard aan (spec §5.3); nooit bewaard. */
   achternaam: boolean
+  /** `kop.opgesteldDoor` is vrije tekst: dit vinkje toont of verbergt ze als geheel, niet alleen een achternaam. */
+  opgesteldDoor: boolean
   contactgegevens: boolean
 }
 
 /** De standaard van de dossier-PDF: volledig, zonder foto (spec §5.3). */
-export const STANDAARD_PDF: PdfInstelling = { papier: 'A4', richting: 'landscape', achternaam: true, contactgegevens: true }
+export const STANDAARD_PDF: PdfInstelling = { papier: 'A4', richting: 'landscape', achternaam: true, opgesteldDoor: true, contactgegevens: true }
 
 const MM: Record<PageSize, { w: number; h: number }> = { A4: { w: 210, h: 297 }, A3: { w: 297, h: 420 } }
 export const pdfPapier = (papier: PageSize, richting: PageOrientation): { w: number; h: number } => {
@@ -124,7 +126,7 @@ export function planPaginas(plan: SignaleringsplanPayload, instelling: PdfInstel
   const plaats = (hoogte: number) => {
     if (y + hoogte > bodem && y > area.y) nieuwePagina()
   }
-  const lijnen = (tekst: string, size: number, breedte: number, bold: boolean) => wrapText(tekst, size, bold ? breedte * 0.92 : breedte)
+  const lijnen = (tekst: string, size: number, breedte: number, bold: boolean) => wrapText(tekst, size, breedte, bold)
 
   /** Eén alinea: elke regel een tekstbewerking met hetzelfde structuurelement. */
   const alinea = (tekst: string, opts: { size: number; bold?: boolean; rol: 'H1' | 'H2' | 'H3' | 'P'; inspringen?: number; opsomming?: boolean; zonderBolletje?: boolean; kleur?: readonly [number, number, number]; keep?: number }) => {
@@ -150,7 +152,7 @@ export function planPaginas(plan: SignaleringsplanPayload, instelling: PdfInstel
   const gegevens = [
     datumTekst(kop.opgesteldOp) && t('afdruk.opgesteldOp', { datum: datumTekst(kop.opgesteldOp) }),
     datumTekst(kop.evaluatieOp) && t('afdruk.evaluatieOp', { datum: datumTekst(kop.evaluatieOp) }),
-    kop.opgesteldDoor && t('afdruk.opgesteldDoor', { naam: kop.opgesteldDoor }),
+    instelling.opgesteldDoor && kop.opgesteldDoor && t('afdruk.opgesteldDoor', { naam: kop.opgesteldDoor }),
   ]
     .filter(Boolean)
     .join(' \u00b7 ')
@@ -172,9 +174,11 @@ export function planPaginas(plan: SignaleringsplanPayload, instelling: PdfInstel
       for (const item of items) {
         const regels = itemRegels(item.html)
         // Eén bolletje per item; verdere regels van hetzelfde item springen in zonder bolletje,
-        // zodat de grens tussen items zichtbaar blijft. Opsommingsregels springen een stap dieper in.
+        // zodat de grens tussen items zichtbaar blijft. Opsommingsregels krijgen wel een eigen bolletje.
+        // Een echte opsomming krijgt een eigen bolletje, een stap dieper als het item eerst gewone tekst heeft.
+        const diep = !regels[0]?.opsomming
         regels.forEach((r, i) =>
-          alinea(r.tekst, { size: maat, rol: 'P', inspringen: 10 + (i > 0 && r.opsomming ? INDENT : 0), opsomming: true, zonderBolletje: i > 0 }),
+          alinea(r.tekst, { size: maat, rol: 'P', inspringen: 10 + (diep && r.opsomming ? INDENT : 0), opsomming: true, zonderBolletje: i > 0 && !r.opsomming }),
         )
       }
       ruimte(maat * 0.3)

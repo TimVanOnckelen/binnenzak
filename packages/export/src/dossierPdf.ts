@@ -36,7 +36,7 @@ function fit(s: string, size: number, width: number, bold = false): string {
 }
 
 /** Breekt tekst op spaties af op `width`; een woord dat zelf te breed is, breekt per teken. Niets gaat verloren. */
-export function wrapText(s: string, size: number, width: number): string[] {
+export function wrapText(s: string, size: number, width: number, bold = false): string[] {
   const lines: string[] = []
   let cur = ''
   const flush = () => {
@@ -45,17 +45,17 @@ export function wrapText(s: string, size: number, width: number): string[] {
   }
   for (const word of s.split(/\s+/).filter(Boolean)) {
     const next = cur ? `${cur} ${word}` : word
-    if (textWidth(next, size) <= width) {
+    if (textWidth(next, size, bold) <= width) {
       cur = next
       continue
     }
     flush()
-    if (textWidth(word, size) <= width) {
+    if (textWidth(word, size, bold) <= width) {
       cur = word
       continue
     }
     for (const ch of word) {
-      if (cur && textWidth(cur + ch, size) > width) flush()
+      if (cur && textWidth(cur + ch, size, bold) > width) flush()
       cur += ch
     }
   }

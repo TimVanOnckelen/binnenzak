@@ -1,12 +1,12 @@
 /*
  * Het venster "PDF voor het dossier" (#184, spec signaleringsplan.md §5.3 en §5.4): papier, richting en de
- * twee vinkjes met de standaard van de dossier-PDF (achternaam en contactgegevens aan). De keuzes staan
+ * drie vinkjes met de standaard van de dossier-PDF (achternaam, opgesteld door en contactgegevens aan). De keuzes staan
  * alleen in het geheugen van dit venster: nooit in het plan, de opslag of de geschiedenis (ADR-0007).
  *
  * De export werkt in elke licentiestate, ook alleen-lezen (B-15) en in de modus `shared`; ze maakt het
  * bestand in het geheugen en geeft het als download, zonder netwerkverzoek (ADR-0001). Een plan uit een
- * versleuteld bestand vraagt eerst een bevestiging (klare kopie), en in `shared` komt de waarschuwing voor
- * de map Downloads daarbij, in één venster. Het resultaat gaat naar de live-regio's (WCAG 4.1.3).
+ * versleuteld bestand vraagt eerst een bevestiging (klare kopie, de tekst van "Toch onversleuteld bewaren"), en in
+ * `shared` komt de waarschuwing voor de map Downloads daarbij, in één venster. Het resultaat gaat naar de live-regio's (WCAG 4.1.3).
  */
 import { useEffect, useRef, useState } from 'react'
 import { Checkbox, ConfirmDialog } from '@binnenzak/ui'
@@ -60,19 +60,20 @@ export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, me
     try {
       const { bytes, replaced } = maakPlanPdf({ plan, meta, instelling })
       download(bytes, pdfBestandsnaam(plan.kop.voornaam, shared || versleuteldeHerkomst))
-      if (replaced.length > 0) melding('warning', t('pdf.vervangen'))
-      melding('info', t('pdf.klaar'))
+      // Eén melding die alles zegt: een tweede melding zou de waarschuwing laten wegvallen (WCAG 4.1.3).
+      if (replaced.length > 0) melding('warning', t('pdf.klaarVervangen'))
+      else melding('info', t('pdf.klaar'))
     } catch {
       // Geen foutdetails in de melding: ze kunnen inhoud bevatten (ADR-0001).
       melding('error', t('pdf.mislukt'))
     }
   }
   const start = () => {
-    if (shared) {
+    // Eén bevestigingsvenster (WCAG 3.2.4) voor een versleutelde herkomst en/of een gedeeld toestel.
+    if (shared || versleuteldeHerkomst) {
       setBevestig(true)
       return
     }
-    if (versleuteldeHerkomst && !window.confirm(t('pdf.versleuteldBevestig'))) return
     maak()
   }
 
@@ -100,7 +101,8 @@ export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, me
       </fieldset>
       <fieldset className="contact-fasen">
         <legend>{t('afdruk.opties')}</legend>
-        <Checkbox label={t('afdruk.achternaam')} checked={instelling.achternaam} onChange={(e) => kies('achternaam', e.target.checked)} />
+        <Checkbox label={t('pdf.achternaam')} checked={instelling.achternaam} onChange={(e) => kies('achternaam', e.target.checked)} />
+        <Checkbox label={t('pdf.opgesteldDoor')} checked={instelling.opgesteldDoor} onChange={(e) => kies('opgesteldDoor', e.target.checked)} />
         <Checkbox label={t('afdruk.contactgegevens')} checked={instelling.contactgegevens} onChange={(e) => kies('contactgegevens', e.target.checked)} />
       </fieldset>
       <div className="plan-acties">
@@ -110,8 +112,8 @@ export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, me
       <ConfirmDialog
         open={bevestig}
         texts={{
-          title: t('pdf.sharedTitel'),
-          description: t(versleuteldeHerkomst ? 'pdf.sharedVersleuteldBevestig' : 'pdf.sharedBevestig'),
+          title: t(shared ? 'pdf.sharedTitel' : 'pdf.versleuteldTitel'),
+          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('pdf.sharedBevestig')].filter(Boolean).join(' '),
           confirm: t('pdf.tochDownloaden'),
           cancel: t('editor.annuleren'),
         }}

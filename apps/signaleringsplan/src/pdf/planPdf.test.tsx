@@ -1,13 +1,13 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { textWidth, toWinAnsi } from '@binnenzak/export'
+import { contentArea, textWidth, toWinAnsi } from '@binnenzak/export'
 import { fixture } from '../../../../packages/core/src/testkit'
 import { openText } from '../format/signaleringsplan'
 import { LIJSTEN, type SignaleringsplanPayload } from '../format/types'
 import { toonNaam } from '../edit/toonTeksten'
 import { t } from '../i18n'
-import { faseTitel, itemRegels, maakPlanPdf, pdfBestandsnaam, planPaginas, STANDAARD_PDF, type PdfInstelling } from './planPdf'
+import { faseTitel, itemRegels, maakPlanPdf, pdfBestandsnaam, pdfPapier, planPaginas, STANDAARD_PDF, type PdfInstelling } from './planPdf'
 import { PdfPaneel } from './PdfPaneel'
 
 /* #184: de dossier-PDF van het plan. Tests op de geëxtraheerde tekst van de PDF. */
@@ -178,6 +178,50 @@ describe('bolletjes in de dossier-PDF', () => {
   })
 })
 
+describe('opsommingen binnen een item in de dossier-PDF', () => {
+  const bolletjes = (html: string) => {
+    const basis = plan.fasen[0]
+    const eigen = { ...plan, fasen: [{ ...basis, signalen: [{ id: 'a', html }], doen: [], nietDoen: [], triggers: [] }], contacten: [] } as unknown as typeof plan
+    return planPaginas(eigen, STANDAARD_PDF, { name: 'X', created: NOW, version: NOW, authors: [] }).flat().filter((o) => o.k === 'text' && o.text === '\u2022')
+  }
+  it('geeft elk punt van een opsomming een eigen bolletje', () => {
+    expect(bolletjes('<ul><li>melk</li><li>brood</li></ul>')).toHaveLength(2)
+  })
+  it('zet de bolletjes van een opsomming onder gewone tekst een niveau dieper', () => {
+    const b = bolletjes('<p>Koopt in</p><ul><li>melk</li><li>brood</li></ul>') as { x: number }[]
+    expect(b).toHaveLength(3)
+    expect(b[1].x).toBeGreaterThan(b[0].x)
+    expect(b[2].x).toBe(b[1].x)
+  })
+})
+
+describe('afbreken van vette tekst', () => {
+  it('houdt een lange fasenaam in hoofdletters binnen de marge', () => {
+    const basis = plan.fasen[0]
+    const naam = 'ACUTE CRISIS MET ONMIDDELLIJKE ACTIE WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW MMMMMMMMMMMMMMMMMMMM'
+    const eigen = { ...plan, fasen: [{ ...basis, naam, signalen: [], doen: [], nietDoen: [], triggers: [] }], contacten: [] } as unknown as typeof plan
+    const info = { name: 'X', created: NOW, version: NOW, authors: [] }
+    for (const papier of ['A4', 'A3'] as const) {
+      const i = { ...STANDAARD_PDF, papier, richting: 'portrait' as const }
+      const mm = pdfPapier(papier, 'portrait')
+      const area = contentArea(mm, info, 'pdf.kopSignaleringsplan')
+      const tekst = planPaginas(eigen, i, info).flat().filter((o) => o.k === 'text' && o.bold && o.text.includes('W'))
+      expect(tekst.length).toBeGreaterThan(1)
+      for (const o of tekst) if (o.k === 'text') expect(o.x + textWidth(o.text, o.size, true)).toBeLessThanOrEqual(area.x + area.w + 0.01)
+    }
+  })
+})
+
+describe('opgesteldDoor in de dossier-PDF', () => {
+  const metNaam = { ...plan, kop: { ...plan.kop, opgesteldDoor: 'Jan Janssens' } }
+  it('toont en verbergt de vrije tekst met een eigen vinkje, los van de achternaam', () => {
+    const tekst = (i: PdfInstelling) => norm(tekstUit(maakPlanPdf({ plan: metNaam, meta, instelling: i, now: NOW }).bytes).join(' '))
+    expect(tekst(STANDAARD_PDF)).toContain('Jan Janssens')
+    expect(tekst({ ...STANDAARD_PDF, achternaam: false })).toContain('Jan Janssens')
+    expect(tekst({ ...STANDAARD_PDF, opgesteldDoor: false })).not.toContain('Jan Janssens')
+  })
+})
+
 describe('itemRegels', () => {
   it('maakt van opmaak gewone regels en van een opsomming opsommingsregels', () => {
     expect(itemRegels('<p>Een <strong>vet</strong> woord<br>tweede regel</p><ul><li><p>punt</p></li></ul>')).toEqual([
@@ -261,7 +305,6 @@ describe('de export in het venster', () => {
     toon({ shared: true, meldingen })
     klik(knop(t('pdf.maken')))
     expect(bestanden).toHaveLength(0)
-    expect(document.body.textContent).toContain(t('pdf.sharedBevestig'))
     const dlg = document.querySelector('dialog')!
     expect(document.getElementById(dlg.getAttribute('aria-labelledby')!)?.textContent).toBe(t('pdf.sharedTitel'))
     expect(document.getElementById(dlg.getAttribute('aria-describedby')!)?.textContent).toBe(t('pdf.sharedBevestig'))
@@ -281,10 +324,22 @@ describe('de export in het venster', () => {
 
   it('maakt geen PDF als de bevestiging voor een versleutelde herkomst geweigerd wordt', () => {
     const { bestanden } = opsporen()
-    vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.spyOn(window, 'confirm')
     toon({ versleuteld: true, meldingen: [] })
     klik(knop(t('pdf.maken')))
+    const dlg = document.querySelector('dialog')!
+    expect(document.getElementById(dlg.getAttribute('aria-describedby')!)?.textContent).toBe(t('versleuteling.passphraseSavePlainConfirm'))
+    expect(knop(t('pdf.tochDownloaden'))).toBeTruthy()
+    klik([...dlg.querySelectorAll('button')].find((b) => b.textContent === t('editor.annuleren'))!)
     expect(bestanden).toHaveLength(0)
+    expect(confirm).not.toHaveBeenCalled()
+  })
+  it('maakt na bevestigen de PDF van een versleutelde herkomst met een neutrale naam', () => {
+    const { bestanden } = opsporen()
+    toon({ versleuteld: true, meldingen: [] })
+    klik(knop(t('pdf.maken')))
+    klik(knop(t('pdf.tochDownloaden')))
+    expect(bestanden).toEqual([{ naam: 'signaleringsplan.pdf', type: 'application/pdf' }])
   })
 
   it('geeft een vaste foutmelding zonder inhoud als het maken mislukt', () => {
@@ -303,17 +358,18 @@ describe('de export in het venster', () => {
     const meldingen: [string, string][] = []
     toon({ meldingen, planIn: { ...plan, kop: { ...plan.kop, voornaam: 'Şeyma' } } })
     klik(knop(t('pdf.maken')))
-    expect(meldingen.map((m) => m[0])).toEqual(['warning', 'info'])
+    expect(meldingen).toEqual([['warning', t('pdf.klaarVervangen')]])
   })
 
   it('heeft de vinkjes standaard aan en onthoudt ze niet', () => {
     toon({ meldingen: [] })
     const veld = (l: string) => [...document.querySelectorAll('label')].find((x) => x.textContent?.includes(l))!.querySelector('input')!
-    expect(veld(t('afdruk.achternaam')).checked).toBe(true)
-    klik(veld(t('afdruk.achternaam')))
-    expect(veld(t('afdruk.achternaam')).checked).toBe(false)
+    expect(veld(t('pdf.achternaam')).checked).toBe(true)
+    expect(veld(t('pdf.opgesteldDoor')).checked).toBe(true)
+    klik(veld(t('pdf.achternaam')))
+    expect(veld(t('pdf.achternaam')).checked).toBe(false)
     act(() => root!.unmount())
     toon({ meldingen: [] })
-    expect(veld(t('afdruk.achternaam')).checked).toBe(true)
+    expect(veld(t('pdf.achternaam')).checked).toBe(true)
   })
 })
