@@ -65,6 +65,31 @@
       "domein": "docs.google.com",
       "soort": "verbinding",
       "reden": "Google Picker voor de Drive van de klantorganisatie (ADR-0002). Staat in de CSP van architectuur §8.1."
+    },
+    {
+      "domein": "schemas.openxmlformats.org",
+      "soort": "tekst",
+      "reden": "XML-namespaces (OOXML) in de bibliotheek `docx` voor de Word-export van Signaleringsplan (#192). Een identifier die in het .docx-bestand komt; de app laadt er niets van."
+    },
+    {
+      "domein": "schemas.microsoft.com",
+      "soort": "tekst",
+      "reden": "XML-namespaces (Microsoft Office) in de bibliotheek `docx` voor de Word-export (#192). Alleen tekst in het .docx-bestand, nooit geladen."
+    },
+    {
+      "domein": "purl.org",
+      "soort": "tekst",
+      "reden": "XML-namespace (Dublin Core, documenteigenschappen) in de bibliotheek `docx` (#192). Alleen een identifier, nooit geladen."
+    },
+    {
+      "domein": "purl.oclc.org",
+      "soort": "tekst",
+      "reden": "XML-namespace (ISO/IEC 29500 strict) in de bibliotheek `docx` (#192). Alleen een identifier, nooit geladen."
+    },
+    {
+      "domein": "answers.microsoft.com",
+      "soort": "tekst",
+      "reden": "Link in een foutmelding of commentaar in de bibliotheek `docx` (#192). Alleen tekst; de app laadt er niets van."
     }
   ]
 }
