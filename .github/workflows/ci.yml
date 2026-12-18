@@ -39,8 +39,11 @@ on:
 permissions:
   contents: read
 
+# Waarom de draft-status in de groep: een push op een draft-PR en het meteen daarna 'ready for
+# review' zetten starten twee runs tegelijk. Zonder dit annuleerde de lege run (draft, alles
+# overgeslagen) de echte run (B-69).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event.pull_request.draft }}
   cancel-in-progress: true
 
 env:
