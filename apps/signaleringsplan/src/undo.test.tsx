@@ -210,6 +210,14 @@ describe('knoppen Ongedaan maken en Opnieuw', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, waarde)
       el.dispatchEvent(new Event('input', { bubbles: true }))
     })
+  /** Bruikbaar volgens aria-disabled (de knoppen blijven focusbaar, WCAG 2.4.3). */
+  const aan = (text: string) => {
+    const b = button(text)!
+    expect(b.disabled).toBe(false)
+    return b.getAttribute('aria-disabled') !== 'true'
+  }
+  /** De tekst van de beleefde live region (role=status) met de meldingen. */
+  const status = () => document.querySelector('.notices [role="status"]')?.textContent ?? ''
   /** Enter op een knop, zoals de browser hem activeert (jsdom doet dat niet zelf). */
   const enter = async (b: HTMLButtonElement) => {
     b.focus()
@@ -217,7 +225,7 @@ describe('knoppen Ongedaan maken en Opnieuw', () => {
     await act(async () => b.click())
   }
 
-  it('zijn uitgeschakeld zonder stap, bedienbaar met het toetsenbord, en Ctrl+Z werkt buiten een veld', async () => {
+  it('zijn aria-disabled zonder stap, bedienbaar met het toetsenbord, en Ctrl+Z werkt buiten een veld', async () => {
     host = document.createElement('div')
     document.body.append(host)
     root = createRoot(host)
@@ -227,17 +235,28 @@ describe('knoppen Ongedaan maken en Opnieuw', () => {
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
     await act(async () => button(t('app.nieuwPlan'))!.click())
     await vi.waitFor(() => expect(button(t('app.ongedaanMaken'))).toBeTruthy())
-    expect(button(t('app.ongedaanMaken'))!.disabled).toBe(true)
-    expect(button(t('app.opnieuw'))!.disabled).toBe(true)
+    expect(aan(t('app.ongedaanMaken'))).toBe(false)
+    expect(aan(t('app.opnieuw'))).toBe(false)
+    // Zonder stap doet een klik niets en verschijnt er geen melding.
+    await enter(button(t('app.ongedaanMaken'))!)
+    expect(status()).toBe('')
 
     typ(input(t('editor.voornaam')), 'Kim')
-    expect(button(t('app.ongedaanMaken'))!.disabled).toBe(false)
+    expect(aan(t('app.ongedaanMaken'))).toBe(true)
     await enter(button(t('app.ongedaanMaken'))!)
     expect(input(t('editor.voornaam')).value).toBe('')
-    expect(button(t('app.ongedaanMaken'))!.disabled).toBe(true)
-    expect(button(t('app.opnieuw'))!.disabled).toBe(false)
+    expect(aan(t('app.ongedaanMaken'))).toBe(false)
+    expect(aan(t('app.opnieuw'))).toBe(true)
+    // WCAG 2.4.3: de focus blijft op de knop, niet op <body>; 4.1.3: een statusmelding zonder inhoud.
+    expect(document.activeElement).toBe(button(t('app.ongedaanMaken')))
+    expect(status()).toContain(t('app.ongedaanGemaakt'))
+    expect(status()).not.toContain('Kim')
     await enter(button(t('app.opnieuw'))!)
     expect(input(t('editor.voornaam')).value).toBe('Kim')
+    expect(document.activeElement).toBe(button(t('app.opnieuw')))
+    expect(status()).toContain(t('app.opnieuwGedaan'))
+    expect(status()).not.toContain(t('app.ongedaanGemaakt'))
+    expect(status()).not.toContain('Kim')
 
     // Ctrl+Z in een veld is van het veld zelf: de app doet dan niets.
     input(t('editor.voornaam')).focus()

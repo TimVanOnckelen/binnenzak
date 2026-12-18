@@ -96,7 +96,9 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 @media (pointer: coarse) { .comment .comment-action { min-height: 44px; min-width: 44px; } }
 @media (max-width: 960px) {
   .plan-werkvlak { flex-direction: column; align-items: stretch; }
-  .side-panel { order: -1; flex: none; width: auto; border-left: 0; border-bottom: 1px solid var(--line); }
+  /* Geen `order`: het paneel blijft onder het plan, zoals in de DOM, zodat de tab- en leesvolgorde
+     overeenkomen met wat je ziet (WCAG 2.4.3, 1.3.2). */
+  .side-panel { flex: none; width: auto; border-left: 0; border-bottom: 1px solid var(--line); }
 }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .side-head h2 { margin: 0; font-size: 18px; }
@@ -117,7 +119,7 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 
 /* ---------- Voorbeeld, startscherm en diagnose (#178) ---------- */
 .voorbeeld-balk { margin: 0; padding: 12px 16px; border: 2px dashed var(--line-2); border-radius: 6px; background: var(--sunken); font-weight: 600; }
-.plan-acties .btn:disabled { opacity: .45; cursor: default; }
+.plan-acties .btn:disabled, .plan-acties .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
 .start-acties { margin-top: 16px; }
 .diagnose-veld { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .diagnose-veld textarea { font: 13px/1.4 ui-monospace, monospace; width: 100%; box-sizing: border-box; padding: 8px; border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); color: var(--ink); }

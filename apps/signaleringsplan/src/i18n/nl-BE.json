@@ -209,6 +209,8 @@
   "contacten.toegevoegd": "Contactpersoon {n} is toegevoegd.",
   "app.ongedaanMaken": "Ongedaan maken",
   "app.opnieuw": "Opnieuw",
+  "app.ongedaanGemaakt": "Laatste wijziging ongedaan gemaakt.",
+  "app.opnieuwGedaan": "Wijziging opnieuw gedaan.",
   "app.opmerkingen": "Opmerkingen en geschiedenis",
   "app.diagnoseKopieren": "Diagnose kopiëren",
   "app.diagnoseGekopieerd": "Diagnose gekopieerd. Er staat geen inhoud van je plan in.",

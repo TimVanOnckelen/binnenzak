@@ -433,6 +433,32 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     }
   }
 
+  // Ongedaan maken en opnieuw doen met een statusmelding (WCAG 4.1.3): zonder melding merkt een
+  // schermlezer niet wat er gebeurd is. Vaste tekst, nooit inhoud of de soort met een naam erin
+  // (ADR-0001). Waarom twee wisselende id's: een melding met hetzelfde id en dezelfde tekst
+  // verandert de DOM niet, dus een tweede keer ongedaan maken zou niet worden voorgelezen.
+  const stepNotice = useRef<'stap-a' | 'stap-b'>('stap-a')
+  const announceStep = useCallback(
+    (text: string) => {
+      const prev = stepNotice.current
+      const next = prev === 'stap-a' ? 'stap-b' : 'stap-a'
+      stepNotice.current = next
+      dismiss(prev)
+      notify({ id: next, tone: 'info', text })
+    },
+    [dismiss, notify],
+  )
+  const undo = useCallback(() => {
+    if (!session.snapshot().canUndo) return
+    session.undo()
+    announceStep(t('app.ongedaanGemaakt'))
+  }, [session, announceStep])
+  const redo = useCallback(() => {
+    if (!session.snapshot().canRedo) return
+    session.redo()
+    announceStep(t('app.opnieuwGedaan'))
+  }, [session, announceStep])
+
   // Ctrl/Cmd+Z en Ctrl/Cmd+Shift+Z (of Ctrl+Y) buiten een invoerveld. Waarom niet in een veld of de
   // itemeditor: tiptap en de browser hebben daar een eigen undo; anders zou één toets twee stappen
   // terugzetten. Daar werken de knoppen "Ongedaan maken" en "Opnieuw".
@@ -443,15 +469,15 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
       const key = e.key.toLowerCase()
       if (key === 'z' && !e.shiftKey) {
         e.preventDefault()
-        session.undo()
+        undo()
       } else if ((key === 'z' && e.shiftKey) || key === 'y') {
         e.preventDefault()
-        session.redo()
+        redo()
       }
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [session])
+  }, [undo, redo])
 
   const close = () => {
     setPanelOpen(false)
@@ -660,9 +686,11 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             <button type="button" className="btn" onClick={open}>{t('app.openen')}</button>
             {editable && (
               <>
-                {/* Uitgeschakeld (en dus niet in de tabvolgorde) als er niets ongedaan te maken is. */}
-                <button type="button" className="btn" disabled={!snap.canUndo} onClick={() => session.undo()}>{t('app.ongedaanMaken')}</button>
-                <button type="button" className="btn" disabled={!snap.canRedo} onClick={() => session.redo()}>{t('app.opnieuw')}</button>
+                {/* aria-disabled en niet disabled: na de laatste stap heeft de knop nog de focus, en een
+                    disabled knop laat die op <body> vallen (WCAG 2.4.3, 2.4.7). undo/redo doen zelf niets
+                    als er geen stap is. */}
+                <button type="button" className="btn" aria-disabled={!snap.canUndo} onClick={undo}>{t('app.ongedaanMaken')}</button>
+                <button type="button" className="btn" aria-disabled={!snap.canRedo} onClick={redo}>{t('app.opnieuw')}</button>
               </>
             )}
             {editable && !doc.example && canSaveFile && (
