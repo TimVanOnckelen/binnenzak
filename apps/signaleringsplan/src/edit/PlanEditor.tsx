@@ -1,7 +1,9 @@
 /*
  * De editor voor de plankop en de drie vaste fasen (#180, spec §2). Alles is met het toetsenbord te
  * bedienen en er is nergens slepen: een item verplaats je met "Omhoog" en "Omlaag" (WCAG 2.5.7).
- * Fasen kun je hernoemen maar niet verwijderen of toevoegen (issue #180).
+ * Fasen zijn toe te voegen, te hernoemen, te herordenen (met knoppen) en te verwijderen, met minstens
+ * één fase en hoogstens 6 (B-62, B-66, spec §2.2). Elke fase is herkenbaar aan naam, pictogram, rand en
+ * patroon, niet alleen aan kleur (spec §7.1).
  *
  * In alleen-lezen (een plan van een nieuwere versie) zijn alle velden en knoppen uitgeschakeld en
  * zegt een tekst waarom. Items worden als gesaneerde HTML getoond (profiel `beperkt`, geen
@@ -11,18 +13,26 @@ import { useId, useRef, useState } from 'react'
 import { Button, ConfirmDialog, TextField, useNotice } from '@binnenzak/ui'
 import { randomId } from '@binnenzak/core'
 import { sanitizeHtml } from '@binnenzak/richtext'
-import { LIJSTEN, SCHEMA_LIMITS, type Fase, type Item, type Lijst, type SignaleringsplanPayload } from '../format/types'
+import { LIJSTEN, SCHEMA_LIMITS, TONEN, type Fase, type Toon, type Item, type Lijst, type SignaleringsplanPayload } from '../format/types'
 import { t } from '../i18n'
 import { ItemEditor } from './ItemEditor'
+import { ToonIcoon } from './toon'
+import { toonNaam, toonVorm } from './toonTeksten'
 import {
+  addFase,
   addItem,
   evaluatieVoorbij,
   faseNaamFout,
+  kanFaseToevoegen,
+  kanFaseVerwijderen,
   kanItemToevoegen,
+  moveFase,
   moveItem,
+  removeFase,
   removeItem,
   renameFase,
   setItemHtml,
+  setToon,
   setKopDatum,
   setKopTekst,
   setOmschrijving,
@@ -55,6 +65,22 @@ const lokaleDatum = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).
 export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new Date()) }: Props) {
   const uitlegId = useId()
   const { kop } = plan
+  const { notify } = useNotice()
+  const toevoegRef = useRef<HTMLButtonElement>(null)
+  const kanBij = kanFaseToevoegen(plan)
+  const voegFaseToe = () => {
+    if (!kanBij) return
+    const id = randomId()
+    onChange(addFase(plan, id, toonNaam))
+    notify({ id: 'fase-toegevoegd', tone: 'info', text: t('editor.faseToegevoegd', { n: plan.fasen.length + 1 }) })
+    // De nieuwe fase krijgt de focus op haar kop (WCAG 2.4.3).
+    setTimeout(() => document.getElementById(`fase-${id}`)?.focus(), 0)
+  }
+  const naVerwijderen = () => {
+    // De fase is weg: de focus naar 'Fase toevoegen', niet naar <body>.
+    toevoegRef.current?.focus()
+    setTimeout(() => toevoegRef.current?.focus(), 0)
+  }
   return (
     <div className="plan-editor">
       {readOnly && (
@@ -108,22 +134,88 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
         </div>
       </section>
       {plan.fasen.map((fase, index) => (
-        <FaseEditor key={fase.id} fase={fase} nummer={index + 1} plan={plan} readOnly={readOnly} onChange={onChange} />
+        <FaseEditor key={fase.id} fase={fase} nummer={index + 1} plan={plan} readOnly={readOnly} onChange={onChange} onVerwijderd={naVerwijderen} />
       ))}
+      <div className="fase-toevoegen">
+        <Button
+          ref={toevoegRef}
+          disabled={readOnly}
+          aria-disabled={!kanBij}
+          aria-describedby={kanBij ? undefined : 'fase-toevoegen-vol'}
+          onClick={voegFaseToe}
+        >
+          {t('editor.faseToevoegen')}
+        </Button>
+        {!kanBij && <p id="fase-toevoegen-vol" className="editor-hint">{t('editor.faseToevoegenVol')}</p>}
+      </div>
     </div>
   )
 }
 
-function FaseEditor({ fase, nummer, plan, readOnly, onChange }: { fase: Fase; nummer: number; plan: SignaleringsplanPayload; readOnly: boolean; onChange: (p: SignaleringsplanPayload) => void }) {
+function FaseEditor({ fase, nummer, plan, readOnly, onChange, onVerwijderd }: { fase: Fase; nummer: number; plan: SignaleringsplanPayload; readOnly: boolean; onChange: (p: SignaleringsplanPayload) => void; onVerwijderd: () => void }) {
   // Het concept van de naam: een ongeldige naam (leeg, te lang) komt nooit in het plan, maar de
   // begeleider ziet wat ze typt en waarom het niet kan (WCAG 3.3.1).
   const [concept, setConcept] = useState<string | null>(null)
   const naam = concept ?? fase.naam
   const fout = concept === null ? null : faseNaamFout(concept)
   const titelId = `fase-${fase.id}`
+  const toonId = `toon-${fase.id}`
+  const totaal = plan.fasen.length
+  const kanWeg = kanFaseVerwijderen(plan)
+  const dubbel = plan.fasen.some((f) => f.id !== fase.id && f.toon === fase.toon)
+  const [bevestig, setBevestig] = useState(false)
+  const omhoogRef = useRef<HTMLButtonElement>(null)
+  const omlaagRef = useRef<HTMLButtonElement>(null)
+  const { notify } = useNotice()
+  const titel = t('editor.faseTitel', { n: nummer, naam: fase.naam })
+  const verplaats = (richting: -1 | 1) => {
+    const naar = nummer - 1 + richting
+    // Grensknoppen zijn aria-disabled en blijven focusbaar: een klik doet dan niets.
+    if (naar < 0 || naar >= totaal) return
+    onChange(moveFase(plan, fase.id, richting))
+    notify({ id: 'fase-verplaatst', tone: 'info', text: t('editor.faseVerplaatst', { van: nummer, naar: naar + 1, totaal }) })
+    // De fase verhuist in de DOM: de focus expliciet op dezelfde knop houden (WCAG 2.4.3).
+    queueMicrotask(() => setTimeout(() => (richting === -1 ? omhoogRef : omlaagRef).current?.focus(), 0))
+  }
   return (
-    <section aria-labelledby={titelId} className={`editor-kaart fase-${fase.toon}`}>
-      <h2 id={titelId}>{t('editor.faseTitel', { n: nummer, naam: fase.naam })}</h2>
+    <section aria-labelledby={titelId} className={`editor-kaart fase-kaart fase-${fase.toon}`}>
+      <div className="fase-band" aria-hidden="true" />
+      <div className="fase-kop">
+        <ToonIcoon toon={fase.toon} />
+        <h2 id={titelId} tabIndex={-1}>{titel}</h2>
+        <span className="fase-toonnaam">{toonNaam(fase.toon)}, {toonVorm(fase.toon)}</span>
+      </div>
+      <div className="fase-acties" role="group" aria-label={titel}>
+        <Button ref={omhoogRef} className="btn-klein" disabled={readOnly} aria-disabled={nummer === 1} aria-label={`${t('editor.omhoog')}: ${titel}`} onClick={() => verplaats(-1)}>
+          {t('editor.omhoog')}
+        </Button>
+        <Button ref={omlaagRef} className="btn-klein" disabled={readOnly} aria-disabled={nummer === totaal} aria-label={`${t('editor.omlaag')}: ${titel}`} onClick={() => verplaats(1)}>
+          {t('editor.omlaag')}
+        </Button>
+        <Button
+          variant="danger"
+          className="btn-klein"
+          disabled={readOnly}
+          aria-disabled={!kanWeg}
+          aria-describedby={kanWeg ? undefined : `${titelId}-laatste`}
+          aria-label={`${t('editor.faseVerwijderen')}: ${titel}`}
+          onClick={() => kanWeg && setBevestig(true)}
+        >
+          {t('editor.faseVerwijderen')}
+        </Button>
+      </div>
+      {!kanWeg && <p id={`${titelId}-laatste`} className="editor-hint">{t('editor.faseLaatste')}</p>}
+      <ConfirmDialog
+        open={bevestig}
+        texts={{ title: t('editor.faseVerwijderBevestiging'), confirm: t('editor.faseVerwijderen'), cancel: t('editor.annuleren') }}
+        onCancel={() => setBevestig(false)}
+        onConfirm={() => {
+          setBevestig(false)
+          onChange(removeFase(plan, fase.id))
+          notify({ tone: 'info', text: t('editor.faseVerwijderd', { n: nummer }) })
+          onVerwijderd()
+        }}
+      />
       <div className="editor-velden">
         <TextField
           label={t('editor.faseNaam')}
@@ -147,6 +239,28 @@ function FaseEditor({ fase, nummer, plan, readOnly, onChange }: { fase: Fase; nu
           value={fase.omschrijving ?? ''}
           onChange={(e) => onChange(setOmschrijving(plan, fase.id, e.target.value))}
         />
+        <div className="field">
+          <label className="field-label" htmlFor={toonId}>{t('editor.toonLabel')}</label>
+          <select
+            id={toonId}
+            className="field-input"
+            disabled={readOnly}
+            value={fase.toon}
+            aria-describedby={dubbel ? `${toonId}-dubbel` : undefined}
+            onChange={(e) => onChange(setToon(plan, fase.id, e.target.value as Toon))}
+          >
+            {TONEN.map((toon) => {
+              const gebruikt = plan.fasen.some((f) => f.id !== fase.id && f.toon === toon)
+              const naam = toonNaam(toon)
+              return (
+                <option key={toon} value={toon} disabled={gebruikt}>
+                  {gebruikt ? t('editor.toonGebruikt', { toon: naam }) : naam}
+                </option>
+              )
+            })}
+          </select>
+          {dubbel && <span id={`${toonId}-dubbel`} className="field-error">{t('editor.toonDubbel')}</span>}
+        </div>
       </div>
       {LIJSTEN.map((lijst) => (
         <LijstEditor key={lijst} fase={fase} lijst={lijst} plan={plan} readOnly={readOnly} onChange={onChange} />

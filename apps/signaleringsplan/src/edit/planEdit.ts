@@ -1,12 +1,12 @@
 /*
  * Bewerkingen op het plan (#180): puur, zonder DOM of opslag. Elke functie geeft een nieuw plan terug
  * (of hetzelfde object als er niets te doen valt) en houdt zich aan de editorlimieten van spec §2
- * en §3.3. De drie vaste fasen kunnen niet verwijderd of toegevoegd worden (issue #180): er is dus
- * bewust geen "fase verwijderen" of "fase toevoegen" in deze module.
+ * en §3.3. Fasen zijn toe te voegen, te herordenen, van toon te wijzigen en te verwijderen (B-62,
+ * B-66, spec §2.2), met 1 tot 6 fasen in de editor.
  */
 import { codePoints } from '@binnenzak/core'
 import { visibleLength } from '@binnenzak/richtext'
-import { EDITOR_LIMITS, SCHEMA_LIMITS, type Fase, type Item, type Lijst, type SignaleringsplanPayload } from '../format/types'
+import { EDITOR_LIMITS, SCHEMA_LIMITS, TONEN, type Fase, type Item, type Lijst, type Toon, type SignaleringsplanPayload } from '../format/types'
 
 /** Zichtbare tekens vanaf waar de teller verschijnt (spec §2.3). */
 export const TELLER_VANAF = 250
@@ -125,4 +125,47 @@ export function moveItem(plan: SignaleringsplanPayload, faseId: string, lijst: L
     ;[kopie[van], kopie[naar]] = [kopie[naar]!, kopie[van]!]
     return kopie
   })
+}
+
+/** Mag er nog een fase bij? De editor laat hoogstens 6 fasen toe (spec §2.2). */
+export const kanFaseToevoegen = (plan: SignaleringsplanPayload): boolean => plan.fasen.length < EDITOR_LIMITS.fasenMax
+
+/** Mag deze fase weg? Nooit de laatste overblijvende (spec §2.2). */
+export const kanFaseVerwijderen = (plan: SignaleringsplanPayload): boolean => plan.fasen.length > SCHEMA_LIMITS.fasenMin
+
+/** De eerste toon die nog niet gebruikt wordt, in de vaste volgorde van spec §2.2. */
+export function volgendeToon(plan: SignaleringsplanPayload): Toon {
+  const gebruikt = new Set(plan.fasen.map((f) => f.toon))
+  return TONEN.find((x) => !gebruikt.has(x)) ?? TONEN[plan.fasen.length % TONEN.length]!
+}
+
+/** Voegt achteraan een lege fase toe met de volgende toon en de naam van die toon. Op de limiet verandert er niets. */
+export function addFase(plan: SignaleringsplanPayload, id: string, naam: (toon: Toon) => string): SignaleringsplanPayload {
+  if (!kanFaseToevoegen(plan)) return plan
+  const toon = volgendeToon(plan)
+  const fase: Fase = { id, naam: naam(toon), toon, signalen: [], doen: [], nietDoen: [], triggers: [] }
+  return { ...plan, fasen: [...plan.fasen, fase] }
+}
+
+/** Verwijdert een fase, behalve de laatste. De `faseIds` van contactpersonen blijven staan (spec §4.2 C3). */
+export function removeFase(plan: SignaleringsplanPayload, faseId: string): SignaleringsplanPayload {
+  if (!kanFaseVerwijderen(plan) || !plan.fasen.some((f) => f.id === faseId)) return plan
+  return { ...plan, fasen: plan.fasen.filter((f) => f.id !== faseId) }
+}
+
+/** Verplaatst een fase een plaats (-1 eerder, +1 later): het alternatief voor slepen (WCAG 2.5.7). */
+export function moveFase(plan: SignaleringsplanPayload, faseId: string, richting: -1 | 1): SignaleringsplanPayload {
+  const van = plan.fasen.findIndex((f) => f.id === faseId)
+  const naar = van + richting
+  if (van < 0 || naar < 0 || naar >= plan.fasen.length) return plan
+  const fasen = plan.fasen.slice()
+  ;[fasen[van], fasen[naar]] = [fasen[naar]!, fasen[van]!]
+  return { ...plan, fasen }
+}
+
+/** Wijzigt de toon. De editor laat geen toon toe die een andere fase al heeft (spec §2.2). */
+export function setToon(plan: SignaleringsplanPayload, faseId: string, toon: Toon): SignaleringsplanPayload {
+  if (!TONEN.includes(toon)) return plan
+  if (plan.fasen.some((f) => f.id !== faseId && f.toon === toon)) return plan
+  return mapFase(plan, faseId, (f) => (f.toon === toon ? f : { ...f, toon }))
 }

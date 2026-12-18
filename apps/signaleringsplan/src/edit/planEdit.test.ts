@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as planEdit from './planEdit'
-import { addItem, evaluatieVoorbij, faseNaamFout, itemPast, moveItem, removeItem, renameFase, setItemHtml, setKopDatum, setKopTekst, setOmschrijving } from './planEdit'
+import { addFase, kanFaseToevoegen, kanFaseVerwijderen, moveFase, removeFase, setToon, addItem, evaluatieVoorbij, faseNaamFout, itemPast, moveItem, removeItem, renameFase, setItemHtml, setKopDatum, setKopTekst, setOmschrijving } from './planEdit'
 import { isValidPayloadV1 } from '../format/validate'
 import { EDITOR_LIMITS, SCHEMA_LIMITS, type SignaleringsplanPayload } from '../format/types'
 
@@ -21,8 +20,45 @@ const plan = (): SignaleringsplanPayload => ({
 const F = uuid(10)
 
 describe('fasen', () => {
-  it('de module kent geen manier om een fase te verwijderen of toe te voegen', () => {
-    expect(Object.keys(planEdit).filter((k) => /fase/i.test(k) && /(verwijder|remove|delete|add|toevoeg)/i.test(k))).toEqual([])
+  // Vervangt de test "de module kent geen manier om een fase te verwijderen of toe te voegen":
+  // dat oude criterium is vervallen door B-62 en B-66 (PO).
+  it('toevoegen: eerste ongebruikte toon, naam van de toon, hoogstens 6', () => {
+    let p = plan()
+    const naam = (toon: string) => `N-${toon}`
+    p = addFase(p, uuid(20), naam)
+    expect(p.fasen[3]).toMatchObject({ id: uuid(20), toon: 'blauw', naam: 'N-blauw', signalen: [] })
+    p = addFase(addFase(p, uuid(21), naam), uuid(22), naam)
+    expect(p.fasen.map((f) => f.toon)).toEqual(['groen', 'oranje', 'rood', 'blauw', 'paars', 'grijs'])
+    expect(kanFaseToevoegen(p)).toBe(false)
+    expect(addFase(p, uuid(23), naam)).toBe(p)
+    expect(isValidPayloadV1(p)).toBe(true)
+  })
+
+  it('verwijderen: nooit de laatste, en onbekende id verandert niets', () => {
+    const p = plan()
+    const n = removeFase(p, uuid(11))
+    expect(n.fasen.map((f) => f.toon)).toEqual(['groen', 'rood'])
+    expect(removeFase(p, uuid(99))).toBe(p)
+    const een = removeFase(removeFase(p, uuid(11)), uuid(12))
+    expect(een.fasen).toHaveLength(1)
+    expect(kanFaseVerwijderen(een)).toBe(false)
+    expect(removeFase(een, uuid(10))).toBe(een)
+  })
+
+  it('verplaatsen: wisselt buren en houdt zich aan de grenzen', () => {
+    const p = plan()
+    expect(moveFase(p, uuid(10), 1).fasen.map((f) => f.toon)).toEqual(['oranje', 'groen', 'rood'])
+    expect(moveFase(p, uuid(12), -1).fasen.map((f) => f.toon)).toEqual(['groen', 'rood', 'oranje'])
+    expect(moveFase(p, uuid(10), -1)).toBe(p)
+    expect(moveFase(p, uuid(12), 1)).toBe(p)
+  })
+
+  it('toon wijzigen: alleen naar een toon die geen andere fase heeft', () => {
+    const p = plan()
+    expect(setToon(p, uuid(10), 'blauw').fasen[0]!.toon).toBe('blauw')
+    expect(setToon(p, uuid(10), 'rood')).toBe(p)
+    expect(setToon(p, uuid(10), 'groen')).toBe(p)
+    expect(setToon(p, uuid(10), 'bruin' as 'groen')).toBe(p)
   })
 
   it('hernoemen binnen de limieten van het schema', () => {

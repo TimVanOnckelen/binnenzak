@@ -6,7 +6,9 @@ import type { Editor } from '@tiptap/react'
 import { PlanEditor } from './PlanEditor'
 import { t } from '../i18n'
 import { isValidPayloadV1 } from '../format/validate'
-import { LIJSTEN, type SignaleringsplanPayload } from '../format/types'
+import { LIJSTEN, TONEN, type SignaleringsplanPayload } from '../format/types'
+import { toonNaam, toonVorm } from './toonTeksten'
+import { TOON_VORM } from './toonVormen'
 import { sanitizeItems } from '../format/signaleringsplan'
 import css from '../app.css?raw'
 
@@ -155,10 +157,9 @@ describe('zonder muis een volledig plan maken', () => {
 })
 
 describe('fasen', () => {
-  it('een fase kan niet verwijderd of toegevoegd worden; hernoemen kan binnen de limieten', async () => {
+  // Aangepast aan B-62 en B-66 (PO): het oude criterium "een fase kan niet verwijderd worden" geldt niet meer.
+  it('hernoemen kan binnen de limieten', async () => {
     await render()
-    const knoppen = [...host.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') ?? b.textContent ?? '')
-    expect(knoppen.some((n) => /fase/i.test(n) && /(verwijder|toevoeg)/i.test(n))).toBe(false)
     const naamVeld = () => veld(t('editor.faseNaam'))
     expect(naamVeld().maxLength).toBe(40)
     await typ(naamVeld(), 'Rustig')
@@ -365,3 +366,199 @@ describe('verwijderen met bevestiging', () => {
 })
 
 function within(el: HTMLElement, tekst: string) { return [...el.querySelectorAll("button")].find((b) => b.textContent?.trim() === tekst)! }
+
+describe('fasen beheren (B-62, B-66)', () => {
+  const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
+  const faseTitel = (n: number, naam: string) => t('editor.faseTitel', { n, naam })
+  const kaarten = () => [...host.querySelectorAll<HTMLElement>('.fase-kaart')]
+  const dialoog = () => document.querySelector('dialog')
+  const planMetFasen = (aantal: number) => {
+    const plan = nieuwPlan()
+    const tonen = ['groen', 'oranje', 'rood', 'blauw', 'paars', 'grijs'] as const
+    plan.fasen = tonen.slice(0, aantal).map((toon, i) => ({ id: uuid(10 + i), naam: toon, toon, signalen: [], doen: [], nietDoen: [], triggers: [] }))
+    return plan
+  }
+
+  it('Fase toevoegen geeft de eerste ongebruikte toon en haar naam, met de focus op de nieuwe fase', async () => {
+    await render()
+    await toets(knop(t('editor.faseToevoegen')), 'Enter')
+    await wacht()
+    expect(laatste.fasen).toHaveLength(4)
+    expect(laatste.fasen[3]!.toon).toBe('blauw')
+    expect(laatste.fasen[3]!.naam).toBe(toonNaam('blauw'))
+    expect(document.activeElement?.id).toBe(`fase-${laatste.fasen[3]!.id}`)
+    expect(meldingen()).toContain(t('editor.faseToegevoegd', { n: 4 }))
+    expect(isValidPayloadV1(laatste)).toBe(true)
+  })
+
+  it('neemt de eerste vrije toon, ook als een toon vooraan vrijkwam', async () => {
+    const plan = nieuwPlan()
+    plan.fasen.splice(0, 1)
+    await render(plan)
+    await toets(knop(t('editor.faseToevoegen')), ' ')
+    expect(laatste.fasen[2]!.toon).toBe('groen')
+  })
+
+  it('op de limiet van 6 is Fase toevoegen aria-disabled met uitleg, en doet een klik niets', async () => {
+    await render(planMetFasen(6))
+    const b = knop(t('editor.faseToevoegen'))
+    expect(b.getAttribute('aria-disabled')).toBe('true')
+    expect(host.textContent).toContain(t('editor.faseToevoegenVol'))
+    expect(host.querySelector(`#${b.getAttribute('aria-describedby')}`)?.textContent).toBe(t('editor.faseToevoegenVol'))
+    const vooraf = laatste
+    await toets(b, 'Enter')
+    expect(laatste).toBe(vooraf)
+    expect(laatste.fasen).toHaveLength(6)
+    expect(knop(t('editor.faseToevoegen')).getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('Omhoog en Omlaag verplaatsen een fase, houden de focus en melden de plaats met een vaste id', async () => {
+    await render()
+    const naam = (n: number) => faseTitel(n, ['groen', 'oranje', 'rood'][n - 1]!)
+    await toets(knop(`${t('editor.omlaag')}: ${naam(1)}`), 'Enter')
+    await wacht()
+    expect(laatste.fasen.map((f) => f.toon)).toEqual(['oranje', 'groen', 'rood'])
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omlaag')}: ${faseTitel(2, 'groen')}`)
+    expect(meldingen()).toContain(t('editor.faseVerplaatst', { van: 1, naar: 2, totaal: 3 }))
+    await toets(document.activeElement!, 'Enter')
+    await wacht()
+    expect(laatste.fasen.map((f) => f.toon)).toEqual(['oranje', 'rood', 'groen'])
+    expect(document.querySelectorAll('.notices .notice')).toHaveLength(1)
+    expect(meldingen()).toContain(t('editor.faseVerplaatst', { van: 2, naar: 3, totaal: 3 }))
+    await toets(knop(`${t('editor.omhoog')}: ${faseTitel(3, 'groen')}`), ' ')
+    await wacht()
+    expect(laatste.fasen.map((f) => f.toon)).toEqual(['oranje', 'groen', 'rood'])
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omhoog')}: ${faseTitel(2, 'groen')}`)
+    expect(isValidPayloadV1(laatste)).toBe(true)
+  })
+
+  it('op de grens zijn Omhoog en Omlaag aria-disabled, blijven focusbaar en doen niets', async () => {
+    await render()
+    const eerste = knop(`${t('editor.omhoog')}: ${faseTitel(1, 'groen')}`)
+    const laatsteKnop = knop(`${t('editor.omlaag')}: ${faseTitel(3, 'rood')}`)
+    expect(eerste.getAttribute('aria-disabled')).toBe('true')
+    expect(laatsteKnop.getAttribute('aria-disabled')).toBe('true')
+    expect(eerste.disabled).toBe(false)
+    const vooraf = laatste
+    await toets(eerste, 'Enter')
+    await toets(laatsteKnop, 'Enter')
+    expect(laatste).toBe(vooraf)
+    expect(document.activeElement).toBe(laatsteKnop)
+  })
+
+  it('Fase verwijderen vraagt een bevestiging met de focus op Annuleren; Annuleren laat het plan ongemoeid', async () => {
+    await render()
+    const verwijder = knop(`${t('editor.faseVerwijderen')}: ${faseTitel(2, 'oranje')}`)
+    await toets(verwijder, 'Enter')
+    expect(dialoog()).not.toBeNull()
+    expect(dialoog()!.textContent).toContain(t('editor.faseVerwijderBevestiging'))
+    expect(document.activeElement?.textContent).toBe(t('editor.annuleren'))
+    expect(laatste.fasen).toHaveLength(3)
+    await toets(document.activeElement!, 'Enter')
+    await wacht()
+    expect(dialoog()).toBeNull()
+    expect(laatste.fasen).toHaveLength(3)
+    expect(document.activeElement).toBe(verwijder)
+  })
+
+  it('bevestigen verwijdert de fase, meldt het en zet de focus op Fase toevoegen', async () => {
+    await render()
+    await toets(knop(`${t('editor.faseVerwijderen')}: ${faseTitel(2, 'oranje')}`), 'Enter')
+    const bevestig = [...dialoog()!.querySelectorAll('button')].find((b) => b.textContent === t('editor.faseVerwijderen'))!
+    await toets(bevestig, 'Enter')
+    await wacht()
+    expect(dialoog()).toBeNull()
+    expect(laatste.fasen.map((f) => f.toon)).toEqual(['groen', 'rood'])
+    expect(meldingen()).toContain(t('editor.faseVerwijderd', { n: 2 }))
+    expect(document.activeElement).toBe(knop(t('editor.faseToevoegen')))
+    expect(isValidPayloadV1(laatste)).toBe(true)
+  })
+
+  it('de laatste fase kan niet weg: aria-disabled met uitleg en geen dialoog', async () => {
+    const plan = nieuwPlan()
+    plan.fasen = [plan.fasen[0]!]
+    await render(plan)
+    const b = knop(`${t('editor.faseVerwijderen')}: ${faseTitel(1, 'groen')}`)
+    expect(b.getAttribute('aria-disabled')).toBe('true')
+    expect(host.querySelector(`#${b.getAttribute('aria-describedby')}`)?.textContent).toBe(t('editor.faseLaatste'))
+    await toets(b, 'Enter')
+    expect(dialoog()).toBeNull()
+    expect(laatste.fasen).toHaveLength(1)
+  })
+
+  it('de toon wijzigen kan met een keuzelijst met label; gebruikte tonen zijn uitgeschakeld', async () => {
+    await render()
+    const keuze = [...host.querySelectorAll<HTMLSelectElement>('select')][0]!
+    expect(([...host.querySelectorAll('label')].find((l) => l.control === keuze))?.textContent).toBe(t('editor.toonLabel'))
+    expect([...keuze.options].map((o) => [o.value, o.disabled])).toEqual([
+      ['groen', false], ['oranje', true], ['rood', true], ['blauw', false], ['paars', false], ['grijs', false],
+    ])
+    keuze.focus()
+    await act(async () => {
+      keuze.value = 'paars'
+      keuze.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    expect(laatste.fasen[0]!.toon).toBe('paars')
+    expect(host.querySelector('.fase-kaart')!.classList.contains('fase-paars')).toBe(true)
+    expect(isValidPayloadV1(laatste)).toBe(true)
+  })
+
+  it('een bestand met een dubbele toon opent, met uitleg bij beide fasen', async () => {
+    const plan = nieuwPlan()
+    plan.fasen[1]!.toon = 'groen'
+    await render(plan)
+    expect(host.textContent).toContain(t('editor.toonDubbel'))
+    expect(host.querySelectorAll('.field-error').length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('in alleen-lezen is alles voor fasen uitgeschakeld', async () => {
+    await render(nieuwPlan(), true)
+    const namen = [t('editor.faseToevoegen'), `${t('editor.omhoog')}: ${faseTitel(2, 'oranje')}`, `${t('editor.omlaag')}: ${faseTitel(2, 'oranje')}`, `${t('editor.faseVerwijderen')}: ${faseTitel(2, 'oranje')}`]
+    for (const n of namen) expect(knop(n).disabled).toBe(true)
+    for (const s of host.querySelectorAll('select')) expect(s.disabled).toBe(true)
+    expect(laatste.fasen).toHaveLength(3)
+  })
+
+  it('elke fasekaart toont naam, pictogram en een kopband, los van kleur', async () => {
+    await render(planMetFasen(6))
+    expect(kaarten()).toHaveLength(6)
+    for (const k of kaarten()) {
+      expect(k.querySelector('svg.toon-icoon')?.getAttribute('aria-hidden')).toBe('true')
+      expect(k.querySelector('.fase-band')).not.toBeNull()
+      expect(k.querySelector('.fase-toonnaam')?.textContent).toMatch(/\S/)
+    }
+  })
+})
+
+describe('tonen zijn ook zonder kleur te onderscheiden (spec §7.1, WCAG 1.4.1)', () => {
+  const kleuren: Record<string, string> = { groen: '1E7B34', oranje: 'B54708', rood: 'B42318', blauw: '1A3FA8', paars: '6941C6', grijs: '475467' }
+  it('elke toon heeft een eigen naam en vorm, een kleur uit §7.2, een randstijl en een patroon in het stylesheet', () => {
+    const namen = new Set<string>()
+    const vormen = new Set<string>()
+    const patronen = new Set<string>()
+    for (const toon of TONEN) {
+      const naam = toonNaam(toon)
+      const vorm = toonVorm(toon)
+      expect(naam).toMatch(/\S/)
+      expect(vorm).toMatch(/\S/)
+      namen.add(naam)
+      vormen.add(vorm)
+      const regel = css.match(new RegExp(`\\.fase-${toon} \\{([^}]*)\\}`))?.[1] ?? ''
+      expect(regel).toContain(`--fase-kleur: #${kleuren[toon]}`)
+      expect(regel).toMatch(/--fase-randstijl: [^;]+;/)
+      patronen.add(`${regel.match(/--fase-randstijl: ([^;]+);/)?.[1]}|${regel.match(/--fase-patroon: ([^;]+);/)?.[1]}`)
+      expect(TOON_VORM[toon]).toBeDefined()
+    }
+    expect(namen.size).toBe(6)
+    expect(vormen.size).toBe(6)
+    // Randstijl plus patroon is voor elke toon anders: ook in grijswaarden te onderscheiden.
+    expect(patronen.size).toBe(6)
+  })
+
+  it('het stylesheet gebruikt geen inline stijl en geen externe adressen voor de fasen (CSP)', () => {
+    const fasenCss = css.slice(css.indexOf('Fasen herkenbaar'))
+    expect(fasenCss).not.toMatch(/url\(|@import|https?:/)
+    const src = import.meta.glob('./*.tsx', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
+    for (const [pad, tekst] of Object.entries(src)) if (!pad.endsWith('.test.tsx')) expect(tekst, pad).not.toMatch(/style=\{/)
+  })
+})

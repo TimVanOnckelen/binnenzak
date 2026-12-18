@@ -43,3 +43,37 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 .rt-toolbar .tb.on { background: var(--jas); border-color: var(--jas); color: var(--on-jas); }
 .rt-toolbar .tb:disabled { opacity: .5; cursor: default; }
 .rt-toolbar .tb-fill { flex: 1; }
+
+/* Fasen herkenbaar (spec §7.1, WCAG 1.4.1): rand en kopband in de kleur van de toon (waarden uit §7.2), een pictogram per toon
+   en een patroon in de band en de randstijl, zodat een fase ook zonder kleur te onderscheiden is. Geen inline stijl (CSP). */
+.fase-kaart { --fase-rand: var(--fase-kleur); border: var(--fase-randstijl, 2px solid) var(--fase-rand); border-top-width: 0; background: var(--paper); }
+.fase-band { height: 12px; margin: -16px -16px 0; background-color: var(--fase-kleur); background-image: var(--fase-patroon, none); }
+.fase-kop { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.fase-kop h2 { flex: 1 1 auto; }
+.fase-kop h2:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.toon-icoon { flex: none; fill: var(--fase-kleur); stroke: var(--fase-kleur); stroke-width: 1; }
+.fase-toonnaam { font-size: 13px; color: var(--ink-3); }
+.fase-acties { display: flex; flex-wrap: wrap; gap: 8px; }
+.fase-toevoegen { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.fase-toevoegen > .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: left; }
+.fase-kaart select.field-input { min-height: 44px; box-sizing: border-box; max-width: 100%; }
+.fase-groen { --fase-kleur: #1E7B34; --fase-vlak: #E7F4EA; --fase-randstijl: 1px solid; --fase-patroon: none; }
+.fase-oranje { --fase-kleur: #B54708; --fase-vlak: #FEF0E1; --fase-randstijl: 2px dashed; --fase-patroon: repeating-linear-gradient(45deg, var(--fase-kleur) 0 4px, var(--fase-vlak) 4px 8px); }
+.fase-rood { --fase-kleur: #B42318; --fase-vlak: #FDE8E7; --fase-randstijl: 4px double; --fase-patroon: repeating-linear-gradient(45deg, var(--fase-kleur) 0 2px, transparent 2px 6px), repeating-linear-gradient(-45deg, var(--fase-kleur) 0 2px, transparent 2px 6px); }
+.fase-blauw { --fase-kleur: #1A3FA8; --fase-vlak: #E8EEFC; --fase-randstijl: 2px dotted; --fase-patroon: radial-gradient(circle, var(--fase-kleur) 0 1.5px, transparent 2px) 0 0 / 6px 6px; }
+.fase-paars { --fase-kleur: #6941C6; --fase-vlak: #F1ECFD; --fase-randstijl: 2px solid; --fase-patroon: repeating-linear-gradient(0deg, var(--fase-kleur) 0 2px, var(--fase-vlak) 2px 5px); }
+.fase-grijs { --fase-kleur: #475467; --fase-vlak: #EEF0F3; --fase-randstijl: 2px solid; --fase-patroon: repeating-linear-gradient(90deg, var(--fase-kleur) 0 2px, var(--fase-vlak) 2px 5px); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .fase-groen { --fase-kleur: #5FD49A; }
+  :root:not([data-theme='light']) .fase-oranje { --fase-kleur: #F7A35C; }
+  :root:not([data-theme='light']) .fase-rood { --fase-kleur: #FF8A80; }
+  :root:not([data-theme='light']) .fase-blauw { --fase-kleur: #A3BDFF; }
+  :root:not([data-theme='light']) .fase-paars { --fase-kleur: #B9A3FF; }
+  :root:not([data-theme='light']) .fase-grijs { --fase-kleur: #A2ACBD; }
+}
+:root[data-theme='dark'] .fase-groen { --fase-kleur: #5FD49A; }
+:root[data-theme='dark'] .fase-oranje { --fase-kleur: #F7A35C; }
+:root[data-theme='dark'] .fase-rood { --fase-kleur: #FF8A80; }
+:root[data-theme='dark'] .fase-blauw { --fase-kleur: #A3BDFF; }
+:root[data-theme='dark'] .fase-paars { --fase-kleur: #B9A3FF; }
+:root[data-theme='dark'] .fase-grijs { --fase-kleur: #A2ACBD; }
