@@ -38,6 +38,8 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, melding, onSluiten }:
   const kies = <K extends keyof AfdrukInstelling>(sleutel: K, waarde: AfdrukInstelling[K]) => setInstelling((i) => ({ ...i, [sleutel]: waarde }))
 
   const start = () => {
+    // aria-disabled (niet disabled) houdt de focus op de knop tijdens het afdrukken (WCAG 2.4.3, 2.4.7).
+    if (lopend) return
     if (versleuteldeHerkomst && !window.confirm(t('versleuteling.passphraseSavePlainConfirm'))) return
     teller.current += 1
     setKlaar(null)
@@ -105,7 +107,7 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, melding, onSluiten }:
         <Checkbox label={t('afdruk.contactgegevens')} checked={instelling.contactgegevens} onChange={(e) => kies('contactgegevens', e.target.checked)} />
       </fieldset>
       <div className="plan-acties">
-        <button type="button" className="btn btn-ink" onClick={start} disabled={lopend !== null}>{t('afdruk.afdrukken')}</button>
+        <button type="button" className="btn btn-ink" onClick={start} aria-disabled={lopend !== null}>{t('afdruk.afdrukken')}</button>
         <button type="button" className="btn" onClick={onSluiten}>{t('afdruk.sluiten')}</button>
       </div>
       {/* Een portal naast `.app`: op papier is de hele app verborgen en alleen het blad zichtbaar (app.css). */}
