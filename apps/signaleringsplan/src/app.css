@@ -1,0 +1,14 @@
+/*
+ * Opmaak van Signaleringsplan (#177): alleen layout. Kleuren, lettertype en knoppen komen uit
+ * @binnenzak/ui (tokens.css, ui.css), zodat licht en donker het gemeten contrast houden. Geen
+ * externe lettertypes of afbeeldingen (ADR-0001).
+ */
+html { font-family: var(--font); line-height: 1.5; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; color: var(--ink); background: var(--ground); }
+
+.plan-main { box-sizing: border-box; max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
+/* Doelen van minstens 44×44 px (WCAG 2.5.5); de knoppen lopen door op 320 px zonder horizontaal scrollen. */
+.plan-acties { display: flex; flex-wrap: wrap; gap: 8px; }
+.plan-acties .btn { min-height: 44px; }
+.plan-kop h1, .plan-leeg h1 { margin: 0 0 8px; font-size: 1.75rem; line-height: 1.2; overflow-wrap: anywhere; }
+.plan-kop p, .plan-leeg p { margin: 0; }

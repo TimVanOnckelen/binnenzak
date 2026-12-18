@@ -1,0 +1,15 @@
+{
+  // De app (#177). DOM-libs, want de sanitizer (DOMPurify) en React draaien op de DOM;
+  // vite/client voor import.meta.glob in de testkit en `?raw` in de tests, zoals core.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "types": ["vite/client"],
+    "jsx": "react-jsx"
+  },
+  "include": ["src"]
+}
