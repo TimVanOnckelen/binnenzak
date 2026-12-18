@@ -1,4 +1,5 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type BrowserContext, type Page } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from 'node:zlib'
 
 /*
@@ -6,8 +7,10 @@ import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from 'n
  *
  * Een verzoek mag alleen naar de eigen origin (localhost), of naar een domein uit de CSP van
  * hosting/security-headers.json (Microsoft, Google en onze licentie-API). Elk verzoek naar buiten wordt
- * afgebroken: de tests praten nooit met een echte server. Via page.route('**'): ook een verzoek dat de
- * CSP zou blokkeren, telt mee, zodat de test niet op de CSP alleen steunt.
+ * afgebroken: de tests praten nooit met een echte server. Via context.route('**'), zodat ook verzoeken
+ * van workers en van andere tabbladen meetellen (page.route ziet die niet), en ook een verzoek dat de
+ * CSP zou blokkeren, zodat de test niet op de CSP alleen steunt. Een protocol buiten http(s) naar
+ * buiten is een overtreding.
  *
  * Naar de licentie-API gaat nooit inhoud van het plan. Waarom twee lagen:
  * 1. Een allowlist (de hoofdcontrole). Zoeken naar plantekst alleen geeft valse zekerheid: tekst kan
@@ -15,7 +18,10 @@ import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from 'n
  *    gecomprimeerd of binair vertrekken, en een zoekfunctie ziet nooit elke codering. Daarom mag een
  *    verzoek naar de licentie-API alleen de vorm hebben die packages/license/src/fetch.ts vastlegt:
  *    POST /v1/token, geen query, geen fragment, geen body, en als enige header van de app
- *    `Authorization: Bearer <jwt>`. De overige headers moeten van de browser zelf komen (zie
+ *    `Authorization: Bearer <token>`, exact gelijk aan het token dat de test zelf uitgeeft
+ *    (opties.verwachtToken). Een vormcontrole op "lijkt op een JWT" is niet genoeg: hex, base32 of
+ *    versleutelde tekst in drie stukken met punten ertussen heeft dezelfde vorm. Tot #21 doet de app
+ *    geen verzoek naar de licentie-API; zonder verwachtToken is elk verzoek daarheen een overtreding. De overige headers moeten van de browser zelf komen (zie
  *    controleerHeaders). Alles wat daarvan afwijkt, is een overtreding, ook zonder herkenbare plantekst.
  * 2. Een zoektocht naar plantekst in url, headers en body, na normalisatie (decodeURIComponent,
  *    URLSearchParams, JSON, \uXXXX-escapes, base64/base64url, gzip/deflate/brotli, Unicode NFC,
@@ -30,6 +36,20 @@ export const TOEGESTANE_HOSTS = [
   'www.googleapis.com',
   'oauth2.googleapis.com',
 ]
+/**
+ * De zinnen van het voorbeeldplan (voorbeeld.* in nl-BE.json) en de fixturezinnen: wat de app aan
+ * inhoud kan tonen zonder dat een gebruiker het typte. Staat een stuk hiervan in een verzoek naar de
+ * licentie-API, dan is er inhoud onderweg. Korte woorden vallen af: die geven valse alarmen.
+ */
+export const FIXTURE_ZINNEN = ['binnenzak fixture zin één', 'vier losse woorden hier']
+export function voorbeeldPlantekst(): string[] {
+  const nl = JSON.parse(readFileSync(new URL('../src/i18n/nl-BE.json', import.meta.url), 'utf8')) as Record<string, string>
+  const voorbeeld = Object.entries(nl)
+    .filter(([k]) => k.startsWith('voorbeeld.') && k !== 'voorbeeld.melding')
+    .map(([, w]) => w)
+  return [...voorbeeld, ...FIXTURE_ZINNEN].filter((w) => w.length >= 6)
+}
+
 export const LICENTIE_HOST = 'api.binnenzak.be'
 const EIGEN = new Set(['localhost', '127.0.0.1'])
 
@@ -59,12 +79,7 @@ export interface Verzoek {
  */
 export type BrowserHeaders = Record<string, string>
 
-/**
- * Een JWT: drie base64url-stukken. Waarom zo streng: elke andere waarde (een extra woord, een
- * tweede token, hex) is een plek waar inhoud kan meereizen. De grens van 8 KiB is ruim boven een
- * MSAL-toegangstoken en houdt een opgeblazen token tegen.
- */
-const BEARER_JWT = /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/
+/** De grens voor een Authorization-waarde: een opgeblazen waarde faalt ook als de test het token toelaat. */
 const MAX_AUTHORIZATION = 8 * 1024
 
 /**
@@ -194,7 +209,7 @@ function isEigenOrigin(waarde: string): boolean {
 /**
  * Allowlist voor de headers naar de licentie-API. Waarom per header een vaste waarde of vorm en niet
  * alleen een naam: een toegelaten naam met een vrije waarde is evengoed een kanaal voor inhoud.
- * - Van de app: alleen `authorization` (POST), in de vorm `Bearer <jwt>`.
+ * - Van de app: alleen `authorization` (POST), exact `Bearer <verwacht token>`.
  * - Van de browser, die een script niet kan zetten (forbidden header names): `origin` (de eigen
  *   origin), `host` (de licentie-API), `content-length` (alleen 0), `sec-*`, en bij de preflight
  *   `access-control-request-method: POST` en `access-control-request-headers: authorization`.
@@ -204,7 +219,7 @@ function isEigenOrigin(waarde: string): boolean {
  * Al de rest is een overtreding, ook `cookie` (fetch.ts gebruikt `credentials: 'omit'`) en `referer`
  * (Referrer-Policy no-referrer; een url kan inhoud bevatten).
  */
-function controleerHeaders(methode: string, headers: Record<string, string>, browser: BrowserHeaders): string[] {
+function controleerHeaders(methode: string, headers: Record<string, string>, browser: BrowserHeaders, verwachtToken?: string): string[] {
   const uit: string[] = []
   const fout = (naam: string, reden: string) =>
     uit.push(`licentie-API: header ${NOEMBARE_HEADERS.has(naam) ? naam : '(eigen header)'} ${reden}`)
@@ -215,7 +230,8 @@ function controleerHeaders(methode: string, headers: Record<string, string>, bro
     switch (naam) {
       case 'authorization':
         if (preflight) fout(naam, 'in de preflight')
-        else if (waarde.length > MAX_AUTHORIZATION || !BEARER_JWT.test(waarde)) fout(naam, 'is geen Bearer-JWT')
+        else if (verwachtToken === undefined || waarde.length > MAX_AUTHORIZATION || waarde !== `Bearer ${verwachtToken}`)
+          fout(naam, 'is niet het verwachte token')
         break
       case 'origin':
         if (!isEigenOrigin(waarde)) fout(naam, 'is niet de eigen origin')
@@ -252,48 +268,72 @@ function controleerHeaders(methode: string, headers: Record<string, string>, bro
 
 /**
  * Controleert één verzoek naar de licentie-API. Geeft de overtredingen terug (leeg = in orde). De
- * meldingen noemen alleen methode, pad en bekende headernamen, nooit waarden: ook een testlog bevat
+ * meldingen noemen nooit een pad, een waarde of een onbekende headernaam: ook een testlog bevat
  * geen plantekst.
  *
  * `browser`: de headers van een navigatie in dezelfde browser (zie BrowserHeaders). Zonder die
  * referentie is elke `user-agent` of `accept-language` een overtreding: niet te controleren telt als fout.
  */
-export function controleerLicentieVerzoek(v: Verzoek, plantekst: readonly string[] = [], browser: BrowserHeaders = {}): string[] {
+export function controleerLicentieVerzoek(
+  v: Verzoek,
+  plantekst: readonly string[] = [],
+  browser: BrowserHeaders = {},
+  verwachtToken?: string,
+): string[] {
   const url = new URL(v.url)
   const methode = v.method.toUpperCase()
   const uit: string[] = []
   if (!LICENTIE_TOEGELATEN.some((t) => t.method === methode && t.path === url.pathname))
-    uit.push(`licentie-API: ${methode} ${url.pathname} staat niet op de allowlist`)
+    uit.push('licentie-API: methode of pad staat niet op de allowlist')
   if (url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '')
-    uit.push(`licentie-API: extra gegevens in de url (${url.pathname})`)
-  if (v.body && v.body.length > 0) uit.push(`licentie-API: body in het verzoek (${url.pathname})`)
-  uit.push(...controleerHeaders(methode, v.headers, browser))
-  if (bevatPlantekst(v, plantekst)) uit.push(`plantekst naar de licentie-API (${url.pathname})`)
+    uit.push('licentie-API: extra gegevens in de url')
+  if (v.body && v.body.length > 0) uit.push('licentie-API: body in het verzoek')
+  uit.push(...controleerHeaders(methode, v.headers, browser, verwachtToken))
+  if (bevatPlantekst(v, plantekst)) uit.push('plantekst naar de licentie-API')
   return uit
 }
 
-export async function bewaakNetwerk(page: Page, plantekst: readonly string[] = []) {
+export interface BewaakOpties {
+  /** Het token dat de test zelf uitgeeft. Zonder: elk verzoek naar de licentie-API is een overtreding (tot #21). */
+  verwachtToken?: string
+}
+
+/**
+ * Bewaakt het netwerk van de hele context: alle tabbladen en workers. `plantekstTest`: de voornaam en
+ * andere tekst uit het plan van de test; de zinnen van het voorbeeldplan en de fixture komen er altijd bij.
+ */
+export async function bewaakNetwerk(doel: Page | BrowserContext, plantekstTest: readonly string[] = [], opties: BewaakOpties = {}) {
+  const context = 'newPage' in doel ? doel : doel.context()
+  const plantekst = [...plantekstTest, ...voorbeeldPlantekst()]
   const overtredingen: string[] = []
   // De headers van de eerste navigatie naar de app: die zet de browser zonder de app (zie BrowserHeaders).
   let browser: BrowserHeaders | undefined
   /** true: het verzoek gaat naar buiten en wordt afgebroken; false: eigen origin, mag door. */
   const bekijk = async (v: Verzoek) => {
     const url = new URL(v.url)
-    if (!url.protocol.startsWith('http') || EIGEN.has(url.hostname)) return false
+    if (!url.protocol.startsWith('http')) {
+      // Alleen eigen schema's van de browser zelf zijn geen verkeer naar buiten.
+      if (['data:', 'blob:', 'about:'].includes(url.protocol)) return false
+      overtredingen.push(`protocol buiten http(s): ${url.protocol}`)
+      return true
+    }
+    if (EIGEN.has(url.hostname)) return false
     if (!TOEGESTANE_HOSTS.includes(url.hostname)) {
       overtredingen.push(`domein buiten de lijst: ${url.host}`)
       return true
     }
     if (url.hostname === LICENTIE_HOST) {
-      overtredingen.push(...controleerLicentieVerzoek(v, plantekst, browser ?? {}))
+      if (opties.verwachtToken === undefined) overtredingen.push('licentie-API: verzoek terwijl de app er geen hoort te doen')
+      overtredingen.push(...controleerLicentieVerzoek(v, plantekst, browser ?? {}, opties.verwachtToken))
       // Een afgebroken verzoek komt nooit aan de netwerklaag, waar de browser de cookies toevoegt:
       // allHeaders() toont ze dan niet. Daarom ook de cookiejar zelf. Wat er ligt voor de
       // licentie-API, zou met een andere `credentials` meegaan, en de app zet er nooit een.
-      if ((await page.context().cookies(v.url)).length > 0) overtredingen.push('licentie-API: cookie in de browser voor dit domein')
+      if ((await context.cookies(v.url)).length > 0) overtredingen.push('licentie-API: cookie in de browser voor dit domein')
     }
     return true
   }
-  await page.route('**/*', async (route) => {
+  // context.route en niet page.route: ook verzoeken van workers en van nieuwe tabbladen.
+  await context.route('**/*', async (route) => {
     const r = route.request()
     // allHeaders en niet headers: die laatste laat beveiligingsgevoelige headers als Cookie weg.
     const headers = await r.allHeaders()
@@ -302,9 +342,9 @@ export async function bewaakNetwerk(page: Page, plantekst: readonly string[] = [
     const v: Verzoek = { method: r.method(), url: r.url(), headers, body: r.postDataBuffer() }
     return (await bekijk(v)) ? route.abort() : route.continue()
   })
-  // page.route ziet geen WebSockets. Niemand (ook de licentie-API niet) gebruikt er een, dus elke
+  // route ziet geen WebSockets. Niemand (ook de licentie-API niet) gebruikt er een, dus elke
   // WebSocket naar buiten is een overtreding.
-  await page.routeWebSocket(/.*/, (ws) => {
+  await context.routeWebSocket(/.*/, (ws) => {
     const url = new URL(ws.url())
     if (EIGEN.has(url.hostname)) {
       ws.connectToServer()
@@ -313,11 +353,26 @@ export async function bewaakNetwerk(page: Page, plantekst: readonly string[] = [
     overtredingen.push(`websocket naar buiten: ${url.host}`)
     void ws.close()
   })
-  // De CSP breekt een verzoek naar een niet-toegelaten domein af vóór page.route het ziet. De melding
-  // in de console telt daarom ook als overtreding (Chromium: "Content Security Policy", WebKit: "Refused to").
-  page.on('console', (m) => {
-    const t = m.text()
-    if (/Content Security Policy|Refused to (connect|load)/i.test(t)) overtredingen.push(`geblokkeerd door de CSP: ${t.slice(0, 200)}`)
+  // De CSP breekt een verzoek naar een niet-toegelaten domein af vóór route het ziet. Een
+  // securitypolicyviolation-gebeurtenis vangt elke blokkade (connect, img, frame, worker, ...) in elke
+  // browser, zonder te steunen op consoletekst. De melding bevat alleen de richtlijn en het host van
+  // het geblokkeerde adres, nooit een pad of query.
+  await context.exposeBinding('__binnenzakCsp', (_bron, richtlijn: string, geblokkeerd: string) => {
+    overtredingen.push(`geblokkeerd door de CSP: ${richtlijn} (${geblokkeerd})`)
+  })
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (e) => {
+      let geblokkeerd = e.blockedURI
+      try {
+        geblokkeerd = new URL(e.blockedURI).host || e.blockedURI
+      } catch {
+        // inline, eval, data, ...: het trefwoord zelf
+      }
+      void (window as unknown as { __binnenzakCsp: (r: string, g: string) => Promise<void> }).__binnenzakCsp(
+        e.effectiveDirective,
+        geblokkeerd.slice(0, 100),
+      )
+    })
   })
   return {
     overtredingen: () => [...overtredingen],

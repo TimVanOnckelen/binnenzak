@@ -1,10 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { bewaakNetwerk } from './netwerk'
 
 /*
  * #188, ADR-0007, B-01, B-46, spec signaleringsplan.md §5.4: de modus "gedeeld toestel" in
  * Signaleringsplan. Draait tegen de tweede build met e2e/fixtures/config.gedeeld.json (project
- * gedeeld-toestel in playwright.config.ts, inactiviteit na 10 minuten), in Chrome, met de CSP aan.
+ * gedeeld-toestel in playwright.config.ts, inactiviteit na 10 minuten), op Chromium en WebKit, met de CSP aan en onder de netwerkbewaker
+ * (ADR-0001, e2e/netwerk.ts: elk verzoek naar buiten faalt de test).
  * Alleen fictieve gegevens.
  *
  * Er is geen service worker (ADR-0017); Cache Storage wordt hier zelf gevuld, zodat de test bewijst
@@ -21,6 +23,15 @@ const tekst = (k: string) => {
 const NAAM = 'Testkind Fictief'
 const ZIN = 'vier losse woorden hier'
 const START = '/signaleringsplan/'
+
+// Elke test loopt onder de netwerkbewaker, op de hele context (ook het tweede tabblad in (f)).
+let net: Awaited<ReturnType<typeof bewaakNetwerk>>
+test.beforeEach(async ({ context }) => {
+  net = await bewaakNetwerk(context, [NAAM, ZIN])
+})
+test.afterEach(() => {
+  net.geenOvertredingen()
+})
 
 /** Alles wat deze origin blijvend (of per tabblad) kan bewaren. */
 const opslag = (page: Page) =>
