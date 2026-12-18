@@ -35,7 +35,12 @@ afterEach(() => {
 
 const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)
 const notices = () => document.querySelector('.notices')?.textContent ?? ''
-const input = (label: string) => [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))?.control as HTMLInputElement
+const veld = (label: string) => [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))?.control as HTMLInputElement | undefined
+/** De velden van de plankop staan in een dialoog (#222): die opent hier als het veld er nog niet is. */
+const input = (label: string) => {
+  if (!veld(label)) act(() => host.querySelector<HTMLButtonElement>('button.plan-kop-knop')?.click())
+  return veld(label) as HTMLInputElement
+}
 const typ = (el: HTMLInputElement, waarde: string) =>
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, waarde)

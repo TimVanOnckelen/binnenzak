@@ -245,6 +245,7 @@ describe('niets bewaard in de modus shared', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     await render('shared', { files: createFileConnector({ window: safariWindow().window }) })
     await newPlan()
+    await act(async () => host.querySelector<HTMLButtonElement>('button.plan-kop-knop')!.click())
     const voornaam = [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(t('editor.voornaam')))?.control as HTMLInputElement | undefined
     expect(voornaam).toBeTruthy()
     await act(async () => {
@@ -355,6 +356,15 @@ describe('afmelden en wissen', () => {
     expect(host.textContent).toContain(t('sessie.bezig'))
     expect(channels.posted).toEqual([{ type: 'beeindigd' }])
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('./?sessie=beeindigd'))
+  })
+
+  it('Afmelden staat in de app-balk, naast het opslaglabel, en niet alleen in het menu Bestand', async () => {
+    await render('shared', { files: createFileConnector({ window: safariWindow().window }), navigate: vi.fn(), openChannel: fakeChannels().openChannel })
+    await newPlan()
+    const kop = host.querySelector('header')!
+    const knop = [...kop.querySelectorAll('button')].find((b) => b.textContent === t('sessie.afmelden') && !b.closest('.menu-paneel'))
+    expect(knop).toBeTruthy()
+    expect(kop.textContent).toContain(t('opslag.tabblad'))
   })
 
   it('zonder niet-bewaard werk de gewone bevestiging', async () => {

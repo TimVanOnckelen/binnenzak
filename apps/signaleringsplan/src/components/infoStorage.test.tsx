@@ -172,6 +172,7 @@ describe('(c) en (d) dynamisch: wat de app echt gebruikt, en "Alles wissen"', ()
     await click(t('app.nieuwPlan'))
     await click(t('sjabloon.leeg.titel'))
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
+    await act(async () => host.querySelector<HTMLButtonElement>('button.plan-kop-knop')!.click())
     const voornaam = [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(t('editor.voornaam')))?.control as HTMLInputElement | undefined
     expect(voornaam).toBeTruthy()
     await act(async () => {

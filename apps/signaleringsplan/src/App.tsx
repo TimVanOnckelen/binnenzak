@@ -38,6 +38,7 @@ import { safeErrorCode, type AppKeyring, type FileConnector, type LocalStore } f
 import {
   AppHeader,
   AppHeaderFill,
+  Button,
   announceWiped,
   CommentsPanelView,
   NoticeProvider,
@@ -59,6 +60,7 @@ import { cryptoErrorText, errorCodeOf, errorText, formatErrorText, type FileOp }
 import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNotice } from './storage'
 import { endSession, useDeviceSession, wipeEverything } from './deviceMode'
 import { InfoDialog } from './components/InfoDialog'
+import { Menubalk } from './components/Menubalk'
 import { PlanEditor } from './edit/PlanEditor'
 import { AfdrukPaneel } from './afdruk/AfdrukPaneel'
 import { Presentatie } from './presentatie/Presentatie'
@@ -387,6 +389,17 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
   const [importVoorstel, setImportVoorstel] = useState<Voorstel | null>(null)
   const importInvoer = useRef<HTMLInputElement>(null)
   const importKnop = useRef<HTMLButtonElement>(null)
+  // De knoppen van de menu's (#222): een knop in een dicht menu kan geen focus krijgen, dus terug naar zijn menuknop.
+  const bestandKnop = useRef<HTMLButtonElement>(null)
+  const bewerkenKnop = useRef<HTMLButtonElement>(null)
+  const weergaveKnop = useRef<HTMLButtonElement>(null)
+  const hulpKnop = useRef<HTMLButtonElement>(null)
+  const menuKnoppen = { bestand: bestandKnop, bewerken: bewerkenKnop, weergave: weergaveKnop, hulp: hulpKnop }
+  const focusKnop = (ref: { current: HTMLButtonElement | null }, menu: keyof typeof menuKnoppen) => {
+    const el = ref.current
+    if (el && !el.closest('.menu-paneel:not(.menu-open)')) el.focus()
+    else menuKnoppen[menu].current?.focus()
+  }
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
   const [bewaardTeller, setBewaardTeller] = useState(0)
   const [fileSavedDoc, setFileSavedDoc] = useState<PlanSnapshot['doc']>(null)
@@ -418,7 +431,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
   const closeInfo = () => {
     setInfoOpen(false)
     // Het venster verdwijnt eerst; daarna terug naar de knop die het opende (WCAG 2.4.3).
-    setTimeout(() => infoKnop.current?.focus(), 0)
+    setTimeout(() => focusKnop(infoKnop, 'hulp'), 0)
   }
   /** "Alles wissen op dit toestel" (personal): de passkeys die met het wissen wegvallen, of null als onbekend. */
   const [wipeAsk, setWipeAsk] = useState<null | { passkeys: string[] | null }>(null)
@@ -429,7 +442,6 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
   /** Telt op als de recente lijst opnieuw gelezen moet worden (na sluiten of wissen). */
   const [recentTick, setRecentTick] = useState(0)
   const [panelOpen, setPanelOpen] = useState(false)
-  const panelButton = useRef<HTMLButtonElement>(null)
   /** Het rapport als het klembord weigerde: dan toont de app het om zelf te kopiëren. */
   const [diagnoseText, setDiagnoseText] = useState<string | null>(null)
   /** Het rapportveld na een mislukte kopieerpoging; daar gaat de focus naartoe (WCAG 2.4.3). */
@@ -622,7 +634,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
   const importAnnuleren = () => {
     setImportVoorstel(null)
     // De dialoog verdwijnt eerst; daarna terug naar de knop waarmee de import begon (WCAG 2.4.3).
-    setTimeout(() => importKnop.current?.focus(), 0)
+    setTimeout(() => focusKnop(importKnop, 'bestand'), 0)
   }
 
   const importOvernemen = (plan: SignaleringsplanPayload) => {
@@ -869,17 +881,11 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
 
   const doc = snap.doc
   const badge = badgeOf(snap, shared)
-  const header = (
-    <AppHeader name={t('app.titel')}>
-      <AppHeaderFill />
-      <StorageBadge
-        place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
-        status={badge.status}
-        state={badge.state}
-        onClick={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
-      />
-    </AppHeader>
+  // Alleen in `shared`: in `personal` is er niets af te melden (shell.md §4.4); daar wist "Alles wissen".
+  const logoutButton = shared && (
+    <button type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setLogoutOpen(true)}>{t('sessie.afmelden')}</button>
   )
+
   const passkeyButton = keyring && (
     <button type="button" className="btn btn-plain" onClick={() => setDialog({ kind: 'passkey' })}>{t('app.passkey')}</button>
   )
@@ -905,13 +911,8 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
   const infoButton = (
     <button ref={infoKnop} type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setInfoOpen(true)}>{t('info.openen')}</button>
   )
-  // Alleen in `shared`: in `personal` is er niets af te melden (shell.md §4.4); daar wist "Alles wissen".
-  const logoutButton = shared && (
-    <button type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setLogoutOpen(true)}>{t('sessie.afmelden')}</button>
-  )
-
   const importKnopEl = (
-    <button ref={importKnop} type="button" className="btn" onClick={importKiezen}>{t('import.knop')}</button>
+    <button ref={importKnop} type="button" className="btn btn-plain menu-item" onClick={importKiezen}>{t('import.knop')}</button>
   )
   const dialogs = (
     <>
@@ -1103,10 +1104,50 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
     </>
   )
 
+  const hulpInhoud = (
+    <>
+      {passkeyButton}
+      {diagnoseButton}
+      {diagnoseUitleg}
+      {infoButton}
+    </>
+  )
+  // Het startscherm heeft dezelfde menubalk, maar kleiner: alleen wat er zonder plan te doen valt.
+  const startHeader = (
+    <AppHeader name={t('app.titel')}>
+      <Menubalk
+        label={t('menu.label')}
+        knopRefs={{ bestand: bestandKnop, hulp: hulpKnop }}
+        menus={[
+          {
+            id: 'bestand',
+            label: t('menu.bestand'),
+            inhoud: (
+              <>
+                {!licenseReadOnly && <button type="button" className="btn btn-plain menu-item" onClick={newPlan}>{t('app.nieuwPlan')}</button>}
+                <button type="button" className="btn btn-plain menu-item" onClick={open}>{t('app.openen')}</button>
+                {importKnopEl}
+              </>
+            ),
+          },
+          { id: 'hulp', label: t('menu.hulp'), inhoud: hulpInhoud },
+        ]}
+      />
+      <AppHeaderFill />
+      {logoutButton}
+      <StorageBadge
+        place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
+        status={badge.status}
+        state={badge.state}
+        onClick={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
+      />
+    </AppHeader>
+  )
+
   if (!doc) {
     return (
       <div className="app">
-        {header}
+        {startHeader}
         <NoticeSlot />
         <StartScreen
           shared={shared}
@@ -1120,12 +1161,13 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
           onClearList={clearList}
           onPrivacy={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
         >
-          <div className="plan-acties start-acties" role="group" aria-label={t('app.acties')}>
-            {/* In `shared` (geen "Verder") of zonder bruikbare verwijzing: het plan van dit tabblad of toestel. */}
-            {snap.local === 'bewaard' && !lastPlan && (
+          {/* Rustig: alleen als er een plan van dit toestel of tabblad is, een stille link. Word-import, passkey en
+              helpdesk staan in de menu's Bestand en Hulp bovenaan. */}
+          {snap.local === 'bewaard' && !lastPlan && (
+            <p className="start-stil">
               <button
                 type="button"
-                className="btn"
+                className="link-btn"
                 onClick={() =>
                   void session.start().then(
                     () => setFocusHeading(session.snapshot().doc ? 'plan' : 'leeg'),
@@ -1135,14 +1177,8 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
               >
                 {t('app.bewaardPlanOpenen')}
               </button>
-            )}
-            {importKnopEl}
-            {passkeyButton}
-            {diagnoseButton}
-            {infoButton}
-            {logoutButton}
-          </div>
-          {diagnoseUitleg}
+            </p>
+          )}
           {diagnoseField}
         </StartScreen>
         {dialogs}
@@ -1158,67 +1194,104 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
   // nog geen paneel: anders flitst "geen geldige licentie" op bij wie wel een licentie heeft.
   const licenseStarting = license.kind === 'organisatie' && license.starting === true
   const comments = visibleComments(commentsOf(doc.meta))
+  // De functies die eerst als rij knoppen boven het plan stonden, in menu's (#222, B-70). Alles blijft bereikbaar.
+  const docHeader = (
+    <AppHeader name={t('app.titel')}>
+      <Menubalk
+        label={t('menu.label')}
+        knopRefs={{ bestand: bestandKnop, bewerken: bewerkenKnop, weergave: weergaveKnop, hulp: hulpKnop }}
+        menus={[
+          {
+            id: 'bestand',
+            label: t('menu.bestand'),
+            inhoud: (
+              <>
+                {!licenseReadOnly && <button type="button" className="btn btn-plain menu-item" onClick={newPlan}>{t('app.nieuwPlan')}</button>}
+                <button type="button" className="btn btn-plain menu-item" onClick={open}>{t('app.openen')}</button>
+                {importKnopEl}
+                {/* Ook in licentie-readonly (B-15): "Bewaren als bestand" is exporteren. Niet bij een bestand uit een nieuwere versie. */}
+                {!fileReadOnly && !doc.example && canSaveFile && (
+                  <>
+                    <button type="button" className="btn btn-plain menu-item" onClick={() => saveFile()}>{t('app.bewarenAlsBestand')}</button>
+                    <button type="button" className="btn btn-plain menu-item" onClick={saveEncrypted}>{t('app.bewarenVersleuteld')}</button>
+                  </>
+                )}
+                <button type="button" className="btn btn-plain menu-item" onClick={close}>{t('app.sluiten')}</button>
+                {logoutButton}
+              </>
+            ),
+          },
+          {
+            id: 'bewerken',
+            label: t('menu.bewerken'),
+            inhoud: (
+              <>
+                {editable && (
+                  <>
+                    {/* aria-disabled en niet disabled: na de laatste stap heeft de knop nog de focus, en een
+                        disabled knop laat die op <body> vallen (WCAG 2.4.3, 2.4.7). undo/redo doen zelf niets
+                        als er geen stap is. Het menu blijft open, anders valt de focus op een verborgen knop. */}
+                    <button type="button" className="btn btn-plain menu-item" data-blijf-open aria-disabled={!snap.canUndo} onClick={undo}>{t('app.ongedaanMaken')}</button>
+                    <button type="button" className="btn btn-plain menu-item" data-blijf-open aria-disabled={!snap.canRedo} onClick={redo}>{t('app.opnieuw')}</button>
+                  </>
+                )}
+                <button type="button" className="btn btn-plain menu-item" aria-expanded={panelOpen} onClick={() => setPanelOpen((o) => !o)}>
+                  {t('app.opmerkingen')}
+                </button>
+              </>
+            ),
+          },
+          {
+            id: 'weergave',
+            label: t('menu.weergave'),
+            inhoud: (
+              <>
+                <button type="button" className="btn btn-plain menu-item" onClick={() => setPresenting(true)}>{t('presentatie.start')}</button>
+                <button type="button" className="btn btn-plain menu-item" aria-expanded={afdrukOpen} onClick={() => setAfdrukOpen((o) => !o)}>{t('app.afdrukken')}</button>
+                <button type="button" className="btn btn-plain menu-item" aria-expanded={pdfOpen} onClick={() => setPdfOpen((o) => !o)}>{t('app.pdf')}</button>
+              </>
+            ),
+          },
+          {
+            id: 'hulp',
+            label: t('menu.hulp'),
+            inhoud: hulpInhoud,
+          },
+        ]}
+      />
+      <AppHeaderFill />
+      <span className="app-balk-acties">
+        {editable && (
+          <Button variant="plain" aria-disabled={!snap.canUndo} onClick={undo}>
+            <span aria-hidden="true">↶ </span>{t('app.ongedaanMaken')}
+          </Button>
+        )}
+        <Button variant="primary" onClick={() => setPresenting(true)}>{t('presentatie.start')}</Button>
+      </span>
+      {logoutButton}
+      <StorageBadge
+        place={shared ? t('opslag.tabblad') : t('opslag.toestel')}
+        status={badge.status}
+        state={badge.state}
+        onClick={() => notify({ id: 'opslag-uitleg', tone: 'info', text: shared ? t('opslag.uitlegGedeeld') : t('opslag.uitleg') })}
+      />
+    </AppHeader>
+  )
   return (
     <>
     {/* Tijdens de presentatie is de app eronder inert en onzichtbaar: geen Tab of virtuele cursor erin. */}
     <div className={presenting ? 'app app-presenteert' : 'app'} inert={presenting}>
-      {header}
+      {docHeader}
       {/* Tijdens de presentatie staat de meldingenzone buiten de inerte app (bovenaan de pagina): een melding blijft zichtbaar en bereikbaar. */}
       {!presenting && <NoticeSlot />}
       <div className={panelOpen ? 'plan-werkvlak met-paneel' : 'plan-werkvlak'}>
         <main className="plan-main">
-          <div className="plan-acties" role="group" aria-label={t('app.acties')}>
-            {!licenseReadOnly && <button type="button" className="btn" onClick={newPlan}>{t('app.nieuwPlan')}</button>}
-            <button type="button" className="btn" onClick={open}>{t('app.openen')}</button>
-            {importKnopEl}
-            {editable && (
-              <>
-                {/* aria-disabled en niet disabled: na de laatste stap heeft de knop nog de focus, en een
-                    disabled knop laat die op <body> vallen (WCAG 2.4.3, 2.4.7). undo/redo doen zelf niets
-                    als er geen stap is. */}
-                <button type="button" className="btn" aria-disabled={!snap.canUndo} onClick={undo}>{t('app.ongedaanMaken')}</button>
-                <button type="button" className="btn" aria-disabled={!snap.canRedo} onClick={redo}>{t('app.opnieuw')}</button>
-              </>
-            )}
-            {/* Ook in licentie-readonly (B-15): "Bewaren als bestand" is exporteren. Niet bij een bestand uit een nieuwere versie. */}
-            {!fileReadOnly && !doc.example && canSaveFile && (
-              <>
-                <button type="button" className="btn btn-ink" onClick={() => saveFile()}>{t('app.bewarenAlsBestand')}</button>
-                <button type="button" className="btn" onClick={saveEncrypted}>
-                  {t('app.bewarenVersleuteld')}
-                </button>
-              </>
-            )}
-            <button
-              ref={panelButton}
-              type="button"
-              className="btn"
-              aria-expanded={panelOpen}
-              onClick={() => setPanelOpen((o) => !o)}
-            >
-              {t('app.opmerkingen')}
-            </button>
-            <button type="button" className="btn" onClick={() => setPresenting(true)}>{t('presentatie.start')}</button>
-            <button type="button" className="btn" aria-expanded={afdrukOpen} onClick={() => setAfdrukOpen((o) => !o)}>{t('app.afdrukken')}</button>
-            <button type="button" className="btn" aria-expanded={pdfOpen} onClick={() => setPdfOpen((o) => !o)}>{t('app.pdf')}</button>
-            <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>
-            {passkeyButton}
-            {diagnoseButton}
-            {infoButton}
-            {logoutButton}
-          </div>
-          {diagnoseUitleg}
           {diagnoseField}
           {doc.example && (
             // Een vaste balk, geen melding die weggaat: het moet altijd duidelijk zijn dat dit verzonnen is.
             <p className="voorbeeld-balk" role="note">{t('voorbeeld.melding')}</p>
           )}
           {licenseReadOnly && !licenseStarting && <LicenseReadOnlyPanel text={licenseReadOnlyText(license)} />}
-          <section className="plan-kop" aria-labelledby="plan-titel">
-            {/* De voornaam als React-tekst, nooit als HTML (spec §10 punt 1); niet in document.title (§11.4). */}
-            <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
-            <p>{t('app.fasen', { n: doc.plan.fasen.length })}</p>
-          </section>
           {afdrukOpen && (
             <AfdrukPaneel
               plan={doc.plan}
@@ -1244,6 +1317,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
             onChange={(plan, change) => session.update(plan, change)}
             shared={shared}
             bewaardTeller={bewaardTeller}
+            titelRef={planTitel}
           />
         </main>
         {panelOpen && (
@@ -1253,7 +1327,7 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
             author={snap.author}
             readOnly={!editable}
             shared={shared}
-            returnFocusRef={panelButton}
+            returnFocusRef={bewerkenKnop}
             session={session}
             onClose={() => setPanelOpen(false)}
           />

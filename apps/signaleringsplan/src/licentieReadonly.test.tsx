@@ -108,7 +108,8 @@ async function openPlan(files: ReturnType<typeof chromeWindow>) {
 function bewerkbareVelden(): Element[] {
   return [...editor().querySelectorAll('input, textarea, select, button, [contenteditable="true"]')].filter(
     // `:disabled` telt ook een veld in een uitgeschakelde fieldset (de fasen van een contactpersoon).
-    (el) => !el.matches(':disabled') && !(el as HTMLInputElement).readOnly,
+    // De knop om een fase in of uit te klappen wijzigt niets aan het plan.
+    (el) => !el.matches(':disabled') && !(el as HTMLInputElement).readOnly && !el.matches('.fase-toggle'),
   )
 }
 

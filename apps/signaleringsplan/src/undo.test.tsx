@@ -202,7 +202,12 @@ describe('knoppen Ongedaan maken en Opnieuw', () => {
 
   const POLICY: DevicePolicy = { mode: 'personal', idleTimeoutMs: 15 * 60_000, source: 'default' }
   const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)
-  const input = (label: string) => [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))?.control as HTMLInputElement
+  const veld = (label: string) => [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))?.control as HTMLInputElement | undefined
+/** De velden van de plankop staan in een dialoog (#222): die opent hier als het veld er nog niet is. */
+const input = (label: string) => {
+  if (!veld(label)) act(() => host.querySelector<HTMLButtonElement>('button.plan-kop-knop')?.click())
+  return veld(label) as HTMLInputElement
+}
 
   /** Typen zoals de browser: de waarde zetten en een input-gebeurtenis. */
   const typ = (el: HTMLInputElement, waarde: string) =>
@@ -263,12 +268,14 @@ describe('knoppen Ongedaan maken en Opnieuw', () => {
     input(t('editor.voornaam')).focus()
     act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
     expect(input(t('editor.voornaam')).value).toBe('Kim')
-    // Buiten een veld wel, en Ctrl+Shift+Z doet het opnieuw.
+    // Met de dialoog open doet de app niets met de sneltoets; na sluiten wel (de titel van het plan toont de wijziging).
+    const titel = () => host.querySelector('#plan-titel')!.textContent
+    act(() => host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })))
     host.querySelector<HTMLElement>('#plan-titel')!.focus()
     expect(document.activeElement?.id).toBe('plan-titel')
     act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true })))
-    expect(input(t('editor.voornaam')).value).toBe('')
+    expect(titel()).toBe(t('app.naamloos'))
     act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Z', ctrlKey: true, shiftKey: true, bubbles: true })))
-    expect(input(t('editor.voornaam')).value).toBe('Kim')
+    expect(titel()).toBe('Kim')
   })
 })

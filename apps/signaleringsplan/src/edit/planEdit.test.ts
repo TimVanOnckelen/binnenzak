@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addContact, moveContact, removeContact, restoreContact, setContactFase, setContactTelefoon, telefoonFout, addFase, kanFaseToevoegen, kanFaseVerwijderen, moveFase, removeFase, setToon, addItem, evaluatieVoorbij, faseNaamFout, itemPast, moveItem, removeItem, renameFase, setItemHtml, setKopDatum, setKopTekst, setOmschrijving } from './planEdit'
+import { addContact, moveContact, removeContact, restoreContact, setContactFase, setContactTelefoon, telefoonFout, addFase, kanFaseToevoegen, kanFaseVerwijderen, moveFase, removeFase, setToon, addItem, evaluatieVoorbij, faseNaamFout, itemPast, moveItem, moveItemNaar, moveFaseNaar, removeItem, renameFase, setItemHtml, setKopDatum, setKopTekst, setOmschrijving } from './planEdit'
 import { isValidPayloadV1 } from '../format/validate'
 import { EDITOR_LIMITS, SCHEMA_LIMITS, type SignaleringsplanPayload } from '../format/types'
 
@@ -182,5 +182,50 @@ describe('contactpersonen (#181)', () => {
     const aan = setContactFase(p, 'a', 'f1', true)
     expect(aan.contacten[0]!.faseIds).toEqual(['f1'])
     expect(setContactFase(aan, 'a', 'f1', false).contacten[0]!.faseIds).toEqual([])
+  })
+})
+
+describe('slepen en verplaatsen naar een cel (#222)', () => {
+  const G = uuid(10)
+  const O = uuid(11)
+  const met = () => {
+    let p = plan()
+    for (let i = 0; i < 3; i++) p = addItem(p, G, 'signalen', uuid(100 + i))
+    p = addItem(p, O, 'doen', uuid(200))
+    return p
+  }
+  const ids = (p: SignaleringsplanPayload, fase: number, lijst: 'signalen' | 'doen') => p.fasen[fase]![lijst].map((i) => i.id)
+
+  it('naar een andere cel, op een plek, zonder inhoud te verliezen', () => {
+    const p = met()
+    const n = moveItemNaar(p, uuid(101), O, 'doen', 0)
+    expect(ids(n, 0, 'signalen')).toEqual([uuid(100), uuid(102)])
+    expect(ids(n, 1, 'doen')).toEqual([uuid(101), uuid(200)])
+    expect(isValidPayloadV1(n)).toBe(true)
+  })
+
+  it('binnen dezelfde lijst herordenen; dezelfde plek verandert niets', () => {
+    const p = met()
+    expect(ids(moveItemNaar(p, uuid(100), G, 'signalen', 2), 0, 'signalen')).toEqual([uuid(101), uuid(102), uuid(100)])
+    expect(moveItemNaar(p, uuid(100), G, 'signalen', 0)).toBe(p)
+    expect(moveItemNaar(p, uuid(100), G, 'signalen', 99)).not.toBe(p)
+  })
+
+  it('weigert een volle doellijst en onbekende ids', () => {
+    let p = met()
+    for (let i = 0; i < EDITOR_LIMITS.itemsPerLijst; i++) p = addItem(p, O, 'signalen', uuid(300 + i))
+    expect(moveItemNaar(p, uuid(100), O, 'signalen', 0)).toBe(p)
+    // Herordenen in een volle lijst mag wel.
+    expect(moveItemNaar(p, uuid(300), O, 'signalen', 5)).not.toBe(p)
+    expect(moveItemNaar(p, uuid(999), O, 'doen', 0)).toBe(p)
+    expect(moveItemNaar(p, uuid(100), uuid(998), 'doen', 0)).toBe(p)
+  })
+
+  it('een fase naar een plek slepen', () => {
+    const p = plan()
+    expect(moveFaseNaar(p, uuid(12), 0).fasen.map((f) => f.id)).toEqual([uuid(12), uuid(10), uuid(11)])
+    expect(moveFaseNaar(p, uuid(10), 99).fasen.map((f) => f.id)).toEqual([uuid(11), uuid(12), uuid(10)])
+    expect(moveFaseNaar(p, uuid(10), 0)).toBe(p)
+    expect(moveFaseNaar(p, uuid(999), 0)).toBe(p)
   })
 })

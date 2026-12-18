@@ -41,7 +41,12 @@ afterEach(() => {
 
 const button = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === text)
 const startsWith = (text: string) => [...host.querySelectorAll('button')].find((b) => b.textContent?.trim().startsWith(text))
-const control = (label: string) => [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))?.control as HTMLInputElement
+const veld = (label: string) => [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(label))?.control as HTMLInputElement | undefined
+/** De velden van de plankop staan in een dialoog (#222): die opent hier als het veld er nog niet is. */
+const control = (label: string) => {
+  if (!veld(label)) act(() => host.querySelector<HTMLButtonElement>('button.plan-kop-knop')?.click())
+  return veld(label) as HTMLInputElement
+}
 const setValue = (el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, waarde: string) =>
   act(() => {
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype
@@ -137,10 +142,13 @@ describe('paneel met opmerkingen en geschiedenis', () => {
     await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     setValue(control(t('editor.voornaam')), M.voornaam)
     // Een fase en een contactpersoon toevoegen via de echte editor: elk zijn eigen vaste zin.
-    await act(async () => button(t('editor.faseToevoegen'))!.click())
-    await act(async () => button(t('contacten.toevoegen'))!.click())
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent?.includes(t('editor.faseToevoegen')))!.click())
+    // Plan-dialoog dicht, dan een contactpersoon in de eerste fase: de dialoog opent met de rol.
+    act(() => host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })))
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-contact-toevoegen]')!.click())
     await act(async () => new Promise((r) => setTimeout(r, 10)))
     setValue(host.querySelector<HTMLInputElement>('input[id$="-rol"]')!, M.rol)
+    act(() => host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })))
 
     const opener = button(t('app.opmerkingen'))!
     expect(opener.getAttribute('aria-expanded')).toBe('false')
@@ -183,6 +191,7 @@ describe('paneel met opmerkingen en geschiedenis', () => {
     // Escape sluit het paneel en zet de focus terug op de knop die het opende (WCAG 2.4.3).
     act(() => paneel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     expect(host.querySelector('aside.side-panel')).toBeNull()
-    expect(document.activeElement).toBe(button(t('app.opmerkingen')))
+    // Het paneel opent vanuit het menu Bewerken: de focus gaat terug naar die menuknop.
+    expect(document.activeElement).toBe(button(t('menu.bewerken')))
   })
 })

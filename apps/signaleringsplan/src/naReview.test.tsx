@@ -129,7 +129,7 @@ describe('niet-bewaard werk (vraag vóór sluiten in shared)', () => {
     await render('shared', { store: createMemoryConnector(), files: createFileConnector({ window: fake.window }) })
     fake.choose(fixture('signaleringsplan/geldig/volledig.binnenzak').text)
     await click(t('app.openen'))
-    await vi.waitFor(() => expect(host.textContent).toContain(t('app.fasen', { n: 3 })))
+    await vi.waitFor(() => expect(host.querySelectorAll('[data-fase-rij]')).toHaveLength(3))
     expect(asksBeforeUnload()).toBe(false)
   })
 
