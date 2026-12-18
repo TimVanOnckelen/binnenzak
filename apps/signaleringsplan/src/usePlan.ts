@@ -174,6 +174,11 @@ export interface PlanSession {
   /** Een nieuw plan met drie fasen (spec §2.2). Vervangt het lokaal bewaarde plan. */
   newPlan(): PlanDoc
   /**
+   * Een plan uit een voorstel dat de begeleider bevestigde (#193, import uit Word). Een nieuw
+   * document, lokaal bewaard zoals een nieuw plan; het Word-bestand zelf wordt nergens bewaard.
+   */
+  openImport(plan: SignaleringsplanPayload): PlanDoc
+  /**
    * Een nieuw plan uit een sjabloon (spec §3.8 S2, #185): nieuwe id's, lege persoonsvelden, het
    * sjabloon zelf blijft ongewijzigd. Vervangt het lokaal bewaarde plan, zoals `newPlan`.
    */
@@ -453,6 +458,16 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
       }))
       const plan: SignaleringsplanPayload = { kop: { id: newId(), voornaam: '' }, fasen, contacten: [] }
       const doc: PlanDoc = { plan, meta: freshMeta(newId(), at), readOnly: false, encryptedOrigin: false }
+      pendingEncrypted = null
+      link = null
+      resetUndo()
+      set({ doc, awaitingPassphrase: false })
+      persist(doc)
+      return doc
+    },
+
+    openImport(plan) {
+      const doc: PlanDoc = { plan, meta: freshMeta(newId(), now().toISOString()), readOnly: false, encryptedOrigin: false }
       pendingEncrypted = null
       link = null
       resetUndo()

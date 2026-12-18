@@ -90,6 +90,21 @@
       "domein": "answers.microsoft.com",
       "soort": "tekst",
       "reden": "Link in een foutmelding of commentaar in de bibliotheek `docx` (#192). Alleen tekst; de app laadt er niets van."
+    },
+    {
+      "domein": "stuk.github.io",
+      "soort": "tekst",
+      "reden": "Link in een foutmelding van jszip, een onderdeel van mammoth (Word-import, #193). Alleen tekst; de app laadt er niets van."
+    },
+    {
+      "domein": "schemas.zwobble.org",
+      "soort": "tekst",
+      "reden": "Namespace-identifier in mammoth (Word-import, #193), geen adres dat geladen wordt. Alleen tekst."
+    },
+    {
+      "domein": "rolldown.rs",
+      "soort": "tekst",
+      "reden": "Link in de foutmelding van de bundler-shim voor `require` (CommonJS-onderdeel van mammoth, #193). Alleen tekst; de shim wordt in de browser nooit aangeroepen voor een netwerkverzoek."
     }
   ]
 }
