@@ -66,6 +66,9 @@ export default defineConfig({
   test: {
     // DOMPurify (de lezer) en React hebben een DOM nodig; jsdom volstaat.
     environment: 'jsdom',
+    // mammoth kiest in de browser een eigen bestandsleesroute (`browser`-veld in zijn package.json:
+    // arrayBuffer). Vitest negeert dat veld; met dit alias test het dezelfde route als de browser.
+    alias: { mammoth: fileURLToPath(new URL('../../node_modules/mammoth/mammoth.browser.js', import.meta.url)) },
     // ui.css ook: anders geeft `ui.css?raw` in een test een lege tekst en controleert die niets.
     css: { include: [/(app|ui)\.css/] },
     exclude: [...configDefaults.exclude, 'e2e/**'],
