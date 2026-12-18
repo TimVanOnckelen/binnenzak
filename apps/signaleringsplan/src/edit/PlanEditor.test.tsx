@@ -698,6 +698,17 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
     expect(isValidPayloadV1(laatste)).toBe(true)
   })
 
+  it('naar een ingeklapte fase: de focus gaat naar de kop van die fase, niet naar <body>', async () => {
+    await render(metItems())
+    await toets(knop(`${t('editor.faseInklappen')}: ${t('editor.faseTitel', { n: 2, naam: 'oranje' })}`), 'Enter')
+    await toets(handvat(2), 'Enter')
+    const doel = `${t('editor.faseTitel', { n: 2, naam: 'oranje' })}, ${t('editor.lijst.doen')}`
+    await toets(knop(t('editor.verplaatsDoel', { doel })), 'Enter')
+    await wacht()
+    expect(laatste.fasen[1]!.doen.map((i) => i.id)).toContain(uuid(101))
+    expect(document.activeElement).toBe(host.querySelector(`#fase-${laatste.fasen[1]!.id}`))
+  })
+
   it('een volle doellijst weigert met een melding en laat het plan staan', async () => {
     const plan = metItems()
     for (let i = 0; i < 20; i++) plan.fasen[1]!.doen.push({ id: uuid(300 + i), html: '<p>x</p>' })

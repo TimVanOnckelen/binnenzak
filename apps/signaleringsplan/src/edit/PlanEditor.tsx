@@ -107,7 +107,13 @@ export function PlanEditor({ plan, readOnly, onChange, vandaag = lokaleDatum(new
     const plek = fase[lijst].findIndex((i) => i.id === itemId) + 1
     notify({ id: 'item-geland', tone: 'info', text: t('editor.itemGeland', { fase: t('editor.faseTitel', { n: nummer, naam: fase.naam }), lijst: t(LIJST_TEKST[lijst]), naar: plek, totaal: fase[lijst].length }) })
     // Het item staat nu in een andere cel: de focus mee verhuizen (WCAG 2.4.3).
-    setTimeout(() => document.getElementById(`item-${itemId}`)?.focus(), 0)
+    // Staat de doelfase ingeklapt, dan is het handvat verborgen en doet focus() niets: dan op de
+    // kop van die fase (WCAG 2.4.3, 2.4.7).
+    setTimeout(() => {
+      const handvat = document.getElementById(`item-${itemId}`)
+      const zichtbaar = handvat !== null && handvat.closest('[hidden]') === null
+      ;(zichtbaar ? handvat : document.getElementById(`fase-${faseId}`))?.focus()
+    }, 0)
   }
   const naSleep = (actief: SleepActief, doel: SleepDoel) => {
     if (actief.soort === 'item' && doel.soort === 'item') {
