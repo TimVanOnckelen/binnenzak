@@ -195,6 +195,8 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 /* Presentatie (#183, spec §6.5): groot en rustig. De lettergrootte komt van het kader (.presentatie, minstens 22px);
    hier nooit kleiner dan 1em. De fasekleur zit in rand en pictogram, de naam staat als tekst (WCAG 1.4.1). */
 .app-presenteert { visibility: hidden; }
+/* Een melding tijdens de presentatie staat buiten de inerte app en boven het kader (z-index 50). */
+body:has(.app-presenteert) .notices { position: fixed; z-index: 60; top: 0; left: 0; right: 0; max-height: 33vh; overflow-y: auto; }
 .pres-fase { position: relative; border-left: 0.35em var(--fase-stijl, solid) var(--fase-kleur); padding-left: 0.8em; }
 .pres-fase::before { content: ''; display: block; height: 0.4em; margin: 0 0 0.6em; background-color: var(--fase-kleur); background-image: var(--fase-patroon, none); }
 .pres-fasekop { display: flex; align-items: center; gap: 0.4em; overflow-wrap: anywhere; }

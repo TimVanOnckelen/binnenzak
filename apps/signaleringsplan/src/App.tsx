@@ -704,7 +704,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     {/* Tijdens de presentatie is de app eronder inert en onzichtbaar: geen Tab of virtuele cursor erin. */}
     <div className={presenting ? 'app app-presenteert' : 'app'} inert={presenting}>
       {header}
-      <NoticeSlot />
+      {/* Tijdens de presentatie staat de meldingenzone buiten de inerte app (bovenaan de pagina): een melding blijft zichtbaar en bereikbaar. */}
+      {!presenting && <NoticeSlot />}
       <div className={panelOpen ? 'plan-werkvlak met-paneel' : 'plan-werkvlak'}>
         <main className="plan-main">
           <div className="plan-acties" role="group" aria-label={t('app.acties')}>
@@ -782,8 +783,9 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
           />
         )}
       </div>
-      {dialogs}
     </div>
+    {/* Buiten de inerte div, anders is een dialoog tijdens de presentatie onbereikbaar. */}
+    {dialogs}
     {presenting && <Presentatie plan={doc.plan} onClose={() => setPresenting(false)} />}
     </>
   )

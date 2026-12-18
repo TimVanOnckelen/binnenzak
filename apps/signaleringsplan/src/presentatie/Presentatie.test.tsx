@@ -2,6 +2,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { act } from 'react'
 import appCss from '../app.css?raw'
 import uiCss from '../../../../packages/ui/src/ui.css?raw'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { fixture } from '../../../../packages/core/src/testkit'
 import { openText } from '../format/signaleringsplan'
@@ -60,16 +62,43 @@ describe('slides', () => {
     }
   })
 
-  it('kondigt bij elke wissel de fase aan in een live-regio', () => {
+  it('kondigt bij elke wissel de fase aan in dezelfde live-regio', () => {
     toon(volledig)
+    const regio = host.querySelector('[role="status"]')!
+    const n = String(volledig.fasen.length)
     toets('ArrowRight')
-    const n = volledig.fasen.length
-    expect(status()).toMatch(new RegExp(`^${t('presentatie.stapFase', { nu: '1', totaal: String(n), naam: '' }).replace(/:.*/, '')}`))
-    expect(status()).toContain(volledig.fasen[0]!.naam)
+    expect(status()).toBe(t('presentatie.stapFase', { nu: '1', totaal: n, naam: volledig.fasen[0]!.naam }))
     toets('ArrowRight')
-    expect(status()).toContain('2')
-    expect(status()).toContain(volledig.fasen[1]!.naam)
-    expect(host.querySelector('[role="status"]')).not.toBeNull()
+    expect(status()).toBe(t('presentatie.stapFase', { nu: '2', totaal: n, naam: volledig.fasen[1]!.naam }))
+    // Een live-regio werkt alleen als het element blijft staan: niet per slide opnieuw mounten.
+    expect(host.querySelector('[role="status"]')).toBe(regio)
+    expect(host.querySelectorAll('[role="status"]')).toHaveLength(1)
+  })
+
+  it('toont op de fase-slide de rol en het "wanneer" van een contactpersoon, niet de naam of het nummer', () => {
+    toon(volledig)
+    const contact = volledig.contacten.find((c) => c.rol && c.wanneer && c.faseIds.some((id) => volledig.fasen.some((f) => f.id === id)))!
+    expect(contact).toBeDefined()
+    const index = volledig.fasen.findIndex((f) => contact.faseIds.includes(f.id))
+    for (let i = 0; i <= index; i++) toets('ArrowRight')
+    const rijen = [...host.querySelectorAll('.pres-contact')]
+    const rij = rijen.find((r) => r.textContent!.includes(contact.rol))!
+    expect(rij).toBeDefined()
+    expect(rij.textContent).toContain(contact.wanneer)
+    if (contact.naam) expect(rij.textContent).not.toContain(contact.naam)
+    if (contact.telefoon) expect(rij.textContent).not.toContain(contact.telefoon)
+  })
+
+  it('maakt een lange slide scrollbaar met het toetsenbord', () => {
+    toon(lang)
+    toets('ArrowRight')
+    const main = host.querySelector<HTMLElement>('main.pres-main')!
+    expect(main.tabIndex).toBe(0)
+    main.focus()
+    expect(document.activeElement).toBe(main)
+    const kaderCss = readFileSync(resolve(__dirname, '../../../../packages/ui/src/ui.css'), 'utf8')
+    expect(kaderCss).toMatch(/\.pres-main \{[^}]*overflow-y: auto/)
+    expect(kaderCss).toMatch(/\.pres-main \{[^}]*flex: 1/)
   })
 })
 
