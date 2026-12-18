@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { APPS } from './apps'
+import { Tiles } from './Tiles'
+import { cleanup, render } from './test/render'
 
 // #106 (AC deel 1), ADR-0001: de shell heeft geen netwerkcode. Een tweede vangnet naast de
 // ESLint-regel (eslint.config.js) en de privacy-guard; de CSP blijft de echte grens.
@@ -44,5 +48,44 @@ describe('geen netwerkcode in apps/shell/src', () => {
       .filter(([, bron]) => patroon.test(bron))
       .map(([pad]) => pad)
     expect(treffers).toEqual([])
+  })
+})
+
+// #186 (AC 5), ADR-0001: een tegel tonen raakt het netwerk niet, in geen enkele status. Hier en
+// niet in Tiles.test.tsx: dit is het enige bestand dat de bronscan hierboven uitsluit, en een
+// netwerk-API bespioneren vraagt haar naam.
+describe('geen netwerkverzoek bij het tonen van de tegels', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  it('actief, niet-in-abonnement, binnenkort en alleen lezen: geen fetch, XHR, beacon of WebSocket', () => {
+    // Alles via vi.stubGlobal: de ESLint-regel van de shell laat alleen dat toe in tests, zodat een
+    // test geen echte netwerk-API aanspreekt. Een stub die toch aangeroepen wordt, doet niets.
+    const spies = { fetch: vi.fn(), XMLHttpRequest: vi.fn(), WebSocket: vi.fn(), EventSource: vi.fn() }
+    for (const [naam, spy] of Object.entries(spies)) vi.stubGlobal(naam, spy)
+    const beacon = vi.fn()
+    // Een navigator met een bespioneerde beacon; de rest erft van de echte navigator.
+    vi.stubGlobal('navigator', Object.create(navigator, { sendBeacon: { value: beacon } }))
+    try {
+      const signaleringsplan = APPS.find((a) => a.id === 'signaleringsplan')!
+      const renders = [
+        render(createElement(Tiles, { apps: APPS, status: () => 'actief' as const })),
+        render(createElement(Tiles, { apps: APPS, status: () => 'niet-in-abonnement' as const })),
+        render(createElement(Tiles, { apps: [{ ...signaleringsplan, beschikbaar: false }] })),
+        render(createElement(Tiles, { apps: APPS, alleenLezen: true })),
+      ]
+      for (const { container } of renders) {
+        expect(container.querySelector('li[data-app="signaleringsplan"]')).not.toBeNull()
+        // Geen element dat zelf iets laadt: geen afbeelding, stylesheet, bron of externe SVG-verwijzing.
+        expect(container.querySelector('img, link, [src], [srcset], use, image')).toBeNull()
+      }
+      for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled()
+      expect(beacon).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
