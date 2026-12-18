@@ -112,9 +112,10 @@ export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, me
       <ConfirmDialog
         open={bevestig}
         texts={{
-          title: t(shared ? 'pdf.sharedTitel' : 'pdf.versleuteldTitel'),
-          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('pdf.sharedBevestig')].filter(Boolean).join(' '),
-          confirm: t('pdf.tochDownloaden'),
+          title: shared ? t('download.sharedTitel') : t('pdf.versleuteldTitel'),
+          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('download.sharedTekst')].filter(Boolean).join(' '),
+          // In `shared` letterlijk de knoppen van spec §5.4 ("Toch downloaden" en "Annuleren").
+          confirm: shared ? t('download.tochDownloaden') : t('pdf.tochDownloaden'),
           cancel: t('editor.annuleren'),
         }}
         onCancel={() => setBevestig(false)}

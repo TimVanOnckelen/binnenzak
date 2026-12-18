@@ -77,7 +77,8 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
   const [bevestigDocx, setBevestigDocx] = useState(false)
   const startDocx = () => {
     if (docxBezig) return
-    if (versleuteldeHerkomst) {
+    // #188: in `shared` ook de waarschuwing over Downloads (spec §5.4), in hetzelfde ene venster.
+    if (shared || versleuteldeHerkomst) {
       setBevestigDocx(true)
       return
     }
@@ -160,11 +161,12 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       </fieldset>
       <div className="plan-acties">
         <button type="button" className="btn btn-ink" onClick={start} aria-disabled={lopend !== null}>{t('afdruk.afdrukken')}</button>
-        {/* Niet in `shared`: een download blijft in Downloads staan en de app kan ze niet wissen (ADR-0007). */}
-        {!shared && <button type="button" className="btn" onClick={startDocx} aria-disabled={docxBezig} aria-describedby="docx-uitleg">{t('docx.knop')}</button>}
+        {/* Ook in `shared` (#188): een download blijft in Downloads staan en de app kan ze niet wissen
+            (ADR-0007), daarom eerst de waarschuwing van spec §5.4 en een neutrale bestandsnaam. */}
+        <button type="button" className="btn" onClick={startDocx} aria-disabled={docxBezig} aria-describedby="docx-uitleg">{t('docx.knop')}</button>
         <button type="button" className="btn" onClick={onSluiten}>{t('afdruk.sluiten')}</button>
       </div>
-      {!shared && <p id="docx-uitleg" className="editor-hint">{t('docx.uitleg')}</p>}
+      <p id="docx-uitleg" className="editor-hint">{t('docx.uitleg')}</p>
       <ConfirmDialog
         open={bevestig}
         texts={{
@@ -182,9 +184,9 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       <ConfirmDialog
         open={bevestigDocx}
         texts={{
-          title: t('pdf.versleuteldTitel'),
-          description: t('versleuteling.passphraseSavePlainConfirm'),
-          confirm: t('docx.tochExporteren'),
+          title: shared ? t('download.sharedTitel') : t('pdf.versleuteldTitel'),
+          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('download.sharedTekst')].filter(Boolean).join(' '),
+          confirm: shared ? t('download.tochDownloaden') : t('docx.tochExporteren'),
           cancel: t('editor.annuleren'),
         }}
         onCancel={() => setBevestigDocx(false)}

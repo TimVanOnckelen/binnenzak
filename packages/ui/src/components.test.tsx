@@ -4,7 +4,7 @@ import { act, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import axe from 'axe-core'
-import { AppHeader, AppIcon, Button, Checkbox, NoticeBar, StorageBadge, TextField, TierSummaryView, fontEmbedCSS, type TierSummaryTexts } from './index'
+import { AppHeader, AppIcon, Button, Checkbox, NoticeBar, StorageBadge, StorageTable, TextField, TierSummaryView, fontEmbedCSS, type TierSummaryTexts } from './index'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -228,5 +228,21 @@ describe('fontEmbedCSS', () => {
     expect(css).toContain("font-family:'Atkinson Hyperlegible Next'")
     expect(css.match(/url\(data:font\/woff2;base64,/g)?.length).toBe(3)
     expect(css).not.toMatch(/https?:|url\((?!data:)/)
+  })
+})
+
+describe('StorageTable', () => {
+  const rows = [{ name: 'binnenzak-x', kind: 'IndexedDB', purpose: 'Doel', duration: 'Termijn', shared: 'Niet bewaard' }]
+  const texts = { name: 'Naam', kind: 'Waar', purpose: 'Wat', duration: 'Hoe lang' }
+  it('toont vier kolommen zonder de tekst voor de kolom gedeeld toestel (Gezinsplan)', () => {
+    const html = renderToStaticMarkup(<StorageTable rows={rows} texts={texts} />)
+    expect(html.match(/<th>/g)).toHaveLength(4)
+    expect(html).not.toContain('Niet bewaard')
+  })
+  it('toont de vijfde kolom met een kop als de app ze vraagt (#188)', () => {
+    const html = renderToStaticMarkup(<StorageTable rows={rows} texts={{ ...texts, shared: 'Gedeeld toestel' }} />)
+    expect(html.match(/<th>/g)).toHaveLength(5)
+    expect(html).toContain('<th>Gedeeld toestel</th>')
+    expect(html).toContain('<td>Niet bewaard</td>')
   })
 })
