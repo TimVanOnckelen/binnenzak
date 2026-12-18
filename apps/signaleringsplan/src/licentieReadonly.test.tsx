@@ -239,3 +239,29 @@ describe('toegankelijkheid van de licentiemelding (A4)', () => {
     expect(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' | ')}`)).toEqual([])
   })
 })
+
+describe('toestelmodus uit de token (ADR-0007, spec §9)', () => {
+  it('een token met deviceMode shared in een personal build haalt het plan meteen weg en wist de opslag', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    localStorage.setItem('signaleringsplan_backup_since', '1')
+    const shared: AppLicense = { kind: 'organisatie', status: { state: 'active', claims: { ...claims, deviceMode: 'shared' } }, updateNeeded: false, deviceMode: 'shared' }
+    root = createRoot(host)
+    await act(async () =>
+      root!.render(
+        <LicenseContext.Provider value={shared}>
+          <App policy={policy} services={{ store: createMemoryConnector(), files: createFileConnector({ window: chromeWindow().window }) }} />
+        </LicenseContext.Provider>,
+      ),
+    )
+    await vi.waitFor(() => expect(host.textContent).toContain(t('app.escalatie')))
+    expect(host.querySelector('#plan-titel')).toBeNull()
+    await vi.waitFor(() => expect(localStorage.length).toBe(0))
+    expect(sessionStorage.getItem('binnenzak_device_shared')).not.toBeNull()
+    sessionStorage.clear()
+  })
+
+  it('gratis en een token met personal: geen escalatie', async () => {
+    await start(ACTIVE)
+    expect(host.textContent).not.toContain(t('app.escalatie'))
+  })
+})
