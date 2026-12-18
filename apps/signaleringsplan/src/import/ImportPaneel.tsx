@@ -122,8 +122,8 @@ export function ImportPaneel({ voorstel, onOvernemen, onAnnuleren }: ImportPanee
             <span>{t('import.metNiet')}</span>
           </label>
         )}
-        {/* De container staat er altijd; alleen de tekst verandert, zodat schermlezers de wijziging voorlezen. */}
-        <p id={ids.melding} ref={meldingRef} tabIndex={-1} className="import-melding" role="status" hidden={!melding}>{melding}</p>
+        {/* De live region staat er altijd (nooit hidden of display:none); alleen de tekst verandert, zodat schermlezers de wijziging voorlezen. Zonder tekst haalt de class alleen de opmaak weg. */}
+        <p id={ids.melding} ref={meldingRef} tabIndex={-1} className={melding ? 'import-melding' : 'import-melding import-melding-leeg'} role="status">{melding}</p>
         <div className="confirm-acties">
           {/* aria-disabled in plaats van disabled: de focus blijft op de knop, en de melding hierboven legt uit waarom. */}
           <button

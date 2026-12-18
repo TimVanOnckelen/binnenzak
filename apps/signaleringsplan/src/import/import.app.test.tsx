@@ -131,9 +131,14 @@ describe('import uit Word', { timeout: 20_000 }, () => {
     const { zonderStructuur } = await import('./fixtures.testkit')
     await kies(await zonderStructuur())
     await vi.waitFor(() => expect(host.querySelector('dialog')).not.toBeNull(), { timeout: 10_000 })
+    const live = host.querySelector<HTMLElement>('dialog [role="status"].import-melding')!
+    expect(live.hidden).toBe(false)
     expect(host.querySelector('dialog .import-melding')?.textContent).toBe(t('import.geenFasen'))
     await act(async () => host.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!.click())
     expect(host.querySelector('dialog .import-melding')?.textContent).toBe(t('import.teWeinig'))
+    // Dezelfde live region blijft in de DOM (niet vervangen, niet hidden), alleen de tekst wijzigt.
+    expect(host.querySelector('dialog [role="status"].import-melding')).toBe(live)
+    expect((live as HTMLElement).hidden).toBe(false)
     expect(host.querySelector('dialog button[aria-disabled="true"]')).not.toBeNull()
     const knop = button(t('import.overnemen'))!
     const melding = host.querySelector<HTMLElement>('dialog .import-melding')!

@@ -225,3 +225,4 @@ dialog.import-dialog { width: min(1100px, calc(100vw - 32px)); max-width: none; 
 .import-keuze { display: flex; gap: 8px; align-items: flex-start; margin-top: 16px; }
 .import-keuze input { inline-size: 24px; block-size: 24px; flex: none; }
 .import-melding { margin: 12px 0 0; padding: 10px 14px; border: 2px solid var(--line-2); border-radius: 6px; background: var(--sunken); }
+.import-melding-leeg { margin: 0; padding: 0; border: 0; background: none; }
