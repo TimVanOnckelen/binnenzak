@@ -29,14 +29,17 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
 .item-inhoud p, .item-inhoud ul { margin: 0 0 4px; }
 .item-leeg { color: var(--ink-3); margin: 0; }
 .item-acties { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-klein[aria-disabled="true"] { opacity: .45; cursor: default; }
 .btn-klein { min-height: 44px; min-width: 44px; }
 .editor-lijst > .btn { min-height: 44px; max-width: 100%; white-space: normal; text-align: left; }
 .item-editing { border: 1px solid var(--focus); border-radius: 3px; background: var(--paper); min-width: 0; }
+.item-editing:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
 .item-editing .ProseMirror { padding: 6px 8px; outline: none; min-height: 44px; white-space: pre-wrap; word-wrap: break-word; overflow-wrap: anywhere; }
 .item-editing .ProseMirror p, .item-editing .ProseMirror ul { margin: 0 0 4px; }
 .item-teller { margin: 0; padding: 4px 8px; font-size: 13px; color: var(--ink-3); }
 .rt-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-bottom: 1px solid var(--line); background: var(--sunken); }
 .rt-toolbar .tb { min-height: 44px; min-width: 44px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); cursor: pointer; padding: 0 10px; font: inherit; }
+.rt-toolbar .tb:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rt-toolbar .tb.on { background: var(--jas); border-color: var(--jas); color: var(--on-jas); }
 .rt-toolbar .tb:disabled { opacity: .5; cursor: default; }
 .rt-toolbar .tb-fill { flex: 1; }

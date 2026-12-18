@@ -146,6 +146,7 @@
   "editor.verwijderen": "Verwijderen",
   "editor.itemVerwijderBevestiging": "Dit item verwijderen?",
   "editor.itemVerwijderd": "Item {n} is verwijderd.",
+  "editor.itemVerplaatst": "{lijst}: item {van} staat nu op plaats {naar} van {totaal}.",
   "editor.opmaak": "Opmaak",
   "editor.vet": "Vet (Ctrl+B)",
   "editor.cursief": "Cursief (Ctrl+I)",

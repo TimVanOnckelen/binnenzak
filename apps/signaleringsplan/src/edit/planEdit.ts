@@ -101,8 +101,14 @@ export const itemPast = (html: string): boolean =>
 
 export function setItemHtml(plan: SignaleringsplanPayload, faseId: string, lijst: Lijst, itemId: string, html: string): SignaleringsplanPayload {
   // Waarom weigeren en niet kappen: de editor kapt nooit stil af (spec §2.3).
-  if (!itemPast(html)) return plan
-  return mapLijst(plan, faseId, lijst, (items) => items.map((i) => (i.id === itemId && i.html !== html ? { ...i, html } : i)))
+  // Dezelfde regel als limietExtensie: een item dat er al boven zit (extern bestand) mag korter worden.
+  return mapLijst(plan, faseId, lijst, (items) => {
+    const huidig = items.find((i) => i.id === itemId)
+    if (!huidig || huidig.html === html) return items
+    const nietGroter = visibleLength(html) <= visibleLength(huidig.html) && codePoints(html) <= codePoints(huidig.html)
+    if (!itemPast(html) && !nietGroter) return items
+    return items.map((i) => (i.id === itemId ? { ...i, html } : i))
+  })
 }
 
 export function removeItem(plan: SignaleringsplanPayload, faseId: string, lijst: Lijst, itemId: string): SignaleringsplanPayload {

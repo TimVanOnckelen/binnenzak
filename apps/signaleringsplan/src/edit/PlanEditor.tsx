@@ -162,6 +162,7 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
   const [bewerk, setBewerk] = useState<string | null>(null)
   const knopRefs = useRef(new Map<string, HTMLButtonElement>())
   const toevoegRef = useRef<HTMLButtonElement>(null)
+  const verplaatsRefs = useRef(new Map<string, HTMLButtonElement>())
   const { notify } = useNotice()
   const kop = t(LIJST_TEKST[lijst])
 
@@ -174,6 +175,19 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
     setBewerk(null)
     // De editor verdwijnt uit de DOM: de focus naar de knop van het item (WCAG 2.4.3).
     queueMicrotask(() => setTimeout(() => knopRefs.current.get(id)?.focus(), 0))
+  }
+  const verplaats = (item: Item, van: number, richting: -1 | 1) => {
+    const naar = van + richting
+    // Grensknoppen zijn aria-disabled en blijven focusbaar: een klik doet dan niets.
+    if (naar < 0 || naar >= items.length) return
+    onChange(moveItem(plan, fase.id, lijst, item.id, richting))
+    notify({ tone: 'info', text: t('editor.itemVerplaatst', { lijst: kop, van: van + 1, naar: naar + 1, totaal: items.length }) })
+    // De knop verhuist met het item: de focus er expliciet op houden (WCAG 2.4.3).
+    queueMicrotask(() => setTimeout(() => verplaatsRefs.current.get(`${item.id}:${richting}`)?.focus(), 0))
+  }
+  const verplaatsRef = (key: string) => (el: HTMLButtonElement | null) => {
+    if (el) verplaatsRefs.current.set(key, el)
+    else verplaatsRefs.current.delete(key)
   }
   const verwijder = (item: Item, n: number) => {
     if (item.html !== '' && !window.confirm(t('editor.itemVerwijderBevestiging'))) return
@@ -224,10 +238,10 @@ function LijstEditor({ fase, lijst, plan, readOnly, onChange }: { fase: Fase; li
                       >
                         {t('editor.bewerken')}
                       </Button>
-                      <Button className="btn-klein" disabled={readOnly || i === 0} aria-label={`${t('editor.omhoog')}: ${naam}`} onClick={() => onChange(moveItem(plan, fase.id, lijst, item.id, -1))}>
+                      <Button ref={verplaatsRef(`${item.id}:-1`)} className="btn-klein" disabled={readOnly} aria-disabled={i === 0} aria-label={`${t('editor.omhoog')}: ${naam}`} onClick={() => verplaats(item, i, -1)}>
                         {t('editor.omhoog')}
                       </Button>
-                      <Button className="btn-klein" disabled={readOnly || i === items.length - 1} aria-label={`${t('editor.omlaag')}: ${naam}`} onClick={() => onChange(moveItem(plan, fase.id, lijst, item.id, 1))}>
+                      <Button ref={verplaatsRef(`${item.id}:1`)} className="btn-klein" disabled={readOnly} aria-disabled={i === items.length - 1} aria-label={`${t('editor.omlaag')}: ${naam}`} onClick={() => verplaats(item, i, 1)}>
                         {t('editor.omlaag')}
                       </Button>
                       <Button variant="danger" className="btn-klein" disabled={readOnly} aria-label={`${t('editor.verwijderen')}: ${naam}`} onClick={() => verwijder(item, n)}>

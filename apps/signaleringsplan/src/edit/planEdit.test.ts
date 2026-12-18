@@ -101,6 +101,15 @@ describe('items', () => {
     expect(setItemHtml(p, F, 'doen', uuid(100), `<p>${'<strong>a</strong>'.repeat(40)}</p>`)).toBe(p)
   })
 
+  it('een item boven de limiet (extern bestand) mag korter worden maar niet langer', () => {
+    const lang = `<p>${'a'.repeat(320)}</p>`
+    const p0 = addItem(plan(), F, 'doen', uuid(100))
+    const p = { ...p0, fasen: p0.fasen.map((f) => (f.id === F ? { ...f, doen: f.doen.map((i) => ({ ...i, html: lang })) } : f)) }
+    const korter = `<p>${'a'.repeat(310)}</p>`
+    expect(setItemHtml(p, F, 'doen', uuid(100), korter).fasen[0]!.doen[0]!.html).toBe(korter)
+    expect(setItemHtml(p, F, 'doen', uuid(100), `<p>${'a'.repeat(321)}</p>`)).toBe(p)
+  })
+
   it('verwijderen haalt alleen dat item weg', () => {
     let p = plan()
     for (let i = 0; i < 2; i++) p = addItem(p, F, 'triggers', uuid(100 + i))
