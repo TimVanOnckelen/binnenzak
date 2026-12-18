@@ -6,6 +6,12 @@
  * Privacy: de velden hebben `autocomplete="off"`; niets komt uit een adresboek of de browser. Naam en
  * nummer staan nooit in een melding, een foutmelding of een aria-label: die gebruiken alleen het
  * volgnummer (spec §5). Een ongeldig nummer komt nooit in het plan; de fout noemt het nummer niet.
+ *
+ * Ongedaan maken: elke verwijderde contactpersoon gaat op een stapel, niet alleen de laatste. Waarom:
+ * een tweede verwijdering mag de eerste niet onherroepelijk maken; een nummer dat een beller later
+ * nodig heeft, is vaak moeilijk terug te vinden. De stapel leeft alleen in het geheugen van dit
+ * tabblad (zoals het plan zelf) en hoort bij één plan: bij een ander plan (andere `kop.id`) is ze
+ * leeg, zodat een contactpersoon van plan A nooit in plan B terechtkomt.
  */
 import { useRef, useState } from 'react'
 import { Button, Checkbox, TextField, useNotice } from '@binnenzak/ui'
@@ -32,7 +38,9 @@ interface Props {
 
 export function ContactenEditor({ plan, readOnly, onChange }: Props) {
   const { notify } = useNotice()
-  const [verwijderd, setVerwijderd] = useState<{ contact: Contact; index: number } | null>(null)
+  const [stapel, setStapel] = useState<{ planId: string; items: Verwijderd[] }>({ planId: plan.kop.id, items: [] })
+  // Een stapel van een ander plan telt niet (zie de kop van dit bestand).
+  const verwijderd = stapel.planId === plan.kop.id ? stapel.items : []
   const toevoegRef = useRef<HTMLButtonElement>(null)
   const terugRef = useRef<HTMLButtonElement>(null)
   const verplaatsRefs = useRef(new Map<string, HTMLButtonElement>())
@@ -44,7 +52,6 @@ export function ContactenEditor({ plan, readOnly, onChange }: Props) {
     if (!kanBij) return
     const id = randomId()
     onChange(addContact(plan, id))
-    setVerwijderd(null)
     notify({ id: 'contact-toegevoegd', tone: 'info', text: t('contacten.toegevoegd', { n: contacten.length + 1 }) })
     // De rol van de nieuwe contactpersoon krijgt de focus (WCAG 2.4.3).
     setTimeout(() => document.getElementById(`contact-${id}-rol`)?.focus(), 0)
@@ -59,17 +66,20 @@ export function ContactenEditor({ plan, readOnly, onChange }: Props) {
   }
   const verwijder = (c: Contact, i: number) => {
     onChange(removeContact(plan, c.id))
-    setVerwijderd({ contact: c, index: i })
+    setStapel({ planId: plan.kop.id, items: [...verwijderd, { contact: c, index: i }] })
     notify({ tone: 'info', text: t('contacten.verwijderd', { n: i + 1 }) })
     // De contactpersoon verdwijnt: de focus naar de knop om hem terug te zetten (WCAG 2.4.3).
     setTimeout(() => terugRef.current?.focus(), 0)
   }
   const zetTerug = () => {
-    if (!verwijderd) return
-    onChange(restoreContact(plan, verwijderd.contact, verwijderd.index))
-    setVerwijderd(null)
+    const laatste = verwijderd.at(-1)
+    if (!laatste || !kanBij) return
+    onChange(restoreContact(plan, laatste.contact, laatste.index))
+    const rest = verwijderd.slice(0, -1)
+    setStapel({ planId: plan.kop.id, items: rest })
     notify({ tone: 'info', text: t('contacten.teruggezet') })
-    setTimeout(() => toevoegRef.current?.focus(), 0)
+    // Is er nog iets terug te zetten, dan blijft de knop en de focus erop; anders naar Toevoegen.
+    setTimeout(() => (rest.length > 0 ? terugRef.current : toevoegRef.current)?.focus(), 0)
   }
 
   return (
@@ -100,8 +110,10 @@ export function ContactenEditor({ plan, readOnly, onChange }: Props) {
           ))}
         </ol>
       )}
-      {verwijderd && (
-        <Button ref={terugRef} disabled={readOnly || !kanBij} onClick={zetTerug}>{t('contacten.terugzetten')}</Button>
+      {verwijderd.length > 0 && (
+        <Button ref={terugRef} disabled={readOnly || !kanBij} onClick={zetTerug}>
+          {verwijderd.length === 1 ? t('contacten.terugzetten') : t('contacten.terugzettenAantal', { n: verwijderd.length })}
+        </Button>
       )}
       <Button ref={toevoegRef} disabled={readOnly} aria-disabled={!kanBij} aria-describedby={kanBij ? undefined : 'contacten-vol'} onClick={voegToe}>
         {t('contacten.toevoegen')}
@@ -109,6 +121,11 @@ export function ContactenEditor({ plan, readOnly, onChange }: Props) {
       {!kanBij && <p id="contacten-vol" className="editor-hint">{t('contacten.vol')}</p>}
     </section>
   )
+}
+
+interface Verwijderd {
+  contact: Contact
+  index: number
 }
 
 interface VeldenProps {
@@ -124,16 +141,24 @@ interface VeldenProps {
 }
 
 function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, onVerplaats, onVerwijder, verplaatsRef }: VeldenProps) {
+  const { notify } = useNotice()
   // Het concept van het nummer: een ongeldig nummer komt nooit in het plan, maar de begeleider ziet
-  // wat ze typt en waarom het niet kan (WCAG 3.3.1).
+  // wat ze typt en waarom het niet kan (WCAG 3.3.1). Het concept blijft staan tot het nummer klopt,
+  // ook na het verlaten van het veld: stil terugspringen naar het oude nummer zou de begeleider
+  // laten denken dat het nieuwe nummer bewaard is (WCAG 3.3.1, 3.3.3).
   const [concept, setConcept] = useState<string | null>(null)
   const telefoon = concept ?? c.telefoon ?? ''
   const fout = concept === null ? null : telefoonFout(concept)
   const naam = t('contacten.naam', { n: nummer })
   const id = `contact-${c.id}`
+  const kopId = `${id}-kop`
   const vol = c.faseIds.length >= SCHEMA_LIMITS.faseIdsPerContact
   return (
-    <>
+    // Eén benoemde groep per contactpersoon met al zijn velden, fasen en acties: zo hoort een
+    // schermlezer bij elk veld bij welke contactpersoon het hoort (WCAG 1.3.1, 2.4.6). Het kopje
+    // noemt alleen het volgnummer, nooit de naam (spec §5).
+    <div className="contact-groep" role="group" aria-labelledby={kopId}>
+      <h3 id={kopId} className="contact-kop">{naam}</h3>
       <div className="editor-velden">
         <TextField
           id={`${id}-rol`}
@@ -167,7 +192,16 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
             setConcept(waarde)
             if (telefoonFout(waarde) === null) onChange(setContactTelefoon(plan, c.id, waarde))
           }}
-          onBlur={() => setConcept(null)}
+          onBlur={() => {
+            if (concept === null) return
+            if (fout === null) {
+              setConcept(null)
+              return
+            }
+            // De fout ook aankondigen in de live region: het foutveld zelf wordt pas voorgelezen
+            // als het opnieuw de focus krijgt. Vaste tekst met het volgnummer, nooit het nummer.
+            notify({ id: `telefoon-fout-${c.id}`, tone: 'error', text: t('contacten.telefoonFoutMelding', { n: nummer }) })
+          }}
         />
         <TextField
           label={t('contacten.wanneer')}
@@ -194,7 +228,7 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
         })}
         {vol && <p className="editor-hint">{t('contacten.fasenVol')}</p>}
       </fieldset>
-      <div className="item-acties" role="group" aria-label={naam}>
+      <div className="item-acties" role="group" aria-label={t('contacten.acties', { n: nummer })}>
         <Button ref={verplaatsRef(-1)} className="btn-klein" disabled={readOnly} aria-disabled={nummer === 1} aria-label={`${t('editor.omhoog')}: ${naam}`} onClick={() => onVerplaats(-1)}>
           {t('editor.omhoog')}
         </Button>
@@ -205,6 +239,6 @@ function ContactVelden({ contact: c, nummer, totaal, plan, readOnly, onChange, o
           {t('contacten.verwijderen')}
         </Button>
       </div>
-    </>
+    </div>
   )
 }
