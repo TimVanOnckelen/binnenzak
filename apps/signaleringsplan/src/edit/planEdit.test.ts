@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addFase, kanFaseToevoegen, kanFaseVerwijderen, moveFase, removeFase, setToon, addItem, evaluatieVoorbij, faseNaamFout, itemPast, moveItem, removeItem, renameFase, setItemHtml, setKopDatum, setKopTekst, setOmschrijving } from './planEdit'
+import { addContact, moveContact, removeContact, restoreContact, setContactFase, setContactTelefoon, telefoonFout, addFase, kanFaseToevoegen, kanFaseVerwijderen, moveFase, removeFase, setToon, addItem, evaluatieVoorbij, faseNaamFout, itemPast, moveItem, removeItem, renameFase, setItemHtml, setKopDatum, setKopTekst, setOmschrijving } from './planEdit'
 import { isValidPayloadV1 } from '../format/validate'
 import { EDITOR_LIMITS, SCHEMA_LIMITS, type SignaleringsplanPayload } from '../format/types'
 
@@ -150,5 +150,37 @@ describe('items', () => {
     let p = plan()
     for (let i = 0; i < 2; i++) p = addItem(p, F, 'triggers', uuid(100 + i))
     expect(removeItem(p, F, 'triggers', uuid(100)).fasen[0]!.triggers.map((i) => i.id)).toEqual([uuid(101)])
+  })
+})
+
+describe('contactpersonen (#181)', () => {
+  it('valideert telefoonnummers volgens het schema', () => {
+    for (const ok of ['', '+32 470 12 34 56', '(09) 123.45.67', '02/123-45-67']) expect(telefoonFout(ok)).toBeNull()
+    for (const slecht of ['abc', 'tel:123', '+ - ', '1'.repeat(31), '12<3']) expect(telefoonFout(slecht)).toBe('ongeldig')
+  })
+  it('voegt toe, verplaatst, verwijdert en zet terug op dezelfde plaats', () => {
+    let p = addContact(addContact(addContact(plan(), 'a'), 'b'), 'c')
+    expect(p.contacten.map((c) => c.id)).toEqual(['a', 'b', 'c'])
+    p = moveContact(p, 'c', -1)
+    expect(p.contacten.map((c) => c.id)).toEqual(['a', 'c', 'b'])
+    expect(moveContact(p, 'a', -1)).toBe(p)
+    const weg = p.contacten[1]!
+    p = removeContact(p, 'c')
+    p = restoreContact(p, weg, 1)
+    expect(p.contacten.map((c) => c.id)).toEqual(['a', 'c', 'b'])
+  })
+  it('weigert een ongeldig nummer en een 21e contactpersoon', () => {
+    const p = addContact(plan(), 'a')
+    expect(setContactTelefoon(p, 'a', 'abc')).toBe(p)
+    expect(setContactTelefoon(p, 'a', '012 34').contacten[0]!.telefoon).toBe('012 34')
+    let vol = plan()
+    for (let i = 0; i < 25; i++) vol = addContact(vol, `c${i}`)
+    expect(vol.contacten).toHaveLength(20)
+  })
+  it('zet een fase aan en uit', () => {
+    const p = addContact(plan(), 'a')
+    const aan = setContactFase(p, 'a', 'f1', true)
+    expect(aan.contacten[0]!.faseIds).toEqual(['f1'])
+    expect(setContactFase(aan, 'a', 'f1', false).contacten[0]!.faseIds).toEqual([])
   })
 })

@@ -137,6 +137,7 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
+  const [bewaardTeller, setBewaardTeller] = useState(0)
   const [fileSavedDoc, setFileSavedDoc] = useState<PlanSnapshot['doc']>(null)
   const leaving = useRef(false)
   // Waarom: 'Sluiten' en 'Plan van dit toestel openen' verdwijnen uit de DOM zodra ze hun werk
@@ -225,6 +226,7 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
 
   const saved = (native: boolean, encrypted: boolean) => {
     setFileSavedDoc(session.snapshot().doc)
+    setBewaardTeller((n) => n + 1)
     // Een eerdere foutmelding met 'Bewaar als nieuw bestand' is nu afgehandeld: via `close`, niet
     // `dismiss`, zodat de focus niet op <body> valt als ze in die melding stond (WCAG 2.4.3).
     closeNotice('bewaren')
@@ -341,7 +343,7 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
             <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
             <p>{t('app.fasen', { n: doc.plan.fasen.length })}</p>
           </section>
-          <PlanEditor plan={doc.plan} readOnly={doc.readOnly} onChange={(plan) => session.update(plan)} />
+          <PlanEditor plan={doc.plan} readOnly={doc.readOnly} onChange={(plan) => session.update(plan)} shared={shared} bewaardTeller={bewaardTeller} />
           </>
         ) : (
           <section className="plan-leeg" aria-labelledby="leeg-titel">

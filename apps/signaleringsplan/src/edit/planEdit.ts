@@ -6,7 +6,8 @@
  */
 import { codePoints } from '@binnenzak/core'
 import { visibleLength } from '@binnenzak/richtext'
-import { EDITOR_LIMITS, SCHEMA_LIMITS, TONEN, type Fase, type Item, type Lijst, type Toon, type SignaleringsplanPayload } from '../format/types'
+import { TELEFOON_PATTERN } from '../format/validate'
+import { EDITOR_LIMITS, SCHEMA_LIMITS, TONEN, type Contact, type Fase, type Item, type Lijst, type Toon, type SignaleringsplanPayload } from '../format/types'
 
 /** Zichtbare tekens vanaf waar de teller verschijnt (spec §2.3). */
 export const TELLER_VANAF = 250
@@ -168,4 +169,85 @@ export function setToon(plan: SignaleringsplanPayload, faseId: string, toon: Too
   if (!TONEN.includes(toon)) return plan
   if (plan.fasen.some((f) => f.id !== faseId && f.toon === toon)) return plan
   return mapFase(plan, faseId, (f) => (f.toon === toon ? f : { ...f, toon }))
+}
+
+/* Contactpersonen (#181, spec §2.4). Dezelfde regels als bij items: puur, hetzelfde object als er niets te doen valt. */
+
+export type ContactVeld = 'rol' | 'naam' | 'wanneer'
+const CONTACT_MAX: Record<ContactVeld, number> = { rol: SCHEMA_LIMITS.rol, naam: SCHEMA_LIMITS.naam, wanneer: SCHEMA_LIMITS.wanneer }
+
+/** Mag er nog een contactpersoon bij? De editor laat hoogstens 20 toe (spec §2.4). */
+export const kanContactToevoegen = (plan: SignaleringsplanPayload): boolean => plan.contacten.length < EDITOR_LIMITS.contacten
+
+
+export type TelefoonFout = 'ongeldig'
+
+/** Tijdens het typen: precies de regel van het schema (TELEFOON_PATTERN, 30 tekens). Een eerste '+' of '(' is dus geen fout. */
+export function telefoonSchemaFout(nummer: string): TelefoonFout | null {
+  return TELEFOON_PATTERN.test(nummer) && codePoints(nummer) <= SCHEMA_LIMITS.telefoon ? null : 'ongeldig'
+}
+
+/** Bij het verlaten van het veld: schema-regel en minstens één cijfer. Null als het geldig of leeg is. */
+export function telefoonFout(nummer: string): TelefoonFout | null {
+  if (nummer === '') return null
+  return telefoonSchemaFout(nummer) ?? (/\d/u.test(nummer) ? null : 'ongeldig')
+}
+
+export function addContact(plan: SignaleringsplanPayload, id: string): SignaleringsplanPayload {
+  if (!kanContactToevoegen(plan)) return plan
+  return { ...plan, contacten: [...plan.contacten, { id, rol: '', naam: '', telefoon: '', wanneer: '', faseIds: [] }] }
+}
+
+/** Zet terug op de oorspronkelijke plaats (ongedaan maken van verwijderen). Een ID dat al bestaat of de limiet verandert niets. */
+export function restoreContact(plan: SignaleringsplanPayload, contact: Contact, index: number): SignaleringsplanPayload {
+  if (!kanContactToevoegen(plan) || plan.contacten.some((c) => c.id === contact.id)) return plan
+  const contacten = plan.contacten.slice()
+  contacten.splice(Math.min(Math.max(index, 0), contacten.length), 0, contact)
+  return { ...plan, contacten }
+}
+
+function mapContact(plan: SignaleringsplanPayload, id: string, fn: (c: Contact) => Contact): SignaleringsplanPayload {
+  let veranderd = false
+  const contacten = plan.contacten.map((c) => {
+    if (c.id !== id) return c
+    const n = fn(c)
+    if (n !== c) veranderd = true
+    return n
+  })
+  return veranderd ? { ...plan, contacten } : plan
+}
+
+export function setContactTekst(plan: SignaleringsplanPayload, id: string, veld: ContactVeld, waarde: string): SignaleringsplanPayload {
+  const tekst = kap(naarRegel(waarde), CONTACT_MAX[veld])
+  return mapContact(plan, id, (c) => (c[veld] === tekst ? c : { ...c, [veld]: tekst }))
+}
+
+/** Een ongeldig nummer verandert niets: het komt nooit in het plan. */
+export function setContactTelefoon(plan: SignaleringsplanPayload, id: string, nummer: string): SignaleringsplanPayload {
+  if (telefoonSchemaFout(nummer) !== null) return plan
+  return mapContact(plan, id, (c) => (c.telefoon === nummer ? c : { ...c, telefoon: nummer }))
+}
+
+/** Een fase aan of uit voor een contactpersoon. Verweesde ID's blijven staan (spec §4.2 C3). */
+export function setContactFase(plan: SignaleringsplanPayload, id: string, faseId: string, aan: boolean): SignaleringsplanPayload {
+  return mapContact(plan, id, (c) => {
+    const heeft = c.faseIds.includes(faseId)
+    if (heeft === aan) return c
+    if (aan && c.faseIds.length >= SCHEMA_LIMITS.faseIdsPerContact) return c
+    return { ...c, faseIds: aan ? [...c.faseIds, faseId] : c.faseIds.filter((f) => f !== faseId) }
+  })
+}
+
+export function removeContact(plan: SignaleringsplanPayload, id: string): SignaleringsplanPayload {
+  return plan.contacten.some((c) => c.id === id) ? { ...plan, contacten: plan.contacten.filter((c) => c.id !== id) } : plan
+}
+
+/** Verplaatst een contactpersoon een plaats (-1 omhoog, +1 omlaag): het alternatief voor slepen (WCAG 2.5.7). */
+export function moveContact(plan: SignaleringsplanPayload, id: string, richting: -1 | 1): SignaleringsplanPayload {
+  const van = plan.contacten.findIndex((c) => c.id === id)
+  const naar = van + richting
+  if (van < 0 || naar < 0 || naar >= plan.contacten.length) return plan
+  const contacten = plan.contacten.slice()
+  ;[contacten[van], contacten[naar]] = [contacten[naar]!, contacten[van]!]
+  return { ...plan, contacten }
 }
