@@ -45,6 +45,7 @@ import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNoti
 import { useDeviceSession } from './deviceMode'
 import { PlanEditor } from './edit/PlanEditor'
 import { AfdrukPaneel } from './afdruk/AfdrukPaneel'
+import { Presentatie } from './presentatie/Presentatie'
 import { PdfPaneel } from './pdf/PdfPaneel'
 import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
 import { commentsOf, historyOf, nodePlaces } from './collab'
@@ -185,6 +186,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [afdrukOpen, setAfdrukOpen] = useState(false)
+  // Presentatiemodus (#183): alleen in het geheugen, nooit bewaard.
+  const [presenting, setPresenting] = useState(false)
   const [pdfOpen, setPdfOpen] = useState(false)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
   const [bewaardTeller, setBewaardTeller] = useState(0)
@@ -699,9 +702,12 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const editable = !doc.readOnly
   const comments = visibleComments(commentsOf(doc.meta))
   return (
-    <div className="app">
+    <>
+    {/* Tijdens de presentatie is de app eronder inert en onzichtbaar: geen Tab of virtuele cursor erin. */}
+    <div className={presenting ? 'app app-presenteert' : 'app'} inert={presenting}>
       {header}
-      <NoticeSlot />
+      {/* Tijdens de presentatie staat de meldingenzone buiten de inerte app (bovenaan de pagina): een melding blijft zichtbaar en bereikbaar. */}
+      {!presenting && <NoticeSlot />}
       <div className={panelOpen ? 'plan-werkvlak met-paneel' : 'plan-werkvlak'}>
         <main className="plan-main">
           <div className="plan-acties" role="group" aria-label={t('app.acties')}>
@@ -733,6 +739,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             >
               {t('app.opmerkingen')}
             </button>
+            <button type="button" className="btn" onClick={() => setPresenting(true)}>{t('presentatie.start')}</button>
             <button type="button" className="btn" aria-expanded={afdrukOpen} onClick={() => setAfdrukOpen((o) => !o)}>{t('app.afdrukken')}</button>
             <button type="button" className="btn" aria-expanded={pdfOpen} onClick={() => setPdfOpen((o) => !o)}>{t('app.pdf')}</button>
             <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>
@@ -789,8 +796,11 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
           />
         )}
       </div>
-      {dialogs}
     </div>
+    {/* Buiten de inerte div, anders is een dialoog tijdens de presentatie onbereikbaar. */}
+    {dialogs}
+    {presenting && <Presentatie plan={doc.plan} onClose={() => setPresenting(false)} />}
+    </>
   )
 }
 
