@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import '@binnenzak/ui/styles.css'
 import './app.css'
 import App from './App.tsx'
-import { readBuildPolicy, startWipe } from './deviceMode'
+import { readBuildPolicy, readSessionEnd, startWipe } from './deviceMode'
 
 const policy = readBuildPolicy()
 
@@ -25,10 +25,17 @@ requestPersistentStorage()
 
 // In `shared` eerst alle restanten van de origin wissen en pas daarna renderen (ADR-0007): zo kan
 // geen enkel onderdeel een oud plan of een oude sleutel inlezen.
-void startWipe(policy).then(() => {
+// #188: waarom de vorige pagina eindigde (`?sessie=`, alleen in `shared`). Eén keer lezen en de
+// parameter meteen uit de adresbalk halen: zo toont herladen of een bladwijzer de melding niet
+// opnieuw, en staat er niets over de sessie in de geschiedenis. De parameter kiest alleen een vaste
+// melding; de modus komt uit de build en de vlag, nooit uit de URL (B-01).
+const endReason = readSessionEnd(policy, window.location.search)
+if (endReason) window.history.replaceState(null, '', './')
+
+void startWipe(policy).then((wipe) => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App policy={policy} />
+      <App policy={policy} start={{ endReason, wipeIncomplete: wipe?.ok === false }} />
     </StrictMode>,
   )
 })

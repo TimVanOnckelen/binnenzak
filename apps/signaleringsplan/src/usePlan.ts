@@ -187,6 +187,12 @@ export interface PlanSession {
    * browser alleen de terugval met een download kent. De UI verbergt de knoppen dan.
    */
   canSaveToFile(): boolean
+  /**
+   * Vraagt een bewaring als bestand hier eerst de waarschuwing over Downloads (#188)? Ja in de modus
+   * `shared` zonder File System Access API. Zo kan de UI de waarschuwing vóór de dialoog voor de
+   * wachtwoordzin tonen. De sessie dwingt het daarna zelf ook af.
+   */
+  asksDownloadConfirm(): boolean
   /** Voor het diagnoserapport: heeft deze browser de File System Access API? Alleen ja of nee. */
   fileSystemAccess(): boolean
   /** Voor het diagnoserapport: schrijft "Bewaren als bestand" terug naar een gekoppeld bestand? Alleen ja of nee. */
@@ -437,6 +443,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
   const session: PlanSession = {
     snapshot: () => state,
     canSaveToFile,
+    asksDownloadConfirm: () => downloadNeedsConfirm({}),
     fileSystemAccess: () => files.capabilities().native === true,
     hasLinkedFile: () => state.doc !== null && activeLink(link, docId(state.doc), files) !== null,
     subscribe(listener) {
