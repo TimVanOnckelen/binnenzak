@@ -73,18 +73,21 @@ describe('papierinstelling in de modus shared (ADR-0007)', () => {
 describe('afdrukken van een plan uit een versleuteld bestand (spec §5.4)', () => {
   it('drukt niet af als de bevestiging geweigerd wordt', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.spyOn(window, 'confirm')
     toon({ versleuteld: true })
     klik(knop(t('afdruk.afdrukken')))
-    expect(confirm).toHaveBeenCalledWith(t('afdruk.versleuteldBevestig'))
+    const dlg = document.querySelector('dialog')!
+    expect(document.getElementById(dlg.getAttribute('aria-describedby')!)?.textContent).toBe(t('versleuteling.passphraseSavePlainConfirm'))
+    klik([...dlg.querySelectorAll('button')].find((b) => b.textContent === t('editor.annuleren'))!)
+    expect(confirm).not.toHaveBeenCalled()
     expect(print).not.toHaveBeenCalled()
     expect(document.querySelector('.afdruk-wortel')).toBeNull()
   })
   it('drukt af na bevestiging', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     toon({ versleuteld: true })
     klik(knop(t('afdruk.afdrukken')))
+    klik([...document.querySelectorAll('dialog button')].find((b) => b.textContent === t('afdruk.tochAfdrukken'))!)
     expect(print).toHaveBeenCalledTimes(1)
   })
   it('vraagt geen bevestiging bij een gewoon plan', () => {
@@ -158,7 +161,7 @@ describe('afdrukken in de modus shared (ADR-0007, spec §5.4)', () => {
     klik(knop(t('afdruk.afdrukken')))
     expect(print).not.toHaveBeenCalled()
     expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedBevestig'))
-    const bevestig = [...document.querySelectorAll('dialog button')].find((b) => b.textContent === t('afdruk.afdrukken'))!
+    const bevestig = [...document.querySelectorAll('dialog button')].find((b) => b.textContent === t('afdruk.tochAfdrukken'))!
     klik(bevestig)
     expect(print).toHaveBeenCalledTimes(1)
     expect(confirm).not.toHaveBeenCalled()
@@ -176,7 +179,8 @@ describe('afdrukken in de modus shared (ADR-0007, spec §5.4)', () => {
     toon({ shared: true, versleuteld: true })
     klik(knop(t('afdruk.afdrukken')))
     expect(document.querySelectorAll('dialog')).toHaveLength(1)
-    expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedVersleuteldBevestig'))
+    expect(document.querySelector('dialog')?.textContent).toContain(t('versleuteling.passphraseSavePlainConfirm'))
+    expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedBevestig'))
     expect(confirm).not.toHaveBeenCalled()
   })
 })
