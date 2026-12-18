@@ -1,5 +1,5 @@
 /*
- * Wat Signaleringsplan in de browser bewaart, voor het technische overzicht (#188, shell.md §2.2,
+ * Wat Signaleringsplan in de browser bewaart, voor het technische overzicht en de cookieverklaring (#188, #220, shell.md §2.2,
  * zoals components/infoStorage.ts in Gezinsplan).
  *
  * Waarom een fout bij een naam zonder rij: een sleutel of database die de app gebruikt maar niet
@@ -8,6 +8,7 @@
  */
 import { LICENSE_SHARED_KEY, RECENT_DATABASE, keyDatabaseName } from '@binnenzak/core'
 import { databaseName } from '@binnenzak/connectors'
+import { LICENSE_TOKEN_KEY } from '@binnenzak/license'
 import { t } from '../i18n'
 import { APP_ID } from '../format/signaleringsplan'
 import { BACKUP_SINCE_KEY } from '../backupReminder'
@@ -55,6 +56,8 @@ export function signaleringsplanStorage(
     }),
     localKeys: describeEach(localKeys, {
       [BACKUP_SINCE_KEY]: { purpose: t('info.backupDoel'), duration: t('info.backupDuur'), shared: nietInGedeeld },
+      // In `shared` staat de token alleen in het geheugen (licentietoken §9); wipeOrigin wist de rest.
+      [LICENSE_TOKEN_KEY]: { purpose: t('licentie.cookieDoel'), duration: t('licentie.cookieDuur'), shared: t('licentie.cookieGedeeld') },
     }),
     sessionKeys: describeEach(sessionKeys, {
       // In `shared` is er geen sleutelring en dus geen passkey: de vlag komt er nooit.

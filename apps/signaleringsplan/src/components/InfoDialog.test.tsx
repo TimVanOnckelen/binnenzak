@@ -67,6 +67,17 @@ describe('InfoDialog', () => {
     expect(host.querySelector('h1')?.textContent).toBe(t('info.titel'))
   })
 
+  it('heeft rijen voor het licentiebewijs (localStorage) en de gedeeld-vlag (sessionStorage), zonder inhoud of token', () => {
+    toon()
+    const rij = (naam: string) => [...host.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent ?? '')).find((c) => c[0] === naam)
+    const token = rij('binnenzak_license_token')
+    expect(token?.[1]).toBe(t('info.localStorage'))
+    for (const cel of token!) expect(cel.length).toBeGreaterThan(3)
+    expect(rij('binnenzak_device_shared')?.[1]).toBe(t('info.sessionStorage'))
+    expect(host.textContent).not.toContain('@')
+    expect(host.textContent).not.toMatch(/eyJ[\w-]+\./)
+  })
+
   it('personal: de knop "Alles wissen op dit toestel", geen afmelden', () => {
     const p = toon()
     expect(knop(t('sessie.afmelden'))).toBeUndefined()
