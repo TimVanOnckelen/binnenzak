@@ -25,6 +25,11 @@ const overtredingen = async (page: Page) => {
 const kaart = (page: Page) => page.locator('.pv-card:not(.pv-sub)').first()
 
 test.describe('Chrome op een computer', () => {
+  // Muis, hover en slepen aan de greep: de bediening van een computer. Op de iPad- en iPhone-projecten
+  // (#31, isMobile) is die bediening er bewust niet (B-54: geen slepen op smartphone, touch heeft
+  // een eigen pad); dat pad testen afdruk-touch.spec.ts en het WebKit-blok hieronder.
+  test.skip(({ isMobile }) => isMobile, 'Computerbediening; touch staat in afdruk-touch.spec.ts.')
+
   test('een bubble slepen verplaatst haar, Escape zet haar terug en Ctrl+Z maakt het ongedaan', async ({ page }) => {
     await laadVoorbeeld(page)
     const k = kaart(page)

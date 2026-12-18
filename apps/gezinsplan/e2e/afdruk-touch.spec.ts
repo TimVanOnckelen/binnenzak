@@ -147,7 +147,10 @@ test.describe('smartphone, 360 px', () => {
     expect(b.scroll).toBeLessThanOrEqual(b.venster)
   })
 
-  test('geen slepen (keuze van de PO in #129, B-54): geen greep, een sleepbeweging verplaatst niets, wel verplaatsknoppen van minstens 24 px', async ({ page }) => {
+  test('geen slepen (keuze van de PO in #129, B-54): geen greep, een sleepbeweging verplaatst niets, wel verplaatsknoppen van minstens 24 px', async ({ page, browserName }) => {
+    // Echte touch-events gaan hier via CDP, en dat bestaat alleen in Chromium. In WebKit zou een
+    // nagebootste pointer-event niets bewijzen (geen greep, dus ook niets dat zou reageren).
+    test.skip(browserName !== 'chromium', 'Touch via CDP kan alleen in Chromium.')
     await laadVoorbeeld(page)
     await expect(page.locator('.pv-grip')).toHaveCount(0)
     const k = kaart(page)
