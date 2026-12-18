@@ -37,3 +37,4 @@ binnenzak verkoopt vertrouwen. IT-diensten en DPO's willen niet alleen *wat* we 
 | [0015](0015-bestandshandles-recente-documenten.md) | Bestandshandles voor recente documenten bewaren we niet (in v1) | Aanvaard |
 | [0016](0016-onbekende-envelopvelden-bij-versleuteld-bestand.md) | Onbekende envelopvelden van een versleuteld bestand zitten in de ciphertext | Aanvaard (vervangt ADR-0012 punt 3 en ADR-0003 punt 5 voor versleutelde bestanden) |
 | [0017](0017-service-worker-met-eigen-smalle-csp.md) | Een service worker met een eigen, smalle CSP (`connect-src 'self'` alleen voor `/sw.js`) | Aanvaard |
+| [0018](0018-bestandshandle-kort-doorgeven-van-launcher-naar-app.md) | De launcher geeft een geopend bestand eenmalig en kortstondig door aan de juiste app, via IndexedDB | Voorgesteld (wijkt af van ADR-0015) |
