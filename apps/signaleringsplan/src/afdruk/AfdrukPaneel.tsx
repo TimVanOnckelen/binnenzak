@@ -64,20 +64,26 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
   const start = () => {
     // aria-disabled (niet disabled) houdt de focus op de knop tijdens het afdrukken (WCAG 2.4.3, 2.4.7).
     if (lopend) return
-    // In `shared` één venster voor beide waarschuwingen; anders alleen de bevestiging voor een versleutelde herkomst.
-    if (shared) {
+    // Eén venster (WCAG 3.2.4) voor een versleutelde herkomst en/of een gedeeld toestel.
+    if (shared || versleuteldeHerkomst) {
       setBevestig(true)
       return
     }
-    if (versleuteldeHerkomst && !window.confirm(t('afdruk.versleuteldBevestig'))) return
     begin()
   }
 
   /** #192: Word-export, lokaal. Zelfde bevestiging als bij de pdf voor een plan uit een versleuteld bestand. */
   const [docxBezig, setDocxBezig] = useState(false)
-  const exporteerDocx = () => {
+  const [bevestigDocx, setBevestigDocx] = useState(false)
+  const startDocx = () => {
     if (docxBezig) return
-    if (versleuteldeHerkomst && !window.confirm(t('docx.versleuteldBevestig'))) return
+    if (versleuteldeHerkomst) {
+      setBevestigDocx(true)
+      return
+    }
+    exporteerDocx()
+  }
+  const exporteerDocx = () => {
     setDocxBezig(true)
     melder.current(t('docx.bezig'))
     // Dezelfde vinkjes als de pdf (spec §5.3): de Word-kopie bevat nooit meer persoonsgegevens dan de afdruk.
@@ -155,21 +161,36 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       <div className="plan-acties">
         <button type="button" className="btn btn-ink" onClick={start} aria-disabled={lopend !== null}>{t('afdruk.afdrukken')}</button>
         {/* Niet in `shared`: een download blijft in Downloads staan en de app kan ze niet wissen (ADR-0007). */}
-        {!shared && <button type="button" className="btn" onClick={exporteerDocx} aria-disabled={docxBezig}>{t('docx.knop')}</button>}
+        {!shared && <button type="button" className="btn" onClick={startDocx} aria-disabled={docxBezig} aria-describedby="docx-uitleg">{t('docx.knop')}</button>}
         <button type="button" className="btn" onClick={onSluiten}>{t('afdruk.sluiten')}</button>
       </div>
-      {!shared && <p className="editor-hint">{t('docx.uitleg')}</p>}
+      {!shared && <p id="docx-uitleg" className="editor-hint">{t('docx.uitleg')}</p>}
       <ConfirmDialog
         open={bevestig}
         texts={{
-          title: t(versleuteldeHerkomst ? 'afdruk.sharedVersleuteldBevestig' : 'afdruk.sharedBevestig'),
-          confirm: t('afdruk.afdrukken'),
+          title: t(shared ? 'pdf.sharedTitel' : 'pdf.versleuteldTitel'),
+          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('afdruk.sharedBevestig')].filter(Boolean).join(' '),
+          confirm: t('afdruk.tochAfdrukken'),
           cancel: t('editor.annuleren'),
         }}
         onCancel={() => setBevestig(false)}
         onConfirm={() => {
           setBevestig(false)
           begin()
+        }}
+      />
+      <ConfirmDialog
+        open={bevestigDocx}
+        texts={{
+          title: t('pdf.versleuteldTitel'),
+          description: t('versleuteling.passphraseSavePlainConfirm'),
+          confirm: t('docx.tochExporteren'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setBevestigDocx(false)}
+        onConfirm={() => {
+          setBevestigDocx(false)
+          exporteerDocx()
         }}
       />
       {/* Een portal naast `.app`: op papier is de hele app verborgen en alleen het blad zichtbaar (app.css). */}

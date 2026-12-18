@@ -45,6 +45,7 @@ import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNoti
 import { useDeviceSession } from './deviceMode'
 import { PlanEditor } from './edit/PlanEditor'
 import { AfdrukPaneel } from './afdruk/AfdrukPaneel'
+import { PdfPaneel } from './pdf/PdfPaneel'
 import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
 import { commentsOf, historyOf, nodePlaces } from './collab'
 import { StartScreen } from './components/StartScreen'
@@ -184,6 +185,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [afdrukOpen, setAfdrukOpen] = useState(false)
+  const [pdfOpen, setPdfOpen] = useState(false)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
   const [bewaardTeller, setBewaardTeller] = useState(0)
   const [fileSavedDoc, setFileSavedDoc] = useState<PlanSnapshot['doc']>(null)
@@ -732,6 +734,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
               {t('app.opmerkingen')}
             </button>
             <button type="button" className="btn" aria-expanded={afdrukOpen} onClick={() => setAfdrukOpen((o) => !o)}>{t('app.afdrukken')}</button>
+            <button type="button" className="btn" aria-expanded={pdfOpen} onClick={() => setPdfOpen((o) => !o)}>{t('app.pdf')}</button>
             <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>
             {passkeyButton}
             {diagnoseButton}
@@ -754,6 +757,16 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
               shared={shared}
               melding={(text) => notify({ tone: 'warning', text })}
               onSluiten={() => setAfdrukOpen(false)}
+            />
+          )}
+          {pdfOpen && (
+            <PdfPaneel
+              plan={doc.plan}
+              meta={doc.meta}
+              versleuteldeHerkomst={doc.encryptedOrigin}
+              shared={shared}
+              melding={(tone, text) => notify({ id: 'pdf', tone, text })}
+              onSluiten={() => setPdfOpen(false)}
             />
           )}
           <PlanEditor

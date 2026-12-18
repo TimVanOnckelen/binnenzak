@@ -4,14 +4,18 @@ export { applyPageRule, pageRuleCss, type PageOrientation, type PageSize } from 
 export {
   authorsLine,
   buildDossierPdf,
+  buildDossierPdfPages,
+  contentArea,
   cleanAuthors,
   dossierTransform,
   editAuthors,
   footerLayout,
   footerOps,
   FOOTER_SIZE,
+  textWidth,
   wrapText,
   type DossierInfo,
+  type DossierPdfOptions,
 } from './dossierPdf'
 export { buildPdf, encodeWinAnsi, replacedCharacters, toWinAnsi, type Op, type PdfPage } from './pdfWriter'
 export { fitSheet, MIN_READABLE_PT, sheetOps, smallestTextSize, type Transform } from './sheetToPdf'

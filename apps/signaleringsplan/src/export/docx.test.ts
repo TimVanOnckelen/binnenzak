@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { unzipSync, strFromU8 } from 'fflate'
+import { unzip as unzipSync, strFromU8 } from './leesZip'
 import { fixture } from '../../../../packages/core/src/testkit'
 import { openText } from '../format/signaleringsplan'
 import type { SignaleringsplanPayload } from '../format/types'
@@ -102,11 +102,17 @@ describe('bouwDocx', { timeout: 30_000 }, () => {
     for (const c of p.contacten) if (c.telefoon) expect(platte).not.toContain(c.telefoon)
   })
 
-  it('zet geen naam in de documenteigenschappen', async () => {
+  it('zet geen naam in de documenteigenschappen (ADR-0001)', async () => {
     const p = plan('volledig')
     const { zip } = await leesDocx(p)
-    const props = Object.entries(zip).filter(([n]) => n.startsWith('docProps/')).map(([, d]) => strFromU8(d)).join('')
-    expect(props).not.toContain(p.kop.voornaam)
+    const delen = Object.entries(zip).filter(([n]) => n.startsWith('docProps/'))
+    expect(delen.map(([n]) => n)).toEqual(expect.arrayContaining(['docProps/core.xml', 'docProps/app.xml']))
+    const namen = [p.kop.voornaam, p.kop.achternaam, p.kop.opgesteldDoor, ...p.contacten.map((c) => c.naam)].filter((n): n is string => !!n)
+    expect(namen.length).toBeGreaterThanOrEqual(4)
+    for (const [deel, data] of delen) {
+      const xml = strFromU8(data)
+      for (const naam of namen) expect(xml, `${deel} bevat ${naam}`).not.toContain(naam)
+    }
   })
 })
 

@@ -1,11 +1,18 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { strFromU8, unzipSync } from 'fflate'
+import { strFromU8, unzip as unzipSync } from '../export/leesZip'
 import { fixture } from '../../../../packages/core/src/testkit'
 import { openText } from '../format/signaleringsplan'
 import { t } from '../i18n'
 import { AfdrukPaneel } from './AfdrukPaneel'
+import { bouwDocx } from '../export/docx'
+
+// De echte bouwer blijft in gebruik; de mock laat toe te toetsen dat hij bij weigeren niet wordt aangeroepen.
+vi.mock('../export/docx', async (orig) => {
+  const echt = await orig<typeof import('../export/docx')>()
+  return { ...echt, bouwDocx: vi.fn(echt.bouwDocx) }
+})
 
 /* #182: de papierinstelling wordt nergens bewaard (ADR-0007), de bevestiging bij een versleutelde herkomst
    (spec §5.4) en de melding bij overloop (spec §6.3). */
@@ -74,18 +81,21 @@ describe('papierinstelling in de modus shared (ADR-0007)', () => {
 describe('afdrukken van een plan uit een versleuteld bestand (spec §5.4)', () => {
   it('drukt niet af als de bevestiging geweigerd wordt', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const confirm = vi.spyOn(window, 'confirm')
     toon({ versleuteld: true })
     klik(knop(t('afdruk.afdrukken')))
-    expect(confirm).toHaveBeenCalledWith(t('afdruk.versleuteldBevestig'))
+    const dlg = document.querySelector('dialog')!
+    expect(document.getElementById(dlg.getAttribute('aria-describedby')!)?.textContent).toBe(t('versleuteling.passphraseSavePlainConfirm'))
+    klik([...dlg.querySelectorAll('button')].find((b) => b.textContent === t('editor.annuleren'))!)
+    expect(confirm).not.toHaveBeenCalled()
     expect(print).not.toHaveBeenCalled()
     expect(document.querySelector('.afdruk-wortel')).toBeNull()
   })
   it('drukt af na bevestiging', () => {
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     toon({ versleuteld: true })
     klik(knop(t('afdruk.afdrukken')))
+    klik([...document.querySelectorAll('dialog button')].find((b) => b.textContent === t('afdruk.tochAfdrukken'))!)
     expect(print).toHaveBeenCalledTimes(1)
   })
   it('vraagt geen bevestiging bij een gewoon plan', () => {
@@ -159,7 +169,7 @@ describe('afdrukken in de modus shared (ADR-0007, spec §5.4)', () => {
     klik(knop(t('afdruk.afdrukken')))
     expect(print).not.toHaveBeenCalled()
     expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedBevestig'))
-    const bevestig = [...document.querySelectorAll('dialog button')].find((b) => b.textContent === t('afdruk.afdrukken'))!
+    const bevestig = [...document.querySelectorAll('dialog button')].find((b) => b.textContent === t('afdruk.tochAfdrukken'))!
     klik(bevestig)
     expect(print).toHaveBeenCalledTimes(1)
     expect(confirm).not.toHaveBeenCalled()
@@ -177,24 +187,43 @@ describe('afdrukken in de modus shared (ADR-0007, spec §5.4)', () => {
     toon({ shared: true, versleuteld: true })
     klik(knop(t('afdruk.afdrukken')))
     expect(document.querySelectorAll('dialog')).toHaveLength(1)
-    expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedVersleuteldBevestig'))
+    expect(document.querySelector('dialog')?.textContent).toContain(t('versleuteling.passphraseSavePlainConfirm'))
+    expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedBevestig'))
     expect(confirm).not.toHaveBeenCalled()
   })
 })
 
 describe('exporteren naar Word (#192)', () => {
   const docxKnop = () => knop(t('docx.knop'))
-  it('vraagt bij een versleutelde herkomst eerst een bevestiging en maakt niets bij weigeren', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
-    const url = vi.spyOn(URL, 'createObjectURL')
+  const dialoogKnop = (tekst: string) => [...document.querySelectorAll('dialog button')].find((b) => b.textContent === tekst)!
+  it('vraagt bij een versleutelde herkomst eerst een bevestiging en bouwt niets bij weigeren', () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    vi.mocked(bouwDocx).mockClear()
     toon({ versleuteld: true })
     klik(docxKnop())
-    expect(confirm).toHaveBeenCalledWith(t('docx.versleuteldBevestig'))
-    await new Promise((r) => setTimeout(r, 50))
-    expect(url).not.toHaveBeenCalled()
+    expect(document.querySelector('dialog')?.textContent).toContain(t('versleuteling.passphraseSavePlainConfirm'))
+    klik(dialoogKnop(t('editor.annuleren')))
+    expect(bouwDocx).not.toHaveBeenCalled()
+    expect(confirm).not.toHaveBeenCalled()
+  })
+  it('bouwt na "Toch exporteren" het bestand', async () => {
+    vi.mocked(bouwDocx).mockClear()
+    URL.createObjectURL = () => 'blob:test'
+    URL.revokeObjectURL = () => {}
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    toon({ versleuteld: true })
+    klik(docxKnop())
+    klik(dialoogKnop(t('docx.tochExporteren')))
+    expect(bouwDocx).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled(), { timeout: 20_000 })
+  }, 30_000)
+  it('koppelt de uitleg aan de knop met aria-describedby', () => {
+    toon()
+    const id = docxKnop().getAttribute('aria-describedby')!
+    expect(document.getElementById(id)?.textContent).toBe(t('docx.uitleg'))
+    expect(t('docx.uitleg')).toContain('Volgt de keuzes hierboven.')
   })
   it('maakt na bevestigen het bestand lokaal, zonder fetch of XMLHttpRequest', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
     const fetchSpy = vi.fn()
     vi.stubGlobal('fetch', fetchSpy)
     const xhr = vi.fn()
@@ -203,7 +232,7 @@ describe('exporteren naar Word (#192)', () => {
     URL.createObjectURL = maak
     URL.revokeObjectURL = () => {}
     const klikAnker = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    toon({ versleuteld: true })
+    toon()
     klik(docxKnop())
     await vi.waitFor(() => expect(klikAnker).toHaveBeenCalledTimes(1))
     expect(maak).toHaveBeenCalledTimes(1)

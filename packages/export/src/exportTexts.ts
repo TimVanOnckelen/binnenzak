@@ -8,6 +8,7 @@ export type ExportParams = Record<string, string | number>
 export const exportNlBE: Record<string, string> = {
   'pdf.naam': 'Naam',
   'pdf.kop': '{naam} \u00b7 Gezinsplan',
+  'pdf.kopSignaleringsplan': '{naam} \u00b7 Signaleringsplan',
   'pdf.titel': 'Gezinsplan',
   'pdf.onderwerp': 'Gezinsplan voor het dossier',
   'pdf.pagina': 'Pagina {n} van {totaal}',
