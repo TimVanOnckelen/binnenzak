@@ -192,6 +192,11 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
   .afdruk-wortel, .afdruk-wortel * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 
+/* Keuze bij "Nieuw plan" (#185) */
+.startkeuzes { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+.startkeuzes .btn { width: 100%; text-align: left; }
+.startkeuze-uitleg { margin: 4px 0 0; }
+
 /* Presentatie (#183, spec §6.5): groot en rustig. De lettergrootte komt van het kader (.presentatie, minstens 22px);
    hier nooit kleiner dan 1em. De fasekleur zit in rand en pictogram, de naam staat als tekst (WCAG 1.4.1). */
 .app-presenteert { visibility: hidden; }

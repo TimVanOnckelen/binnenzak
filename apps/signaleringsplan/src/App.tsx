@@ -33,6 +33,7 @@ import {
   NoticeSlot,
   PassphraseDialogView,
   PasskeySettingsView,
+  ConfirmDialog,
   StorageBadge,
   UnlockScreenView,
   useNotice,
@@ -51,6 +52,8 @@ import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLo
 import { commentsOf, historyOf, nodePlaces } from './collab'
 import { StartScreen } from './components/StartScreen'
 import { examplePlan } from './voorbeeld'
+import { StartkeuzeDialog } from './components/StartkeuzeDialog'
+import { startsjabloon, type Startkeuze } from './sjablonen'
 import { useRecentPlans } from './recentPlans'
 import { useBackupReminder } from './backupReminder'
 import { appBuild, appVersion, buildDiagnose } from './diagnose'
@@ -185,6 +188,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const snap = usePlan(session)
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [choosing, setChoosing] = useState(false)
+  const [confirmChoice, setConfirmChoice] = useState<Startkeuze | null>(null)
   const [afdrukOpen, setAfdrukOpen] = useState(false)
   // Presentatiemodus (#183): alleen in het geheugen, nooit bewaard.
   const [presenting, setPresenting] = useState(false)
@@ -290,7 +295,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   })
 
   /** Een plan vervangen dat lokaal bewaard is, alleen na een bevestiging: anders is het weg. Het voorbeeld is geen eigen plan. */
-  const mayReplace = () => !(snap.local === 'bewaard' || (snap.doc && !snap.doc.example)) || window.confirm(t('app.vervangBevestiging'))
+  const wouldReplace = () => snap.local === 'bewaard' || !!(snap.doc && !snap.doc.example)
+  const mayReplace = () => !wouldReplace() || window.confirm(t('app.vervangBevestiging'))
 
   /**
    * Een nieuw of geopend plan wordt na een conflict of een onleesbaar bewaard plan niet lokaal
@@ -314,10 +320,31 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     if (o.groot) notify({ tone: 'warning', text: formatErrorText('groot') })
   }
 
-  const newPlan = () => {
-    if (!mayReplace()) return
-    session.newPlan()
+  // "Nieuw plan" vraagt eerst waarmee je begint: een leeg plan of een startsjabloon (#185).
+  const newPlan = () => setChoosing(true)
+
+  // Vervangt de keuze een bewaard plan, dan blijft de keuzedialoog open tot de bevestiging is gegeven:
+  // bij Annuleren is de keuze niet verloren.
+  const startPlan = (keuze: Startkeuze) => {
+    if (wouldReplace()) setConfirmChoice(keuze)
+    else beginPlan(keuze)
+  }
+
+  const beginPlan = (keuze: Startkeuze) => {
+    setConfirmChoice(null)
+    setChoosing(false)
+    try {
+      if (keuze === 'leeg') session.newPlan()
+      else session.newPlanFromTemplate(startsjabloon(keuze))
+    } catch (error) {
+      // Een ongeldig sjabloon: alleen een vaste tekst, nooit inhoud (ADR-0001). De focus naar wat er nog staat.
+      showError(error, 'openen')
+      setFocusHeading(session.snapshot().doc ? 'plan' : 'leeg')
+      return
+    }
     warnNotStoredLocally()
+    // Het nieuwe plan vervangt de weergave: de focus naar de plankop (WCAG 2.4.3).
+    setFocusHeading('plan')
   }
 
   const open = () => {
@@ -566,6 +593,18 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
 
   const dialogs = (
     <>
+      {choosing && <StartkeuzeDialog onChoose={startPlan} onCancel={() => setChoosing(false)} />}
+      <ConfirmDialog
+        open={confirmChoice !== null}
+        texts={{
+          title: t('app.vervangTitel'),
+          description: t('app.vervangBevestiging'),
+          confirm: t('app.vervangDoorgaan'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setConfirmChoice(null)}
+        onConfirm={() => confirmChoice && beginPlan(confirmChoice)}
+      />
       {dialog?.kind === 'zin' && (
         <PassphraseDialogView
           texts={{

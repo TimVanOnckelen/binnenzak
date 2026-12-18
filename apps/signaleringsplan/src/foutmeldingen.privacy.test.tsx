@@ -179,6 +179,7 @@ describe('bewaren', () => {
     ander.update({ ...plan.plan, kop: { ...plan.plan.kop, voornaam: MARKER } })
     await ander.flush()
     await click(t('app.nieuwPlan'))
+    await click(t('sjabloon.leeg.titel'))
     await vi.waitFor(() => expect(meldingen()).toContain(t('opslag.conflict')))
     expectGeenInhoud()
     // Het plan van het andere tabblad staat er nog.
@@ -228,6 +229,7 @@ describe('starten met de toestelsleutel (personal)', () => {
     const k1 = createAppKeyring({ app: APP_ID, indexedDB: factory, webauthn: null })
     await render({ store: k1.store, files, keyring: k1 })
     await click(t('app.nieuwPlan'))
+    await click(t('sjabloon.leeg.titel'))
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')?.textContent).toBe(t('app.naamloos')))
     await vi.waitFor(() => expect(host.querySelector('.storage-badge')?.textContent).toContain(t('opslag.bewaard')))
     act(() => root!.unmount())
