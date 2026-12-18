@@ -97,8 +97,17 @@ async function typ(el: HTMLInputElement, waarde: string) {
   })
 }
 
-const knop = (naam: string) => [...host.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === naam || b.textContent?.trim() === naam)!
+const knop = (naam: string) => [...host.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === naam || b.textContent?.replace(/^＋\s*/, '').trim() === naam)!
 const veld = (label: string) => [...host.querySelectorAll('label')].find((l) => l.textContent === label)!.control as HTMLInputElement
+/** De velden van de plankop staan in een dialoog (#222, B-70): "Gegevens bewerken" opent ze. */
+async function gegevens() {
+  await toets(host.querySelector('button.plan-kop-knop')!, 'Enter')
+}
+const sluitDialoog = async () => {
+  await act(async () => void host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })))
+  // De focus gaat met een korte vertraging terug naar het element dat de dialoog opende.
+  await act(async () => new Promise((r) => setTimeout(r, 5)))
+}
 const editorEl = () => host.querySelector('.ProseMirror') as HTMLElement & { editor: Editor }
 const meldingen = () => document.querySelector('.notices')?.textContent ?? ''
 
@@ -106,30 +115,44 @@ async function inEditor(fn: (e: Editor) => void) {
   await act(async () => fn(editorEl().editor))
 }
 
-const lijstEls = () => [...host.querySelectorAll<HTMLElement>('.editor-lijst')]
-const lijstKnop = (lijst: HTMLElement, naam: string) => [...lijst.querySelectorAll('button')].find((b) => b.getAttribute('aria-label')?.startsWith(naam) || b.textContent?.startsWith(naam))!
+const lijstEls = () => [...host.querySelectorAll<HTMLElement>('[data-cel]')]
+/** De stille regel "＋ toevoegen" onderaan een cel. */
+const addKnop = (lijst: HTMLElement) => lijst.querySelector<HTMLButtonElement>('button.add')!
+const itemMenu = (id: string) => host.querySelector<HTMLButtonElement>(`#item-${id}`)!
+const faseMenu = (id: string) => host.querySelector<HTMLButtonElement>(`#faseknop-${id}`)!
+/** Kies een actie in het kaartmenu: opent het menu als het nog dicht is. */
+async function kies(menuKnop: HTMLButtonElement, actie: string) {
+  if (menuKnop.getAttribute('aria-expanded') !== 'true') await toets(menuKnop, 'Enter')
+  await toets(host.querySelector<HTMLElement>(`#${menuKnop.id}-${actie}`)!, 'Enter')
+}
 
 async function voegItemToe(lijst: HTMLElement, tekst: string) {
-  await toets(lijstKnop(lijst, t('editor.itemToevoegen', { lijst: lijst.querySelector('h3')!.textContent! })), ' ')
+  await toets(addKnop(lijst), ' ')
   await inEditor((e) => e.commands.insertContent(tekst))
   await toets(editorEl(), 'Escape')
+  // Na sluiten zet de editor de focus (met een korte vertraging) terug op de tekst van het item.
+  await act(async () => new Promise((r) => setTimeout(r, 5)))
 }
 
 describe('zonder muis een volledig plan maken', () => {
   it('plankop, drie fasen en alle soorten lijstinhoud, en het resultaat is een geldig plan', async () => {
     await render()
+    await gegevens()
     await typ(veld(t('editor.voornaam')), 'Sam')
     await typ(veld(t('editor.achternaam')), 'Peeters')
     await typ(veld(t('editor.opgesteldOp')), '2026-12-01')
     await typ(veld(t('editor.evaluatieOp')), '2027-03-01')
     await typ(veld(t('editor.opgesteldDoor')), 'Team Vlinder')
+    await sluitDialoog()
+    // De omschrijving van een fase wijzig je in de kop zelf, via het kaartmenu.
+    await kies(faseMenu(uuid(10)), 'omschrijving')
     await typ(veld(t('editor.omschrijving')), 'Rustig en kalm')
 
     const lijsten = lijstEls()
     expect(lijsten).toHaveLength(12)
     for (const [i, lijst] of lijsten.entries()) await voegItemToe(lijst, `Tekst ${i}`)
     // Een tweede item met vet (Ctrl+B) in de eerste lijst.
-    await toets(lijstKnop(lijstEls()[0]!, t('editor.itemToevoegen', { lijst: t('editor.lijst.signalen') })), 'Enter')
+    await toets(addKnop(lijstEls()[0]!), 'Enter')
     await toets(editorEl(), 'b', { ctrlKey: true })
     await inEditor((e) => e.commands.insertContent('vet'))
     await toets(editorEl(), 'Escape')
@@ -140,20 +163,22 @@ describe('zonder muis een volledig plan maken', () => {
     for (const fase of laatste.fasen) for (const l of LIJSTEN) expect(fase[l].length).toBeGreaterThanOrEqual(1)
     expect(laatste.fasen[0]!.signalen.map((i) => i.html)).toEqual(['<p>Tekst 0</p>', '<p><strong>vet</strong></p>'])
     expect(isValidPayloadV1(laatste)).toBe(true)
-    // Na sluiten staat de focus weer op de knop van het item, niet op <body>.
+    // Na sluiten staat de focus weer op de tekst van het item, niet op <body>.
     await act(async () => new Promise((r) => setTimeout(r, 5)))
     expect(document.activeElement).not.toBe(document.body)
   })
 
-  it('verplaatsen kan met knoppen: er is nergens slepen (WCAG 2.5.7)', async () => {
+  it('verplaatsen kan met het kaartmenu: er is nergens slepen nodig (WCAG 2.5.7)', async () => {
     await render()
     const lijst = lijstEls()[0]!
     await voegItemToe(lijst, 'Eerste')
     await voegItemToe(lijstEls()[0]!, 'Tweede')
-    const naam = (n: number) => t('editor.itemNaam', { lijst: t('editor.lijst.signalen'), n })
-    await toets(knop(`${t('editor.omhoog')}: ${naam(2)}`), 'Enter')
+    const [een, twee] = laatste.fasen[0]!.signalen.map((i) => i.id) as [string, string]
+    await kies(itemMenu(twee), 'omhoog')
     expect(laatste.fasen[0]!.signalen.map((i) => i.html)).toEqual(['<p>Tweede</p>', '<p>Eerste</p>'])
-    await toets(knop(`${t('editor.omlaag')}: ${naam(1)}`), 'Enter')
+    await kies(itemMenu(een), 'omlaag')
+    expect(laatste.fasen[0]!.signalen.map((i) => i.html)).toEqual(['<p>Tweede</p>', '<p>Eerste</p>'])
+    await kies(itemMenu(twee), 'omlaag')
     expect(laatste.fasen[0]!.signalen.map((i) => i.html)).toEqual(['<p>Eerste</p>', '<p>Tweede</p>'])
     expect(host.querySelector('[draggable]')).toBeNull()
   })
@@ -163,7 +188,10 @@ describe('fasen', () => {
   // Aangepast aan B-62 en B-66 (PO): het oude criterium "een fase kan niet verwijderd worden" geldt niet meer.
   it('hernoemen kan binnen de limieten', async () => {
     await render()
+    // Hernoemen gebeurt in de kop zelf, via het kaartmenu.
+    await kies(faseMenu(uuid(10)), 'hernoemen')
     const naamVeld = () => veld(t('editor.faseNaam'))
+    expect(document.activeElement).toBe(naamVeld())
     expect(naamVeld().maxLength).toBe(40)
     await typ(naamVeld(), 'Rustig')
     expect(laatste.fasen[0]!.naam).toBe('Rustig')
@@ -191,7 +219,7 @@ describe('geplakte tekst', () => {
 
   it('wordt opgeschoond: vet en cursief blijven, scripts, stijlen en afbeeldingen niet', async () => {
     await render()
-    await toets(lijstKnop(lijstEls()[0]!, t('editor.itemToevoegen', { lijst: t('editor.lijst.signalen') })), 'Enter')
+    await toets(addKnop(lijstEls()[0]!), 'Enter')
     await inEditor((e) => e.view.pasteHTML(word))
     const html = laatste.fasen[0]!.signalen[0]!.html
     expect(html).toContain('<strong>Vet</strong>')
@@ -207,7 +235,7 @@ describe('geplakte tekst', () => {
 
   it('een tekst die het item te lang maakt, wordt geweigerd met een melding en nooit afgekapt', async () => {
     await render()
-    await toets(lijstKnop(lijstEls()[0]!, t('editor.itemToevoegen', { lijst: t('editor.lijst.signalen') })), 'Enter')
+    await toets(addKnop(lijstEls()[0]!), 'Enter')
     await inEditor((e) => e.view.pasteHTML('<p>kort</p>'))
     await inEditor((e) => e.view.pasteHTML(`<p>${'x'.repeat(300)}</p>`))
     await act(async () => new Promise((r) => setTimeout(r, 5)))
@@ -217,7 +245,7 @@ describe('geplakte tekst', () => {
 
   it('de teller verschijnt boven 250 tekens en de limiet van 300 houdt', async () => {
     await render()
-    await toets(lijstKnop(lijstEls()[0]!, t('editor.itemToevoegen', { lijst: t('editor.lijst.signalen') })), 'Enter')
+    await toets(addKnop(lijstEls()[0]!), 'Enter')
     expect(host.querySelector('.item-teller')).toBeNull()
     await inEditor((e) => e.commands.insertContent('x'.repeat(260)))
     expect(host.querySelector('.item-teller')?.textContent).toBe(t('editor.teller', { n: 260, max: 300 }))
@@ -233,8 +261,7 @@ describe('alleen-lezen', () => {
     plan.fasen[0]!.signalen.push({ id: uuid(100), html: '<p>Iets</p>' })
     await render(plan, true)
     expect(host.textContent).toContain(t('editor.alleenLezen'))
-    // Uitzondering: in- en uitklappen van een fase wijzigt niets aan het plan.
-    const velden = [...host.querySelectorAll('input, textarea, select, button:not(.fase-toggle)')]
+    const velden = [...host.querySelectorAll('input, textarea, select, button')]
     expect(velden.length).toBeGreaterThan(10)
     for (const v of velden) expect((v as HTMLInputElement).disabled, v.outerHTML).toBe(true)
     expect(host.querySelector('.ProseMirror')).toBeNull()
@@ -243,23 +270,28 @@ describe('alleen-lezen', () => {
   it('tegenproef: niet alleen-lezen heeft actieve velden en geen uitleg', async () => {
     await render()
     expect(host.textContent).not.toContain(t('editor.alleenLezen'))
+    await gegevens()
     expect(veld(t('editor.voornaam')).disabled).toBe(false)
   })
 })
 
 describe('tikdoelen en smalle schermen', () => {
-  it('knoppen en velden zijn minstens 44 px hoog en niets heeft een vaste breedte', () => {
-    expect(css).toMatch(/\.btn-klein \{[^}]*min-height: 44px/)
-    expect(css).toMatch(/\.rt-toolbar \.tb \{[^}]*min-height: 44px; min-width: 44px/)
-    expect(css).toMatch(/\.editor-kaart input \{[^}]*min-height: 44px/)
-    const editorCss = css.slice(css.indexOf('Editor voor plankop'))
-    expect(editorCss).not.toMatch(/(?<!min-|max-)width: \d+px/)
-    expect(editorCss).toMatch(/minmax\(min\(100%, 220px\), 1fr\)/)
+  it('op touch zijn knoppen en velden minstens 44 px en geen enkele laag heeft een vaste breedte', () => {
+    const coarse = css.slice(css.indexOf('@media (pointer: coarse)'))
+    expect(css).toMatch(/\.editor-velden \.field-input \{[^}]*min-height: 44px/)
+    expect(coarse).toMatch(/\.kmenu-knop \{[^}]*width: 44px; height: 44px/)
+    expect(coarse).toMatch(/\.kmenu-item \{[^}]*min-height: 44px/)
+    expect(css).toMatch(/\.add \{[^}]*min-height: 44px/)
+    expect(css).toMatch(/@media \(pointer: coarse\) \{[^}]*\.rt-toolbar \.tb \{[^}]*min-height: 44px; min-width: 44px/)
+    // Geen vaste breedte voor de rijen, cellen en kaartjes: ze lopen door op 360 px.
+    for (const sel of ['\\.fase-rij', '\\.cel', '\\.it', '\\.matrix', '\\.fase-kop', '\\.contact-kaart']) {
+      for (const m of css.matchAll(new RegExp(`${sel} \\{([^}]*)\\}`, 'g'))) expect(m[1], sel).not.toMatch(/(?<!min-|max-|border-)width: \d+px/)
+    }
+    expect(css).toMatch(/minmax\(min\(100%, 220px\), 1fr\)/)
   })
 })
 
 describe('verplaatsen: focus en meldingen', () => {
-  const naam = (n: number, lijst = 'signalen') => t('editor.itemNaam', { lijst: t(`editor.lijst.${lijst}`), n })
   const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
   const planMet = (aantal: number, lijst: 'signalen' | 'doen' = 'signalen') => {
     const plan = nieuwPlan()
@@ -267,25 +299,24 @@ describe('verplaatsen: focus en meldingen', () => {
     return plan
   }
 
-  it('de focus blijft op de verplaatste knop na Omhoog en na Omlaag', async () => {
+  it('de focus blijft op de gekozen actie na Omhoog en na Omlaag, en het menu blijft open', async () => {
     await render(planMet(3))
-    const omhoog = `${t('editor.omhoog')}: ${naam(3)}`
-    await toets(knop(omhoog), 'Enter')
+    await kies(itemMenu(uuid(102)), 'omhoog')
     await wacht()
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omhoog')}: ${naam(2)}`)
-    const omlaag = `${t('editor.omlaag')}: ${naam(1)}`
-    await toets(knop(omlaag), 'Enter')
+    expect(document.activeElement?.id).toBe(`item-${uuid(102)}-omhoog`)
+    expect(itemMenu(uuid(102)).getAttribute('aria-expanded')).toBe('true')
+    await kies(itemMenu(uuid(100)), 'omlaag')
     await wacht()
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omlaag')}: ${naam(2)}`)
+    expect(document.activeElement?.id).toBe(`item-${uuid(100)}-omlaag`)
     expect(laatste.fasen[0]!.signalen.map((i) => i.id)).toEqual([uuid(102), uuid(100), uuid(101)])
   })
 
   it('meldt de nieuwe plaats, en een volgende verplaatsing in dezelfde lijst vervangt de melding', async () => {
     await render(planMet(3))
-    await toets(knop(`${t('editor.omhoog')}: ${naam(3)}`), 'Enter')
+    await kies(itemMenu(uuid(102)), 'omhoog')
     const lijst = t('editor.lijst.signalen')
     expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst, van: 3, naar: 2, totaal: 3 }))
-    await toets(knop(`${t('editor.omhoog')}: ${naam(2)}`), 'Enter')
+    await kies(itemMenu(uuid(102)), 'omhoog')
     expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst, van: 2, naar: 1, totaal: 3 }))
     expect(meldingen()).not.toContain(t('editor.itemVerplaatst', { lijst, van: 3, naar: 2, totaal: 3 }))
     expect(document.querySelectorAll('.notices .notice')).toHaveLength(1)
@@ -296,13 +327,13 @@ describe('verplaatsen: focus en meldingen', () => {
     plan.fasen[0]!.doen.push({ id: uuid(200), html: '<p>A</p>' }, { id: uuid(201), html: '<p>B</p>' })
     await render(plan)
     const lijstNaam = (l: 'signalen' | 'doen') => t(`editor.lijst.${l}`)
-    await toets(knop(`${t('editor.omlaag')}: ${naam(1)}`), 'Enter')
-    await toets(knop(`${t('editor.omhoog')}: ${naam(2, 'doen')}`), 'Enter')
+    await kies(itemMenu(uuid(100)), 'omlaag')
+    await kies(itemMenu(uuid(201)), 'omhoog')
     expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst: lijstNaam('signalen'), van: 1, naar: 2, totaal: 2 }))
     expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst: lijstNaam('doen'), van: 2, naar: 1, totaal: 2 }))
     expect(document.querySelectorAll('.notices .notice')).toHaveLength(2)
     // Nog een verplaatsing in de eerste lijst vervangt haar melding; het aantal blijft twee.
-    await toets(knop(`${t('editor.omhoog')}: ${naam(2)}`), 'Enter')
+    await kies(itemMenu(uuid(100)), 'omhoog')
     expect(meldingen()).toContain(t('editor.itemVerplaatst', { lijst: lijstNaam('signalen'), van: 2, naar: 1, totaal: 2 }))
     expect(document.querySelectorAll('.notices .notice')).toHaveLength(2)
   })
@@ -314,7 +345,6 @@ describe('verwijderen met bevestiging', () => {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.setAttribute('open', '') }
     HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.removeAttribute('open') }
   })
-  const naam = t('editor.itemNaam', { lijst: t('editor.lijst.signalen'), n: 1 })
   const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
   const metItem = () => {
     const plan = nieuwPlan()
@@ -326,46 +356,56 @@ describe('verwijderen met bevestiging', () => {
 
   it('vraagt eerst, met de focus op Annuleren, en verwijdert nog niets', async () => {
     await render(metItem())
-    await toets(knop(`${t('editor.verwijderen')}: ${naam}`), 'Enter')
+    await kies(itemMenu(uuid(100)), 'verwijderen')
     expect(dialoog().hasAttribute('open')).toBe(true)
     expect(dialoog().textContent).toContain(t('editor.itemVerwijderBevestiging'))
     expect((document.activeElement as HTMLElement).textContent).toBe(t('editor.annuleren'))
     expect(laatste.fasen[0]!.signalen).toHaveLength(1)
   })
 
-  it('Annuleren en Esc laten het item staan en geven de focus terug aan de verwijderknop', async () => {
+  it('Annuleren en Esc laten het item staan en geven de focus terug aan het kaartmenu', async () => {
     await render(metItem())
-    const verwijderKnop = knop(`${t('editor.verwijderen')}: ${naam}`)
-    await toets(verwijderKnop, 'Enter')
+    const menu = itemMenu(uuid(100))
+    await kies(menu, 'verwijderen')
     await toets(within(dialoog(), t('editor.annuleren')), 'Enter')
     await wacht()
     expect(dialoogWeg()).toBe(true)
-    expect(document.activeElement).toBe(verwijderKnop)
-    await toets(verwijderKnop, 'Enter')
+    expect(document.activeElement).toBe(menu)
+    await kies(menu, 'verwijderen')
     await act(async () => { dialoog().dispatchEvent(new Event('cancel', { cancelable: true })) })
     await wacht()
     expect(dialoogWeg()).toBe(true)
-    expect(document.activeElement).toBe(verwijderKnop)
+    expect(document.activeElement).toBe(menu)
     expect(laatste.fasen[0]!.signalen).toHaveLength(1)
   })
 
-  it('Verwijderen in de dialoog verwijdert het item, meldt het en zet de focus op Toevoegen', async () => {
+  it('Verwijderen in de dialoog verwijdert het item, meldt het en zet de focus op toevoegen', async () => {
     await render(metItem())
-    await toets(knop(`${t('editor.verwijderen')}: ${naam}`), 'Enter')
+    await kies(itemMenu(uuid(100)), 'verwijderen')
     await toets(within(dialoog(), t('editor.verwijderen')), 'Enter')
     await wacht()
     expect(laatste.fasen[0]!.signalen).toHaveLength(0)
     expect(meldingen()).toContain(t('editor.itemVerwijderd', { n: 1 }))
     expect(dialoogWeg()).toBe(true)
-    expect((document.activeElement as HTMLElement).textContent).toContain(t('editor.itemToevoegen', { lijst: t('editor.lijst.signalen') }))
+    expect(document.activeElement).toBe(addKnop(lijstEls()[0]!))
   })
 
   it('een leeg item gaat zonder vraag weg', async () => {
     const plan = nieuwPlan()
     plan.fasen[0]!.signalen.push({ id: uuid(100), html: '' })
     await render(plan)
-    await toets(knop(`${t('editor.verwijderen')}: ${naam}`), 'Enter')
+    await kies(itemMenu(uuid(100)), 'verwijderen')
     expect(laatste.fasen[0]!.signalen).toHaveLength(0)
+  })
+
+  it('een nieuw kaartje waar niets in komt, verdwijnt als je het verlaat', async () => {
+    await render()
+    await toets(addKnop(lijstEls()[0]!), 'Enter')
+    expect(laatste.fasen[0]!.signalen).toHaveLength(1)
+    await toets(editorEl(), 'Escape')
+    expect(laatste.fasen[0]!.signalen).toHaveLength(0)
+    await wacht()
+    expect(document.activeElement).toBe(addKnop(lijstEls()[0]!))
   })
 })
 
@@ -373,8 +413,7 @@ function within(el: HTMLElement, tekst: string) { return [...el.querySelectorAll
 
 describe('fasen beheren (B-62, B-66)', () => {
   const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
-  const faseTitel = (n: number, naam: string) => t('editor.faseTitel', { n, naam })
-  const kaarten = () => [...host.querySelectorAll<HTMLElement>('.fase-kaart')]
+  const kaarten = () => [...host.querySelectorAll<HTMLElement>('.fase-rij')]
   const dialoog = () => document.querySelector('dialog')
   const planMetFasen = (aantal: number) => {
     const plan = nieuwPlan()
@@ -418,33 +457,36 @@ describe('fasen beheren (B-62, B-66)', () => {
 
   it('Omhoog en Omlaag verplaatsen een fase, houden de focus en melden de plaats met een vaste id', async () => {
     await render()
-    const naam = (n: number) => faseTitel(n, ['groen', 'oranje', 'rood'][n - 1]!)
-    await toets(knop(`${t('editor.omlaag')}: ${naam(1)}`), 'Enter')
+    const groen = uuid(10)
+    await kies(faseMenu(groen), 'omlaag')
     await wacht()
     expect(laatste.fasen.map((f) => f.toon)).toEqual(['oranje', 'groen', 'rood'])
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omlaag')}: ${faseTitel(2, 'groen')}`)
+    expect(document.activeElement?.id).toBe(`faseknop-${groen}-omlaag`)
     expect(meldingen()).toContain(t('editor.faseVerplaatst', { van: 1, naar: 2, totaal: 3 }))
     await toets(document.activeElement!, 'Enter')
     await wacht()
     expect(laatste.fasen.map((f) => f.toon)).toEqual(['oranje', 'rood', 'groen'])
     expect(document.querySelectorAll('.notices .notice')).toHaveLength(1)
     expect(meldingen()).toContain(t('editor.faseVerplaatst', { van: 2, naar: 3, totaal: 3 }))
-    await toets(knop(`${t('editor.omhoog')}: ${faseTitel(3, 'groen')}`), ' ')
+    await kies(faseMenu(groen), 'omhoog')
     await wacht()
     expect(laatste.fasen.map((f) => f.toon)).toEqual(['oranje', 'groen', 'rood'])
-    expect(document.activeElement?.getAttribute('aria-label')).toBe(`${t('editor.omhoog')}: ${faseTitel(2, 'groen')}`)
+    expect(document.activeElement?.id).toBe(`faseknop-${groen}-omhoog`)
     expect(isValidPayloadV1(laatste)).toBe(true)
   })
 
   it('op de grens zijn Omhoog en Omlaag aria-disabled, blijven focusbaar en doen niets', async () => {
     await render()
-    const eerste = knop(`${t('editor.omhoog')}: ${faseTitel(1, 'groen')}`)
-    const laatsteKnop = knop(`${t('editor.omlaag')}: ${faseTitel(3, 'rood')}`)
-    expect(eerste.getAttribute('aria-disabled')).toBe('true')
-    expect(laatsteKnop.getAttribute('aria-disabled')).toBe('true')
-    expect(eerste.disabled).toBe(false)
     const vooraf = laatste
+    await toets(faseMenu(uuid(10)), 'Enter')
+    const eerste = host.querySelector<HTMLButtonElement>(`#faseknop-${uuid(10)}-omhoog`)!
+    expect(eerste.getAttribute('aria-disabled')).toBe('true')
+    expect(eerste.disabled).toBe(false)
     await toets(eerste, 'Enter')
+    expect(document.activeElement).toBe(eerste)
+    await toets(faseMenu(uuid(12)), 'Enter')
+    const laatsteKnop = host.querySelector<HTMLButtonElement>(`#faseknop-${uuid(12)}-omlaag`)!
+    expect(laatsteKnop.getAttribute('aria-disabled')).toBe('true')
     await toets(laatsteKnop, 'Enter')
     expect(laatste).toBe(vooraf)
     expect(document.activeElement).toBe(laatsteKnop)
@@ -452,8 +494,8 @@ describe('fasen beheren (B-62, B-66)', () => {
 
   it('Fase verwijderen vraagt een bevestiging met de focus op Annuleren; Annuleren laat het plan ongemoeid', async () => {
     await render()
-    const verwijder = knop(`${t('editor.faseVerwijderen')}: ${faseTitel(2, 'oranje')}`)
-    await toets(verwijder, 'Enter')
+    const menu = faseMenu(uuid(11))
+    await kies(menu, 'verwijderen')
     expect(dialoog()).not.toBeNull()
     expect(dialoog()!.textContent).toContain(t('editor.faseVerwijderBevestiging'))
     expect(document.activeElement?.textContent).toBe(t('editor.annuleren'))
@@ -462,12 +504,12 @@ describe('fasen beheren (B-62, B-66)', () => {
     await wacht()
     expect(dialoog()).toBeNull()
     expect(laatste.fasen).toHaveLength(3)
-    expect(document.activeElement).toBe(verwijder)
+    expect(document.activeElement).toBe(menu)
   })
 
   it('bevestigen verwijdert de fase, meldt het en zet de focus op Fase toevoegen', async () => {
     await render()
-    await toets(knop(`${t('editor.faseVerwijderen')}: ${faseTitel(2, 'oranje')}`), 'Enter')
+    await kies(faseMenu(uuid(11)), 'verwijderen')
     const bevestig = [...dialoog()!.querySelectorAll('button')].find((b) => b.textContent === t('editor.faseVerwijderen'))!
     await toets(bevestig, 'Enter')
     await wacht()
@@ -482,7 +524,8 @@ describe('fasen beheren (B-62, B-66)', () => {
     const plan = nieuwPlan()
     plan.fasen = [plan.fasen[0]!]
     await render(plan)
-    const b = knop(`${t('editor.faseVerwijderen')}: ${faseTitel(1, 'groen')}`)
+    await toets(faseMenu(uuid(10)), 'Enter')
+    const b = host.querySelector<HTMLButtonElement>(`#faseknop-${uuid(10)}-verwijderen`)!
     expect(b.getAttribute('aria-disabled')).toBe('true')
     expect(host.querySelector(`#${b.getAttribute('aria-describedby')}`)?.textContent).toBe(t('editor.faseLaatste'))
     await toets(b, 'Enter')
@@ -490,20 +533,21 @@ describe('fasen beheren (B-62, B-66)', () => {
     expect(laatste.fasen).toHaveLength(1)
   })
 
-  it('de toon wijzigen kan met een keuzelijst met label; gebruikte tonen zijn uitgeschakeld', async () => {
+  it('de kleur wijzigen kan in een submenu; gebruikte tonen zijn uitgeschakeld en de huidige is aangevinkt', async () => {
     await render()
-    const keuze = [...host.querySelectorAll<HTMLSelectElement>('select')][0]!
-    expect(([...host.querySelectorAll('label')].find((l) => l.control === keuze))?.textContent).toBe(t('editor.toonLabel'))
-    expect([...keuze.options].map((o) => [o.value, o.disabled])).toEqual([
+    const menu = faseMenu(uuid(10))
+    await kies(menu, 'kleur')
+    const toon = (x: string) => host.querySelector<HTMLButtonElement>(`#${menu.id}-toon-${x}`)!
+    expect(TONEN.map((x) => [x, toon(x).getAttribute('aria-disabled') === 'true'])).toEqual([
       ['groen', false], ['oranje', true], ['rood', true], ['blauw', false], ['paars', false], ['grijs', false],
     ])
-    keuze.focus()
-    await act(async () => {
-      keuze.value = 'paars'
-      keuze.dispatchEvent(new Event('change', { bubbles: true }))
-    })
+    expect(toon('groen').getAttribute('aria-pressed')).toBe('true')
+    expect(toon('oranje').textContent).toBe(t('editor.toonGebruikt', { toon: toonNaam('oranje') }))
+    await toets(toon('oranje'), 'Enter')
+    expect(laatste.fasen[0]!.toon).toBe('groen')
+    await toets(toon('paars'), 'Enter')
     expect(laatste.fasen[0]!.toon).toBe('paars')
-    expect(host.querySelector('.fase-kaart')!.classList.contains('fase-paars')).toBe(true)
+    expect(host.querySelector('.fase-rij')!.classList.contains('fase-paars')).toBe(true)
     expect(isValidPayloadV1(laatste)).toBe(true)
   })
 
@@ -517,9 +561,8 @@ describe('fasen beheren (B-62, B-66)', () => {
 
   it('in alleen-lezen is alles voor fasen uitgeschakeld', async () => {
     await render(nieuwPlan(), true)
-    const namen = [t('editor.faseToevoegen'), `${t('editor.omhoog')}: ${faseTitel(2, 'oranje')}`, `${t('editor.omlaag')}: ${faseTitel(2, 'oranje')}`, `${t('editor.faseVerwijderen')}: ${faseTitel(2, 'oranje')}`]
-    for (const n of namen) expect(knop(n).disabled).toBe(true)
-    for (const s of host.querySelectorAll('select')) expect(s.disabled).toBe(true)
+    expect(knop(t('editor.faseToevoegen')).disabled).toBe(true)
+    for (const m of host.querySelectorAll<HTMLButtonElement>('.kmenu-knop')) expect(m.disabled).toBe(true)
     expect(laatste.fasen).toHaveLength(3)
   })
 
@@ -529,7 +572,7 @@ describe('fasen beheren (B-62, B-66)', () => {
     for (const k of kaarten()) {
       expect(k.querySelector('svg.toon-icoon')?.getAttribute('aria-hidden')).toBe('true')
       expect(k.querySelector('.fase-band')).not.toBeNull()
-      expect(k.querySelector('.fase-toonnaam')?.textContent).toMatch(/\S/)
+      expect(k.querySelector('h2')?.textContent).toMatch(/\S/)
     }
   })
 })
@@ -611,19 +654,21 @@ describe('wijzigingen voor geschiedenis en ongedaan maken (#178)', () => {
 
   it('geeft de soort mee: kop, fase toevoegen, item en contactpersoon', async () => {
     await renderExtern()
+    await gegevens()
     await typ(veld(t('editor.voornaam')), 'Sam')
     expect(wijzigingen.at(-1)).toEqual({ soort: 'bewerkt', key: 'kop.voornaam' })
+    await sluitDialoog()
     await toets(knop(t('editor.faseToevoegen')), 'Enter')
     expect(wijzigingen.at(-1)).toEqual({ soort: 'faseToegevoegd' })
     await voegItemToe(lijstEls()[0]!, 'Tekst')
     expect(wijzigingen.some((w) => w.soort === 'bewerkt' && w.key?.startsWith('item.'))).toBe(true)
-    await toets(knop(t('contacten.toevoegen')), 'Enter')
+    await toets(host.querySelector('[data-contact-toevoegen]')!, 'Enter')
     expect(wijzigingen.at(-1)).toEqual({ soort: 'contact' })
   })
 
   it('een open itemeditor toont het teruggezette item, en de volgende toets draait het niet terug', async () => {
     await renderExtern()
-    await toets(lijstKnop(lijstEls()[0]!, t('editor.itemToevoegen', { lijst: t('editor.lijst.signalen') })), 'Enter')
+    await toets(addKnop(lijstEls()[0]!), 'Enter')
     await inEditor((e) => e.commands.insertContent('eerste'))
     const naEerste = laatste
     await inEditor((e) => e.commands.insertContent(' tweede'))
@@ -639,14 +684,14 @@ describe('wijzigingen voor geschiedenis en ongedaan maken (#178)', () => {
 
 describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
   const wacht = () => act(async () => new Promise((r) => setTimeout(r, 5)))
-  const naam = (n: number, lijst = 'signalen') => t('editor.itemNaam', { lijst: t(`editor.lijst.${lijst}`), n })
   const metItems = () => {
     const plan = nieuwPlan()
     for (let i = 0; i < 3; i++) plan.fasen[0]!.signalen.push({ id: uuid(100 + i), html: `<p>Item ${i}</p>` })
     plan.fasen[1]!.doen.push({ id: uuid(200), html: '<p>Doen</p>' })
     return plan
   }
-  const handvat = (n: number, lijst = 'signalen') => knop(`${t('editor.verplaatsen')}: ${naam(n, lijst)}`)
+  /** De greep van het n-de item (vanaf 1) in "Signalen" van de eerste fase: alleen voor de aanwijzer. */
+  const handvat = (n: number) => lijstEls()[0]!.querySelectorAll<HTMLElement>('[data-item-id] .sleep-handvat')[n - 1]!
 
   /** Een pointer-gebeurtenis zoals browsers die sturen; jsdom heeft geen PointerEvent. */
   const pointer = (el: Element, type: string, x: number, y: number, pointerType = 'mouse') =>
@@ -682,15 +727,13 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
     expect(host.querySelectorAll('[data-cel]')).toHaveLength(12)
   })
 
-  it('met het toetsenbord: Verplaatsen opent een menu met elke andere cel; kiezen verhuist het item, meldt het en houdt de focus erop', async () => {
+  it('met het toetsenbord: "Verplaatsen naar…" opent een menu met elke andere cel; kiezen verhuist het item, meldt het en houdt de focus erop', async () => {
     await render(metItems())
-    await toets(handvat(2), 'Enter')
-    expect(handvat(2).getAttribute('aria-expanded')).toBe('true')
-    const groep = host.querySelector('.verplaats-menu')!
-    // 3 fasen x 4 lijsten, min de eigen cel.
-    expect(groep.querySelectorAll('button')).toHaveLength(11)
-    const doel = `${t('editor.faseTitel', { n: 2, naam: 'oranje' })}, ${t('editor.lijst.doen')}`
-    await toets(knop(t('editor.verplaatsDoel', { doel })), 'Enter')
+    const menu = itemMenu(uuid(101))
+    await kies(menu, 'verplaatsen')
+    // 3 fasen x 4 lijsten, min de eigen cel, plus "Terug".
+    expect(host.querySelectorAll('.kmenu-paneel button')).toHaveLength(12)
+    await toets(host.querySelector(`#${menu.id}-naar-${uuid(11)}-doen`)!, 'Enter')
     await wacht()
     expect(laatste.fasen[0]!.signalen.map((i) => i.id)).toEqual([uuid(100), uuid(102)])
     expect(laatste.fasen[1]!.doen.map((i) => i.id)).toEqual([uuid(200), uuid(101)])
@@ -699,25 +742,16 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
     expect(isValidPayloadV1(laatste)).toBe(true)
   })
 
-  it('naar een ingeklapte fase: de focus gaat naar de kop van die fase, niet naar <body>', async () => {
-    await render(metItems())
-    await toets(knop(`${t('editor.faseInklappen')}: ${t('editor.faseTitel', { n: 2, naam: 'oranje' })}`), 'Enter')
-    await toets(handvat(2), 'Enter')
-    const doel = `${t('editor.faseTitel', { n: 2, naam: 'oranje' })}, ${t('editor.lijst.doen')}`
-    await toets(knop(t('editor.verplaatsDoel', { doel })), 'Enter')
-    await wacht()
-    expect(laatste.fasen[1]!.doen.map((i) => i.id)).toContain(uuid(101))
-    expect(document.activeElement).toBe(host.querySelector(`#fase-${laatste.fasen[1]!.id}`))
-  })
-
   it('een volle doellijst weigert met een melding en laat het plan staan', async () => {
     const plan = metItems()
     for (let i = 0; i < 20; i++) plan.fasen[1]!.doen.push({ id: uuid(300 + i), html: '<p>x</p>' })
     plan.fasen[1]!.doen.length = 20
     await render(plan)
-    await toets(handvat(1), 'Enter')
+    const menu = itemMenu(uuid(100))
+    await kies(menu, 'verplaatsen')
     const doel = `${t('editor.faseTitel', { n: 2, naam: 'oranje' })}, ${t('editor.lijst.doen')}`
-    const k = knop(t('editor.verplaatsDoelVol', { doel }))
+    const k = host.querySelector<HTMLButtonElement>(`#${menu.id}-naar-${uuid(11)}-doen`)!
+    expect(k.textContent).toBe(t('editor.verplaatsDoelVol', { doel }))
     expect(k.getAttribute('aria-disabled')).toBe('true')
     await toets(k, 'Enter')
     expect(meldingen()).toContain(t('editor.sleepVol', { lijst: t('editor.lijst.doen') }))
@@ -743,7 +777,7 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
     expect(isValidPayloadV1(laatste)).toBe(true)
   })
 
-  it('een tik zonder te bewegen opent het menu en sleept niet; Escape breekt een sleep af', async () => {
+  it('een tik zonder te bewegen sleept niet; Escape breekt een sleep af', async () => {
     await render(metItems())
     layout(() => cel(1, 'doen'))
     const h = handvat(1)
@@ -759,7 +793,7 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
     expect(laatste.fasen[0]!.signalen).toHaveLength(3)
   })
 
-  it('de klik na een sleep opent het menu niet, ook niet als er tijd verstrijkt; de volgende tik wel', async () => {
+  it('de klik na een sleep opent de editor niet, ook niet als er tijd verstrijkt; de volgende klik wel', async () => {
     vi.useFakeTimers()
     try {
       await render(metItems())
@@ -769,13 +803,11 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
       await pointer(h, 'pointermove', 200, 80)
       await pointer(h, 'pointerup', 200, 80)
       await act(async () => void vi.advanceTimersByTime(50))
-      await act(async () => void h.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
-      expect(handvat(1).getAttribute('aria-expanded')).toBe('false')
-      const h2 = handvat(1)
-      await pointer(h2, 'pointerdown', 10, 10)
-      await pointer(h2, 'pointerup', 10, 10)
-      await act(async () => void h2.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
-      expect(handvat(1).getAttribute('aria-expanded')).toBe('true')
+      const tekst = () => lijstEls()[0]!.querySelector<HTMLElement>('.item-tikbaar')!
+      await act(async () => void tekst().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+      expect(host.querySelector('.ProseMirror')).toBeNull()
+      await act(async () => void tekst().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })))
+      expect(host.querySelector('.ProseMirror')).not.toBeNull()
     } finally {
       vi.useRealTimers()
     }
@@ -825,31 +857,23 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
     expect(meldingen()).toContain(t('editor.faseVerplaatst', { van: 3, naar: 1, totaal: 3 }))
   })
 
-  it('de greep van een fase is voor de aanwijzer; voor het toetsenbord blijven Omhoog en Omlaag', async () => {
+  it('de greep van een fase is voor de aanwijzer; voor het toetsenbord zijn er Omhoog en Omlaag in het kaartmenu', async () => {
     await render(metItems())
     for (const greep of host.querySelectorAll('.sleep-handvat-fase')) expect(greep.getAttribute('aria-hidden')).toBe('true')
-    expect(knop(`${t('editor.omhoog')}: ${t('editor.faseTitel', { n: 2, naam: 'oranje' })}`)).toBeTruthy()
+    expect(faseMenu(uuid(11)).getAttribute('aria-label')).toBe(t('editor.kaartmenuVoor', { naam: t('editor.faseTitel', { n: 2, naam: 'oranje' }) }))
   })
 
-  it('een fase klapt in en uit; het paneel volgt aria-expanded', async () => {
-    await render(metItems())
-    const titel = t('editor.faseTitel', { n: 1, naam: 'groen' })
-    const k = knop(`${t('editor.faseInklappen')}: ${titel}`)
-    expect(k.getAttribute('aria-expanded')).toBe('true')
-    await toets(k, 'Enter')
-    expect(k.getAttribute('aria-expanded')).toBe('false')
-    expect(document.getElementById(k.getAttribute('aria-controls')!)!.hidden).toBe(true)
-    expect(k.getAttribute('aria-label')).toBe(`${t('editor.faseUitklappen')}: ${titel}`)
-  })
-
-  it('"Wie bellen" toont de contactpersonen van de fase als tekst', async () => {
+  it('"Wie bellen" toont de contactpersonen van de fase als tekst, en een klik opent de dialoog', async () => {
     const plan = metItems()
-    plan.contacten.push({ id: uuid(400), rol: '<b>Dienst</b>', naam: 'An', telefoon: '0470 12 34 56', faseIds: [uuid(10)] })
+    plan.contacten.push({ id: uuid(400), rol: '<b>Dienst</b>', naam: 'An', telefoon: '0470 12 34 56', wanneer: 'na 17 uur', faseIds: [uuid(10)] })
     await render(plan)
-    const bellen = host.querySelectorAll('.editor-bellen')
+    const bellen = host.querySelectorAll('.cel-bellen')
     expect(bellen[0]!.textContent).toContain('<b>Dienst</b>')
+    expect(bellen[0]!.textContent).toContain('na 17 uur')
     expect(bellen[0]!.querySelector('b')).toBeNull()
-    expect(bellen[1]!.textContent).toContain(t('editor.bellenLeeg'))
+    expect(bellen[1]!.querySelector('.contact-kaart')).toBeNull()
+    await toets(bellen[0]!.querySelector('.contact-kaart')!, 'Enter')
+    expect(host.querySelector('dialog')?.textContent).toContain(t('contacten.naam', { n: 1 }))
   })
 
   it('een klik op de tekst van een item opent de editor in de cel', async () => {
@@ -858,11 +882,72 @@ describe('matrix: slepen en verplaatsen (#222, B-70)', () => {
     expect(host.querySelector('.ProseMirror')).not.toBeNull()
   })
 
-  it('het stylesheet: tikdoelen van 44 px voor greep en menu, geen horizontale scroll door vaste breedtes', () => {
-    expect(css).toMatch(/\.sleep-handvat-fase \{[^}]*min-height: 44px/)
-    expect(css).toMatch(/\.menu-knop \{[^}]*min-height: 44px/)
+  it('Enter op de tekst van een item bewerkt het in het kaartje; Klaar of een klik erbuiten sluit', async () => {
+    await render(metItems())
+    const tekst = host.querySelector<HTMLElement>('.item-tikbaar')!
+    expect(tekst.getAttribute('role')).toBe('button')
+    expect(tekst.tabIndex).toBe(0)
+    await toets(tekst, 'Enter')
+    expect(host.querySelector('.ProseMirror')).not.toBeNull()
+    await toets(host.querySelector('.ProseMirror')!, 'Escape')
+    expect(host.querySelector('.ProseMirror')).toBeNull()
+    await wacht()
+    expect(document.activeElement?.id).toBe(`itemtekst-${uuid(100)}`)
+  })
+
+  it('het kaartmenu: aria-expanded en aria-controls, Escape sluit en geeft de focus terug, Tab naar buiten sluit zonder de focus te verplaatsen', async () => {
+    await render(metItems())
+    const menu = itemMenu(uuid(100))
+    expect(menu.getAttribute('aria-expanded')).toBe('false')
+    expect(host.querySelector('.kmenu-paneel')).toBeNull()
+    await toets(menu, 'Enter')
+    expect(menu.getAttribute('aria-expanded')).toBe('true')
+    const paneel = host.querySelector('.kmenu-paneel')!
+    expect(paneel.id).toBe(menu.getAttribute('aria-controls'))
+    // Openen zet de focus niet in het paneel (zoals bij elke openklapknop).
+    expect(document.activeElement).toBe(menu)
+    // Pijl omlaag loopt door de knoppen.
+    const eerste = paneel.querySelector('button')!
+    eerste.focus()
+    await toets(eerste, 'ArrowDown')
+    expect(document.activeElement).toBe(paneel.querySelectorAll('button')[1])
+    await toets(document.activeElement!, 'Escape')
+    expect(host.querySelector('.kmenu-paneel')).toBeNull()
+    expect(document.activeElement).toBe(menu)
+    // Een klik buiten sluit het ook.
+    await toets(menu, 'Enter')
+    await act(async () => void document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    expect(host.querySelector('.kmenu-paneel')).toBeNull()
+  })
+
+  it('de plankop is één regel; de vijf velden staan in een dialoog die met Klaar sluit', async () => {
+    const plan = metItems()
+    plan.kop = { id: uuid(1), voornaam: 'Robin', opgesteldOp: '2026-12-16', evaluatieOp: '2027-06-16', opgesteldDoor: 'Team Vlinder' }
+    await render(plan)
+    const kop = host.querySelector('.plan-kop')!
+    expect(kop.querySelector('h1')?.textContent).toBe('Robin')
+    expect(kop.querySelector('.plan-kop-regel')?.textContent).toContain('Team Vlinder')
+    expect(kop.querySelector('.chip')?.textContent).toContain('2027')
+    expect(host.querySelectorAll('input[type="date"]')).toHaveLength(0)
+    await gegevens()
+    expect(host.querySelectorAll('dialog input')).toHaveLength(5)
+    expect(document.activeElement).toBe(veld(t('editor.voornaam')))
+    await toets(within(host.querySelector('dialog')!, t('editor.klaarKort')), 'Enter')
+    await wacht()
+    expect(host.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(host.querySelector('button.plan-kop-knop'))
+  })
+
+  it('het stylesheet: greep en menu zijn tikdoelen voor touch, de matrix komt pas vanaf 1180 px breedte van het plan', () => {
     expect(css).toMatch(/\.sleep-handvat \{[^}]*touch-action: none/)
-    // De kaartweergave is de basis; de matrix komt pas vanaf 960 px.
-    expect(css).toMatch(/@media \(min-width: 960px\)/)
+    expect(css).toMatch(/\.menu-knop \{[^}]*min-height: 44px/)
+    // De kaartweergave is de basis; de matrix komt pas vanaf 1180 px breedte van het plan (container query, want het paneel met
+    // opmerkingen kan ernaast staan).
+    expect(css).toMatch(/@container plan \(min-width: 1180px\)/)
+    expect(css).toMatch(/\.plan-main \{[^}]*container: plan \/ inline-size/)
+    // De greep en het menu zijn pas zichtbaar bij hover of focus, en op touch altijd.
+    expect(css).toMatch(/\.grip \{[^}]*opacity: 0/)
+    expect(css).toMatch(/\.it:hover \.kmenu-knop, \.it:focus-within \.kmenu-knop/)
+    expect(css).toMatch(/@media \(pointer: coarse\) \{[^}]*\.grip \{ opacity: 1/)
   })
 })

@@ -98,8 +98,8 @@ describe('import uit Word', { timeout: 20_000 }, () => {
     await act(async () => button(t('import.overnemen'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     expect(host.querySelector('dialog')).toBeNull()
-    const namen = [...host.querySelectorAll<HTMLInputElement>('input')].map((i) => i.value)
-    expect(namen).toEqual(expect.arrayContaining(['Groen', 'Oranje', 'Rood', t('import.nietIngedeeldNaam')]))
+    const namen = [...host.querySelectorAll('.fase-kop h2')].map((h) => h.textContent ?? '')
+    for (const naam of ['Groen', 'Oranje', 'Rood', t('import.nietIngedeeldNaam')]) expect(namen.some((n) => n.endsWith(naam))).toBe(true)
     expect(document.activeElement?.id).toBe('plan-titel')
   })
 
@@ -110,7 +110,7 @@ describe('import uit Word', { timeout: 20_000 }, () => {
     await act(async () => host.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!.click())
     await act(async () => button(t('import.overnemen'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
-    expect([...host.querySelectorAll<HTMLInputElement>('input')].map((i) => i.value)).not.toContain(t('import.nietIngedeeldNaam'))
+    expect([...host.querySelectorAll('.fase-kop h2')].some((h) => h.textContent?.endsWith(t('import.nietIngedeeldNaam')))).toBe(false)
   })
 
   it('annuleren (knop of Escape) maakt geen plan en zet de focus terug op de knop', async () => {
@@ -119,7 +119,8 @@ describe('import uit Word', { timeout: 20_000 }, () => {
     await vi.waitFor(() => expect(host.querySelector('dialog')).not.toBeNull(), { timeout: 10_000 })
     await act(async () => host.querySelector('dialog')!.dispatchEvent(new Event('cancel', { cancelable: true })))
     await vi.waitFor(() => expect(host.querySelector('dialog')).toBeNull())
-    await vi.waitFor(() => expect(document.activeElement).toBe(button(t('import.knop'))))
+    // De importknop staat in het (dichte) menu Bestand: de focus gaat naar de menuknop.
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(t('menu.bestand')))
     expect(host.querySelector('#plan-titel')).toBeNull()
     await kies(await metKoppen())
     await vi.waitFor(() => expect(host.querySelector('dialog')).not.toBeNull(), { timeout: 10_000 })

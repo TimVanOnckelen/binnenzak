@@ -245,6 +245,7 @@ describe('niets bewaard in de modus shared', () => {
     const setItem = vi.spyOn(Storage.prototype, 'setItem')
     await render('shared', { files: createFileConnector({ window: safariWindow().window }) })
     await newPlan()
+    await act(async () => host.querySelector<HTMLButtonElement>('button.plan-kop-knop')!.click())
     const voornaam = [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(t('editor.voornaam')))?.control as HTMLInputElement | undefined
     expect(voornaam).toBeTruthy()
     await act(async () => {

@@ -238,7 +238,7 @@ describe('starten met de toestelsleutel (personal)', () => {
     const k2 = createAppKeyring({ app: APP_ID, indexedDB: factory, webauthn: null })
     await render({ store: k2.store, files, keyring: k2 })
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')?.textContent).toBe(t('app.naamloos')))
-    expect(host.textContent).toContain(t('app.fasen', { n: 3 }))
+    expect(host.querySelectorAll('[data-fase-rij]')).toHaveLength(3)
     // Sluiten en het bewaarde plan weer openen.
     await click(t('app.sluiten'))
     await vi.waitFor(() => expect(host.querySelector('#start-title')).not.toBeNull())

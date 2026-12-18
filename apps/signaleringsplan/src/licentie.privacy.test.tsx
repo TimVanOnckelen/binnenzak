@@ -125,6 +125,7 @@ describe('licentie-API: alleen het token-verzoek, nooit inhoud (#187)', () => {
     files.choose(planBestand())
     await click(t('app.openen'))
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')?.textContent).toBe(M.voornaam))
+    await act(async () => host.querySelector<HTMLButtonElement>('button.plan-kop-knop')!.click())
     const voornaam = [...host.querySelectorAll('label')].find((l) => l.textContent?.startsWith(t('editor.voornaam')))!.control as HTMLInputElement
     expect(voornaam.disabled).toBe(false)
     await act(async () => {

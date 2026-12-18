@@ -31,7 +31,8 @@ test('importeren uit Word geeft een voorstel zonder verkeer buiten de eigen orig
   expect(await page.evaluate(() => document.activeElement?.closest('dialog') !== null)).toBe(true)
   await page.keyboard.press('Escape')
   await expect(dialoog).toBeHidden()
-  await expect(page.getByRole('button', { name: nl['import.knop']! })).toBeFocused()
+  // De importknop staat in het (dichte) menu Bestand: de focus gaat naar de menuknop.
+  await expect(page.getByRole('button', { name: nl['menu.bestand']!, exact: true })).toBeFocused()
 
   const buiten = verzoeken.filter((u) => !u.startsWith('blob:') && !u.startsWith('data:') && new URL(u).origin !== new URL(page.url()).origin)
   expect(buiten).toEqual([])

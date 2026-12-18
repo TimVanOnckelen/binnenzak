@@ -77,9 +77,8 @@ describe('toegankelijke basis', () => {
     watchIndexedDb()
     await render('shared')
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
-    // Het startscherm (#178) heeft twee benoemde groepen: de keuzes en de acties van de app.
+    // Het startscherm heeft een benoemde groep voor de keuzes; de acties van de app staan in de menu's (#222).
     const groepen = [...host.querySelectorAll('[role="group"]')].map((g) => g.getAttribute('aria-label'))
-    expect(groepen).toContain(t('app.acties'))
     expect(groepen).toContain(t('start.keuzes'))
     for (const b of host.querySelectorAll('button')) {
       expect(b.getAttribute('type')).toBe('button')

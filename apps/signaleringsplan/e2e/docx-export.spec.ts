@@ -11,6 +11,7 @@ const nl = JSON.parse(readFileSync(new URL('../src/i18n/nl-BE.json', import.meta
 test('exporteren als Word geeft een .docx zonder verkeer buiten de eigen origin', async ({ page }) => {
   await page.goto('/signaleringsplan/')
   await page.getByRole('button', { name: nl['start.voorbeeld']! }).click()
+  await page.getByRole('button', { name: nl['menu.weergave']!, exact: true }).click()
   await page.getByRole('button', { name: nl['app.afdrukken']! }).click()
 
   const verzoeken: string[] = []

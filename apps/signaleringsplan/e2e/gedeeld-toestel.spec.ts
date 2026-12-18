@@ -71,18 +71,27 @@ const zonderFsa = (page: Page) =>
 
 const knop = (page: Page, k: string) => page.getByRole('button', { name: tekst(k), exact: true })
 const voornaam = (page: Page) => page.getByLabel(tekst('editor.voornaam'), { exact: true })
+/** Een knop in een menu (#222, B-70): het menu opent eerst. */
+async function inMenu(page: Page, menu: 'bestand' | 'hulp', k: string) {
+  await page.getByRole('button', { name: tekst(`menu.${menu}`), exact: true }).click()
+  return knop(page, k)
+}
 const startTitel = (page: Page) => page.locator('#start-title')
 const bevestiging = (page: Page) => page.getByRole('alertdialog')
 
 async function nieuwPlan(page: Page, naam = NAAM) {
   await knop(page, 'app.nieuwPlan').click()
   await knop(page, 'sjabloon.leeg.titel').click()
+  // De velden van de plankop staan in een dialoog; Escape sluit ze en de focus gaat terug.
+  await page.locator('button.plan-kop-knop').click()
   await voornaam(page).fill(naam)
   await expect(page.locator('#plan-titel')).toHaveText(naam)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
 async function afmelden(page: Page) {
-  await page.getByRole('group', { name: tekst('app.acties') }).getByRole('button', { name: tekst('sessie.afmelden'), exact: true }).click()
+  await page.getByRole('button', { name: tekst('sessie.afmelden'), exact: true }).first().click()
   await bevestiging(page).getByRole('button', { name: tekst('sessie.afmelden'), exact: true }).click()
 }
 
@@ -99,7 +108,7 @@ test('(a) de badge is zichtbaar en er is niets om de modus te wijzigen, ook niet
   expect(knoppen).not.toContain(tekst('info.allesWissen'))
   expect(knoppen.filter((k) => /persoonlijk|modus|gedeeld toestel uit/i.test(k))).toEqual([])
   // Ook in het technische overzicht: alleen afmelden, geen schakelaar.
-  await knop(page, 'info.openen').click()
+  await (await inMenu(page, 'hulp', 'info.openen')).click()
   const info = page.getByRole('dialog', { name: tekst('info.titel') })
   await expect(info).toBeVisible()
   await expect(info.getByRole('button', { name: tekst('sessie.afmelden'), exact: true })).toBeVisible()
@@ -113,7 +122,7 @@ test('(b) met een geopend en daarna een gesloten plan: niets in IndexedDB, local
   // Tijd voor de lokale bewaring (die in shared alleen naar het geheugen gaat).
   await page.waitForTimeout(1_000)
   await verwachtLeeg(page, context)
-  await knop(page, 'app.sluiten').click()
+  await (await inMenu(page, 'bestand', 'app.sluiten')).click()
   await expect(startTitel(page)).toBeVisible()
   await page.waitForTimeout(500)
   await verwachtLeeg(page, context)
@@ -173,7 +182,7 @@ test('(e) na 9 minuten een waarschuwing, verder werken kan, na 10 minuten zonder
 
   await page.clock.runFor('08:50')
   await expect(waarschuwing).toBeHidden()
-  await expect(voornaam(page)).toHaveValue(NAAM)
+  await expect(page.locator('#plan-titel')).toHaveText(NAAM)
 
   await page.clock.runFor('00:20')
   await expect(waarschuwing).toBeVisible()
@@ -195,8 +204,10 @@ test('(f) twee tabbladen (B-46): activiteit in A houdt B niet open; afmelden in 
 
   // Na 5 minuten werkt iemand in A; B blijft stil.
   await tabA.clock.runFor('05:00')
+  await tabA.locator('button.plan-kop-knop').click()
   await voornaam(tabA).press('End')
   await voornaam(tabA).pressSequentially(' x')
+  await tabA.keyboard.press('Escape')
   await tabA.clock.runFor('05:30')
   // B wist na zijn eigen termijn, A blijft open.
   await expect(startTitel(tabB)).toBeVisible()
@@ -223,22 +234,24 @@ test('(g) downloadterugval zonder File System Access API: eerst de waarschuwing,
   const downloads: string[] = []
   page.on('download', (d) => downloads.push(d.suggestedFilename()))
 
+  await page.getByRole('button', { name: tekst('menu.bestand'), exact: true }).click()
   await expect(knop(page, 'app.bewarenAlsBestand')).toBeVisible()
   await expect(knop(page, 'app.bewarenVersleuteld')).toBeVisible()
+  await page.keyboard.press('Escape')
 
   // Onversleuteld.
-  await knop(page, 'app.bewarenAlsBestand').click()
+  await (await inMenu(page, 'bestand', 'app.bewarenAlsBestand')).click()
   await expect(bevestiging(page)).toContainText(tekst('download.sharedTekst'))
   await bevestiging(page).getByRole('button', { name: tekst('editor.annuleren'), exact: true }).click()
   await page.waitForTimeout(500)
   expect(downloads).toEqual([])
-  await knop(page, 'app.bewarenAlsBestand').click()
+  await (await inMenu(page, 'bestand', 'app.bewarenAlsBestand')).click()
   const eerste = page.waitForEvent('download')
   await bevestiging(page).getByRole('button', { name: tekst('download.tochDownloaden'), exact: true }).click()
   expect((await eerste).suggestedFilename()).toBe('signaleringsplan.binnenzak')
 
   // Versleuteld: de waarschuwing komt vóór de wachtwoordzin.
-  await knop(page, 'app.bewarenVersleuteld').click()
+  await (await inMenu(page, 'bestand', 'app.bewarenVersleuteld')).click()
   await expect(bevestiging(page)).toContainText(tekst('download.sharedTekst'))
   await expect(page.getByLabel(tekst('versleuteling.passphraseLabel'), { exact: true })).toHaveCount(0)
   await bevestiging(page).getByRole('button', { name: tekst('download.tochDownloaden'), exact: true }).click()
