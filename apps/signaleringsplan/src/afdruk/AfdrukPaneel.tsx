@@ -17,6 +17,7 @@ import { t } from '../i18n'
 import type { SignaleringsplanPayload } from '../format/types'
 import { Afdruk } from './Afdruk'
 import { bouwDocx, DOCX_BESTANDSNAAM, downloadBlob } from '../export/docx'
+import { confirmDownload, type DownloadConfirmation } from '../export/download'
 import { STANDAARD_AFDRUK, type AfdrukInstelling, type AfdrukKeuze } from './papier'
 
 export interface AfdrukPaneelProps {
@@ -77,19 +78,24 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
   const [bevestigDocx, setBevestigDocx] = useState(false)
   const startDocx = () => {
     if (docxBezig) return
-    if (versleuteldeHerkomst) {
+    // #188: in `shared` ook de waarschuwing over Downloads (spec §5.4), in hetzelfde ene venster.
+    if (shared || versleuteldeHerkomst) {
       setBevestigDocx(true)
       return
     }
     exporteerDocx()
   }
-  const exporteerDocx = () => {
+  /**
+   * `confirmation`: de klik op "Toch downloaden" (#188). In `shared` weigert downloadBlob zonder,
+   * en ze geldt voor precies deze ene download (spec §5.4, fail closed).
+   */
+  const exporteerDocx = (confirmation?: DownloadConfirmation) => {
     setDocxBezig(true)
     melder.current(t('docx.bezig'))
     // Dezelfde vinkjes als de pdf (spec §5.3): de Word-kopie bevat nooit meer persoonsgegevens dan de afdruk.
     bouwDocx(plan, { achternaam: instelling.achternaam, contactgegevens: instelling.contactgegevens })
       .then((blob) => {
-        downloadBlob(blob, DOCX_BESTANDSNAAM)
+        downloadBlob(blob, DOCX_BESTANDSNAAM, { shared, confirmation })
         melder.current(t('docx.klaar'))
       })
       // Bewust zonder de fout zelf: die kan inhoud bevatten (ADR-0001).
@@ -160,11 +166,12 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       </fieldset>
       <div className="plan-acties">
         <button type="button" className="btn btn-ink" onClick={start} aria-disabled={lopend !== null}>{t('afdruk.afdrukken')}</button>
-        {/* Niet in `shared`: een download blijft in Downloads staan en de app kan ze niet wissen (ADR-0007). */}
-        {!shared && <button type="button" className="btn" onClick={startDocx} aria-disabled={docxBezig} aria-describedby="docx-uitleg">{t('docx.knop')}</button>}
+        {/* Ook in `shared` (#188): een download blijft in Downloads staan en de app kan ze niet wissen
+            (ADR-0007), daarom eerst de waarschuwing van spec §5.4 en een neutrale bestandsnaam. */}
+        <button type="button" className="btn" onClick={startDocx} aria-disabled={docxBezig} aria-describedby="docx-uitleg">{t('docx.knop')}</button>
         <button type="button" className="btn" onClick={onSluiten}>{t('afdruk.sluiten')}</button>
       </div>
-      {!shared && <p id="docx-uitleg" className="editor-hint">{t('docx.uitleg')}</p>}
+      <p id="docx-uitleg" className="editor-hint">{t('docx.uitleg')}</p>
       <ConfirmDialog
         open={bevestig}
         texts={{
@@ -182,15 +189,15 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       <ConfirmDialog
         open={bevestigDocx}
         texts={{
-          title: t('pdf.versleuteldTitel'),
-          description: t('versleuteling.passphraseSavePlainConfirm'),
-          confirm: t('docx.tochExporteren'),
+          title: shared ? t('download.sharedTitel') : t('pdf.versleuteldTitel'),
+          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('download.sharedTekst')].filter(Boolean).join(' '),
+          confirm: shared ? t('download.tochDownloaden') : t('docx.tochExporteren'),
           cancel: t('editor.annuleren'),
         }}
         onCancel={() => setBevestigDocx(false)}
         onConfirm={() => {
           setBevestigDocx(false)
-          exporteerDocx()
+          exporteerDocx(confirmDownload())
         }}
       />
       {/* Een portal naast `.app`: op papier is de hele app verborgen en alleen het blad zichtbaar (app.css). */}

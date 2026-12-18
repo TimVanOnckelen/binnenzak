@@ -69,21 +69,17 @@ function asksBeforeUnload(): boolean {
   return e.defaultPrevented
 }
 
-describe('downloads in de modus shared (ADR-0007, spec §5.4, tot #188)', () => {
-  it('Safari en Firefox (terugval met <a download>): geen knoppen om als bestand te bewaren', async () => {
+describe('downloads in de modus shared (ADR-0007, spec §5.4, #188)', () => {
+  it('Safari en Firefox (terugval met <a download>): de knoppen zijn er, maar Annuleren in de waarschuwing maakt geen bestand', async () => {
     const fake = safariWindow()
     await render('shared', { store: createMemoryConnector(), files: createFileConnector({ window: fake.window }) })
     await click(t('app.nieuwPlan'))
     await click(t('sjabloon.leeg.titel'))
-    await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
-    expect(button(t('app.bewarenAlsBestand'))).toBeUndefined()
-    expect(button(t('app.bewarenVersleuteld'))).toBeUndefined()
-    // Ook na het openen van een bestand (upload mag: dat schrijft niets in Downloads).
-    fake.choose(fixture('signaleringsplan/geldig/volledig.binnenzak').text)
-    await click(t('app.openen'))
-    await vi.waitFor(() => expect(host.textContent).toContain(t('app.fasen', { n: 3 })))
-    expect(button(t('app.bewarenAlsBestand'))).toBeUndefined()
-    expect(button(t('app.bewarenVersleuteld'))).toBeUndefined()
+    await vi.waitFor(() => expect(button(t('app.bewarenAlsBestand'))).toBeTruthy())
+    expect(button(t('app.bewarenVersleuteld'))).toBeTruthy()
+    await click(t('app.bewarenAlsBestand'))
+    await vi.waitFor(() => expect(button(t('download.tochDownloaden'))).toBeTruthy())
+    await click(t('editor.annuleren'))
     expect(fake.downloads).toHaveLength(0)
   })
 

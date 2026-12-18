@@ -269,8 +269,42 @@ describe('exporteren naar Word (#192)', () => {
     klik(docxKnop())
     expect(confirm).not.toHaveBeenCalled()
   })
-  it('biedt in de modus shared geen download aan (ADR-0007)', () => {
+  // #188 (spec §5.4, §11.4 test 13): in `shared` is de knop er weer, met eerst de waarschuwing over Downloads.
+  it('in de modus shared: eerst de waarschuwing, Annuleren bouwt niets', () => {
+    vi.mocked(bouwDocx).mockClear()
+    const confirm = vi.spyOn(window, 'confirm')
     toon({ shared: true })
-    expect([...host.querySelectorAll('button')].some((b) => b.textContent === t('docx.knop'))).toBe(false)
+    klik(docxKnop())
+    const dlg = document.querySelector('dialog')!
+    expect(document.getElementById(dlg.getAttribute('aria-describedby')!)?.textContent).toBe(t('download.sharedTekst'))
+    expect(document.getElementById(dlg.getAttribute('aria-labelledby')!)?.textContent).toBe(t('download.sharedTitel'))
+    expect(dialoogKnop(t('download.tochDownloaden'))).toBeTruthy()
+    klik(dialoogKnop(t('editor.annuleren')))
+    expect(bouwDocx).not.toHaveBeenCalled()
+    expect(confirm).not.toHaveBeenCalled()
+  })
+  it('in de modus shared: na "Toch downloaden" een download met de neutrale naam', async () => {
+    vi.mocked(bouwDocx).mockClear()
+    URL.createObjectURL = () => 'blob:test'
+    URL.revokeObjectURL = () => {}
+    const namen: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      namen.push(this.download)
+    })
+    toon({ shared: true })
+    klik(docxKnop())
+    klik(dialoogKnop(t('download.tochDownloaden')))
+    await vi.waitFor(() => expect(namen).toEqual(['signaleringsplan.docx']), { timeout: 20_000 })
+  }, 30_000)
+  it('in de modus shared met een versleutelde herkomst: één venster met beide teksten', () => {
+    vi.mocked(bouwDocx).mockClear()
+    toon({ shared: true, versleuteld: true })
+    klik(docxKnop())
+    expect(document.querySelectorAll('dialog')).toHaveLength(1)
+    const tekst = document.querySelector('dialog')!.textContent
+    expect(tekst).toContain(t('versleuteling.passphraseSavePlainConfirm'))
+    expect(tekst).toContain(t('download.sharedTekst'))
+    klik(dialoogKnop(t('editor.annuleren')))
+    expect(bouwDocx).not.toHaveBeenCalled()
   })
 })

@@ -83,3 +83,27 @@ Een aanbeveling, zonder garantie: controleer de exacte namen en de werking in de
 - **Wachtwoordbeheer uitzetten** op gedeelde profielen ("PasswordManagerEnabled" op uit).
 - **De map Downloads opkuisen** bij afmelden van Windows, bijvoorbeeld met een aanmeldscript of Opslagzintuig.
 - Waar het kan: **een eigen Windows-account per begeleider** in plaats van één gedeelde login. Dat beschermt ook alles buiten de browser.
+
+## Signaleringsplan
+
+Signaleringsplan (`/signaleringsplan/`) volgt dezelfde modus, met dezelfde `config.json` (issue #188). Wat hierboven over Gezinsplan staat, geldt ook hier:
+
+- Het plan staat alleen in het geheugen van het tabblad. Geen IndexedDB, niets in `localStorage` of Cache Storage, geen cookies. Bij elke start wist de app eerst wat er van de website in de browser staat.
+- **"Afmelden en wissen"** staat in de knoppenrij en in het "Technisch overzicht". Het wist alles van binnenzak in die browser, ook `sessionStorage`, en ook de andere open tabbladen van binnenzak (Gezinsplan en Signaleringsplan luisteren op hetzelfde kanaal). Daarna verschijnt het startscherm met de melding "Je bent afgemeld".
+- **Na inactiviteit** wordt dat tabblad gewist, na de waarschuwing "Werk je nog verder?". Elk tabblad heeft zijn eigen timer (B-46). Daarna verschijnt het startscherm met een melding.
+- **Het "Technisch overzicht"** toont elke database en sleutel die Signaleringsplan kan gebruiken, met doel, bewaartermijn en wat er op een gedeeld toestel mee gebeurt.
+- **De vlag `binnenzak_device_shared`** in `sessionStorage` blijft na afmelden staan als de licentie de modus oplegde. Ze bevat alleen `1` en kan de modus alleen strenger maken.
+
+### Downloads en de map Downloads
+
+In Safari en Firefox (en in Chrome of Edge zonder de File System Access API) maakt "Bewaren als bestand" een download. Dat geldt ook voor de PDF en de Word-export. Een download komt in de map **Downloads** terecht, en die kan de app niet wissen. Daarom toont Signaleringsplan op een gedeeld toestel vóór elke download de waarschuwing "Dit is een gedeeld toestel. Het bestand blijft in de map Downloads staan, ook nadat je afmeldt. …", met de knoppen "Toch downloaden" en "Annuleren". De voorgestelde bestandsnaam bevat nooit de naam van de cliënt.
+
+Met de File System Access API (Chrome, Edge) kiest de begeleider zelf de map en het bestand: dan verschijnt de waarschuwing niet. Kies je het browserbeleid, zorg dan dat begeleiders standaard in de map van de organisatie bewaren, en dat de map Downloads op gedeelde pc's regelmatig leeggemaakt wordt (bijvoorbeeld bij afmelden van Windows).
+
+### Aanbevolen configuratie voor leefgroepen
+
+```json
+{ "deviceMode": "shared", "idleTimeoutMinutes": 10 }
+```
+
+Een kortere termijn dan de standaard van 15 minuten beperkt hoe lang een vergeten tabblad open blijft, maar laat begeleiders vaker "Ik werk verder" kiezen. De definitieve waarde beslist de organisatie samen met de teams; de PO en de pilot (#191) geven een aanbeveling.

@@ -133,7 +133,21 @@ export type OpenOutcome =
   | { kind: 'geopend'; doc: PlanDoc; templateHadPersonalData: boolean; templateHadUnknownFields: boolean; groot: boolean }
   | { kind: 'wachtwoordzin' }
 
-export type SaveOutcome = { kind: 'bewaard'; ref: DocumentRef; native: boolean } | { kind: 'bevestiging-nodig' }
+/**
+ * `bevestiging-nodig` zegt welke bevestigingen nog ontbreken, samen in één antwoord, zodat de UI ze
+ * in één venster kan vragen (spec §5.4: "niet als twee vensters na elkaar"):
+ * - `klareKopie`: het plan komt uit een versleuteld bestand (versleuteling.md §4.1);
+ * - `download`: de modus `shared` zonder File System Access API (de waarschuwing over Downloads).
+ */
+export type SaveOutcome =
+  | { kind: 'bewaard'; ref: DocumentRef; native: boolean }
+  | { kind: 'bevestiging-nodig'; download: boolean; klareKopie: boolean }
+
+/** Bevestigingen voor één bewaring. Geldt alleen voor die ene aanroep: de sessie onthoudt ze niet. */
+export interface SaveConfirmations {
+  /** De gebruiker koos "Toch downloaden" in de waarschuwing van de modus `shared` (spec §5.4). */
+  downloadConfirmed?: boolean
+}
 
 export interface PlanSessionDeps {
   /** De lokale opslag: versleuteld IndexedDB (`personal`) of geheugen (`shared`), zie storage.ts. */
@@ -151,8 +165,18 @@ export interface PlanSessionDeps {
    * blijft in de map Downloads staan, die de app niet kan wissen, en de waarschuwing daarvoor komt
    * pas met #188. De File System Access API schrijft rechtstreeks naar een bestand dat de gebruiker
    * zelf kiest en blijft dus toegestaan.
+   * Sinds #188 geeft de app in `shared` wel `true` mee, samen met `confirmDownloads`.
    */
   allowDownloads?: boolean
+  /**
+   * Vraagt elke download eerst een bevestiging (#188, spec §5.4, modus `shared`)? Standaard nee.
+   * Waarom in de sessie en niet alleen in de UI: dit is de enige plek waarlangs een bestand naar
+   * buiten gaat. Zo kan ook een latere knop of een actie in een melding geen download maken zonder
+   * dat de gebruiker de waarschuwing zag (fail closed, vóór het versleutelen en vóór `files.save`).
+   * Met de File System Access API kiest de gebruiker zelf het bestand: geen download, dus geen
+   * waarschuwing (§5.4).
+   */
+  confirmDownloads?: boolean
 }
 
 export interface PlanSession {
@@ -163,6 +187,12 @@ export interface PlanSession {
    * browser alleen de terugval met een download kent. De UI verbergt de knoppen dan.
    */
   canSaveToFile(): boolean
+  /**
+   * Vraagt een bewaring als bestand hier eerst de waarschuwing over Downloads (#188)? Ja in de modus
+   * `shared` zonder File System Access API. Zo kan de UI de waarschuwing vóór de dialoog voor de
+   * wachtwoordzin tonen. De sessie dwingt het daarna zelf ook af.
+   */
+  asksDownloadConfirm(): boolean
   /** Voor het diagnoserapport: heeft deze browser de File System Access API? Alleen ja of nee. */
   fileSystemAccess(): boolean
   /** Voor het diagnoserapport: schrijft "Bewaren als bestand" terug naar een gekoppeld bestand? Alleen ja of nee. */
@@ -213,14 +243,19 @@ export interface PlanSession {
   cancelPassphrase(): void
   /** Versleutelt het plan met een zin (PBKDF2, 600 000 iteraties) en geeft de bestandstekst. */
   encryptForFile(zin: string): Promise<string>
-  /** Schrijft een tekst uit encryptForFile weg als nieuw bestand. Binnen de klik (gebruikersgebaar). */
-  writeEncryptedFile(text: string): Promise<SaveOutcome & { kind: 'bewaard' }>
+  /**
+   * Schrijft een tekst uit encryptForFile weg als nieuw bestand. Binnen de klik (gebruikersgebaar).
+   * Met `confirmDownloads` en zonder File System Access API eerst `downloadConfirmed`, anders
+   * `bevestiging-nodig` en geen bestand.
+   */
+  writeEncryptedFile(text: string, opts?: SaveConfirmations): Promise<SaveOutcome>
   /**
    * Bewaren als bestand. Met `passphrase`: versleuteld. Zonder: klare tekst, maar bij een plan uit
    * een versleuteld bestand alleen met `plainConfirmed` (anders `bevestiging-nodig`). `asNew`: niet
    * terugschrijven naar het gekoppelde bestand (na een conflict, of als het bestand weg is).
+   * Met `confirmDownloads` en zonder File System Access API ook `downloadConfirmed` (#188).
    */
-  saveToFile(opts?: { passphrase?: string; plainConfirmed?: boolean; asNew?: boolean }): Promise<SaveOutcome>
+  saveToFile(opts?: { passphrase?: string; plainConfirmed?: boolean; asNew?: boolean } & SaveConfirmations): Promise<SaveOutcome>
   /**
    * Licentie in `readonly` (#187, spec licentietoken §5.2, B-15): bewerken, ongedaan maken, opnieuw
    * doen, opmerkingen en een nieuw plan uit; openen en "Bewaren als bestand" aan. Een aparte vlag
@@ -388,6 +423,13 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
   // save via de File System Access API naar een gekozen bestand gaat, nooit via <a download>.
   const canSaveToFile = () => deps.allowDownloads !== false || files.capabilities().native === true
 
+  /**
+   * Moet deze bewaring eerst de waarschuwing over Downloads tonen? Waarom `native !== true` en niet
+   * `=== false`: een connector die niets zegt, telt als een download (fail closed).
+   */
+  const downloadNeedsConfirm = (opts: SaveConfirmations) =>
+    deps.confirmDownloads === true && files.capabilities().native !== true && opts.downloadConfirmed !== true
+
   async function writeFile(text: string, encrypted: boolean, asNew = false): Promise<SaveOutcome & { kind: 'bewaard' }> {
     // Vangnet onder de UI, die de knoppen al verbergt: één plek waarlangs elk bestand naar buiten
     // gaat, zodat ook een latere knop of een melding met 'Bewaar als nieuw bestand' in `shared`
@@ -417,6 +459,7 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
   const session: PlanSession = {
     snapshot: () => state,
     canSaveToFile,
+    asksDownloadConfirm: () => downloadNeedsConfirm({}),
     fileSystemAccess: () => files.capabilities().native === true,
     hasLinkedFile: () => state.doc !== null && activeLink(link, docId(state.doc), files) !== null,
     subscribe(listener) {
@@ -651,15 +694,29 @@ export function createPlanSession(deps: PlanSessionDeps): PlanSession {
       return encryptPlanText(currentText(), zin)
     },
 
-    writeEncryptedFile: (text) => writeFile(text, true),
+    async writeEncryptedFile(text, opts = {}) {
+      if (!canSaveToFile()) throw new NotSupportedError()
+      // Een versleuteld bestand is geen klare kopie, maar wel een bestand in Downloads (§5.4).
+      if (downloadNeedsConfirm(opts)) return { kind: 'bevestiging-nodig', download: true, klareKopie: false }
+      return writeFile(text, true)
+    },
 
     async saveToFile(opts = {}) {
+      // Geen await vóór writeFile (behalve bij het versleutelen, zoals voorheen): een async functie
+      // loopt synchroon tot de eerste await, dus files.save gebeurt nog binnen de klik. De terugval
+      // met <a download> vraagt dat gebruikersgebaar, ook na het bevestigingsvenster (#188).
       // Al vóór het versleutelen: anders draait PBKDF2 voor een bestand dat er nooit komt.
       if (!canSaveToFile()) throw new NotSupportedError()
-      if (opts.passphrase !== undefined) return writeFile(await session.encryptForFile(opts.passphrase), true)
+      const download = downloadNeedsConfirm(opts)
+      if (opts.passphrase !== undefined) {
+        if (download) return { kind: 'bevestiging-nodig', download: true, klareKopie: false }
+        return writeFile(await session.encryptForFile(opts.passphrase), true)
+      }
       const doc = state.doc
-      // Geen stille klare kopie (versleuteling.md §4.1): eerst een bevestiging.
-      if (doc?.encryptedOrigin && !opts.plainConfirmed) return { kind: 'bevestiging-nodig' }
+      // Geen stille klare kopie (versleuteling.md §4.1): eerst een bevestiging. Komt er ook een
+      // download bij, dan beide in één antwoord, zodat de UI één venster toont (§5.4).
+      const klareKopie = doc?.encryptedOrigin === true && !opts.plainConfirmed
+      if (klareKopie || download) return { kind: 'bevestiging-nodig', download, klareKopie }
       return writeFile(currentText(), false, opts.asNew)
     },
 

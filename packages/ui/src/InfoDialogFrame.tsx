@@ -69,6 +69,11 @@ export interface StorageRow {
   kind: string
   purpose: string
   duration: string
+  /**
+   * Optioneel (#188): wat er in de modus `shared` met deze rij gebeurt. Alleen getoond als
+   * `texts.shared` er is, zodat een app zonder die kolom (Gezinsplan) niets merkt.
+   */
+  shared?: string
 }
 
 export interface StorageTableTexts {
@@ -76,6 +81,8 @@ export interface StorageTableTexts {
   kind: string
   purpose: string
   duration: string
+  /** Kop van de optionele kolom "op een gedeeld toestel"; zonder deze tekst geen kolom. */
+  shared?: string
 }
 
 /**
@@ -92,6 +99,7 @@ export function StorageTable({ rows, texts }: { rows: readonly StorageRow[]; tex
             <th>{texts.kind}</th>
             <th>{texts.purpose}</th>
             <th>{texts.duration}</th>
+            {texts.shared !== undefined && <th>{texts.shared}</th>}
           </tr>
         </thead>
         <tbody>
@@ -103,6 +111,7 @@ export function StorageTable({ rows, texts }: { rows: readonly StorageRow[]; tex
               <td>{r.kind}</td>
               <td>{r.purpose}</td>
               <td>{r.duration}</td>
+              {texts.shared !== undefined && <td>{r.shared ?? ''}</td>}
             </tr>
           ))}
         </tbody>

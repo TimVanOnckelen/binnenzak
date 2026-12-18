@@ -306,9 +306,11 @@ describe('de export in het venster', () => {
     klik(knop(t('pdf.maken')))
     expect(bestanden).toHaveLength(0)
     const dlg = document.querySelector('dialog')!
-    expect(document.getElementById(dlg.getAttribute('aria-labelledby')!)?.textContent).toBe(t('pdf.sharedTitel'))
-    expect(document.getElementById(dlg.getAttribute('aria-describedby')!)?.textContent).toBe(t('pdf.sharedBevestig'))
-    klik(knop(t('pdf.tochDownloaden')))
+    expect(document.getElementById(dlg.getAttribute('aria-labelledby')!)?.textContent).toBe(t('download.sharedTitel'))
+    expect(document.getElementById(dlg.getAttribute('aria-describedby')!)?.textContent).toBe(t('download.sharedTekst'))
+    // De knoppen van spec §5.4 (#188): "Toch downloaden" en "Annuleren".
+    expect(knop(t('editor.annuleren'))).toBeTruthy()
+    klik(knop(t('download.tochDownloaden')))
     expect(bestanden).toEqual([{ naam: 'signaleringsplan.pdf', type: 'application/pdf' }])
     expect(meldingen).toEqual([['info', t('pdf.klaar')]])
     for (const f of Object.values(netwerk)) expect(f).not.toHaveBeenCalled()

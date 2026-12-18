@@ -72,7 +72,10 @@
 | IndexedDB | `binnenzak-gezinsplan` (stores `documents`, `backups`, `meta`) | Plan en kopieën, versleuteld (ADR-0004); meta `current` = document-UUID | Gezinsplan | ja | nee (alleen geheugen) | bestaat |
 | IndexedDB | `binnenzak-gezinsplan-sleutels` | Toestelsleutel (`CryptoKey`) | Gezinsplan | ja | nee | bestaat |
 | IndexedDB | `binnenzak-recent` | Recente verwijzingen zonder titel (B-30) | gedeeld | ja | nee | bestaat |
+| IndexedDB | `binnenzak-signaleringsplan` (stores `documents`, `backups`, `meta`) | Plan, versleuteld (ADR-0004); meta `current` = document-UUID, `encryptedOrigin` | Signaleringsplan | ja | nee (alleen geheugen) | bestaat (#177) |
+| IndexedDB | `binnenzak-signaleringsplan-sleutels` | Toestelsleutel (`CryptoKey`) | Signaleringsplan | ja | nee | bestaat (#177) |
 | localStorage | `gezinsplan_page_size`, `gezinsplan_page_orientation`, `gezinsplan_backup_since` | Instellingen en één tijdstip | Gezinsplan | ja | nee | bestaat |
+| localStorage | `signaleringsplan_backup_since` | Eén tijdstip (back-upherinnering, B-03) | Signaleringsplan | ja | nee | bestaat (#178) |
 | localStorage | `binnenzak_license_token` | Licentietoken (JWT) | gedeeld (§4) | ja | nee (geheugen) | bestaat |
 | localStorage | `binnenzak_gebruik` | `"gratis"` of `"organisatie"` | gedeeld (§3) | ja | nee | **nieuw** |
 | localStorage | `binnenzak_thema` | `"licht"`, `"donker"` of `"systeem"` | gedeeld (§6) | ja | nee | **nieuw** |
@@ -80,6 +83,7 @@
 | localStorage of sessionStorage | MSAL-cache (`msal.*`, sleutels van MSAL zelf) | Tokens en account | gedeeld (§4) | localStorage | sessionStorage | bij #21 |
 | sessionStorage | `binnenzak_device_shared` | Markering: de licentie legde `shared` op | gedeeld | ja | ja | bestaat |
 | sessionStorage | `binnenzak_gezinsplan_passkey_uit` | Vlag (#12) | Gezinsplan | ja | ja | bestaat |
+| sessionStorage | `binnenzak_signaleringsplan_passkey_uit` | Vlag (`1`) na wissen met een passkey (versleuteling.md §11 punt 13) | Signaleringsplan | ja | nee (geen sleutelring in `shared`) | bestaat (#177) |
 | sessionStorage | `binnenzak_open` | `{"app":"gezinsplan","key":"<uuid>"}` (§2.3) | gedeeld | ja | nee | **nieuw** |
 | sessionStorage | `binnenzak_terug` | Een app-ID uit de registry (§4.3) | gedeeld | ja | ja | **nieuw** |
 | sessionStorage | `binnenzak_laatst_actief` | ISO-tijdstip (§4.5, voorstel) | gedeeld | nee | ja | **nieuw**, bij #107 |

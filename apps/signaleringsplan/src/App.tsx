@@ -12,11 +12,15 @@
  * diagnoserapport zonder inhoud (B-16). `document.title` blijft altijd "Signaleringsplan ·
  * binnenzak" (spec §5.1): niets in deze module zet hem.
  *
+ * #188, modus `shared` (ADR-0007 punt 3, B-01, B-46): inactiviteit wist dit tabblad na een
+ * waarschuwing, "Afmelden en wissen" wist alles en ook de andere tabbladen, en elke download vraagt
+ * eerst de waarschuwing van spec §5.4. Het technische overzicht (InfoDialog) toont alle opslag.
  * #187: de licentie (spec licentietoken §5.2, B-15). In `readonly` geen bewerken, geen nieuw plan
  * en geen voorbeeld; openen, afdrukken, poster, PDF, Word, presentatie en "Bewaren als bestand"
  * blijven in elke state. Zonder aanmelding (#21) is het altijd `gratis` (B-10).
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import {
   NO_STORAGE,
   browserWebAuthn,
@@ -27,6 +31,8 @@ import {
   visibleComments,
   type DevicePolicy,
   type LastPlan,
+  type SessionChannel,
+  type SessionEndReason,
 } from '@binnenzak/core'
 import { safeErrorCode, type AppKeyring, type FileConnector, type LocalStore } from '@binnenzak/connectors'
 import {
@@ -39,16 +45,20 @@ import {
   PassphraseDialogView,
   PasskeySettingsView,
   ConfirmDialog,
+  IdleWarning,
   StorageBadge,
   UnlockScreenView,
+  useIdleWipe,
   useNotice,
+  useSessionEndedBroadcast,
   type PassphraseRequest,
   type StorageBadgeState,
 } from '@binnenzak/ui'
 import { t } from './i18n'
 import { cryptoErrorText, errorCodeOf, errorText, formatErrorText, type FileOp } from './format/errorText'
 import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNotice } from './storage'
-import { useDeviceSession } from './deviceMode'
+import { endSession, useDeviceSession, wipeEverything } from './deviceMode'
+import { InfoDialog } from './components/InfoDialog'
 import { PlanEditor } from './edit/PlanEditor'
 import { AfdrukPaneel } from './afdruk/AfdrukPaneel'
 import { Presentatie } from './presentatie/Presentatie'
@@ -67,6 +77,7 @@ import { useRecentPlans } from './recentPlans'
 import { useBackupReminder } from './backupReminder'
 import { appBuild, appVersion, buildDiagnose } from './diagnose'
 import { isLicenseReadOnly, licenseNotice, licenseReadOnlyText, useAppLicense } from './license'
+import { claimDownload, confirmDownload, type DownloadConfirmation } from './export/download'
 
 /** Injecteerbaar voor tests; de app zelf stelt alles samen in storage.ts. */
 export interface AppServices {
@@ -76,6 +87,21 @@ export interface AppServices {
   keyring?: AppKeyring
   /** IndexedDB voor de recente lijst (`binnenzak-recent`); standaard die van de browser. In `shared` nooit gebruikt. */
   indexedDB?: IDBFactory | null
+  /** Herladen na het wissen; standaard `location.replace`. Injecteerbaar voor tests. */
+  navigate?: (url: string) => void
+  /** Het sessiekanaal tussen de tabbladen; standaard BroadcastChannel. Injecteerbaar voor tests. */
+  openChannel?: () => SessionChannel | undefined
+  /** Terugval als het wissen of herladen een fout gooit; standaard `location.reload`. Injecteerbaar voor tests. */
+  reload?: () => void
+}
+
+/**
+ * Wat main.tsx bij de start vond (#188): waarom de vorige pagina eindigde (`?sessie=`, alleen in
+ * `shared`), en of de wis bij de start mislukte. Alleen vaste waarden, nooit inhoud.
+ */
+export interface SessionStart {
+  endReason: SessionEndReason | null
+  wipeIncomplete: boolean
 }
 
 /** Vaste context voor de log: nooit data (ADR-0001). De code is altijd `safeErrorCode`. */
@@ -110,17 +136,27 @@ const newPlanTexts = () => ({
   ],
 })
 
-export default function App({ policy, services = {} }: { policy: DevicePolicy; services?: AppServices }) {
+export default function App({ policy, services = {}, start }: { policy: DevicePolicy; services?: AppServices; start?: SessionStart }) {
   return (
     <NoticeProvider regionLabel={t('app.meldingen')}>
-      <PlanApp policy={policy} services={services} />
+      <PlanApp policy={policy} services={services} start={start} />
     </NoticeProvider>
   )
 }
 
+/** Vaste tekst per reden: het scherm belooft niet meer dan er gewist is (core, deviceSession.ts). */
+const endText = (reason: SessionEndReason): string =>
+  ({ afgemeld: t('sessie.afgemeld'), tabblad: t('sessie.tabblad'), gedeeld: t('sessie.gedeeld') })[reason]
+
 type Gate = 'controleren' | 'vergrendeld' | 'open'
 
-function PlanApp({ policy, services }: { policy: DevicePolicy; services: AppServices }) {
+/**
+ * Het eindscherm (#188): `bezig` tijdens wissen en herladen; `herladen-mislukt` als wissen of
+ * herladen een fout gooide; `wissen-mislukt` als "Alles wissen" (personal) niet alles kon wissen.
+ */
+type Ending = null | 'bezig' | 'herladen-mislukt' | 'wissen-mislukt'
+
+function PlanApp({ policy, services, start }: { policy: DevicePolicy; services: AppServices; start?: SessionStart }) {
   const shared = policy.mode !== 'personal'
   // Waarom lui en alleen in `personal`: in `shared` mag er nooit een sleutelring of IndexedDB zijn
   // (versleuteling.md §7 punt 12). storeFor maakt daar een geheugenopslag.
@@ -131,13 +167,87 @@ function PlanApp({ policy, services }: { policy: DevicePolicy; services: AppServ
       files: services.files ?? createFiles(),
       log: (op, code) => logCode(op, code),
       newPlanTexts: newPlanTexts(),
-      // Waarom geen downloads in `shared`: een bestand in de map Downloads blijft na afmelden staan
-      // en de app kan het niet wissen (ADR-0007, spec §5.4). De waarschuwing die een download daar
-      // toch toelaat, komt met #188; tot dan alleen de File System Access API (een gekozen bestand).
-      allowDownloads: !shared,
+      // Downloads mogen ook in `shared` (#188), maar pas na de waarschuwing van spec §5.4: een
+      // bestand in de map Downloads blijft na afmelden staan en de app kan het niet wissen
+      // (ADR-0007). De sessie dwingt die bevestiging zelf af (confirmDownloads), onder de UI.
+      allowDownloads: true,
+      confirmDownloads: shared,
     }),
   )
   const [gate, setGate] = useState<Gate>(keyring ? 'controleren' : 'open')
+  /**
+   * Het plan verdwijnt uit de DOM en uit React vóór er gewist en herladen wordt: PlanScreen wordt
+   * afgebroken, en met hem de editor, de meldingen met inhoud en de geschiedenis. Waarom flushSync:
+   * de pagina navigeert na het wissen weg; zonder flushSync kan het plan tot dan zichtbaar blijven
+   * (of in de back/forward-cache belanden).
+   */
+  const [ending, setEnding] = useState<Ending>(null)
+  const { navigate, openChannel } = services
+  const reload = useCallback(() => {
+    try {
+      ;(services.reload ?? (() => window.location.reload()))()
+    } catch {
+      // Herladen kan geweigerd worden (bv. in een ingesloten venster): het scherm met de knop blijft.
+    }
+  }, [services.reload])
+  /*
+   * De live-regio voor het eindscherm staat altijd in de DOM, ook als ze leeg is. Waarom: een
+   * live-regio die pas samen met haar tekst verschijnt, lezen veel schermlezers niet voor (WCAG
+   * 4.1.3). Waarom de focus erheen: het element met de focus (een knop in een venster of het plan)
+   * verdwijnt; zonder dit valt de focus op <body> en hoort een schermlezer niets (WCAG 2.4.3).
+   */
+  const endStatus = useRef<HTMLParagraphElement>(null)
+  const startEnding = useCallback(() => {
+    flushSync(() => setEnding('bezig'))
+    endStatus.current?.focus()
+  }, [])
+  const end = useCallback(
+    (reason: SessionEndReason, announce?: boolean) => {
+      startEnding()
+      endSession(reason, { announce, navigate, openChannel }).catch(() => {
+        // Core vangt het wissen zelf op, maar niet een fout van `navigate` of `openChannel`. Waarom
+        // dan toch herladen: het plan staat nog in het geheugen van deze pagina; pas een nieuwe pagina
+        // is leeg, en die wist in `shared` bij de start opnieuw. Lukt ook dat niet, dan een vaste
+        // melding met een knop, nooit een leeg scherm zonder uitweg.
+        reload()
+        setEnding('herladen-mislukt')
+      })
+    },
+    [navigate, openChannel, reload, startEnding],
+  )
+  // Afmelden in een ander tabblad (ADR-0007 §3): dit tabblad wist zichzelf, zonder vraag. Waarom
+  // zonder bevestiging: afmelden betekent dat de volgende gebruiker niets meer mag zien, ook hier.
+  // Waarom `announce: false`: het bericht is al bij alle tabbladen; opnieuw uitzenden kaatst rond.
+  // Activiteit gaat nooit over het kanaal (B-46).
+  const endFromOtherTab = useCallback(() => end('afgemeld', false), [end])
+  useSessionEndedBroadcast(shared && !ending, endFromOtherTab, openChannel)
+
+  /**
+   * "Alles wissen op dit toestel" in `personal` (shell.md §2.5). Eerst het lokale bewaren laten
+   * aflopen en PlanScreen afbreken: anders kan een autosave tussen het wissen en het herladen de
+   * database opnieuw aanmaken.
+   * Mislukt de wis, dan komt PlanScreen niet terug: een half gewist toestel (bv. de sleutel weg en
+   * het plan nog niet) mag de app niet verder gebruiken alsof er niets gebeurd is, en een nieuwe
+   * mount zou de meldingen van de start opnieuw tonen. Eén vaste melding met "Opnieuw laden".
+   */
+  const wipeAll = useCallback(
+    async (passkeys: string[] | null) => {
+      if (!keyring) return
+      await session.flush().catch(() => {})
+      startEnding()
+      let result
+      try {
+        result = await wipeEverything({ keyring, passkeys, navigate })
+      } catch {
+        // Een fout na het wissen (herladen): zelfde terugval als bij afmelden.
+        reload()
+        setEnding('herladen-mislukt')
+        return
+      }
+      if (!result.ok) setEnding('wissen-mislukt')
+    },
+    [keyring, session, navigate, reload, startEnding],
+  )
 
   useEffect(() => {
     if (!keyring || gate !== 'controleren') return
@@ -152,9 +262,12 @@ function PlanApp({ policy, services }: { policy: DevicePolicy; services: AppServ
     }
   }, [keyring, gate])
 
-  if (gate === 'controleren') return <p role="status">{t('app.laden')}</p>
-  if (gate === 'vergrendeld' && keyring) {
-    return (
+  const endingText = ending === 'bezig' ? t('sessie.bezig') : ending === 'herladen-mislukt' ? t('sessie.herladenMislukt') : ending === 'wissen-mislukt' ? t('info.allesWissenMislukt') : ''
+  let screen
+  if (ending) screen = null
+  else if (gate === 'controleren') screen = <p role="status">{t('app.laden')}</p>
+  else if (gate === 'vergrendeld' && keyring) {
+    screen = (
       <UnlockScreenView
         texts={{
           title: t('versleuteling.unlockTitle'),
@@ -182,17 +295,62 @@ function PlanApp({ policy, services }: { policy: DevicePolicy; services: AppServ
         }}
       />
     )
+  } else {
+    screen = (
+      <PlanScreen
+        policy={policy}
+        session={session}
+        keyring={keyring}
+        indexedDB={services.indexedDB}
+        start={start}
+        onEndSession={end}
+        onWipeAll={wipeAll}
+      />
+    )
   }
-  return <PlanScreen policy={policy} session={session} keyring={keyring} indexedDB={services.indexedDB} />
+  return (
+    <>
+      {screen}
+      {/* Altijd in de DOM (zie endStatus). Buiten het eindscherm leeg en visueel verborgen. */}
+      <p ref={endStatus} role="status" tabIndex={-1} className={ending ? undefined : 'sr-only'}>
+        {endingText}
+      </p>
+      {ending && ending !== 'bezig' && (
+        <button type="button" className="btn btn-ink" onClick={reload}>
+          {t('sessie.opnieuwLaden')}
+        </button>
+      )}
+    </>
+  )
 }
 
-type Dialog = null | { kind: 'zin'; request: PassphraseRequest } | { kind: 'passkey' }
+/**
+ * `downloadConfirmation`: de gebruiker koos al "Toch downloaden" vóór de dialoog voor de
+ * wachtwoordzin (#188). Geldt voor één bestand: de eerste bewaring verbruikt ze (claimDownload).
+ */
+type Dialog = null | { kind: 'zin'; request: PassphraseRequest; downloadConfirmation?: DownloadConfirmation } | { kind: 'passkey' }
+
+/** Opties voor één bewaring als bestand. */
+type SaveOpts = { plainConfirmed?: boolean; asNew?: boolean; confirmation?: DownloadConfirmation }
+
+/**
+ * De waarschuwing van spec §5.4 in `shared`, vóór een download:
+ * - `bestand`: "Bewaren als bestand", met `klareKopie` als het plan uit een versleuteld bestand komt
+ *   (één venster met beide teksten);
+ * - `versleuteld`: vóór de dialoog voor de wachtwoordzin, zodat Annuleren geen PBKDF2 laat draaien.
+ */
+type DownloadAsk = { soort: 'bestand'; klareKopie: boolean; opts: SaveOpts } | { soort: 'versleuteld' }
 
 interface PlanScreenProps {
   policy: DevicePolicy
   session: PlanSession
   keyring: AppKeyring | null
   indexedDB?: IDBFactory | null
+  start?: SessionStart
+  /** Alleen in `shared`: alles wissen en herladen (afmelden of inactiviteit). */
+  onEndSession: (reason: SessionEndReason) => void
+  /** Alleen in `personal`: alles van de origin wissen, met de passkeys van vóór de bevestiging. */
+  onWipeAll: (passkeys: string[] | null) => Promise<void>
 }
 
 /** Typt de gebruiker in een veld of de itemeditor? Dan is Ctrl+Z van dat veld (tiptap heeft een eigen undo). */
@@ -209,7 +367,7 @@ function stamp(iso: string): string {
   })
 }
 
-function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
+function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, onWipeAll }: PlanScreenProps) {
   const shared = policy.mode !== 'personal'
   const { notify, dismiss, close: closeNotice } = useNotice()
   // Licentie (#187, B-15): een aparte vlag naast `doc.readOnly`. Die laatste (een bestand uit een
@@ -241,6 +399,30 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   // Het voorbeeld is geen werk van de gebruiker: geen vraag vóór het sluiten van het tabblad.
   const unsaved = snap.doc !== null && !snap.doc.example && snap.doc !== fileSavedDoc
   const escalating = useDeviceSession(policy, unsaved, leaving, license)
+  /** Afmelden en inactiviteit: geen vraag van de browser vóór het wegnavigeren dat de app zelf start. */
+  const stopSession = useCallback(
+    (reason: SessionEndReason) => {
+      leaving.current = true
+      onEndSession(reason)
+    },
+    [onEndSession],
+  )
+  // Inactiviteit wist alleen dit tabblad (B-46): elk tabblad heeft zijn eigen timer, en activiteit of
+  // "Ik werk verder" gaat niet naar de andere tabbladen. Waarom niet alle tabbladen: in een ander
+  // tabblad kan iemand net aan het werk zijn. Dat tabblad wist zich na zijn eigen inactiviteit.
+  const endIdle = useCallback(() => stopSession('tabblad'), [stopSession])
+  const idle = useIdleWipe(shared, policy.idleTimeoutMs, endIdle)
+  const [logoutOpen, setLogoutOpen] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
+  const infoKnop = useRef<HTMLButtonElement>(null)
+  const closeInfo = () => {
+    setInfoOpen(false)
+    // Het venster verdwijnt eerst; daarna terug naar de knop die het opende (WCAG 2.4.3).
+    setTimeout(() => infoKnop.current?.focus(), 0)
+  }
+  /** "Alles wissen op dit toestel" (personal): de passkeys die met het wissen wegvallen, of null als onbekend. */
+  const [wipeAsk, setWipeAsk] = useState<null | { passkeys: string[] | null }>(null)
+  const [downloadAsk, setDownloadAsk] = useState<DownloadAsk | null>(null)
   const recent = useRecentPlans(shared, indexedDB)
   const [lastPlan, setLastPlan] = useState<LastPlan | null>(null)
   const [lastPlanGone, setLastPlanGone] = useState(false)
@@ -300,6 +482,14 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
       cancelled = true
     }
   }, [session, notify, showError])
+
+  // #188: na het herladen door een einde van de sessie (alleen `shared`, main.tsx) het startscherm met
+  // een vaste melding per reden, en een foutmelding als de wis bij de start niet volledig lukte.
+  useEffect(() => {
+    if (!start) return
+    if (start.endReason) notify({ id: 'sessie', tone: 'info', text: endText(start.endReason) })
+    if (start.wipeIncomplete) notify({ id: 'start-wis', tone: 'error', text: t('sessie.wisOnvolledig'), focus: true })
+  }, [start, notify])
 
   // Lokaal bewaren mislukt of botst met een ander tabblad: zeggen, met een vaste tekst.
   useEffect(() => {
@@ -459,17 +649,23 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     notify({ id: 'bewaard', tone: 'info', text })
   }
 
-  const saveFile = (opts: { plainConfirmed?: boolean; asNew?: boolean } = {}) => {
+  const saveFile = (opts: SaveOpts = {}) => {
     if (!canSaveFile) return
     // Tijdstip van de momentopname: wijzigingen tijdens het bewaren zitten niet in het bestand.
     // eslint-disable-next-line react-hooks/purity -- draait in een klik-handler, niet tijdens het renderen (react-hooks 7.1 ziet dat niet)
     const snapshotAt = Date.now()
-    // Geen await vóór saveToFile: de bestandskiezer vraagt een gebruikersgebaar.
-    session.saveToFile(opts).then(
+    // Geen await vóór saveToFile: de bestandskiezer, en in Safari de download, vragen een
+    // gebruikersgebaar (deze klik, of de klik op "Toch downloaden").
+    // De bevestiging wordt hier verbruikt (claimDownload): ze geldt voor precies deze ene bewaring.
+    const { confirmation, ...rest } = opts
+    session.saveToFile({ ...rest, downloadConfirmed: claimDownload(confirmation) }).then(
       (r) => {
+        if (r.kind === 'bewaard') saved(r.native, false, snapshotAt)
+        // Een download in `shared` (#188): eerst de waarschuwing, samen met de bevestiging van de
+        // klare kopie in één venster als het plan uit een versleuteld bestand komt (spec §5.4).
+        else if (r.download) setDownloadAsk({ soort: 'bestand', klareKopie: r.klareKopie, opts })
         // Uit een versleuteld bestand: eerst opnieuw versleuteld voorstellen (versleuteling.md §4.1).
-        if (r.kind === 'bevestiging-nodig') setDialog({ kind: 'zin', request: { mode: 'export', reopened: true } })
-        else saved(r.native, false, snapshotAt)
+        else setDialog({ kind: 'zin', request: { mode: 'export', reopened: true } })
       },
       (error: unknown) => {
         logCode('bewaren', safeErrorCode(error))
@@ -484,7 +680,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
           tone: 'error',
           text,
           focus: true,
-          ...(offerNew ? { action: { label: t('bestand.bewaarAlsNieuw'), onSelect: () => saveFile({ ...opts, asNew: true }) } } : {}),
+          // Zonder bevestiging: de keuze "Toch downloaden" wordt nooit onthouden (spec §5.4).
+          ...(offerNew ? { action: { label: t('bestand.bewaarAlsNieuw'), onSelect: () => saveFile({ plainConfirmed: opts.plainConfirmed, asNew: true }) } } : {}),
         })
       },
     )
@@ -503,6 +700,30 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     }
     notify({ id: 'backup', tone: 'info', text: t('app.backupHerinnering'), action: { label: t('app.bewarenAlsBestand'), onSelect: () => saveFileRef.current() } })
   }, [backupDue, notify, dismiss])
+
+  /** "Bewaren als versleuteld bestand": in `shared` zonder File System Access API eerst de waarschuwing. */
+  const saveEncrypted = () => {
+    if (session.asksDownloadConfirm()) setDownloadAsk({ soort: 'versleuteld' })
+    else setDialog({ kind: 'zin', request: { mode: 'export' } })
+  }
+
+  const downloadAskConfirmed = () => {
+    const ask = downloadAsk
+    setDownloadAsk(null)
+    if (!ask) return
+    if (ask.soort === 'versleuteld') {
+      setDialog({ kind: 'zin', request: { mode: 'export' }, downloadConfirmation: confirmDownload() })
+      return
+    }
+    // Binnen deze klik: in Safari moet de download een gevolg zijn van een gebruikersgebaar.
+    saveFile({ ...ask.opts, confirmation: confirmDownload(), plainConfirmed: ask.opts.plainConfirmed || ask.klareKopie })
+  }
+
+  /** "Alles wissen op dit toestel" (personal): eerst nagaan of er een passkey is, voor de juiste waarschuwing. */
+  const askWipeAll = () => {
+    if (!keyring) return
+    void keyring.passkeysBeforeWipe().then((passkeys) => setWipeAsk({ passkeys }))
+  }
 
   const openExample = () => {
     // Het voorbeeld is een plan om te bewerken: niet in licentie-readonly, zoals Gezinsplan (#187).
@@ -681,6 +902,14 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     </div>
   )
 
+  const infoButton = (
+    <button ref={infoKnop} type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setInfoOpen(true)}>{t('info.openen')}</button>
+  )
+  // Alleen in `shared`: in `personal` is er niets af te melden (shell.md §4.4); daar wist "Alles wissen".
+  const logoutButton = shared && (
+    <button type="button" className="btn btn-plain" aria-haspopup="dialog" onClick={() => setLogoutOpen(true)}>{t('sessie.afmelden')}</button>
+  )
+
   const importKnopEl = (
     <button ref={importKnop} type="button" className="btn" onClick={importKiezen}>{t('import.knop')}</button>
   )
@@ -742,7 +971,13 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
           onSave={(text) => {
             // Binnen de klik op "Bestand bewaren": de bestandskiezer vraagt een gebruikersgebaar.
             const snapshotAt = Date.now()
-            session.writeEncryptedFile(text).then((r) => saved(r.native, true, snapshotAt), (e: unknown) => showError(e, 'bewaren'))
+            // Waarom claimDownload: de bevestiging blijft op de state van deze dialoog staan. Een
+            // tweede aanroep krijgt `false`, dus één keer "Toch downloaden" geeft één download (spec §5.4).
+            session.writeEncryptedFile(text, { downloadConfirmed: claimDownload(dialog.downloadConfirmation) }).then(
+              // `bevestiging-nodig` kan hier alleen als de UI de waarschuwing oversloeg: dan geen bestand.
+              (r) => r.kind === 'bewaard' && saved(r.native, true, snapshotAt),
+              (e: unknown) => showError(e, 'bewaren'),
+            )
           }}
           onSavePlain={() => {
             // Bewust onversleuteld, na dezelfde bevestiging als in Gezinsplan (versleuteling.md §4.1).
@@ -763,6 +998,71 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
         />
       )}
 
+      <ConfirmDialog
+        open={downloadAsk !== null}
+        texts={{
+          title: t('download.sharedTitel'),
+          // Eén venster (spec §5.4): eerst de tekst van de klare kopie als die nodig is, dan de vaste
+          // waarschuwing over Downloads.
+          description: [downloadAsk?.soort === 'bestand' && downloadAsk.klareKopie && t('versleuteling.passphraseSavePlainConfirm'), t('download.sharedTekst')]
+            .filter(Boolean)
+            .join(' '),
+          confirm: t('download.tochDownloaden'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setDownloadAsk(null)}
+        onConfirm={downloadAskConfirmed}
+      />
+      <ConfirmDialog
+        open={logoutOpen}
+        texts={{
+          title: t('sessie.afmelden'),
+          description: unsaved ? t('sessie.afmeldenBevestigNietBewaard') : t('sessie.afmeldenBevestig'),
+          confirm: t('sessie.afmelden'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setLogoutOpen(false)}
+        onConfirm={() => {
+          setLogoutOpen(false)
+          setInfoOpen(false)
+          stopSession('afgemeld')
+        }}
+      />
+      <ConfirmDialog
+        open={wipeAsk !== null}
+        texts={{
+          title: t('info.allesWissen'),
+          // Liever te veel waarschuwen: onbekend (null) telt als "er is een passkey" (versleuteling.md §11 punt 13).
+          description: wipeAsk && (wipeAsk.passkeys === null || wipeAsk.passkeys.length > 0) ? t('info.allesWissenMetPasskey') : t('info.allesWissenBevestig'),
+          confirm: t('info.allesWissen'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setWipeAsk(null)}
+        onConfirm={() => {
+          const passkeys = wipeAsk?.passkeys ?? null
+          setWipeAsk(null)
+          setInfoOpen(false)
+          void onWipeAll(passkeys)
+        }}
+      />
+      {/* Alleen in de DOM zolang het open is, zoals ConfirmDialog: geen verborgen dialoog in de pagina. */}
+      {infoOpen && (
+        <InfoDialog
+          open
+          shared={shared}
+          idleMinutes={Math.round(policy.idleTimeoutMs / 60_000)}
+          onClose={closeInfo}
+          onLogout={() => setLogoutOpen(true)}
+          onWipeAll={askWipeAll}
+        />
+      )}
+      {shared && (
+        <IdleWarning
+          msLeft={idle.warningMsLeft}
+          onContinue={idle.extend}
+          texts={{ title: t('idle.titel'), warning: t('idle.waarschuwing'), continue: t('idle.verder') }}
+        />
+      )}
       {dialog?.kind === 'passkey' && keyring && (
         <PasskeySettingsView
           texts={{
@@ -839,6 +1139,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             {importKnopEl}
             {passkeyButton}
             {diagnoseButton}
+            {infoButton}
+            {logoutButton}
           </div>
           {diagnoseUitleg}
           {diagnoseField}
@@ -882,7 +1184,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             {!fileReadOnly && !doc.example && canSaveFile && (
               <>
                 <button type="button" className="btn btn-ink" onClick={() => saveFile()}>{t('app.bewarenAlsBestand')}</button>
-                <button type="button" className="btn" onClick={() => setDialog({ kind: 'zin', request: { mode: 'export' } })}>
+                <button type="button" className="btn" onClick={saveEncrypted}>
                   {t('app.bewarenVersleuteld')}
                 </button>
               </>
@@ -902,6 +1204,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>
             {passkeyButton}
             {diagnoseButton}
+            {infoButton}
+            {logoutButton}
           </div>
           {diagnoseUitleg}
           {diagnoseField}

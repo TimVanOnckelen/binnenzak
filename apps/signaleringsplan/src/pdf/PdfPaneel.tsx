@@ -13,6 +13,7 @@ import { Checkbox, ConfirmDialog } from '@binnenzak/ui'
 import { t } from '../i18n'
 import type { SignaleringsplanPayload } from '../format/types'
 import type { PlanMeta } from '../format/signaleringsplan'
+import { confirmDownload, downloadBlob, type DownloadConfirmation } from '../export/download'
 import { maakPlanPdf, pdfBestandsnaam, STANDAARD_PDF, type PdfInstelling } from './planPdf'
 
 export interface PdfPaneelProps {
@@ -22,21 +23,6 @@ export interface PdfPaneelProps {
   shared?: boolean
   melding: (tone: 'info' | 'warning' | 'error', tekst: string) => void
   onSluiten: () => void
-}
-
-/** Een download via een tijdelijke blob-URL; de URL gaat nergens heen en wordt daarna ingetrokken. */
-function download(bytes: Uint8Array, naam: string) {
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
-  try {
-    const a = document.createElement('a')
-    a.href = url
-    a.download = naam
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  }
 }
 
 export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, melding, onSluiten }: PdfPaneelProps) {
@@ -56,10 +42,16 @@ export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, me
   }, [])
   const kies = <K extends keyof PdfInstelling>(sleutel: K, waarde: PdfInstelling[K]) => setInstelling((i) => ({ ...i, [sleutel]: waarde }))
 
-  const maak = () => {
+  /**
+   * `confirmation`: de klik op "Toch downloaden" (#188). Waarom via downloadBlob: dat is de ene
+   * downloadfunctie die in `shared` zonder bevestiging weigert (spec §5.4, fail closed). Een
+   * weigering komt in de catch terecht, als de vaste foutmelding.
+   */
+  const maak = (confirmation?: DownloadConfirmation) => {
     try {
       const { bytes, replaced } = maakPlanPdf({ plan, meta, instelling })
-      download(bytes, pdfBestandsnaam(plan.kop.voornaam, shared || versleuteldeHerkomst))
+      // Geen netwerk: een object-URL naar het geheugen, die downloadBlob daarna intrekt.
+      downloadBlob(new Blob([bytes as BlobPart], { type: 'application/pdf' }), pdfBestandsnaam(plan.kop.voornaam, shared || versleuteldeHerkomst), { shared, confirmation })
       // Eén melding die alles zegt: een tweede melding zou de waarschuwing laten wegvallen (WCAG 4.1.3).
       if (replaced.length > 0) melding('warning', t('pdf.klaarVervangen'))
       else melding('info', t('pdf.klaar'))
@@ -112,15 +104,16 @@ export function PdfPaneel({ plan, meta, versleuteldeHerkomst, shared = false, me
       <ConfirmDialog
         open={bevestig}
         texts={{
-          title: t(shared ? 'pdf.sharedTitel' : 'pdf.versleuteldTitel'),
-          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('pdf.sharedBevestig')].filter(Boolean).join(' '),
-          confirm: t('pdf.tochDownloaden'),
+          title: shared ? t('download.sharedTitel') : t('pdf.versleuteldTitel'),
+          description: [versleuteldeHerkomst && t('versleuteling.passphraseSavePlainConfirm'), shared && t('download.sharedTekst')].filter(Boolean).join(' '),
+          // In `shared` letterlijk de knoppen van spec §5.4 ("Toch downloaden" en "Annuleren").
+          confirm: shared ? t('download.tochDownloaden') : t('pdf.tochDownloaden'),
           cancel: t('editor.annuleren'),
         }}
         onCancel={() => setBevestig(false)}
         onConfirm={() => {
           setBevestig(false)
-          maak()
+          maak(confirmDownload())
         }}
       />
     </section>

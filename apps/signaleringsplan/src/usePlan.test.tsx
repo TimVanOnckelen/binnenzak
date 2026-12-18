@@ -231,7 +231,7 @@ describe('c. met een wachtwoordzin (laag 3, versleuteling.md §4)', () => {
     expect((await s2.start())?.encryptedOrigin).toBe(true)
     // Geen stille klare kopie: eerst een bevestiging, en zonder bevestiging geen download.
     const n = fake.downloads.length
-    expect(await s2.saveToFile()).toEqual({ kind: 'bevestiging-nodig' })
+    expect(await s2.saveToFile()).toEqual({ kind: 'bevestiging-nodig', download: false, klareKopie: true })
     expect(fake.downloads).toHaveLength(n)
     expect(await s2.saveToFile({ plainConfirmed: true })).toMatchObject({ kind: 'bewaard' })
     expect(fake.downloads).toHaveLength(n + 1)
@@ -301,7 +301,7 @@ describe('terugschrijven met de File System Access API (Chrome, Edge)', () => {
     fake.choose(versleuteld)
     await s.openFile()
     await s.openWithPassphrase(ZIN)
-    expect(await s.saveToFile()).toEqual({ kind: 'bevestiging-nodig' })
+    expect(await s.saveToFile()).toEqual({ kind: 'bevestiging-nodig', download: false, klareKopie: true })
     expect(fake.text()).toBe(versleuteld)
   })
 })
@@ -339,6 +339,100 @@ describe('alleen-lezen en de hook', () => {
     expect(seen[0]).toBeNull()
     expect(seen).toContain(3)
     expect(seen.at(-1)).toBeNull()
+  })
+})
+
+/*
+ * #188, spec §5.4 en §11.4 test 13: in de modus `shared` vraagt elke download eerst de waarschuwing
+ * over de map Downloads. Het vangnet zit in de sessie, onder de UI: zonder `downloadConfirmed` gaat er
+ * niets naar de connector en draait er geen versleuteling.
+ */
+describe('downloads bevestigen (confirmDownloads, #188)', () => {
+  const sessieMet = (files: FileConnector, confirmDownloads = true) =>
+    createPlanSession({ store: createMemoryConnector(), files, newPlanTexts: TEXTS, confirmDownloads })
+
+  it('zonder File System Access API: eerst bevestiging-nodig met download, geen files.save en geen versleuteling', async () => {
+    const fake = safariWindow()
+    const files = createFileConnector({ window: fake.window })
+    const s = sessieMet(files)
+    s.newPlan()
+    const save = vi.spyOn(files, 'save')
+    const encrypt = vi.spyOn(s, 'encryptForFile')
+    expect(await s.saveToFile()).toEqual({ kind: 'bevestiging-nodig', download: true, klareKopie: false })
+    expect(await s.saveToFile({ passphrase: ZIN })).toEqual({ kind: 'bevestiging-nodig', download: true, klareKopie: false })
+    expect(await s.writeEncryptedFile('{}')).toEqual({ kind: 'bevestiging-nodig', download: true, klareKopie: false })
+    // Ook de knop "Bewaar als nieuw bestand" onthoudt niets: zonder bevestiging geen bestand.
+    expect(await s.saveToFile({ asNew: true })).toMatchObject({ kind: 'bevestiging-nodig', download: true })
+    expect(save).not.toHaveBeenCalled()
+    expect(encrypt).not.toHaveBeenCalled()
+    expect(fake.downloads).toHaveLength(0)
+  })
+
+  it('met downloadConfirmed wel, met de neutrale namen', async () => {
+    const fake = safariWindow()
+    const s = sessieMet(createFileConnector({ window: fake.window }))
+    s.newPlan()
+    s.update({ ...s.snapshot().doc!.plan, kop: { ...s.snapshot().doc!.plan.kop, voornaam: 'Robinmarker' } })
+    expect(await s.saveToFile({ downloadConfirmed: true })).toMatchObject({ kind: 'bewaard', native: false })
+    expect(await s.saveToFile({ passphrase: ZIN, downloadConfirmed: true })).toMatchObject({ kind: 'bewaard', native: false })
+    const tekst = await s.encryptForFile(ZIN)
+    expect(await s.writeEncryptedFile(tekst, { downloadConfirmed: true })).toMatchObject({ kind: 'bewaard' })
+    expect(fake.downloads.map((d) => d.name)).toEqual([FILE_NAME, ENCRYPTED_FILE_NAME, ENCRYPTED_FILE_NAME])
+    for (const d of fake.downloads) expect(d.name).not.toContain('Robinmarker')
+  })
+
+  it('de bevestiging geldt maar voor één keer: de volgende download vraagt ze opnieuw', async () => {
+    const fake = safariWindow()
+    const s = sessieMet(createFileConnector({ window: fake.window }))
+    s.newPlan()
+    await s.saveToFile({ downloadConfirmed: true })
+    expect(await s.saveToFile()).toMatchObject({ kind: 'bevestiging-nodig', download: true })
+    expect(fake.downloads).toHaveLength(1)
+  })
+
+  it('met de File System Access API (een gekozen bestand): geen waarschuwing', async () => {
+    const fake = chromeWindow()
+    const s = sessieMet(createFileConnector({ window: fake.window }))
+    s.newPlan()
+    expect(await s.saveToFile()).toMatchObject({ kind: 'bewaard', native: true })
+    expect(await s.saveToFile({ passphrase: ZIN })).toMatchObject({ kind: 'bewaard', native: true })
+  })
+
+  it('zonder confirmDownloads (personal): geen waarschuwing', async () => {
+    const fake = safariWindow()
+    const s = sessieMet(createFileConnector({ window: fake.window }), false)
+    s.newPlan()
+    expect(await s.saveToFile()).toMatchObject({ kind: 'bewaard', native: false })
+    expect(fake.downloads).toHaveLength(1)
+  })
+
+  it('een plan uit een versleuteld bestand: één antwoord met klareKopie en download (één venster)', async () => {
+    const fake = safariWindow()
+    const s = sessieMet(createFileConnector({ window: fake.window }))
+    s.newPlan()
+    await s.saveToFile({ passphrase: ZIN, downloadConfirmed: true })
+    fake.choose(await fake.downloads[0].blob.text())
+    await s.openFile()
+    await s.openWithPassphrase(ZIN)
+    const n = fake.downloads.length
+    expect(await s.saveToFile()).toEqual({ kind: 'bevestiging-nodig', download: true, klareKopie: true })
+    // Alleen de klare kopie bevestigd: de download nog niet.
+    expect(await s.saveToFile({ plainConfirmed: true })).toEqual({ kind: 'bevestiging-nodig', download: true, klareKopie: false })
+    // Alleen de download bevestigd: de klare kopie nog niet.
+    expect(await s.saveToFile({ downloadConfirmed: true })).toEqual({ kind: 'bevestiging-nodig', download: false, klareKopie: true })
+    expect(fake.downloads).toHaveLength(n)
+    expect(await s.saveToFile({ plainConfirmed: true, downloadConfirmed: true })).toMatchObject({ kind: 'bewaard' })
+    expect(fake.downloads).toHaveLength(n + 1)
+  })
+
+  it('een connector die niets zegt over native telt als download (fail closed)', async () => {
+    const fake = safariWindow()
+    const files = createFileConnector({ window: fake.window })
+    vi.spyOn(files, 'capabilities').mockReturnValue({} as ReturnType<FileConnector['capabilities']>)
+    const s = sessieMet(files)
+    s.newPlan()
+    expect(await s.saveToFile()).toMatchObject({ kind: 'bevestiging-nodig', download: true })
+    expect(fake.downloads).toHaveLength(0)
   })
 })
 
