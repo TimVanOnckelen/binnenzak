@@ -38,6 +38,7 @@ import { safeErrorCode, type AppKeyring, type FileConnector, type LocalStore } f
 import {
   AppHeader,
   AppHeaderFill,
+  Button,
   announceWiped,
   CommentsPanelView,
   NoticeProvider,
@@ -1259,6 +1260,14 @@ function PlanScreen({ policy, session, keyring, indexedDB, start, onEndSession, 
         ]}
       />
       <AppHeaderFill />
+      <span className="app-balk-acties">
+        {editable && (
+          <Button variant="plain" aria-disabled={!snap.canUndo} onClick={undo}>
+            <span aria-hidden="true">↶ </span>{t('app.ongedaanMaken')}
+          </Button>
+        )}
+        <Button variant="primary" onClick={() => setPresenting(true)}>{t('presentatie.start')}</Button>
+      </span>
       {logoutButton}
       <StorageBadge
         place={shared ? t('opslag.tabblad') : t('opslag.toestel')}

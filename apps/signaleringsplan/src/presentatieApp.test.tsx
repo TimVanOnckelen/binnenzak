@@ -37,6 +37,25 @@ async function metVoorbeeld() {
   await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
 }
 
+describe('knoppen in de app-balk (#222)', () => {
+  it('toont Ongedaan maken (stil, aria-disabled) en Presenteren (hoofdknop) alleen bij een open plan', async () => {
+    const { default: App } = await import('./App')
+    const policy: DevicePolicy = { mode: 'shared', idleTimeoutMs: 15 * 60_000, source: 'organisatie-config' }
+    root = createRoot(host)
+    await act(async () => root!.render(<App policy={policy} />))
+    await vi.waitFor(() => expect(button(t('start.voorbeeld'))).toBeTruthy())
+    expect(host.querySelector('.app-balk-acties')).toBeNull()
+    await act(async () => button(t('start.voorbeeld'))!.click())
+    await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
+    const acties = host.querySelector('.app-balk-acties')!
+    const ongedaan = [...acties.querySelectorAll('button')].find((b) => b.textContent?.includes(t('app.ongedaanMaken')))!
+    expect(ongedaan.getAttribute('aria-disabled')).toBe('true')
+    expect(ongedaan.disabled).toBe(false)
+    const presenteren = [...acties.querySelectorAll('button')].find((b) => b.textContent?.trim() === t('presentatie.start'))!
+    expect(presenteren.className).toContain('btn-ink')
+  })
+})
+
 describe('presentatie in de app', () => {
   it('zet inert en app-presenteert op de app tijdens de presentatie en haalt ze na het stoppen weg', async () => {
     await metVoorbeeld()

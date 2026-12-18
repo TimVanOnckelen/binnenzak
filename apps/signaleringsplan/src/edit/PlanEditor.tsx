@@ -245,7 +245,9 @@ function PlanKop({ plan, readOnly, vandaag, titelRef, onBewerk }: { plan: Signal
           {!regel && !evaluatie && <span className="muted">{t('editor.kopLeeg')}</span>}
         </p>
       </div>
-      <Button variant="plain" className="plan-kop-knop" disabled={readOnly} onClick={onBewerk}>{t('editor.gegevensBewerken')}</Button>
+      <Button className="plan-kop-knop" disabled={readOnly} onClick={onBewerk}>
+        <span aria-hidden="true">✎ </span>{t('editor.gegevensBewerken')}
+      </Button>
     </section>
   )
 }

@@ -266,6 +266,11 @@ dialog.import-dialog { width: min(1100px, calc(100vw - 32px)); max-width: none; 
 /* De greep ⋮⋮: alleen voor de aanwijzer, pas zichtbaar bij hover of focus; op touch altijd. */
 .grip { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; min-height: 20px; margin: -12px -6px -12px -8px; padding: 12px 4px; box-sizing: content-box; color: var(--ink-3); font-size: 13px; line-height: 20px; letter-spacing: -2px; user-select: none; -webkit-user-select: none; cursor: grab; opacity: 0; transition: opacity .12s; }
 .it:hover .grip, .it:focus-within .grip, .fase-kop:hover .grip, .fase-kop:focus-within .grip, .sleept .grip { opacity: 1; }
+/* Met een aanwijzer zweeft de greep over de linkerrand van het kaartje, zodat de tekst niet inspringt voor een greep die je meestal niet ziet. */
+@media (pointer: fine) {
+  .it { padding-left: 14px; }
+  .it > .grip { position: absolute; left: 1px; top: 0; bottom: 0; width: 12px; margin: 0; padding: 0; min-height: 0; background: var(--paper); border-radius: 6px; }
+}
 .sleep-handvat { touch-action: none; }
 .sleep-handvat:active { cursor: grabbing; }
 
@@ -360,7 +365,12 @@ dialog.import-dialog { width: min(1100px, calc(100vw - 32px)); max-width: none; 
 .plan-kop h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; overflow-wrap: anywhere; }
 .plan-kop h1:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .plan-kop-regel { margin: 4px 0 0; font-size: 14px; color: var(--ink-2); }
-.plan-kop-knop { min-height: 44px; }
+.plan-kop-knop { min-height: 36px; }
+@media (pointer: coarse) { .plan-kop-knop { min-height: 44px; } }
+.app-balk-acties { display: inline-flex; align-items: center; gap: 8px; }
+.app-balk-acties .btn, .app-balk-acties .btn-plain { min-height: 36px; }
+@media (pointer: coarse) { .app-balk-acties .btn, .app-balk-acties .btn-plain { min-height: 44px; } }
+.app-balk-acties .btn-plain[aria-disabled="true"] { opacity: .45; cursor: default; }
 .chip { display: inline-flex; align-items: center; padding: 2px 10px; border-radius: 999px; background: var(--flash); color: var(--ink); font-size: 13px; }
 .chip-voorbij { border: 1.5px solid var(--fase-oranje); padding: 1px 9px; font-weight: 600; }
 .start-stil { margin: 12px 0 0; }

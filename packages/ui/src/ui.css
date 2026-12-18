@@ -139,7 +139,7 @@ dialog.info::backdrop { background: var(--backdrop); }
 /* Startscherm (#104, #135): links een vlak in --merk met de jas en de belofte, rechts de keuzes.
    Vanaf 961 px twee kolommen (links ongeveer 45%); smaller staat het vlak bovenaan en lager, met de
    keuzes eronder. Geen horizontale scroll, ook op 360 px. */
-.start { flex: 1; min-height: 0; width: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: var(--paper); overflow-y: auto; }
+.start { flex: 1; min-height: calc(100dvh - 65px); width: 100%; box-sizing: border-box; display: flex; flex-direction: column; background: var(--paper); overflow-y: auto; }
 .start-panel { position: relative; overflow: hidden; background: var(--merk); color: #ffffff; min-height: 260px; box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; padding: 40px 24px 32px; flex: none; }
 .start-art { position: absolute; inset: 0; width: 100%; height: 100%; }
 /* Het tekstblok heeft zelf het vlak van het paneel: wit op --merk, ook boven de illustratie. */
