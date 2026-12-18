@@ -165,6 +165,8 @@ describe('geen lokale bewaring meer na een conflict of een onleesbaar plan', () 
     expect(meldingen()).not.toContain(t('opslag.conflict'))
     await click(t('app.nieuwPlan'))
     await click(t('sjabloon.leeg.titel'))
+    // Er staat al een plan: de bevestiging komt nu als dialoog (ConfirmDialog) in plaats van window.confirm.
+    await click(t('app.vervangDoorgaan'))
     await vi.waitFor(() => expect(meldingen()).toContain(t('opslag.conflict')))
 
     while (meldingen().includes(t('opslag.conflict')) && sluit()) await act(async () => sluit()!.click())

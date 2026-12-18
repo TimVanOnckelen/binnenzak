@@ -66,7 +66,8 @@ export default defineConfig({
   test: {
     // DOMPurify (de lezer) en React hebben een DOM nodig; jsdom volstaat.
     environment: 'jsdom',
-    css: { include: [/app\.css/] },
+    // ui.css ook: anders geeft `ui.css?raw` in een test een lege tekst en controleert die niets.
+    css: { include: [/(app|ui)\.css/] },
     exclude: [...configDefaults.exclude, 'e2e/**'],
   },
 })

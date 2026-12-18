@@ -16,6 +16,7 @@ import { Checkbox, ConfirmDialog } from '@binnenzak/ui'
 import { t } from '../i18n'
 import type { SignaleringsplanPayload } from '../format/types'
 import { Afdruk } from './Afdruk'
+import { bouwDocx, DOCX_BESTANDSNAAM, downloadBlob } from '../export/docx'
 import { STANDAARD_AFDRUK, type AfdrukInstelling, type AfdrukKeuze } from './papier'
 
 export interface AfdrukPaneelProps {
@@ -69,6 +70,31 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       return
     }
     begin()
+  }
+
+  /** #192: Word-export, lokaal. Zelfde bevestiging als bij de pdf voor een plan uit een versleuteld bestand. */
+  const [docxBezig, setDocxBezig] = useState(false)
+  const [bevestigDocx, setBevestigDocx] = useState(false)
+  const startDocx = () => {
+    if (docxBezig) return
+    if (versleuteldeHerkomst) {
+      setBevestigDocx(true)
+      return
+    }
+    exporteerDocx()
+  }
+  const exporteerDocx = () => {
+    setDocxBezig(true)
+    melder.current(t('docx.bezig'))
+    // Dezelfde vinkjes als de pdf (spec §5.3): de Word-kopie bevat nooit meer persoonsgegevens dan de afdruk.
+    bouwDocx(plan, { achternaam: instelling.achternaam, contactgegevens: instelling.contactgegevens })
+      .then((blob) => {
+        downloadBlob(blob, DOCX_BESTANDSNAAM)
+        melder.current(t('docx.klaar'))
+      })
+      // Bewust zonder de fout zelf: die kan inhoud bevatten (ADR-0001).
+      .catch(() => melder.current(t('docx.mislukt')))
+      .finally(() => setDocxBezig(false))
   }
 
   // Zodra het blad gemeten en opgebouwd is: papierformaat zetten (constructed stylesheet) en afdrukken.
@@ -134,8 +160,11 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
       </fieldset>
       <div className="plan-acties">
         <button type="button" className="btn btn-ink" onClick={start} aria-disabled={lopend !== null}>{t('afdruk.afdrukken')}</button>
+        {/* Niet in `shared`: een download blijft in Downloads staan en de app kan ze niet wissen (ADR-0007). */}
+        {!shared && <button type="button" className="btn" onClick={startDocx} aria-disabled={docxBezig} aria-describedby="docx-uitleg">{t('docx.knop')}</button>}
         <button type="button" className="btn" onClick={onSluiten}>{t('afdruk.sluiten')}</button>
       </div>
+      {!shared && <p id="docx-uitleg" className="editor-hint">{t('docx.uitleg')}</p>}
       <ConfirmDialog
         open={bevestig}
         texts={{
@@ -148,6 +177,20 @@ export function AfdrukPaneel({ plan, versleuteldeHerkomst, shared = false, meldi
         onConfirm={() => {
           setBevestig(false)
           begin()
+        }}
+      />
+      <ConfirmDialog
+        open={bevestigDocx}
+        texts={{
+          title: t('pdf.versleuteldTitel'),
+          description: t('versleuteling.passphraseSavePlainConfirm'),
+          confirm: t('docx.tochExporteren'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setBevestigDocx(false)}
+        onConfirm={() => {
+          setBevestigDocx(false)
+          exporteerDocx()
         }}
       />
       {/* Een portal naast `.app`: op papier is de hele app verborgen en alleen het blad zichtbaar (app.css). */}

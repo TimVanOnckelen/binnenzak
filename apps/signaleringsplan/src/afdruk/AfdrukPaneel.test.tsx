@@ -1,10 +1,18 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { strFromU8, unzip as unzipSync } from '../export/leesZip'
 import { fixture } from '../../../../packages/core/src/testkit'
 import { openText } from '../format/signaleringsplan'
 import { t } from '../i18n'
 import { AfdrukPaneel } from './AfdrukPaneel'
+import { bouwDocx } from '../export/docx'
+
+// De echte bouwer blijft in gebruik; de mock laat toe te toetsen dat hij bij weigeren niet wordt aangeroepen.
+vi.mock('../export/docx', async (orig) => {
+  const echt = await orig<typeof import('../export/docx')>()
+  return { ...echt, bouwDocx: vi.fn(echt.bouwDocx) }
+})
 
 /* #182: de papierinstelling wordt nergens bewaard (ADR-0007), de bevestiging bij een versleutelde herkomst
    (spec §5.4) en de melding bij overloop (spec §6.3). */
@@ -182,5 +190,87 @@ describe('afdrukken in de modus shared (ADR-0007, spec §5.4)', () => {
     expect(document.querySelector('dialog')?.textContent).toContain(t('versleuteling.passphraseSavePlainConfirm'))
     expect(document.querySelector('dialog')?.textContent).toContain(t('afdruk.sharedBevestig'))
     expect(confirm).not.toHaveBeenCalled()
+  })
+})
+
+describe('exporteren naar Word (#192)', () => {
+  const docxKnop = () => knop(t('docx.knop'))
+  const dialoogKnop = (tekst: string) => [...document.querySelectorAll('dialog button')].find((b) => b.textContent === tekst)!
+  it('vraagt bij een versleutelde herkomst eerst een bevestiging en bouwt niets bij weigeren', () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    vi.mocked(bouwDocx).mockClear()
+    toon({ versleuteld: true })
+    klik(docxKnop())
+    expect(document.querySelector('dialog')?.textContent).toContain(t('versleuteling.passphraseSavePlainConfirm'))
+    klik(dialoogKnop(t('editor.annuleren')))
+    expect(bouwDocx).not.toHaveBeenCalled()
+    expect(confirm).not.toHaveBeenCalled()
+  })
+  it('bouwt na "Toch exporteren" het bestand', async () => {
+    vi.mocked(bouwDocx).mockClear()
+    URL.createObjectURL = () => 'blob:test'
+    URL.revokeObjectURL = () => {}
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    toon({ versleuteld: true })
+    klik(docxKnop())
+    klik(dialoogKnop(t('docx.tochExporteren')))
+    expect(bouwDocx).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled(), { timeout: 20_000 })
+  }, 30_000)
+  it('koppelt de uitleg aan de knop met aria-describedby', () => {
+    toon()
+    const id = docxKnop().getAttribute('aria-describedby')!
+    expect(document.getElementById(id)?.textContent).toBe(t('docx.uitleg'))
+    expect(t('docx.uitleg')).toContain('Volgt de keuzes hierboven.')
+  })
+  it('maakt na bevestigen het bestand lokaal, zonder fetch of XMLHttpRequest', async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal('fetch', fetchSpy)
+    const xhr = vi.fn()
+    vi.stubGlobal('XMLHttpRequest', xhr)
+    const maak = vi.fn(() => 'blob:test')
+    URL.createObjectURL = maak
+    URL.revokeObjectURL = () => {}
+    const klikAnker = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    toon()
+    klik(docxKnop())
+    await vi.waitFor(() => expect(klikAnker).toHaveBeenCalledTimes(1))
+    expect(maak).toHaveBeenCalledTimes(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(xhr).not.toHaveBeenCalled()
+  })
+  it.each([false, true])('volgt de vinkjes van het paneel (aangevinkt: %s, spec §5.3)', async (aanvinken) => {
+    const blobs: Blob[] = []
+    URL.createObjectURL = vi.fn((b: Blob | MediaSource) => {
+      blobs.push(b as Blob)
+      return 'blob:test'
+    })
+    URL.revokeObjectURL = () => {}
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    toon()
+    if (aanvinken) {
+      klik(veld(t('afdruk.achternaam')))
+      klik(veld(t('afdruk.contactgegevens')))
+    }
+    klik(docxKnop())
+    await vi.waitFor(() => expect(blobs).toHaveLength(1), { timeout: 20_000 })
+    const xml = strFromU8(unzipSync(new Uint8Array(await blobs[0]!.arrayBuffer()))['word/document.xml']!)
+    const telefoons = plan.contacten.map((c) => c.telefoon).filter((x): x is string => !!x)
+    expect(telefoons.length).toBeGreaterThan(0)
+    for (const tel of telefoons) expect(xml.includes(tel)).toBe(aanvinken)
+    expect(xml.includes(plan.kop.achternaam!)).toBe(aanvinken)
+  }, 30_000)
+  it('vraagt geen bevestiging bij een gewoon plan', () => {
+    const confirm = vi.spyOn(window, 'confirm')
+    URL.createObjectURL = () => 'blob:test'
+    URL.revokeObjectURL = () => {}
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    toon()
+    klik(docxKnop())
+    expect(confirm).not.toHaveBeenCalled()
+  })
+  it('biedt in de modus shared geen download aan (ADR-0007)', () => {
+    toon({ shared: true })
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent === t('docx.knop'))).toBe(false)
   })
 })

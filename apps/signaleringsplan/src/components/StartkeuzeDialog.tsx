@@ -40,7 +40,6 @@ export function StartkeuzeDialog({ onChoose, onCancel }: StartkeuzeDialogProps) 
     <dialog
       ref={ref}
       className="info confirm-dialog"
-      aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={descId}
       onCancel={(e) => {

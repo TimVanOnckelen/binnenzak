@@ -33,6 +33,7 @@ import {
   NoticeSlot,
   PassphraseDialogView,
   PasskeySettingsView,
+  ConfirmDialog,
   StorageBadge,
   UnlockScreenView,
   useNotice,
@@ -45,6 +46,7 @@ import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNoti
 import { useDeviceSession } from './deviceMode'
 import { PlanEditor } from './edit/PlanEditor'
 import { AfdrukPaneel } from './afdruk/AfdrukPaneel'
+import { Presentatie } from './presentatie/Presentatie'
 import { PdfPaneel } from './pdf/PdfPaneel'
 import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
 import { commentsOf, historyOf, nodePlaces } from './collab'
@@ -187,7 +189,10 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
   const [choosing, setChoosing] = useState(false)
+  const [confirmChoice, setConfirmChoice] = useState<Startkeuze | null>(null)
   const [afdrukOpen, setAfdrukOpen] = useState(false)
+  // Presentatiemodus (#183): alleen in het geheugen, nooit bewaard.
+  const [presenting, setPresenting] = useState(false)
   const [pdfOpen, setPdfOpen] = useState(false)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
   const [bewaardTeller, setBewaardTeller] = useState(0)
@@ -290,7 +295,8 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   })
 
   /** Een plan vervangen dat lokaal bewaard is, alleen na een bevestiging: anders is het weg. Het voorbeeld is geen eigen plan. */
-  const mayReplace = () => !(snap.local === 'bewaard' || (snap.doc && !snap.doc.example)) || window.confirm(t('app.vervangBevestiging'))
+  const wouldReplace = () => snap.local === 'bewaard' || !!(snap.doc && !snap.doc.example)
+  const mayReplace = () => !wouldReplace() || window.confirm(t('app.vervangBevestiging'))
 
   /**
    * Een nieuw of geopend plan wordt na een conflict of een onleesbaar bewaard plan niet lokaal
@@ -317,15 +323,25 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   // "Nieuw plan" vraagt eerst waarmee je begint: een leeg plan of een startsjabloon (#185).
   const newPlan = () => setChoosing(true)
 
+  // Vervangt de keuze een bewaard plan, dan blijft de keuzedialoog open tot de bevestiging is gegeven:
+  // bij Annuleren is de keuze niet verloren.
   const startPlan = (keuze: Startkeuze) => {
+    if (wouldReplace()) setConfirmChoice(keuze)
+    else beginPlan(keuze)
+  }
+
+  const beginPlan = (keuze: Startkeuze) => {
+    setConfirmChoice(null)
     setChoosing(false)
-    if (!mayReplace()) {
-      // Niet vervangen: de dialoog is weg, dus de focus naar de kop van wat er nog staat (WCAG 2.4.3).
+    try {
+      if (keuze === 'leeg') session.newPlan()
+      else session.newPlanFromTemplate(startsjabloon(keuze))
+    } catch (error) {
+      // Een ongeldig sjabloon: alleen een vaste tekst, nooit inhoud (ADR-0001). De focus naar wat er nog staat.
+      showError(error, 'openen')
       setFocusHeading(session.snapshot().doc ? 'plan' : 'leeg')
       return
     }
-    if (keuze === 'leeg') session.newPlan()
-    else session.newPlanFromTemplate(startsjabloon(keuze))
     warnNotStoredLocally()
     // Het nieuwe plan vervangt de weergave: de focus naar de plankop (WCAG 2.4.3).
     setFocusHeading('plan')
@@ -578,6 +594,17 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const dialogs = (
     <>
       {choosing && <StartkeuzeDialog onChoose={startPlan} onCancel={() => setChoosing(false)} />}
+      <ConfirmDialog
+        open={confirmChoice !== null}
+        texts={{
+          title: t('app.vervangTitel'),
+          description: t('app.vervangBevestiging'),
+          confirm: t('app.vervangDoorgaan'),
+          cancel: t('editor.annuleren'),
+        }}
+        onCancel={() => setConfirmChoice(null)}
+        onConfirm={() => confirmChoice && beginPlan(confirmChoice)}
+      />
       {dialog?.kind === 'zin' && (
         <PassphraseDialogView
           texts={{
@@ -714,9 +741,12 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const editable = !doc.readOnly
   const comments = visibleComments(commentsOf(doc.meta))
   return (
-    <div className="app">
+    <>
+    {/* Tijdens de presentatie is de app eronder inert en onzichtbaar: geen Tab of virtuele cursor erin. */}
+    <div className={presenting ? 'app app-presenteert' : 'app'} inert={presenting}>
       {header}
-      <NoticeSlot />
+      {/* Tijdens de presentatie staat de meldingenzone buiten de inerte app (bovenaan de pagina): een melding blijft zichtbaar en bereikbaar. */}
+      {!presenting && <NoticeSlot />}
       <div className={panelOpen ? 'plan-werkvlak met-paneel' : 'plan-werkvlak'}>
         <main className="plan-main">
           <div className="plan-acties" role="group" aria-label={t('app.acties')}>
@@ -748,6 +778,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             >
               {t('app.opmerkingen')}
             </button>
+            <button type="button" className="btn" onClick={() => setPresenting(true)}>{t('presentatie.start')}</button>
             <button type="button" className="btn" aria-expanded={afdrukOpen} onClick={() => setAfdrukOpen((o) => !o)}>{t('app.afdrukken')}</button>
             <button type="button" className="btn" aria-expanded={pdfOpen} onClick={() => setPdfOpen((o) => !o)}>{t('app.pdf')}</button>
             <button type="button" className="btn" onClick={close}>{t('app.sluiten')}</button>
@@ -804,8 +835,11 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
           />
         )}
       </div>
-      {dialogs}
     </div>
+    {/* Buiten de inerte div, anders is een dialoog tijdens de presentatie onbereikbaar. */}
+    {dialogs}
+    {presenting && <Presentatie plan={doc.plan} onClose={() => setPresenting(false)} />}
+    </>
   )
 }
 
