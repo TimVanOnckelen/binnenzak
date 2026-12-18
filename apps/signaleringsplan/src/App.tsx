@@ -767,7 +767,9 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   // bewaren als bestand uit, `licenseReadOnly` alleen het bewerken.
   const fileReadOnly = doc.readOnly
   const editable = !fileReadOnly && !licenseReadOnly
-  const licensePanelText = licenseReadOnly ? licenseReadOnlyText(license) : null
+  // Tijdens de start (de gecachete token wordt enkele ms geverifieerd) al niet bewerken, maar ook
+  // nog geen paneel: anders flitst "geen geldige licentie" op bij wie wel een licentie heeft.
+  const licenseStarting = license.kind === 'organisatie' && license.starting === true
   const comments = visibleComments(commentsOf(doc.meta))
   return (
     <>
@@ -821,7 +823,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
             // Een vaste balk, geen melding die weggaat: het moet altijd duidelijk zijn dat dit verzonnen is.
             <p className="voorbeeld-balk" role="note">{t('voorbeeld.melding')}</p>
           )}
-          {licenseReadOnly && <LicenseReadOnlyPanel text={licensePanelText} />}
+          {licenseReadOnly && !licenseStarting && <LicenseReadOnlyPanel text={licenseReadOnlyText(license)} />}
           <section className="plan-kop" aria-labelledby="plan-titel">
             {/* De voornaam als React-tekst, nooit als HTML (spec §10 punt 1); niet in document.title (§11.4). */}
             <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>

@@ -265,3 +265,14 @@ describe('toestelmodus uit de token (ADR-0007, spec §9)', () => {
     expect(host.textContent).not.toContain(t('app.escalatie'))
   })
 })
+
+describe('tijdens de start van de licentie', () => {
+  it('tijdens de start: nog niet bewerken, maar geen paneel en geen melding (geen opflitsen)', async () => {
+    const starting: AppLicense = { kind: 'organisatie', status: { state: 'readonly', claims: null, reason: 'geen-token' }, updateNeeded: false, starting: true }
+    const files = await start(starting)
+    await openPlan(files)
+    expect(bewerkbareVelden()).toEqual([])
+    expect(host.querySelector('[aria-labelledby="licentie-alleen-lezen-titel"]')).toBeNull()
+    expect(document.querySelector('[data-notice-id="licentie"]')).toBeNull()
+  })
+})
