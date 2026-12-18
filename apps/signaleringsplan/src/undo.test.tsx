@@ -234,6 +234,7 @@ describe('knoppen Ongedaan maken en Opnieuw', () => {
     )
     await vi.waitFor(() => expect(button(t('app.nieuwPlan'))).toBeTruthy())
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(button(t('app.ongedaanMaken'))).toBeTruthy())
     expect(aan(t('app.ongedaanMaken'))).toBe(false)
     expect(aan(t('app.opnieuw'))).toBe(false)

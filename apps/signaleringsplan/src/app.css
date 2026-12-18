@@ -191,3 +191,8 @@ body { margin: 0; color: var(--ink); background: var(--ground); }
   .afdruk-wortel { position: static; visibility: visible; }
   .afdruk-wortel, .afdruk-wortel * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
+
+/* Keuze bij "Nieuw plan" (#185) */
+.startkeuzes { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
+.startkeuzes .btn { width: 100%; text-align: left; }
+.startkeuze-uitleg { margin: 4px 0 0; }

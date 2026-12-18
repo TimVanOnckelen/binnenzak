@@ -50,6 +50,8 @@ import { createPlanSession, usePlan, type OpenOutcome, type PlanDoc, type PlanLo
 import { commentsOf, historyOf, nodePlaces } from './collab'
 import { StartScreen } from './components/StartScreen'
 import { examplePlan } from './voorbeeld'
+import { StartkeuzeDialog } from './components/StartkeuzeDialog'
+import { startsjabloon, type Startkeuze } from './sjablonen'
 import { useRecentPlans } from './recentPlans'
 import { useBackupReminder } from './backupReminder'
 import { appBuild, appVersion, buildDiagnose } from './diagnose'
@@ -184,6 +186,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
   const snap = usePlan(session)
   const [started, setStarted] = useState(false)
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [choosing, setChoosing] = useState(false)
   const [afdrukOpen, setAfdrukOpen] = useState(false)
   const [pdfOpen, setPdfOpen] = useState(false)
   /** Het plan dat laatst als bestand bewaard werd: wat daarna verandert, is "niet bewaard werk". */
@@ -311,9 +314,14 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
     if (o.groot) notify({ tone: 'warning', text: formatErrorText('groot') })
   }
 
-  const newPlan = () => {
+  // "Nieuw plan" vraagt eerst waarmee je begint: een leeg plan of een startsjabloon (#185).
+  const newPlan = () => setChoosing(true)
+
+  const startPlan = (keuze: Startkeuze) => {
+    setChoosing(false)
     if (!mayReplace()) return
-    session.newPlan()
+    if (keuze === 'leeg') session.newPlan()
+    else session.newPlanFromTemplate(startsjabloon(keuze))
     warnNotStoredLocally()
   }
 
@@ -563,6 +571,7 @@ function PlanScreen({ policy, session, keyring, indexedDB }: PlanScreenProps) {
 
   const dialogs = (
     <>
+      {choosing && <StartkeuzeDialog onChoose={startPlan} onCancel={() => setChoosing(false)} />}
       {dialog?.kind === 'zin' && (
         <PassphraseDialogView
           texts={{

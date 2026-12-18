@@ -165,6 +165,7 @@ describe('recente lijst na sluiten en heropenen', () => {
     const factory = new IDBFactory()
     await render({ store: createMemoryConnector(), indexedDB: factory })
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     await vi.waitFor(async () => expect((await rawRecent(factory)).length).toBe(1))
     await act(async () => button(t('app.sluiten'))!.click())

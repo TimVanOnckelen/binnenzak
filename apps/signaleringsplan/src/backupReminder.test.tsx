@@ -55,6 +55,7 @@ describe('back-upherinnering (B-03)', () => {
   it('een wijziging zet alleen een tijdstip; na 7 dagen een melding, en een bestand wist het', async () => {
     await render('personal')
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     typ(input(t('editor.voornaam')), 'Kim')
     const since = Number(localStorage.getItem(BACKUP_SINCE_KEY))
     expect(since).toBeGreaterThan(0)
@@ -78,6 +79,7 @@ describe('back-upherinnering (B-03)', () => {
   it('niet in shared en niet bij het voorbeeld: niets in localStorage', async () => {
     await render('shared')
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     typ(input(t('editor.voornaam')), 'Kim')
     expect(localStorage.length).toBe(0)
     act(() => root!.unmount())

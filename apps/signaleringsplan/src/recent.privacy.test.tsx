@@ -90,6 +90,8 @@ describe('recente documenten bevatten geen titel, bestandsnaam of inhoud', () =>
     await render('personal', { store: keyring.store, keyring, indexedDB: factory, fake })
 
     await act(async () => button(t('app.nieuwPlan'))!.click())
+
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     typ(input(t('editor.voornaam')), M.voornaam)
     typ(input(t('editor.achternaam')), M.achternaam)
@@ -128,6 +130,7 @@ describe('recente documenten bevatten geen titel, bestandsnaam of inhoud', () =>
     const fake = chromeWindow()
     await render('personal', { store: createMemoryConnector(), indexedDB: factory, fake })
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     typ(input(t('editor.voornaam')), M.voornaam)
     await vi.waitFor(async () => expect(((await rawRecent(factory)) ?? []).length).toBe(1))
@@ -151,6 +154,7 @@ describe('recente documenten bevatten geen titel, bestandsnaam of inhoud', () =>
     const fake = chromeWindow()
     await render('shared', { store: createMemoryConnector(), indexedDB: factory, fake })
     await act(async () => button(t('app.nieuwPlan'))!.click())
+    await act(async () => button(t('sjabloon.leeg.titel'))!.click())
     await vi.waitFor(() => expect(host.querySelector('#plan-titel')).not.toBeNull())
     typ(input(t('editor.voornaam')), M.voornaam)
     await settle()
