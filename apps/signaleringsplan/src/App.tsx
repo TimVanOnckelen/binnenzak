@@ -2,8 +2,8 @@
  * Het skelet van Signaleringsplan (#177): een nieuw plan, openen en bewaren, lokaal en als
  * bestand, met de toestelsleutel, een optionele passkey en een wachtwoordzin.
  *
- * De app toont het plan nog niet echt (de editor en de weergaven komen met #180 en later): alleen
- * de voornaam uit de kop als titel en het aantal fasen. Alle inhoud staat als React-tekst, nooit
+ * Het plan wordt bewerkt in PlanEditor (#180); de weergaven komen later. Boven de editor staan de
+ * voornaam uit de kop als titel en het aantal fasen. Alle inhoud staat als React-tekst, nooit
  * als HTML (spec §10 punt 1). Alle teksten komen uit nl-BE.json (B-07); de schermen voor
  * ontgrendelen, wachtwoordzin en passkey komen uit @binnenzak/ui.
  */
@@ -27,6 +27,7 @@ import { t } from './i18n'
 import { cryptoErrorText, errorCodeOf, errorText, formatErrorText, type FileOp } from './format/errorText'
 import { createFiles, getKeyring, PASSKEY_OFF_FLAG, storeFor, takePasskeyOffNotice } from './storage'
 import { useDeviceSession } from './deviceMode'
+import { PlanEditor } from './edit/PlanEditor'
 import { createPlanSession, usePlan, type OpenOutcome, type PlanLogOp, type PlanSession, type PlanSnapshot } from './usePlan'
 
 /** Injecteerbaar voor tests; de app zelf stelt alles samen in storage.ts. */
@@ -334,11 +335,14 @@ function PlanScreen({ policy, session, keyring }: { policy: DevicePolicy; sessio
           )}
         </div>
         {doc ? (
+          <>
           <section className="plan-kop" aria-labelledby="plan-titel">
             {/* De voornaam als React-tekst, nooit als HTML (spec §10 punt 1); niet in document.title (§11.4). */}
             <h1 id="plan-titel" ref={planTitel} tabIndex={-1}>{doc.plan.kop.voornaam || t('app.naamloos')}</h1>
             <p>{t('app.fasen', { n: doc.plan.fasen.length })}</p>
           </section>
+          <PlanEditor plan={doc.plan} readOnly={doc.readOnly} onChange={(plan) => session.update(plan)} />
+          </>
         ) : (
           <section className="plan-leeg" aria-labelledby="leeg-titel">
             <h1 id="leeg-titel" ref={leegTitel} tabIndex={-1}>{t('app.geenPlanTitel')}</h1>
