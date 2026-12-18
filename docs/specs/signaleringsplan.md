@@ -307,7 +307,7 @@ Algemene regels, voor elk veld met een stabiele ID:
 | `kop.voornaam`, `.achternaam`, `.opgesteldOp`, `.evaluatieOp`, `.opgesteldDoor` | Elk een eigen scalair: A1 tot A3. |
 | `kop.foto` | Scalair, vergeleken op de volledige string. Bij een conflict toont het scherm beide foto's klein. "Geen foto" is ook een waarde. |
 | `fase.naam`, `fase.toon`, `fase.omschrijving` | Elk een scalair: A1 tot A3. |
-| `fasen[]` (bestaan) | **F1.** Nieuw aan één kant: toegevoegd. Nieuw aan beide kanten (andere ID's): beide toegevoegd, ook als dat meer dan 6 fasen of een dubbele toon geeft (§2.2, §3.3). **F2.** Verwijderd aan één kant en aan de andere kant niets gewijzigd in de fase, haar items of verwijzende contactpersonen: verwijderd. **F3.** Verwijderd aan één kant, en aan de andere kant iets gewijzigd in de fase of in een van haar items (ook een item toegevoegd of erin geplaatst): **conflict** "Fase behouden met de wijzigingen" of "Fase verwijderen". |
+| `fasen[]` (bestaan) | **F1.** Nieuw aan één kant: toegevoegd. Nieuw aan beide kanten (andere ID's): beide toegevoegd, ook als dat meer dan 6 fasen of een dubbele toon geeft (§2.2, §3.3). **F2.** Verwijderd aan één kant en aan de andere kant niets gewijzigd in de fase, haar items of verwijzende contactpersonen: verwijderd. **F3.** Verwijderd aan één kant, en aan de andere kant iets gewijzigd in de fase of in een van haar items (ook een item toegevoegd of erin geplaatst): **conflict** "Fase behouden met de wijzigingen" of "Fase verwijderen". Aanvulling (B-68): §4.5. |
 | `fasen[]` (volgorde) | **V1.** Alleen één kant wijzigde de onderlinge volgorde van de fasen die beide kanten nog hebben: die volgorde. **V2.** Beide kanten verschillend: **conflict** "volgorde van mij" of "volgorde van de andere", één keuze voor de lijst. **V3.** Nieuwe fasen komen na de fase die er in hun eigen versie vóór stond, of vooraan als er geen is. |
 | Items (bestaan) | Zoals F1 tot F3 per item: toegevoegd, verwijderd, of **conflict** bij "verwijderd tegenover gewijzigd" (wijzigen = `html` gewijzigd, ook alleen de opmaak, of verplaatst). |
 | `item.html` | Scalair: A1 tot A3, vergeleken op de string **na** de sanitizer (§3.3.1). Geen samenvoegen binnen een item, ook niet "tekst van de ene kant, opmaak van de andere". Een wijziging van alleen de opmaak (een woord vet gezet) is een wijziging: aan één kant A1, aan beide kanten verschillend een conflict, ook als de zichtbare tekst gelijk is. Het samenvoegscherm toont beide versies **met** hun opmaak (gesaneerd gerenderd, nooit als ruwe HTML) en zegt erbij als alleen de opmaak verschilt ("Zelfde tekst, andere opmaak"). Twee strings die alleen in serialisatie verschillen maar hetzelfde tonen, zijn een conflict; dat gebeurt in de praktijk niet, omdat beide kanten door dezelfde editor en sanitizer gaan. |
@@ -355,6 +355,29 @@ De basis heeft telkens fasen G (groen), O (oranje), R (rood). "A" is mijn versie
 Voorbeeld 6 in detail: B wisselde de volgorde, A niet, dus de volgorde van B geldt voor G, O, R (V1): [G, R, O]. P stond in A direct na R, dus komt P direct na R (V3): **[G, R, P, O]**.
 
 Met maar twee waarden voor `view` kunnen beide kanten het alleen "verschillend" wijzigen als er geen basis is (voorbeeld 13). Met een basis is het altijd A1 of A2.
+
+### 4.5 Aanvulling: fasen verwijderen (B-68)
+
+Beslist door de PO op 2026-12-17 ([B-68](beslissingen.md)). Deze regels vullen F2 en F3 van §4.2 aan; ze veranderen niets aan §4.3.
+
+1. **F2 alleen als de andere kant niets aan de fase raakte.** Een fase die de ene kant verwijderde, verdwijnt alleen automatisch als de andere kant er tegenover de basis niets aan veranderde. Elk verschil telt: een veld van de fase, de volgorde van haar items, een item toegevoegd, gewijzigd, verwijderd of eruit gehaald, een onbekend veld op de fase of op een item, en een contactpersoon die naar de fase verwijst en nieuw of gewijzigd is (ook als hij de fase pas aan zijn `faseIds` kreeg). Elk van die gevallen is een F3-conflict. Waarom zo ruim: te ruim kost een extra vraag, te krap verwijdert stil werk van een collega in een crisisplan.
+2. **"Fase verwijderen" laat geen item verdwijnen dat de andere kant elders zette.** Bij een F3-conflict op een fase blijft een item dat de andere kant naar een andere fase verplaatste, daar staan, wat de keuze over de fase ook is. Dat geldt in beide richtingen:
+   - De ene kant verwijdert fase O, de andere verplaatst een item uit O naar R: het item blijft in R. Het krijgt geen eigen conflict, want niemand verwijderde het item zelf; de verplaatsing staat in het overzicht van wat automatisch overgenomen werd. "Fase behouden" neemt O over zoals de bewarende kant ze had, dus zonder dat item.
+   - De ene kant verplaatst een item naar fase R, de andere verwijdert R: bij "Fase verwijderen" gaat het item naar zijn plaats aan de andere kant.
+   - Verwijderde de andere kant het item zelf (en hield ze de fase), dan blijft het een gewone F3 op het item.
+3. **F2 aan beide kanten, zodat er geen fase overblijft.** Verwijdert elke kant een andere fase, en raakte geen van beide de fase die hij hield (punt 1), dan zou F2 elke fase verwijderen. Dat is geen fout maar een **conflict "Welke fase blijft?"**: "de fasen van mij" of "de fasen van de andere". Zoals elk faseconflict zonder voorselectie en zonder bulkkeuze (§4.3, B-66). De gekozen fase blijft met haar items zoals de bewarende kant ze had; C3 haalt de andere fase uit `faseIds`. Hield een kant meer dan één fase, dan blijven ze allemaal. Waarom één keuze per kant en niet per fase: zo kan de keuze nooit alle fasen weglaten.
+
+Foutcodes van het samenvoegen (voor de meldingen van #23 en #177; nooit met inhoud):
+
+| Code | Wanneer |
+|---|---|
+| `ongeldig` | Een versie haalt het schema van §3.3 niet, of heeft een dubbele ID. |
+| `open-conflict` | Een conflict zonder voorselectie heeft nog geen keuze (§4.3 punt 3). |
+| `ongeldige-keuze` | Een keuze past niet bij het conflict (bv. "behouden" bij een tekst). |
+| `geen-fasen` | De keuzes laten geen fase over, bv. "Fase verwijderen" voor de enige fase die nog kon blijven terwijl de andere kant de rest verwijderde, of "Weglaten" voor elke fase zonder basis (A4). Voor de situatie van punt 3 is dit alleen verdediging in de diepte. Het scherm vraagt dan minstens één fase te behouden. |
+| `boven-limiet` | Het resultaat komt boven een aantal-limiet van het schema (meer dan 12 fasen, 40 items in één lijst of 40 contactpersonen). Kan alleen als minstens één versie al boven de editorlimiet zat (buiten de editor of na een eerdere samenvoeging). Het voorstel meldt het al vóór het kiezen (`bovenLimiet`). **Restrisico:** de gebruiker kan het alleen oplossen door eerst in een van beide versies fasen, items of contactpersonen te verwijderen; er is geen keuze "inkorten" in het samenvoegscherm. |
+
+Een ontbrekend optioneel veld en zijn standaardwaarde uit §3.3 (bv. `omschrijving` ontbreekt tegenover `""`) zijn bij het vergelijken dezelfde waarde: dat geeft geen conflict en geen regel in het overzicht. Bij F2 (punt 1) telt zo'n verschil wel als "geraakt": dat kost hooguit een extra vraag.
 
 ## 5. Privacy
 
