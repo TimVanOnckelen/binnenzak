@@ -40,7 +40,7 @@ h3 { font-size: 1rem; }
 .kies-status { font-size: 0.875rem; font-weight: 600; color: var(--ink-2); }
 
 /* Tegels: zonder horizontaal scrollen vanaf 320 px (min(100%, 9rem)), meer kolommen op een tablet. */
-.tiles { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); gap: 12px; }
+.tiles { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr)); gap: 12px; }
 .tile { min-width: 0; }
 .tile-body {
   box-sizing: border-box; height: 100%; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px;
@@ -50,7 +50,7 @@ h3 { font-size: 1rem; }
 .tile-link:hover { background: var(--hover); }
 .tile-link:hover .tile-name { text-decoration: underline; }
 .tile-soon { border-style: dashed; }
-.tile-name { font-weight: 700; font-size: 1rem; overflow-wrap: anywhere; }
+.tile-name { font-weight: 700; font-size: 1rem; overflow-wrap: break-word; hyphens: auto; }
 .tile-status { font-size: 0.875rem; color: var(--ink-2); }
 /* Het vlak is decoratief; het pictogram erop staat in --on-voering en haalt ≥ 3:1 op elke appkleur
    in licht en donker (WCAG 1.4.11, gemeten in packages/ui/src/tokens.test.ts). */

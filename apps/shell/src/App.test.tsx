@@ -304,6 +304,35 @@ describe('App: tegels en kop volgens de licentie', () => {
     expect(container.querySelector('a[href="/gezinsplan/"]')).not.toBeNull()
   })
 
+  // #186: de tegel van het Signaleringsplan volgt de claim `apps` (shell.md §5.2, ADR-0005).
+  it('organisatie, token met alleen gezinsplan: Signaleringsplan is niet in het abonnement', () => {
+    const { container } = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims: claims(['gezinsplan']) }, now: at(T0 + DAY) })
+    expect(container.querySelector('a[href="/signaleringsplan/"]')).toBeNull()
+    const tile = container.querySelector('li[data-app="signaleringsplan"]')!
+    expect(tile.textContent).toBe(t('shell.app.signaleringsplan') + t('shell.tegel.nietInAbonnement'))
+    expect(tile.querySelector('a, button, [tabindex]')).toBeNull()
+    expect(container.querySelector('a[href="/gezinsplan/"]')).not.toBeNull()
+  })
+
+  it('organisatie, token met alleen signaleringsplan: Signaleringsplan is een link, Gezinsplan niet', () => {
+    const { container } = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims: claims(['signaleringsplan']) }, now: at(T0 + DAY) })
+    expect(container.querySelector('li[data-app="signaleringsplan"] a')!.getAttribute('href')).toBe('/signaleringsplan/')
+    expect(container.querySelector('a[href="/gezinsplan/"]')).toBeNull()
+    expect(container.querySelector('.shell-licentie')).toBeNull()
+  })
+
+  it('organisatie, token met alleen signaleringsplan: de kop toont grace en readonly', () => {
+    const grace = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims: claims(['signaleringsplan']) }, now: at(T0 + 10 * DAY) })
+    expect(grace.container.querySelectorAll('.shell-licentie')).toHaveLength(1)
+    expect(grace.container.querySelector('.shell-licentie')!.textContent).toBe(
+      t('shell.licentie.gratie', { datum: formatDate(new Date((T0 + 21 * DAY) * 1000)) }),
+    )
+    grace.unmount()
+    const ro = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims: claims(['signaleringsplan']) }, now: at(T0 + 30 * DAY) })
+    expect(ro.container.querySelector('.shell-licentie')!.textContent).toBe(t('shell.licentie.alleenLezen'))
+    expect(ro.container.querySelector('li[data-app="signaleringsplan"] a')!.textContent).toContain(t('shell.tegel.alleenLezen'))
+  })
+
   it('geen tenant-ID, gebruikers-ID of tier in de kop', () => {
     const { container } = mount(PERSONAL, { gebruik: 'organisatie', licentie: { claims: claims(['gezinsplan']) }, now: at(T0 + 10 * DAY) })
     const c = claims([])

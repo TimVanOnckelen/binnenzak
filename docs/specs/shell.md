@@ -255,10 +255,16 @@ export interface AppEntry {
 | id | Naam | Kleur | Beschikbaar |
 |---|---|---|---|
 | `gezinsplan` | Gezinsplan | `voering` (koraal) | ja |
+| `signaleringsplan` | Signaleringsplan (B-59) | `app-paars` | ja |
 | `netwerkkaart` | Werktitel "Netwerkkaart (ecogram)", uit #40 | `app-mint` | nee ("binnenkort") |
 
 - Geen verzonnen productnamen (B-31): de tweede tegel gebruikt de omschrijving uit #40 tot de PO een naam kiest (open vraag 4).
 - Een nieuwe kleur alleen met een contrastmeting (WCAG 1.4.11: het icoon ≥ 3:1 tegen de achtergrond, in licht en donker). De naam staat als gewone tekst in de tokens voor tekst, niet op de kleur.
+- **Signaleringsplan (#186, B-58):** de tweede beschikbare app; de Netwerkkaart schuift naar de derde plaats. De databases zijn `binnenzak-signaleringsplan` en `binnenzak-signaleringsplan-sleutels` (`appOwnDatabases`, ADR-0007); ze tellen daardoor ook mee voor het kiesscherm (§3.1, B-48).
+  - **Kleur:** het Signaleringsplan toont zijn fasen in groen, oranje en rood. Een tegel in een van die tinten zou een fase lijken aan te geven. Gemeten tinten: `voering` ±11° (dicht bij rood, 4–5°), `app-mint` ±162° (dicht bij groen, 134–150°), `app-amber` ±37° (dicht bij oranje, 22–27°). `app-paars` (#8b6cf6 licht, #a38bff donker) ligt op ±253°, meer dan 100° van elk van de drie.
+  - **Contrast:** pictogram `--on-voering` (#1d1210) op `app-paars`: 4,86:1 in licht en 6,71:1 in donker (drempel 3:1). De naam staat in `--ink` en `--ink-2` (≥ 4,5:1). Beide paren bewaakt `packages/ui/src/tokens.test.ts`.
+  - **Restpunt:** de fasetonen bevatten ook een paars (`--fase-paars`, #6941C6), alleen vanaf de vijfde fase en nooit op de launcher.
+  - Het pictogram is een niveaumeter met drie balken (eigen SVG, `currentColor`, geen kleur in de SVG, B-13).
 
 ### 5.2 Status per tegel
 
@@ -372,7 +378,7 @@ Unit tests (Vitest) en e2e (Playwright, Chromium en WebKit, B-06), tegen `vite p
 
 | ID | Scenario |
 |---|---|
-| T1 | Tegel Gezinsplan is een link naar `/gezinsplan/`; de tegel "binnenkort" is geen link, niet focusbaar, met tekst voor schermlezers. |
+| T1 | Tegels Gezinsplan en Signaleringsplan zijn links naar `/gezinsplan/` en `/signaleringsplan/`, in die tabvolgorde; de tegel "binnenkort" is geen link, niet focusbaar, met tekst voor schermlezers. `niet-in-abonnement` en `binnenkort` geven ook voor het Signaleringsplan geen link en niets focusbaars, met naam en status als voorleesbare tekst. Geen netwerkverzoek bij het tonen, in elke status (#186). |
 | T2 (unit) | `appStatus`: gratis, geldige token met en zonder `gezinsplan` in `apps`, verlopen token (grace, readonly), geen token (B-39). |
 | T3 | Toetsenbord en axe zonder fouten op kiesscherm, launcher en instellingen; 360 px en tablet zonder horizontaal scrollen. |
 | I1 | Thema en standaardopslag blijven na herladen (`personal`), niet in `shared`. |

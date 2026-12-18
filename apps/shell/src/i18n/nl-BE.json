@@ -13,6 +13,7 @@
   "shell.licentie.gratie": "Je licentie kon niet vernieuwd worden. Je kan gewoon verder werken tot {datum}. Maak verbinding met het internet, of vraag je beheerder om hulp.",
   "shell.licentie.alleenLezen": "Alleen lezen: er is geen geldige licentie. Je kan de apps nog openen om te lezen, af te drukken en te exporteren, maar niet om te bewerken. Vraag je beheerder om hulp.",
   "shell.app.gezinsplan": "Gezinsplan",
+  "shell.app.signaleringsplan": "Signaleringsplan",
   "shell.app.netwerkkaart": "Netwerkkaart (ecogram)",
   "shell.tegels.titel": "Apps",
   "shell.tegel.binnenkort": "binnenkort",

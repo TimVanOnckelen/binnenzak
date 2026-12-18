@@ -67,6 +67,9 @@ describe('heeftAppData', () => {
     expect(APP_DATABASES).toContain('binnenzak-gezinsplan')
     expect(APP_DATABASES).toContain('binnenzak-gezinsplan-sleutels')
     expect(APP_DATABASES).not.toContain('binnenzak-recent')
+    // #186: ook de databases van het Signaleringsplan.
+    expect(APP_DATABASES).toContain('binnenzak-signaleringsplan')
+    expect(APP_DATABASES).toContain('binnenzak-signaleringsplan-sleutels')
   })
 
   it('leeg toestel → false', async () => {
@@ -82,6 +85,13 @@ describe('heeftAppData', () => {
   it('binnenzak-gezinsplan bestaat → true', async () => {
     const f = new IDBFactory()
     await open(f, 'binnenzak-gezinsplan')
+    expect(await heeftAppData(f)).toBe(true)
+  })
+
+  // #186, B-48: wie alleen een Signaleringsplan op het toestel heeft, ziet het kiesscherm niet meer.
+  it('alleen binnenzak-signaleringsplan bestaat → true', async () => {
+    const f = new IDBFactory()
+    await open(f, 'binnenzak-signaleringsplan')
     expect(await heeftAppData(f)).toBe(true)
   })
 

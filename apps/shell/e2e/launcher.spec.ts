@@ -1,22 +1,25 @@
 import { expect, test } from '@playwright/test'
 import { axeOvertredingen, bewaakNetwerk, geenHorizontaalScrollen, openLauncher, uuid, zetRecent } from './shell'
 
-// #106 deel 1 en 3 (shell.md §5, §9.4 T1 en T3).
+// #106 deel 1 en 3, #186 (shell.md §5, §9.4 T1 en T3).
 
-test('de tegels: Gezinsplan is een link, "binnenkort" is geen link en niet focusbaar', async ({ page }) => {
+test('de tegels: Gezinsplan en Signaleringsplan zijn links, "binnenkort" is geen link en niet focusbaar', async ({ page }) => {
   const net = await bewaakNetwerk(page)
   await openLauncher(page)
   const gezinsplan = page.getByRole('link', { name: 'Gezinsplan', exact: true })
   await expect(gezinsplan).toHaveAttribute('href', '/gezinsplan/')
+  const signaleringsplan = page.getByRole('link', { name: 'Signaleringsplan', exact: true })
+  await expect(signaleringsplan).toHaveAttribute('href', '/signaleringsplan/')
+  await expect(signaleringsplan).not.toHaveAttribute('target', /.*/)
   const binnenkort = page.locator('li[data-app="netwerkkaart"]')
   await expect(binnenkort).toContainText('binnenkort')
   await expect(binnenkort.locator('a, button, [tabindex]')).toHaveCount(0)
   // De tegels staan in een lijst, en die lijst wordt als lijst aangekondigd.
-  await expect(page.getByRole('list').first().getByRole('listitem')).toHaveCount(2)
+  await expect(page.getByRole('list').first().getByRole('listitem')).toHaveCount(3)
   net.geenVerzoekenBuiten()
 })
 
-test('tab-volgorde: instellingen, Gezinsplan, recente items; "binnenkort" krijgt nooit de focus', async ({ page }) => {
+test('tab-volgorde: instellingen, Gezinsplan, Signaleringsplan, recente items; "binnenkort" krijgt nooit de focus', async ({ page }) => {
   const net = await bewaakNetwerk(page)
   await openLauncher(page)
   await zetRecent(page, [{ key: uuid(1), at: '2026-12-15T13:05:00.000Z' }])
@@ -34,9 +37,10 @@ test('tab-volgorde: instellingen, Gezinsplan, recente items; "binnenkort" krijgt
       }),
     )
   }
-  expect(stops.slice(0, 5)).toEqual([
+  expect(stops.slice(0, 6)).toEqual([
     'button:Instellingen',
     'a:Gezinsplan',
+    'a:Signaleringsplan',
     expect.stringMatching(/^a:Gezinsplan, laatst geopend op/),
     'button:Vergeten',
     'button:Lijst wissen',
