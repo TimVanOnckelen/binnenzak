@@ -78,6 +78,24 @@ describe('InfoDialog', () => {
     expect(host.textContent).not.toMatch(/eyJ[\w-]+\./)
   })
 
+  it('de rij van het licentiebewijs toont de juiste teksten voor doel, duur en gedeeld toestel (alleen in het geheugen van dit tabblad), in beide modi', () => {
+    const cellen = (shared: boolean) => {
+      toon({ shared })
+      const c = [...host.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent ?? '')).find((r) => r[0] === 'binnenzak_license_token')!
+      act(() => root?.unmount())
+      root = undefined
+      host.remove()
+      return c
+    }
+    expect(t('licentie.cookieGedeeld')).toMatch(/geheugen van dit tabblad/)
+    for (const shared of [true, false]) {
+      const c = cellen(shared)
+      expect(c[2]).toBe(t('licentie.cookieDoel'))
+      expect(c[3]).toBe(t('licentie.cookieDuur'))
+      expect(c[4]).toBe(t('licentie.cookieGedeeld'))
+    }
+  })
+
   it('personal: de knop "Alles wissen op dit toestel", geen afmelden', () => {
     const p = toon()
     expect(knop(t('sessie.afmelden'))).toBeUndefined()

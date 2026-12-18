@@ -157,16 +157,53 @@ describe('(c2) licentietoken: organisatie schrijft de sleutel, shared niet', () 
     expect(Object.keys(localStorage).filter((k) => !inv.has(k))).toEqual([])
   })
 
-  it('shared: de token komt nooit in localStorage (licentietoken §9)', async () => {
-    const { createAppLicenseSession } = await import('../license')
-    const geschreven: string[] = []
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string) {
-      geschreven.push(k)
+  // Een geldige, ondertekende token met de testsleutel: de ui-sessie vertrouwt de echte sleutels,
+  // dus de test zet de testsleutel en een vaste klok in de licentiesessie en laat de rest echt lopen.
+  async function sessieMetEchteToken(shared: boolean) {
+    const { generateTestKey, signTestToken, jwksOf, validClaims, T0 } = await import('../../../../packages/license/src/testkit')
+    const key = await generateTestKey('test-220-shared')
+    const token = await signTestToken(validClaims({ apps: ['signaleringsplan'] }), key)
+    vi.resetModules()
+    vi.doMock('@binnenzak/license', async (orig) => {
+      const echt = await orig<typeof import('@binnenzak/license')>()
+      return {
+        ...echt,
+        createLicenseSession: (o: Parameters<typeof echt.createLicenseSession>[0]) =>
+          echt.createLicenseSession({ ...o, jwks: echt.parseJwks(jwksOf(key)), now: () => (T0 + 3600) * 1000 }),
+      }
     })
-    const session = createAppLicenseSession({ getSsoToken: () => Promise.reject(new Error('geen netwerk')), shared: true })
+    vi.stubGlobal('fetch', () => Promise.resolve(new Response(JSON.stringify({ token }), { status: 200, headers: { 'Content-Type': 'application/json' } })))
+    const { createAppLicenseSession } = await import('../license')
+    const session = createAppLicenseSession({ getSsoToken: () => Promise.resolve('sso-token'), shared })
     await session.start()
+    await session.refresh()
+    return session
+  }
+
+  afterEach(() => {
+    vi.doUnmock('@binnenzak/license')
+    vi.resetModules()
+  })
+
+  it('shared: de token komt nooit in localStorage (licentietoken §9), terwijl de sessie hem wel krijgt', async () => {
+    const geschreven: string[] = []
+    const setItem = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) {
+      geschreven.push(k)
+      setItem.call(this, k, v)
+    })
+    const session = await sessieMetEchteToken(true)
+    // Bewijs dat de sessie echt een geldige token kreeg, anders bewijst de rest niets.
+    expect(session.snapshot().status.state).toBe('active')
     expect(geschreven).not.toContain('binnenzak_license_token')
     expect(localStorage.getItem('binnenzak_license_token')).toBeNull()
+    expect(Object.keys(localStorage)).toEqual([])
+  })
+
+  it('controle van de test: in personal komt dezelfde token wel in localStorage', async () => {
+    const session = await sessieMetEchteToken(false)
+    expect(session.snapshot().status.state).toBe('active')
+    expect(localStorage.getItem('binnenzak_license_token')).not.toBeNull()
   })
 })
 
