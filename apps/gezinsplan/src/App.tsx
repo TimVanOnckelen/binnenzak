@@ -1300,7 +1300,6 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                   <option value="portrait">{t('app.staand')}</option>
                 </select>
               </label>
-              <span className="muted small">{page.w} × {page.h} {t('app.mm')}</span>
               {shownView === 'kaarten' && (
                 <Checkbox label={t('weergaven.kaarten.perBlad')} checked={kaartPerBlad} onChange={(e) => setKaartPerBlad(e.target.checked)} />
               )}
@@ -1326,7 +1325,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                   onArrange={store.clearAllPositions}
                   onEdit={update}
                 />
-                <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
+                {/* Ingeklapt: de uitleg is er voor wie ze zoekt, maar vult het scherm niet. */}
+                <details className="preview-hint muted small">
+                  <summary>{t('app.hoeWerktHet')}</summary>
+                  <p>{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
+                </details>
               </>
             )}
           </section>
