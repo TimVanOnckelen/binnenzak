@@ -1281,6 +1281,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
           <section className="preview-pane" ref={previewPaneRef} aria-label={t('app.afdrukvoorbeeld')}>
             {/* Boven de paginakeuze (spec §7). Het papierformaat volgt een wissel niet (WCAG 3.2.2). */}
+            {/* Eén werkbalk voor het voorbeeld: links de weergave, rechts het blad. In de DOM blijft de weergave vóór de paginakeuze (spec §7). */}
+            <div className="preview-toolbar">
             <ViewSwitcher views={VIEWS} value={shownView} onChange={chooseView} />
             <div className="preview-bar">
               <span className="preview-label">{t('app.afdruk')}</span>
@@ -1306,6 +1308,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
               <Button variant="icon" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? t('app.voorbeeldVerkleinen') : t('app.voorbeeldVergroten')} title={bigPreview ? t('app.verkleinen') : t('app.vergroten')}>
                 {bigPreview ? <FiMinimize2 aria-hidden /> : <FiMaximize2 aria-hidden />}
               </Button>
+            </div>
             </div>
             {ShownView ? (
               <ShownView plan={plan} pageSize={pageSize} orientation={orientation} kaartPerBlad={kaartPerBlad} />
