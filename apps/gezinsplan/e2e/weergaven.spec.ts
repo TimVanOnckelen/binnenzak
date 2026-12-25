@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import { writeFileSync } from 'node:fs'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad } from './app'
 import { zonderFsa } from './fsa'
 
 /*
@@ -15,6 +15,7 @@ async function laadVoorbeeld(page: Page) {
   await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
 }
 
@@ -145,6 +146,7 @@ async function openPlan(page: Page, info: TestInfo, hoofd: number, subs: number)
   const kiezer = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: 'Openen…' }).click()
   await (await kiezer).setFiles(pad)
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
 }
 

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad } from './app'
 import { zonderFsa } from './fsa'
 
 /*
@@ -33,6 +33,7 @@ test('bewaren als .binnenzak en opnieuw openen geeft hetzelfde plan', async ({ p
   await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
   const kaarten = await page.locator('.pv-card').count()
 

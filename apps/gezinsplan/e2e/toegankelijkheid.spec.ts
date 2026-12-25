@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad, toonPlan } from './app'
 
 /*
  * #88: toegankelijkheid van de mindmap en de leesweergave (opvolging van #16 en #81).
@@ -14,6 +14,7 @@ async function laadVoorbeeld(page: Page) {
   await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
 }
 
@@ -79,6 +80,7 @@ test.describe('smartphone', () => {
 
   test('axe: geen overtredingen in de leesweergave en bij het bewerken van een domein', async ({ page }) => {
     await laadVoorbeeld(page)
+    await toonPlan(page)
     await expect(page.locator('.read-section').first()).toBeVisible()
     expect(await axeOvertredingen(page)).toEqual([])
     await page.locator('.read-section').first().getByRole('button', { name: /bewerken/i }).click()
@@ -93,6 +95,7 @@ test.describe('smartphone', () => {
 
   test('de focus gaat naar de editor bij Bewerken en terug bij Klaar', async ({ page }) => {
     await laadVoorbeeld(page)
+    await toonPlan(page)
     await page.locator('.read-section').first().getByRole('button', { name: /bewerken/i }).click()
     await expect(page.locator('[data-editing-id] :is(input, [contenteditable="true"], textarea, button)').first()).toBeFocused()
     await page.locator('[data-editing-id]').getByRole('button', { name: /^Klaar/ }).click()

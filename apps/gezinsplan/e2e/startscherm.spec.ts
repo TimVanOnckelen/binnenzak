@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
+import { toonBlad } from './app'
 
 /*
  * #104: het startscherm en het voorbeeldplan. Draait op Chromium (Chrome) en, als WebKit
@@ -70,13 +71,13 @@ test('op het startscherm staan geen bewerkknoppen in de kop, wel het menu Bestan
   await expect(start(page)).toBeVisible()
   const kop = page.getByRole('banner')
   await expect(kop.getByRole('button', { name: 'Bestand', exact: true })).toBeVisible()
-  await expect(kop.getByRole('navigation', { name: 'Weergave' })).toHaveCount(0)
+  await expect(kop.getByRole('group', { name: 'Wat je ziet' })).toHaveCount(0)
   await expect(kop.getByRole('button', { name: /Ongedaan maken/ })).toHaveCount(0)
   await expect(kop.getByRole('button', { name: /Opnieuw/ })).toHaveCount(0)
   await expect(kop.getByRole('button', { name: /Opmerkingen/i })).toHaveCount(0)
   await expect(kop.getByRole('button', { name: 'Afdrukken' })).toHaveCount(0)
   await keuze(page, 'Nieuw plan').click()
-  await expect(kop.getByRole('navigation', { name: 'Weergave' })).toBeVisible()
+  await expect(kop.getByRole('group', { name: 'Wat je ziet' })).toBeVisible()
   await expect(kop.getByRole('button', { name: 'Afdrukken' })).toBeVisible()
 })
 
@@ -172,6 +173,7 @@ test('"Voorbeeld bekijken" toont het voorbeeld met een melding en bewaart niets'
   await keuze(page, 'Voorbeeld bekijken').click()
   await expect(start(page)).toHaveCount(0)
   await expect(page.locator('.notices-live[role="status"]')).toContainText('Dit is een voorbeeld')
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
   expect(await page.locator('.pv-card').count()).toBeGreaterThan(3)
   // Na de autosave-tijd staat er nog steeds niets, en na herladen is het startscherm terug.
@@ -186,6 +188,7 @@ test.describe('voorbeeld op 360 px', () => {
   test('is leesbaar zonder horizontaal scrollen', async ({ page }) => {
     await page.goto('/')
     await keuze(page, 'Voorbeeld bekijken').click()
+    await toonBlad(page)
     await expect(page.locator('.pv-card').first()).toBeVisible()
     const maten = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, venster: window.innerWidth }))
     expect(maten.scroll).toBeLessThanOrEqual(maten.venster)

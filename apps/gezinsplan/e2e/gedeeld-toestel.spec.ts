@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad } from './app'
 import { zonderFsa } from './fsa'
 
 /*
@@ -79,6 +79,7 @@ test('(b) tijdens het werken staat er niets in IndexedDB of localStorage', async
   await openApp(page)
   await menu(page, 'Voorbeeldplan laden')
   await naamVeld(page).fill(NAAM)
+  await toonBlad(page)
   await page.getByLabel('Papierformaat').selectOption('A3')
   // Langer dan de debounce van de autosave (600 ms): die schrijft in shared alleen naar het geheugen.
   await page.waitForTimeout(1_500)

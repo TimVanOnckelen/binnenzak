@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad } from './app'
 import { nepFsa, schijf, zonderFsa } from './fsa'
 
 /*
@@ -107,6 +107,7 @@ test('een plan uit een oudere versie (gezinsplan_autosave) wordt gemigreerd en l
 
 test('de pagina-instellingen blijven als enige in localStorage', async ({ page }) => {
   await openApp(page)
+  await toonBlad(page)
   await page.getByRole('combobox', { name: 'Papierformaat' }).selectOption('A3')
   await bestand(page, 'Nieuw plan')
   await naamVeld(page).fill('Sam')

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad, toonPlan } from './app'
 import { laadSecurityHeaders, metaCsp } from '../../../scripts/security-headers.mjs'
 
 /*
@@ -106,7 +106,9 @@ test('de app laadt zonder enige CSP-violation (ook geen inline stijlen van CSS-i
   await page.getByRole('button', { name: 'Bestand' }).click()
   page.on('dialog', (d) => d.accept())
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
+  await toonPlan(page)
   await page.getByRole('button', { name: 'Stap voor stap' }).click()
   await expect(page.locator('style')).toHaveCount(0)
   expect(await violations(page)).toEqual([])
@@ -262,6 +264,7 @@ for (const [knop, controle] of [
 
 test('afdrukken zet het papierformaat zonder inline <style> en zonder violation', async ({ page }) => {
   await laadTestplan(page)
+  await toonBlad(page)
   await page.getByRole('combobox', { name: 'Papierformaat' }).selectOption('A3')
   // Liggend is niet de standaard van de browser, dus de regel moet echt gelden. Chrome schrijft
   // het formaat in kleine letters terug.

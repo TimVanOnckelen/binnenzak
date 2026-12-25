@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad } from './app'
 import { zonderFsa } from './fsa'
 
 /*
@@ -13,6 +13,7 @@ async function laadVoorbeeld(page: Page) {
   await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
 }
 
@@ -59,6 +60,7 @@ test.describe('afdruk en export (Chrome)', () => {
       const kiezer = nieuw.waitForEvent('filechooser')
       await nieuw.getByRole('menuitem', { name: 'Openen…' }).click()
       await (await kiezer).setFiles(pad)
+      await toonBlad(nieuw)
       await expect(nieuw.locator('.pv-card').first()).toBeVisible()
       await expect(nieuw.getByRole('button', { name: 'Automatisch schikken' })).toBeEnabled()
       const na = await rel(nieuw)

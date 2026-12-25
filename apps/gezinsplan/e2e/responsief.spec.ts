@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad, toonPlan } from './app'
 
 /*
  * #16, B-06: responsief en touch. Draait in Chrome met device-emulatie (CI draait alleen Chrome,
@@ -15,6 +15,7 @@ async function laadVoorbeeld(page: Page) {
   await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).tap()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).tap()
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
 }
 
@@ -46,6 +47,9 @@ test.describe('Android-smartphone, 360 px', () => {
 
   test('alle tikdoelen zijn minstens 44 x 44 px', async ({ page }) => {
     await laadVoorbeeld(page)
+    // Het blad (Bekijken), daarna het plan (Schrijven).
+    expect(await tePetiteDoelen(page)).toEqual([])
+    await toonPlan(page)
     // De overzichtsweergave in leesmodus.
     expect(await tePetiteDoelen(page)).toEqual([])
     // Alles bewerken, met een geopend menu.
@@ -75,6 +79,7 @@ test.describe('Android-smartphone, 360 px', () => {
 
   test('toont standaard een leesweergave en bewerkt per domein', async ({ page }) => {
     await laadVoorbeeld(page)
+    await toonPlan(page)
     await expect(page.locator('.read-section').first()).toBeVisible()
     await expect(page.locator('.domain-title')).toHaveCount(0)
     await page.locator('.read-section').first().getByRole('button', { name: /bewerken/i }).tap()
@@ -86,6 +91,7 @@ test.describe('Android-smartphone, 360 px', () => {
 
   test('de teksteditor is bruikbaar en blijft binnen het scherm', async ({ page }) => {
     await laadVoorbeeld(page)
+    await toonPlan(page)
     await page.getByRole('button', { name: 'Alles bewerken' }).tap()
     await page.locator('.rt-view').first().tap()
     const editor = page.locator('.ProseMirror').first()
@@ -133,15 +139,18 @@ test.describe('Android-smartphone, 360 px', () => {
   test('tikken op een kaart gaat naar het domein', async ({ page }) => {
     await laadVoorbeeld(page)
     await page.locator('.pv-card:not(.pv-sub)').first().tap()
-    await expect(page.locator('.pv-active, .domain.flash, .read-section').first()).toBeVisible()
+    await expect(page.locator('.pv-editing, .pv-active, .domain.flash, .read-section').filter({ visible: true }).first()).toBeVisible()
   })
 })
 
 test.describe('iPad', () => {
   test.use(ipad)
 
-  test('toont de volledige editor naast de mindmap, zonder horizontale scroll', async ({ page }) => {
+  test('toont de volledige editor onder Schrijven en de mindmap onder Bekijken, zonder horizontale scroll (B-72)', async ({ page }) => {
     await laadVoorbeeld(page)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    expect(await tePetiteDoelen(page)).toEqual([])
+    await toonPlan(page)
     await expect(page.locator('.domain-title').first()).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     expect(await tePetiteDoelen(page)).toEqual([])

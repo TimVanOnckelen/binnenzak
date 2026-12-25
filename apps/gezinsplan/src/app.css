@@ -49,7 +49,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .editor-pane { flex: 1 1 46%; min-width: 0; overflow-y: auto; background: var(--ground); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
 .preview-pane { flex: 1 1 54%; min-width: 0; display: flex; flex-direction: column; background: var(--ground); }
-.workspace.big-preview .editor-pane { display: none; }
+/* Eén ding tegelijk (B-72). Schrijven: het plan krijgt de hele breedte. Bekijken: het blad krijgt de hele breedte.
+   Het verborgen blad blijft opgebouwd buiten beeld (afdrukken en exporteren maken er hun beeld uit); App.tsx
+   maakt het inert. Vaste maat, zodat de mindmap een zinnige schaal heeft als je naar Bekijken wisselt. */
+.workspace.toon-plan .preview-pane { position: fixed; left: -10000px; top: 0; width: 1200px; height: 800px; }
+.workspace.toon-plan .editor-pane { border-right: 0; }
+/* Overzicht of stap voor stap, rustig boven het document. */
+.editor-bar { display: flex; justify-content: center; padding: 16px 24px 0; }
 
 @media (max-width: 960px) {
   .workspace { flex-direction: column; overflow-y: auto; }
@@ -280,15 +286,19 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .preview-label { font-weight: 600; font-size: 14px; margin-right: 4px; }
 .select select { border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); padding: 4px 8px; font-size: 13px; }
 .pv-empty { position: absolute; left: 0; right: 0; bottom: 18%; text-align: center; color: var(--ink-3); font-size: 22px; }
-.preview-hint { margin: 0; padding: 8px 14px 10px; background: var(--paper); border-top: 1px solid var(--line); line-height: 1.45; }
+/* Sluit aan op de statusregel erboven: samen één rustige voetregel. De statusregel houdt haar hoogte, zodat het blad
+   niet verspringt als er een melding in komt. */
+.preview-hint { margin: 0; padding: 0 14px 8px; background: var(--paper); line-height: 1.45; }
 .preview-hint summary { cursor: pointer; width: max-content; max-width: 100%; color: var(--ink-2); }
 .preview-hint p { margin: 6px 0 0; }
+/* Op touch een tikdoel van 44 px (WCAG 2.5.8, voorkeur van binnenzak). */
+@media (pointer: coarse), (max-width: 960px) { .preview-hint summary { display: flex; align-items: center; min-height: 44px; } }
 .pv-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* margin:auto op de scaler centreert, en laat bij inzoomen toch het begin van de inhoud bereikbaar
    (justify-content:center zou links en boven afknippen). Slepen met een vinger = scrollen. */
 .pv-stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* Het blad ligt op een verzonken vlak (B-53): in het donkere thema blijft het blad wit, het vlak eromheen niet. */
-.pv-viewport { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px 16px 28px; overscroll-behavior: contain; background: var(--sunken); }
+.pv-viewport { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; display: flex; padding: 16px 16px 28px; overscroll-behavior: contain; background: var(--sunken); }
 .pv-scaler { position: relative; flex-shrink: 0; margin: auto; }
 .pv-zoom { display: flex; gap: 2px; padding: 2px; background: var(--paper); border: 1px solid var(--ink-3); border-radius: var(--radius-md); }
 .pv-zoom .icon-btn { width: 32px; height: 32px; font-size: 17px; }
@@ -378,9 +388,8 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 7; display: flex; gap: 4px; padding: 4px; background: var(--sheet-bg); border: 1px solid var(--sheet-line); border-radius: 6px; box-shadow: 0 4px 12px var(--sheet-shadow-1); }
 .pv-menu[hidden] { display: none; }
 .pv-bar { display: flex; align-items: center; gap: 8px; }
-.pv-status { margin: 0; min-height: 1.5em; padding: 6px 14px; font-size: 13px; color: var(--ink-2); background: var(--paper); border-top: 1px solid var(--line); }
-/* Zonder melding neemt de statusregel geen plaats in; ze blijft wel in de DOM als live region. */
-.pv-status:empty { min-height: 0; padding: 0; border-top: 0; }
+/* Vaste minimumhoogte, ook met een melding erin: anders krimpt het werkvlak en past het blad zich opnieuw in. */
+.pv-status { margin: 0; min-height: 34px; padding: 6px 14px; font-size: 13px; color: var(--ink-2); background: var(--paper); border-top: 1px solid var(--line); }
 .pv-sub { border-width: 1.5px; border-radius: 11px; font-size: 12px; padding: 8px 12px 10px; }
 .pv-title { font-weight: 700; text-transform: uppercase; letter-spacing: .4px; text-align: center; font-size: 14px; }
 .pv-sub .pv-title { font-size: 12px; }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
+import { toonBlad, toonPlan } from './app'
 import { zonderFsa } from './fsa'
 
 /*
@@ -44,9 +45,11 @@ test('versleuteld exporteren en openen op een ander toestel, met een verkeerde e
   await voorbereiden(page)
   await page.goto('/')
   await menu(page, 'Voorbeeldplan laden')
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
   const kaarten = await page.locator('.pv-card').count()
   // Een lange naam: een korte ("Sam") kan toevallig in base64 voorkomen.
+  await toonPlan(page)
   await page.locator('#member-name').fill('Versleuteldkind')
 
   await menu(page, 'Exporteren als versleuteld bestand')
