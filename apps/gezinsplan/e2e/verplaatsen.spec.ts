@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad, toonPlan } from './app'
 
 /*
  * #131: bubbles verplaatsen (slepen, toetsenbord, verplaatsknoppen, Automatisch schikken).
@@ -11,6 +11,7 @@ async function laadVoorbeeld(page: Page) {
   await openApp(page)
   await page.getByRole('button', { name: 'Bestand' }).click()
   await page.getByRole('menuitem', { name: 'Voorbeeldplan laden' }).click()
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
 }
 
@@ -67,8 +68,9 @@ test.describe('Chrome op een computer', () => {
     await k.getByRole('button', { name: /^Verplaatsen van/ }).click()
     const knop = k.getByRole('button', { name: 'Omlaag verplaatsen' })
     const b = (await knop.boundingBox())!
-    expect(b.width).toBeGreaterThanOrEqual(24)
-    expect(b.height).toBeGreaterThanOrEqual(24)
+    // Twee schalen na elkaar (blad en bediening, --pv-inv) geven afrondingsfouten van een honderdduizendste pixel.
+    expect(b.width).toBeGreaterThanOrEqual(24 - 0.01)
+    expect(b.height).toBeGreaterThanOrEqual(24 - 0.01)
     await knop.click()
     await expect(page.getByRole('status').filter({ hasText: 'verplaatst' })).toBeVisible()
 
@@ -83,7 +85,9 @@ test.describe('Chrome op een computer', () => {
 
   test('de bediening staat in de kop van elke kaart: binnen die kaart, niet over een andere en niet over de titel', async ({ page }) => {
     await laadVoorbeeld(page)
+    await toonPlan(page)
     await page.locator('.domain-title').first().fill('Wonen en dagelijkse zorg')
+    await toonBlad(page)
     await expect(page.locator('.pv-card:not(.pv-sub) .pv-title').first()).toHaveText('Wonen en dagelijkse zorg')
     type Box = { x: number; y: number; width: number; height: number }
     const raakt = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height

@@ -37,9 +37,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .loading { margin: 0; padding: 32px 24px; color: var(--ink-2); }
 
 .workspace { flex: 1; display: flex; min-height: 0; }
-.editor-pane { flex: 1 1 52%; min-width: 0; overflow-y: auto; background: var(--paper); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-.preview-pane { flex: 1 1 48%; min-width: 0; display: flex; flex-direction: column; background: var(--ground); }
-.workspace.big-preview .editor-pane { display: none; }
+/* Kop op een tablet of klein laptopscherm (961 tot 1279 px): alles op één rij, zonder iets weg te laten.
+   De opslagstatus mag over twee regels lopen; de knoppen worden iets compacter. */
+@media (min-width: 961px) and (max-width: 1279px) {
+  .topbar { gap: 4px; padding-left: 12px; padding-right: 12px; }
+  .topbar .wordmark { margin-right: 10px; }
+  .topbar .tabs button { padding-left: 10px; padding-right: 10px; }
+  .topbar > .btn, .topbar .menu > .btn { padding-left: 10px; padding-right: 10px; }
+  .topbar .storage-badge { max-width: 15ch; line-height: 1.3; padding-top: 2px; padding-bottom: 2px; }
+  .editor-pane > .doc { width: calc(100% - 32px); margin-top: 16px; padding: 24px 24px 20px; }
+}
+.editor-pane { flex: 1 1 46%; min-width: 0; overflow-y: auto; background: var(--ground); border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+.preview-pane { flex: 1 1 54%; min-width: 0; display: flex; flex-direction: column; background: var(--ground); }
+/* Eén ding tegelijk (B-72). Schrijven: het plan krijgt de hele breedte. Bekijken: het blad krijgt de hele breedte.
+   Het verborgen blad blijft opgebouwd buiten beeld (afdrukken en exporteren maken er hun beeld uit); App.tsx
+   maakt het inert. Vaste maat, zodat de mindmap een zinnige schaal heeft als je naar Bekijken wisselt. */
+.workspace.toon-plan .preview-pane { position: fixed; left: -10000px; top: 0; width: 1200px; height: 800px; }
+.workspace.toon-plan .editor-pane { border-right: 0; }
+/* Overzicht of stap voor stap, rustig boven het document. */
+.editor-bar { display: flex; justify-content: center; padding: 16px 24px 0; }
 
 @media (max-width: 960px) {
   .workspace { flex-direction: column; overflow-y: auto; }
@@ -49,8 +65,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
      (ongeveer 45vh): anders neemt de groep (op een smartphone twee rijen van 44 px) haar plek in en
      past het blad zich aan die kleinere hoogte aan, zo klein dat inzoomen niets meer toont. Het
      paneel groeit dan mee met de groep: de pagina wordt hoger, nooit breder (WCAG 1.4.10). */
-  .preview-pane:has(> .view-switch) { flex: none; }
-  .view-switch ~ .pv-frame { flex: none; height: 45vh; min-height: 280px; }
+  .preview-pane:has(> .preview-toolbar .view-switch) { flex: none; }
+  .preview-toolbar ~ .pv-frame { flex: none; height: 45vh; min-height: 280px; }
   .tabs button { padding: 8px 10px; }
   .topbar { padding: 6px 10px; }
   .saved { display: none; }
@@ -67,14 +83,31 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .notices { position: sticky; top: 0; z-index: 30; max-height: 33vh; overflow-y: auto; }
   html { scroll-padding-top: calc(var(--notices-h, 0px) + 8px); }
   .workspace { overflow: visible; }
-  .doc { padding: 20px 16px; }
+  .doc { padding: 20px 16px; margin: 0; max-width: none; border: 0; border-radius: 0; box-shadow: none; }
+  .editor-pane { background: var(--paper); }
   .points, .domain-actions { padding-left: 22px; }
   .domain-sub { margin-left: 8px; }
 }
 
+/* Smartphone: de knoppen Bestand, Presenteren en Afdrukken delen de tweede rij van de kop gelijk. */
+@media (max-width: 600px) {
+  .topbar > .menu, .topbar > .btn { flex: 1 1 0; }
+  .topbar > .menu > .btn { width: 100%; }
+}
+
 /* ---------- Document (editor) ---------- */
 .doc { width: 100%; max-width: 760px; margin: 0 auto; padding: 28px 32px 24px; flex: 1; }
-.person { display: flex; align-items: center; gap: 16px; padding-bottom: 20px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+/* Het document ligt als een blad op het vlak (zoals het voorbeeld ernaast): rustig, met lucht rondom.
+   Breed genoeg om te schrijven, nooit breder dan een leesbare regel. */
+@media (min-width: 961px) {
+  .editor-pane > .doc {
+    flex: none; width: calc(100% - 48px); margin: 24px auto 0; padding: 32px 40px 28px;
+    background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius-xl);
+    box-shadow: 0 1px 2px var(--shadow);
+  }
+  .editor-pane > .legal { border-top: 0; padding: 16px 24px 24px; max-width: 760px; width: 100%; margin: 0 auto; }
+}
+.person { display: flex; align-items: center; gap: 18px; padding-bottom: 24px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
 .photo {
   width: 56px; height: 56px; border-radius: 50%; border: 1px dashed var(--line-2); background: var(--sunken);
   cursor: pointer; overflow: hidden; padding: 0; flex-shrink: 0; font-size: 12px; color: var(--ink-3);
@@ -82,29 +115,29 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .person-name { flex: 1; min-width: 0; }
 .person-name label { display: block; font-size: 13px; color: var(--ink-3); }
-.person-name input { width: 100%; border: 0; padding: 0; font-size: 26px; font-weight: 700; background: none; letter-spacing: -.01em; }
+.person-name input { width: 100%; border: 0; padding: 0; font-size: 30px; line-height: 1.2; font-weight: 700; background: none; letter-spacing: -.02em; }
 .person-name input::placeholder { color: var(--ink-3); }
 .person-name input:focus { outline: none; box-shadow: 0 2px 0 var(--focus); }
 
-.domain { padding: 22px 0 10px; border-bottom: 1px solid var(--line); scroll-margin-top: 12px; }
+.domain { padding: 26px 0 14px; border-bottom: 1px solid var(--line); scroll-margin-top: 12px; }
 .domain.flash { animation: flash 1.2s ease-out; }
 @keyframes flash { from { background: var(--flash); } to { background: transparent; } }
 .domain-head { display: flex; align-items: center; gap: 8px; }
 .domain-title {
-  flex: 1; min-width: 0; border: 0; background: none; padding: 2px 0; font-size: 19px; font-weight: 700; letter-spacing: -.01em;
+  flex: 1; min-width: 0; border: 0; background: none; padding: 2px 0; font-size: 20px; font-weight: 700; letter-spacing: -.015em;
 }
 .domain-title::placeholder { color: var(--ink-3); }
 .domain-title:focus { outline: none; box-shadow: 0 2px 0 var(--focus); }
 .swatch-btn { border: 0; background: none; padding: 6px; cursor: pointer; border-radius: 4px; display: inline-flex; }
 .swatch-btn:hover { background: var(--hover-2); }
-.swatch { width: 14px; height: 14px; border-radius: 3px; display: block; box-shadow: inset 0 0 0 1px var(--shadow); }
+.swatch { width: 16px; height: 16px; border-radius: 5px; display: block; box-shadow: inset 0 0 0 1px var(--shadow); }
 
 .domain-sub { margin: 6px 0 4px 34px; padding: 10px 0 4px 16px; border-bottom: 0; border-left: 2px solid var(--line); }
 .domain-sub .domain-title { font-size: 16px; }
 
 .points { list-style: none; margin: 8px 0 0; padding: 0 0 0 34px; }
 .domain-sub .points { padding-left: 30px; }
-.point { position: relative; display: flex; align-items: flex-start; gap: 4px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.point { position: relative; display: flex; align-items: flex-start; gap: 4px; padding: 5px 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
 .point:last-child { border-bottom: 0; }
 .point::before { content: ''; position: absolute; left: -18px; top: 15px; width: 5px; height: 5px; border-radius: 50%; background: var(--ink-3); }
 .point-same-row { padding-left: 0; }
@@ -242,19 +275,36 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .view-switch button:hover { color: var(--ink); background: var(--hover-2); }
 .view-switch button[aria-pressed='true'] { color: var(--ink); font-weight: 600; background: var(--paper); border-color: var(--line-2); }
 .preview-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--line); }
+/* Eén rij boven het voorbeeld (weergave links, blad rechts); slaat om als de ruimte ontbreekt (WCAG 1.4.10). */
+.preview-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px;
+  background: var(--paper); border-bottom: 1px solid var(--line);
+}
+.preview-toolbar > .view-switch { margin: 0; max-width: 100%; }
+.preview-toolbar > .preview-bar { flex: 1 1 auto; padding: 0; border-bottom: 0; flex-wrap: wrap; }
+.preview-toolbar > .preview-bar .topbar-fill { min-width: 0; }
 .preview-label { font-weight: 600; font-size: 14px; margin-right: 4px; }
 .select select { border: 1px solid var(--line-2); border-radius: 4px; background: var(--paper); padding: 4px 8px; font-size: 13px; }
 .pv-empty { position: absolute; left: 0; right: 0; bottom: 18%; text-align: center; color: var(--ink-3); font-size: 22px; }
-.preview-hint { margin: 0; padding: 0 14px 10px; }
+/* Sluit aan op de statusregel erboven: samen één rustige voetregel. De statusregel houdt haar hoogte, zodat het blad
+   niet verspringt als er een melding in komt. */
+.preview-hint { margin: 0; padding: 0 14px 8px; background: var(--paper); line-height: 1.45; }
+.preview-hint summary { cursor: pointer; width: max-content; max-width: 100%; color: var(--ink-2); }
+.preview-hint p { margin: 6px 0 0; }
+/* Op touch een tikdoel van 44 px (WCAG 2.5.8, voorkeur van binnenzak). */
+@media (pointer: coarse), (max-width: 960px) { .preview-hint summary { display: flex; align-items: center; min-height: 44px; } }
 .pv-frame { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* margin:auto op de scaler centreert, en laat bij inzoomen toch het begin van de inhoud bereikbaar
    (justify-content:center zou links en boven afknippen). Slepen met een vinger = scrollen. */
 .pv-stage { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 /* Het blad ligt op een verzonken vlak (B-53): in het donkere thema blijft het blad wit, het vlak eromheen niet. */
-.pv-viewport { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 16px; overscroll-behavior: contain; background: var(--sunken); }
+.pv-viewport { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable both-edges; display: flex; padding: 16px 16px 28px; overscroll-behavior: contain; background: var(--sunken); }
 .pv-scaler { position: relative; flex-shrink: 0; margin: auto; }
-.pv-zoom { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; padding: 4px; background: var(--paper); border: 1px solid var(--ink-3); border-radius: 6px; box-shadow: 0 2px 8px var(--shadow); }
-.pv-zoom .icon-btn { width: 44px; height: 44px; font-size: 20px; }
+.pv-zoom { display: flex; gap: 2px; padding: 2px; background: var(--paper); border: 1px solid var(--ink-3); border-radius: var(--radius-md); }
+.pv-zoom .icon-btn { width: 32px; height: 32px; font-size: 17px; }
+/* De werkbalk van het werkvlak: schikken links, zoomen rechts, op één rij boven het vlak. */
+.pv-werkbalk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 0; background: var(--sunken); }
+.pv-werkbalk .btn { padding: 5px 12px; font-size: 13px; }
 .pv-sheet {
   position: absolute; left: 0; top: 0; transform-origin: 0 0; background: var(--sheet-bg);
   box-shadow: 0 1px 3px var(--sheet-shadow-1), 0 8px 24px var(--sheet-shadow-2);
@@ -337,8 +387,9 @@ img.ProseMirror-separator { display: inline !important; border: none !important;
 .pv-btn:hover { background: var(--sheet-th); box-shadow: 0 0 0 2px var(--sheet-hover); }
 .pv-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 7; display: flex; gap: 4px; padding: 4px; background: var(--sheet-bg); border: 1px solid var(--sheet-line); border-radius: 6px; box-shadow: 0 4px 12px var(--sheet-shadow-1); }
 .pv-menu[hidden] { display: none; }
-.pv-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; background: var(--paper); border-bottom: 1px solid var(--line); }
-.pv-status { margin: 0; min-height: 1.5em; padding: 6px 14px; font-size: 13px; color: var(--ink-2); background: var(--paper); border-top: 1px solid var(--line); }
+.pv-bar { display: flex; align-items: center; gap: 8px; }
+/* Vaste minimumhoogte, ook met een melding erin: anders krimpt het werkvlak en past het blad zich opnieuw in. */
+.pv-status { margin: 0; min-height: 34px; padding: 6px 14px; font-size: 13px; color: var(--ink-2); background: var(--paper); border-top: 1px solid var(--line); }
 .pv-sub { border-width: 1.5px; border-radius: 11px; font-size: 12px; padding: 8px 12px 10px; }
 .pv-title { font-weight: 700; text-transform: uppercase; letter-spacing: .4px; text-align: center; font-size: 14px; }
 .pv-sub .pv-title { font-size: 12px; }

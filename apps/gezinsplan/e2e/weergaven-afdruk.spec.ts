@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright'
 import { writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { openApp } from './app'
+import { openApp, toonBlad } from './app'
 import { zonderFsa } from './fsa'
 
 /*
@@ -53,6 +53,7 @@ async function openPlan(page: Page, info: TestInfo, hoofd: number, subs: number)
   const kiezer = page.waitForEvent('filechooser')
   await page.getByRole('menuitem', { name: 'Openen…' }).click()
   await (await kiezer).setFiles(pad)
+  await toonBlad(page)
   await expect(page.locator('.pv-card').first()).toBeVisible()
 }
 

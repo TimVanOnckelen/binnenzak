@@ -1,7 +1,7 @@
 import { t, useLocale } from './i18n'
 import { useConfirm } from './components/useConfirm'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FiCornerUpLeft, FiCornerUpRight, FiMaximize2, FiMessageSquare, FiMinimize2 } from 'react-icons/fi'
+import { FiCornerUpLeft, FiCornerUpRight, FiMessageSquare } from 'react-icons/fi'
 import { AppHeader, AppHeaderFill, AppIcon, Button, Checkbox } from '@binnenzak/ui'
 import './app.css'
 import type { FamilyPlan, PageOrientation, PageSize } from './types'
@@ -332,7 +332,14 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const [focusId, setFocusId] = useState<string | null>(null)
   const [info, setInfo] = useState<InfoTab | null>(null)
   const [presenting, setPresenting] = useState(false)
-  const [bigPreview, setBigPreview] = useState(false)
+  // Eén ding tegelijk (B-72): het plan of het blad, nooit beide naast elkaar. Standaard het plan.
+  const [pane, setPane] = useState<'plan' | 'blad'>('plan')
+  // Een ander plan (nieuw, geopend, voorbeeld) begint altijd op Schrijven (B-72). Tijdens de render bijgesteld, niet in een effect.
+  const [paneVoorPlan, setPaneVoorPlan] = useState(plan.id)
+  if (paneVoorPlan !== plan.id) {
+    setPaneVoorPlan(plan.id)
+    setPane('plan')
+  }
   const [commentsOpen, setCommentsOpen] = useState(false)
   // De knop Opmerkingen krijgt de focus terug als het paneel sluit (WCAG 2.4.3).
   const commentsButtonRef = useRef<HTMLButtonElement>(null)
@@ -799,6 +806,8 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   // Het startscherm verdwijnt: de focus gaat naar het plan, niet naar <body> (WCAG 2.4.3).
   const closeStart = (toOpener = false) => {
     setStartMode('closed')
+    // Een plan opent altijd op Schrijven: het blad verbergt de editor, en de focus moet ergens zichtbaar landen.
+    setPane('plan')
     requestAnimationFrame(() => {
       const opener = startOpener.current
       if (toOpener && opener?.isConnected) opener.focus()
@@ -891,6 +900,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
   const closeReadOnly = () => {
     store.closeReadOnly()
     hideNotice('read-only')
+    setPane('plan')
     requestAnimationFrame(() => editorPaneRef.current?.focus())
   }
 
@@ -1125,9 +1135,9 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
     if (!top) return
     if (mode === 'steps') {
       setStep(steps.findIndex((s) => s.kind === 'domain' && s.id === top.id))
-      setBigPreview(false)
+      setPane('plan')
     } else {
-      setBigPreview(false)
+      setPane('plan')
       requestAnimationFrame(() => {
         const el = document.getElementById(`domain-${aspectId}`)
         el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -1162,10 +1172,10 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
         <AppHeader name="Gezinsplan">
           {/* Op het startscherm geen bewerkknoppen: er is geen open plan (#135). */}
           {!showStart && (
-            <nav className="tabs" aria-label={t('app.weergave')}>
-              <Button variant="bare" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>{t('app.overzicht')}</Button>
-              <Button variant="bare" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>{t('app.stapVoorStap')}</Button>
-            </nav>
+            <div className="tabs pane-switch" role="group" aria-label={t('app.toon')}>
+              <Button variant="bare" aria-pressed={pane === 'plan'} onClick={() => setPane('plan')}>{t('app.paneelPlan')}</Button>
+              <Button variant="bare" aria-pressed={pane === 'blad'} onClick={() => setPane('blad')}>{t('app.paneelBlad')}</Button>
+            </div>
           )}
           <AppHeaderFill />
           {!showStart && (
@@ -1233,7 +1243,7 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
 
         <NoticeSlot />
 
-        {mode === 'steps' && !showStart && !readOnly && !licenseReadOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
+        {mode === 'steps' && pane === 'plan' && !showStart && !readOnly && !licenseReadOnly && <Stepper steps={steps} current={currentStep} onGo={setStep} />}
 
         {showStart ? (
           <StartScreen
@@ -1253,8 +1263,17 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             onPrivacy={() => setInfo('privacy')}
           />
         ) : (
-        <main className={`workspace ${bigPreview ? 'big-preview' : ''}`}>
-          <section className="editor-pane" aria-label={t('app.planBewerken')} ref={editorPaneRef} tabIndex={-1}>
+        <main className={`workspace toon-${pane}`}>
+          <section className="editor-pane" aria-label={t('app.planBewerken')} ref={editorPaneRef} tabIndex={-1} hidden={pane !== 'plan'}>
+            {/* Overzicht of stap voor stap: een keuze binnen het plan, dus hier en niet in de kop. */}
+            {!loading && !readOnly && !licenseReadOnly && (
+              <div className="editor-bar">
+                <nav className="tabs" aria-label={t('app.weergave')}>
+                  <Button variant="bare" aria-pressed={mode === 'overview'} onClick={() => setMode('overview')}>{t('app.overzicht')}</Button>
+                  <Button variant="bare" aria-pressed={mode === 'steps'} onClick={() => setMode('steps')}>{t('app.stapVoorStap')}</Button>
+                </nav>
+              </div>
+            )}
             {loading ? (
               // Geen bewerkbare editor vóór het laden: een leeg plan zou het bewaarde overschrijven.
               <p className="loading" role="status">{t('app.planLaden')}</p>
@@ -1279,8 +1298,21 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
             </footer>
           </section>
 
-          <section className="preview-pane" ref={previewPaneRef} aria-label={t('app.afdrukvoorbeeld')}>
+          {/*
+            * Verborgen blijft het blad wel opgebouwd, buiten beeld: afdrukken, PNG, SVG en PDF maken hun beeld uit
+            * deze DOM. Daarom geen display:none (dan meet de mindmap niets), maar inert en aria-hidden, zodat het
+            * blad dan ook niet in de tabvolgorde of bij een schermlezer zit.
+            */}
+          <section
+            className="preview-pane"
+            ref={previewPaneRef}
+            aria-label={t('app.afdrukvoorbeeld')}
+            inert={pane !== 'blad'}
+            aria-hidden={pane !== 'blad' || undefined}
+          >
             {/* Boven de paginakeuze (spec §7). Het papierformaat volgt een wissel niet (WCAG 3.2.2). */}
+            {/* Eén werkbalk voor het voorbeeld: links de weergave, rechts het blad. In de DOM blijft de weergave vóór de paginakeuze (spec §7). */}
+            <div className="preview-toolbar">
             <ViewSwitcher views={VIEWS} value={shownView} onChange={chooseView} />
             <div className="preview-bar">
               <span className="preview-label">{t('app.afdruk')}</span>
@@ -1298,14 +1330,10 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                   <option value="portrait">{t('app.staand')}</option>
                 </select>
               </label>
-              <span className="muted small">{page.w} × {page.h} {t('app.mm')}</span>
               {shownView === 'kaarten' && (
                 <Checkbox label={t('weergaven.kaarten.perBlad')} checked={kaartPerBlad} onChange={(e) => setKaartPerBlad(e.target.checked)} />
               )}
-              <div className="topbar-fill" />
-              <Button variant="icon" onClick={() => setBigPreview((b) => !b)} aria-label={bigPreview ? t('app.voorbeeldVerkleinen') : t('app.voorbeeldVergroten')} title={bigPreview ? t('app.verkleinen') : t('app.vergroten')}>
-                {bigPreview ? <FiMinimize2 aria-hidden /> : <FiMaximize2 aria-hidden />}
-              </Button>
+            </div>
             </div>
             {ShownView ? (
               <ShownView plan={plan} pageSize={pageSize} orientation={orientation} kaartPerBlad={kaartPerBlad} />
@@ -1323,7 +1351,11 @@ function PlanApp({ onEndSession }: { onEndSession: (reason: SessionEndReason) =>
                   onArrange={store.clearAllPositions}
                   onEdit={update}
                 />
-                <p className="preview-hint muted small">{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
+                {/* Ingeklapt: de uitleg is er voor wie ze zoekt, maar vult het scherm niet. */}
+                <details className="preview-hint muted small">
+                  <summary>{t('app.hoeWerktHet')}</summary>
+                  <p>{phone ? t('app.klikOpEenKaartOmTelefoon') : t('app.klikOpEenKaartOm')}</p>
+                </details>
               </>
             )}
           </section>

@@ -19,7 +19,7 @@ De privacy- en cookieverklaring staan in de app (`apps/gezinsplan/src/components
 
 - **Overzicht**: het hele plan als één document; klik op tekst om te bewerken, Enter voor een volgend punt.
 - **Stap voor stap**: domein per domein, met hulpvragen, en een nakijkstap op het einde.
-- Rechts staat altijd het afdrukvoorbeeld; de kaarten schikken zich automatisch zonder overlap.
+- Bovenaan kies je **Schrijven** (het plan) of **Bekijken** (het blad dat je afdrukt); je ziet er één tegelijk (B-72). Op het blad schikken de kaarten zich automatisch zonder overlap.
 - Ctrl+Z / Ctrl+Shift+Z: ongedaan maken / opnieuw.
 
 ## Ontwikkelen

@@ -140,3 +140,42 @@ describe('weergavekeuze in de app (#158)', () => {
     expect(mindmapShown()).toBe(true)
   })
 })
+
+describe('één ding tegelijk (B-72)', () => {
+  const paneButton = (label: string) => byText('.pane-switch button', label) as HTMLButtonElement
+  const editor = () => host!.querySelector('.editor-pane') as HTMLElement
+  const preview = () => host!.querySelector('.preview-pane') as HTMLElement
+
+  it('opent op Schrijven: het blad is opgebouwd maar inert en verborgen voor een schermlezer', async () => {
+    await render()
+    await toEditor()
+    expect(paneButton(t('app.paneelPlan')).getAttribute('aria-pressed')).toBe('true')
+    expect(editor().hidden).toBe(false)
+    expect(preview().hasAttribute('inert')).toBe(true)
+    expect(preview().getAttribute('aria-hidden')).toBe('true')
+    // Afdrukken en exporteren maken hun beeld uit het blad: het staat dus wel in de DOM.
+    expect(mindmapShown()).toBe(true)
+  })
+
+  it('Bekijken toont het blad en verbergt het plan; Schrijven keert terug', async () => {
+    await render()
+    await toEditor()
+    await click(paneButton(t('app.paneelBlad')))
+    expect(paneButton(t('app.paneelBlad')).getAttribute('aria-pressed')).toBe('true')
+    expect(editor().hidden).toBe(true)
+    expect(preview().hasAttribute('inert')).toBe(false)
+    expect(preview().hasAttribute('aria-hidden')).toBe(false)
+    expect(group()).not.toBeNull()
+
+    await click(paneButton(t('app.paneelPlan')))
+    expect(editor().hidden).toBe(false)
+    expect(preview().hasAttribute('inert')).toBe(true)
+  })
+
+  it('de keuze overzicht of stap voor stap staat in het plan, niet in de kop', async () => {
+    await render()
+    await toEditor()
+    expect(host!.querySelector('.topbar nav.tabs')).toBeNull()
+    expect(host!.querySelector('.editor-pane .editor-bar nav.tabs')).not.toBeNull()
+  })
+})

@@ -211,8 +211,12 @@ export const PlanPreview = forwardRef<
       // Tijdens het slepen blijft de schaal staan: het blad groeit mee, maar de omrekening van
       // schermpixels naar werkvlak-eenheden moet gelijk blijven.
       if (dragRef.current?.moved || pinned) return
-      const sx = (vp.clientWidth - 32) / layout.width
-      const sy = (vp.clientHeight - 32) / layout.height
+      // De marge rond het blad is de padding van het venster (app.css); zonder stylesheet (tests) 16 px rondom.
+      const cs = getComputedStyle(vp)
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) || 32
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) || 32
+      const sx = (vp.clientWidth - padX) / layout.width
+      const sy = (vp.clientHeight - padY) / layout.height
       setScale(Math.max(0.1, fit === 'width' ? sx : Math.min(sx, sy)))
     }
     fitNow()
@@ -793,13 +797,29 @@ export const PlanPreview = forwardRef<
 
   return (
     <div className="pv-frame">
-    {canMoveAny && onArrange && (
-      <div className="pv-bar">
-        <Button onClick={arrange} disabled={!hasPositions(plan)}>
-          {t('planPreview.schik')}
+    {/* De werkbalk van het werkvlak (spec mindmap-bewerken §7.1): bovenaan, vóór de kaarten in de tabvolgorde.
+        De zoomknoppen staan hier en niet meer over het werkvlak, zodat ze nooit een kaart of de bladrand bedekken. */}
+    <div className="pv-werkbalk">
+      {canMoveAny && onArrange && (
+        <div className="pv-bar">
+          <Button onClick={arrange} disabled={!hasPositions(plan)}>
+            {t('planPreview.schik')}
+          </Button>
+        </div>
+      )}
+      <div className="topbar-fill" />
+      <div className="pv-zoom" role="group" aria-label={t('planPreview.zoom')}>
+        <Button variant="icon" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} aria-disabled={zoom <= 1} onClick={() => zoom > 1 && zoomTo(zoom / ZOOM_STEP)}>
+          <FiZoomOut aria-hidden />
+        </Button>
+        <Button variant="icon" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1 && !pinned} onClick={() => (zoom !== 1 || pinned) && refit()}>
+          <FiMinimize aria-hidden />
+        </Button>
+        <Button variant="icon" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} aria-disabled={zoom >= ZOOM_MAX} onClick={() => zoom < ZOOM_MAX && zoomTo(zoom * ZOOM_STEP)}>
+          <FiZoomIn aria-hidden />
         </Button>
       </div>
-    )}
+    </div>
     {canMoveAny && <p id={`${uid}-hulp`} className="sr-only">{t('planPreview.toetsenHulp')}</p>}
     <div className="pv-stage">
     <div
@@ -860,17 +880,6 @@ export const PlanPreview = forwardRef<
           {plan.aspects.map((a) => [card(a, false), ...(a.subAspects ?? []).map((s) => card(s, true))])}
         </div>
       </div>
-    </div>
-    <div className="pv-zoom">
-      <Button variant="icon" aria-label={t('planPreview.uitzoomen')} title={t('planPreview.uitzoomen')} aria-disabled={zoom <= 1} onClick={() => zoom > 1 && zoomTo(zoom / ZOOM_STEP)}>
-        <FiZoomOut aria-hidden />
-      </Button>
-      <Button variant="icon" aria-label={t('planPreview.pasInVenster')} title={t('planPreview.pasInVenster')} aria-disabled={zoom === 1 && !pinned} onClick={() => (zoom !== 1 || pinned) && refit()}>
-        <FiMinimize aria-hidden />
-      </Button>
-      <Button variant="icon" aria-label={t('planPreview.inzoomen')} title={t('planPreview.inzoomen')} aria-disabled={zoom >= ZOOM_MAX} onClick={() => zoom < ZOOM_MAX && zoomTo(zoom * ZOOM_STEP)}>
-        <FiZoomIn aria-hidden />
-      </Button>
     </div>
     </div>
     <p className="pv-status" role="status" aria-live="polite">{status}</p>

@@ -29,4 +29,15 @@ describe('PlanPreview', () => {
     expect(html).not.toMatch(/role="button"[^>]*aria-label(ledby)?=/)
     expect(html).toContain('>School<')
   })
+
+  it('zet schikken en zoomen in één werkbalk boven het werkvlak, vóór de kaarten (spec mindmap-bewerken §7.1)', () => {
+    const html = renderToStaticMarkup(<PlanPreview plan={raw} pageSize="A4" orientation="landscape" onSelect={() => {}} onMove={() => {}} onArrange={() => {}} />)
+    const balk = html.indexOf('class="pv-werkbalk"')
+    expect(balk).toBeGreaterThan(-1)
+    expect(html.indexOf('class="pv-bar"')).toBeGreaterThan(balk)
+    expect(html.indexOf('class="pv-zoom"')).toBeGreaterThan(balk)
+    // De zoomknoppen liggen niet meer over het werkvlak: ze staan vóór de viewport, dus ook vóór de kaarten.
+    expect(html.indexOf('class="pv-zoom"')).toBeLessThan(html.indexOf('pv-viewport'))
+    expect(html).toMatch(/class="pv-zoom" role="group" aria-label="Zoomen"/)
+  })
 })
