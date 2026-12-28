@@ -18,8 +18,8 @@
     "@binnenzak/richtext": "*",
     "@binnenzak/ui": "*",
     "@tiptap/pm": "^3.35.2",
-    "@tiptap/react": "^3.35.2",
-    "docx": "9.16.2",
+    "@tiptap/react": "^3.35.3",
+    "docx": "9.21.0",
     "mammoth": "^1.13.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

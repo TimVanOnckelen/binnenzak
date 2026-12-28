@@ -17,7 +17,7 @@
     "@binnenzak/license": "*",
     "@binnenzak/richtext": "*",
     "@binnenzak/ui": "*",
-    "@tiptap/react": "^3.35.2",
+    "@tiptap/react": "^3.35.3",
     "@types/qrcode-generator": "^0.0.16",
     "html-to-image": "^1.11.13",
     "qrcode-generator": "^2.0.4",
